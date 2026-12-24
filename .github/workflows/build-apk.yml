@@ -35,142 +35,146 @@ jobs:
           rm -rf /tmp/app/lib
           cp -r /tmp/src/lib /tmp/app/lib
 
-          MAIN_KT=$(find /tmp/app/android/app/src/main -name "MainActivity.kt" | head -n 1)
-          PKG_LINE=$(grep -m 1 '^package ' "$MAIN_KT")
-          printf '%s\n\n' "$PKG_LINE" > "$MAIN_KT"
-          cat <<'EOF' >> "$MAIN_KT"
-import android.app.Activity
-import android.content.Intent
-import android.graphics.BitmapFactory
-import android.graphics.pdf.PdfDocument
-import android.net.Uri
-import android.provider.OpenableColumns
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.io.FileOutputStream
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-class MainActivity : FlutterActivity() {
-    private val channelName = "tospik/saf_picker"
-    private val reqPickFile = 4091
-    private var pendingResult: MethodChannel.Result? = null
+          root = Path("/tmp/app/android/app/src/main")
+          main_kt = next(root.rglob("MainActivity.kt"))
+          text = main_kt.read_text(encoding="utf-8")
+          m = re.search(r"(?m)^package\s+[^\r\n]+", text)
+          pkg_line = m.group(0) if m else "package com.tospik.app"
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "pickFile" -> {
-                        if (pendingResult != null) {
-                            result.error("BUSY", "Picker already active", null)
-                            return@setMethodCallHandler
-                        }
-                        val mime = call.argument<String>("mimeType") ?: "*/*"
-                        pendingResult = result
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = mime
-                        }
-                        startActivityForResult(intent, reqPickFile)
-                    }
-                    "getFileMeta" -> {
-                        val uriStr = call.argument<String>("uri")
-                        if (uriStr.isNullOrBlank()) {
-                            result.error("INVALID_URI", "URI missing", null)
-                            return@setMethodCallHandler
-                        }
-                        try {
-                            val uri = Uri.parse(uriStr)
-                            val meta = readMetaAndCache(uri)
-                            result.success(meta)
-                        } catch (e: Exception) {
-                            result.error("META_ERR", e.message, null)
-                        }
-                    }
-                    "imagesToPdf" -> {
-                        val uris = call.argument<List<String>>("uris") ?: emptyList()
-                        if (uris.isEmpty()) {
-                            result.error("NO_FILES", "No image URI provided", null)
-                            return@setMethodCallHandler
-                        }
-                        try {
-                            val outPath = buildPdfFromImages(uris)
-                            result.success(outPath)
-                        } catch (e: Exception) {
-                            result.error("PDF_ERR", e.message, null)
-                        }
-                    }
-                    else -> result.notImplemented()
-                }
-            }
-    }
+          kotlin_code = pkg_line + """
 
-    private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
-        var displayName = "dosya"
-        var sizeBytes: Long? = null
-        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (cursor.moveToFirst()) {
-                if (nameIdx >= 0) displayName = cursor.getString(nameIdx) ?: displayName
-                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                    sizeBytes = cursor.getLong(sizeIdx)
-                }
-            }
-        }
+          import android.app.Activity
+          import android.content.Intent
+          import android.graphics.BitmapFactory
+          import android.graphics.pdf.PdfDocument
+          import android.net.Uri
+          import android.provider.OpenableColumns
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.File
+          import java.io.FileOutputStream
 
-        val cacheDir = File(cacheDir, "saf_imports").apply { mkdirs() }
-        val outFile = File(cacheDir, "${System.currentTimeMillis()}_$displayName")
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { output ->
-                input.copyTo(output)
-            }
-        }
-        return mapOf(
-            "name" to displayName,
-            "size" to sizeBytes,
-            "cachedPath" to outFile.absolutePath
-        )
-    }
+          class MainActivity : FlutterActivity() {
+              private val channelName = "tospik/saf_picker"
+              private val reqPickFile = 4091
+              private var pendingResult: MethodChannel.Result? = null
 
-    private fun buildPdfFromImages(uris: List<String>): String {
-        val doc = PdfDocument()
-        var pageNum = 0
-        for (raw in uris) {
-            val uri = Uri.parse(raw)
-            val bitmap = contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input)
-            } ?: continue
-            pageNum += 1
-            val pageInfo = PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNum).create()
-            val page = doc.startPage(pageInfo)
-            page.canvas.drawBitmap(bitmap, 0f, 0f, null)
-            doc.finishPage(page)
-            bitmap.recycle()
-        }
-        val outDir = File(cacheDir, "exports").apply { mkdirs() }
-        val outFile = File(outDir, "tospik_export_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
-        doc.close()
-        return outFile.absolutePath
-    }
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "pickFile" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Picker already active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  val mime = call.argument<String>("mimeType") ?: "*/*"
+                                  pendingResult = result
+                                  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                      addCategory(Intent.CATEGORY_OPENABLE)
+                                      type = mime
+                                  }
+                                  startActivityForResult(intent, reqPickFile)
+                              }
+                              "getFileMeta" -> {
+                                  val uriStr = call.argument<String>("uri")
+                                  if (uriStr.isNullOrBlank()) {
+                                      result.error("INVALID_URI", "URI missing", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val uri = Uri.parse(uriStr)
+                                      result.success(readMetaAndCache(uri))
+                                  } catch (e: Exception) {
+                                      result.error("META_ERR", e.message, null)
+                                  }
+                              }
+                              "imagesToPdf" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  if (uris.isEmpty()) {
+                                      result.error("NO_FILES", "No image URI provided", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      result.success(buildPdfFromImages(uris))
+                                  } catch (e: Exception) {
+                                      result.error("PDF_ERR", e.message, null)
+                                  }
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == reqPickFile) {
-            val cb = pendingResult
-            pendingResult = null
-            if (resultCode == Activity.RESULT_OK) {
-                val uri: Uri? = data?.data
-                cb?.success(uri?.toString())
-            } else {
-                cb?.success(null)
-            }
-        }
-    }
-}
-EOF
+              private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
+                  var displayName = "dosya"
+                  var sizeBytes: Long? = null
+                  contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                      val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                      val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                      if (cursor.moveToFirst()) {
+                          if (nameIdx >= 0) displayName = cursor.getString(nameIdx) ?: displayName
+                          if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                              sizeBytes = cursor.getLong(sizeIdx)
+                          }
+                      }
+                  }
+                  val importDir = File(cacheDir, "saf_imports").apply { mkdirs() }
+                  val outFile = File(importDir, "${System.currentTimeMillis()}_$displayName")
+                  contentResolver.openInputStream(uri)?.use { input ->
+                      FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                  }
+                  return mapOf(
+                      "name" to displayName,
+                      "size" to sizeBytes,
+                      "cachedPath" to outFile.absolutePath
+                  )
+              }
+
+              private fun buildPdfFromImages(uris: List<String>): String {
+                  val doc = PdfDocument()
+                  var pageNum = 0
+                  for (raw in uris) {
+                      val uri = Uri.parse(raw)
+                      val bitmap = contentResolver.openInputStream(uri)?.use { input ->
+                          BitmapFactory.decodeStream(input)
+                      } ?: continue
+                      pageNum += 1
+                      val pageInfo = PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNum).create()
+                      val page = doc.startPage(pageInfo)
+                      page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                      doc.finishPage(page)
+                      bitmap.recycle()
+                  }
+                  val outDir = File(cacheDir, "exports").apply { mkdirs() }
+                  val outFile = File(outDir, "tospik_export_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+                  doc.close()
+                  return outFile.absolutePath
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == reqPickFile) {
+                      val cb = pendingResult
+                      pendingResult = null
+                      if (resultCode == Activity.RESULT_OK) {
+                          cb?.success(data?.data?.toString())
+                      } else {
+                          cb?.success(null)
+                      }
+                  }
+              }
+          }
+          """
+          main_kt.write_text(kotlin_code.strip() + "\n", encoding="utf-8")
+          PY
 
           cd /tmp/app
           flutter pub get
