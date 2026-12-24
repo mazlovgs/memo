@@ -29,8 +29,8 @@ class ConverterHomePage extends StatefulWidget {
 class _ConverterHomePageState extends State<ConverterHomePage> {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
-  String selectedTool = 'PDF -> JPG';
-  String? selectedUri;
+  String selectedTool = 'PDF Birleştir';
+  List<String> selectedUris = [];
   String? selectedName;
   int? selectedSize;
   String? cachedPath;
@@ -80,12 +80,17 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     if (isBusy) return;
     setState(() => isBusy = true);
     try {
-      final uri = await _channel.invokeMethod<String>(
-        'pickFile',
-        {'mimeType': _mimeForTool(selectedTool)},
+      final allowMultiple = selectedTool == 'PDF Birleştir';
+      final uris = await _channel.invokeListMethod<String>(
+        'pickFiles',
+        {
+          'mimeType': _mimeForTool(selectedTool),
+          'allowMultiple': allowMultiple,
+        },
       );
       if (!mounted) return;
-      if (uri == null || uri.isEmpty) {
+      final list = (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
+      if (list.isEmpty) {
         setState(() {
           isBusy = false;
           statusMessage = 'Dosya seçimi iptal edildi.';
@@ -95,7 +100,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
 
       final meta = await _channel.invokeMapMethod<String, dynamic>(
         'getFileMeta',
-        {'uri': uri},
+        {'uri': list.first},
       );
       if (!mounted) return;
 
@@ -104,14 +109,15 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       final cache = meta?['cachedPath'] as String?;
 
       setState(() {
-        selectedUri = uri;
+        selectedUris = list;
         selectedName = name;
         selectedSize = size;
         cachedPath = cache;
         outputPaths = [];
         isBusy = false;
-        statusMessage =
-            'Seçildi: $name (${_formatSize(size)})\nÖnbellek hazır.';
+        statusMessage = allowMultiple
+            ? '${list.length} PDF seçildi (ilki: $name).'
+            : 'Seçildi: $name (${_formatSize(size)})\nÖnbellek hazır.';
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -124,7 +130,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
 
   Future<void> startFlow() async {
     if (isBusy) return;
-    if (selectedUri == null) {
+    if (selectedUris.isEmpty) {
       setState(() => statusMessage = 'Önce "Dosya Seç" ile bir dosya seç.');
       return;
     }
@@ -137,9 +143,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       try {
         final outPath = await _channel.invokeMethod<String>(
           'imagesToPdf',
-          {
-            'uris': [selectedUri!],
-          },
+          {'uris': [selectedUris.first]},
         );
         if (!mounted) return;
         final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
@@ -190,9 +194,40 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       return;
     }
 
+    if (selectedTool == 'PDF Birleştir') {
+      if (selectedUris.length < 2) {
+        setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
+        return;
+      }
+      setState(() {
+        isBusy = true;
+        statusMessage = '${selectedUris.length} PDF birleştiriliyor...';
+      });
+      try {
+        final outPath = await _channel.invokeMethod<String>(
+          'mergePdfs',
+          {'uris': selectedUris},
+        );
+        if (!mounted) return;
+        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        setState(() {
+          outputPaths = list;
+          isBusy = false;
+          statusMessage = 'Birleşik PDF hazır:\n$outPath';
+        });
+      } on PlatformException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          isBusy = false;
+          statusMessage = 'Birleştirme hatası: ${e.message ?? e.code}';
+        });
+      }
+      return;
+    }
+
     setState(() {
       statusMessage =
-          '$selectedTool için dosya hazır: ${selectedName ?? selectedUri}\n(Bu dönüşüm motoru sıradaki adımda eklenecek.)';
+          '$selectedTool için dosya hazır: ${selectedName ?? selectedUris.first}\n(Bu dönüşüm motoru sıradaki adımda eklenecek.)';
     });
   }
 
@@ -290,6 +325,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                   onSelected: (_) {
                     setState(() {
                       selectedTool = tool;
+                      selectedUris = [];
+                      outputPaths = [];
                       statusMessage = '$tool seçildi.';
                     });
                   },
@@ -300,7 +337,11 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
             OutlinedButton.icon(
               onPressed: isBusy ? null : pickFileNative,
               icon: const Icon(Icons.folder_open),
-              label: const Text('Dosya Seç'),
+              label: Text(
+                selectedTool == 'PDF Birleştir'
+                    ? 'PDF Dosyaları Seç'
+                    : 'Dosya Seç',
+              ),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
