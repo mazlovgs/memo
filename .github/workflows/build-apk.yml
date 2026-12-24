@@ -24,32 +24,27 @@ jobs:
           flutter-version: "3.24.0"
           channel: "stable"
 
-      - name: Create project if missing
+      - name: Build clean APK
         run: |
-          if [ ! -f "pubspec.yaml" ]; then
-            flutter create --platforms=android --org com.tospik .
-          fi
+          mkdir -p /tmp/src
+          cp pubspec.yaml /tmp/src/pubspec.yaml
+          cp -r lib /tmp/src/lib
 
-      - name: Upgrade Kotlin in Android project
-        run: |
-          if [ -f "android/settings.gradle" ]; then
-            sed -i 's/org.jetbrains.kotlin.android" version "[0-9.]*"/org.jetbrains.kotlin.android" version "2.1.0"/g' android/settings.gradle
-          fi
-          if [ -f "android/settings.gradle.kts" ]; then
-            sed -i 's/org.jetbrains.kotlin.android" version "[0-9.]*"/org.jetbrains.kotlin.android" version "2.1.0"/g' android/settings.gradle.kts
-          fi
-          if [ -f "android/build.gradle" ]; then
-            sed -i "s/ext.kotlin_version = '[^']*'/ext.kotlin_version = '2.1.0'/g" android/build.gradle
-          fi
+          rm -rf /tmp/app
+          flutter create --platforms=android --org com.tospik /tmp/app
+          cp /tmp/src/pubspec.yaml /tmp/app/pubspec.yaml
+          rm -rf /tmp/app/lib
+          cp -r /tmp/src/lib /tmp/app/lib
 
-      - name: Get dependencies
-        run: flutter pub get
+          cd /tmp/app
+          flutter pub get
+          flutter build apk --release
 
-      - name: Build APK
-        run: flutter build apk --release
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp /tmp/app/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: tospik-pdf-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: out/app-release.apk
