@@ -29,8 +29,12 @@ class ConverterHomePage extends StatefulWidget {
 class _ConverterHomePageState extends State<ConverterHomePage> {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
-  String selectedTool = 'PDF -> Word';
+  String selectedTool = 'JPG -> PDF';
   String? selectedUri;
+  String? selectedName;
+  int? selectedSize;
+  String? cachedPath;
+  bool isBusy = false;
   String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
 
   final List<String> tools = [
@@ -51,36 +55,94 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     return 'application/pdf';
   }
 
+  String _formatSize(int? bytes) {
+    if (bytes == null || bytes <= 0) return 'bilinmiyor';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
   Future<void> pickFileNative() async {
+    if (isBusy) return;
+    setState(() => isBusy = true);
     try {
-      final result = await _channel.invokeMethod<String>(
+      final uri = await _channel.invokeMethod<String>(
         'pickFile',
         {'mimeType': _mimeForTool(selectedTool)},
       );
       if (!mounted) return;
-      if (result == null || result.isEmpty) {
-        setState(() => statusMessage = 'Dosya seçimi iptal edildi.');
+      if (uri == null || uri.isEmpty) {
+        setState(() {
+          isBusy = false;
+          statusMessage = 'Dosya seçimi iptal edildi.';
+        });
         return;
       }
+
+      final meta = await _channel.invokeMapMethod<String, dynamic>(
+        'getFileMeta',
+        {'uri': uri},
+      );
+      if (!mounted) return;
+
+      final name = meta?['name'] as String? ?? 'dosya';
+      final size = (meta?['size'] as num?)?.toInt();
+      final cache = meta?['cachedPath'] as String?;
+
       setState(() {
-        selectedUri = result;
-        statusMessage = 'Seçildi: $result';
+        selectedUri = uri;
+        selectedName = name;
+        selectedSize = size;
+        cachedPath = cache;
+        isBusy = false;
+        statusMessage =
+            'Seçildi: $name (${_formatSize(size)})\nÖnbellek hazır.';
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
+        isBusy = false;
         statusMessage = 'Dosya seçici hatası: ${e.message ?? e.code}';
       });
     }
   }
 
-  void startFlow() {
+  Future<void> startFlow() async {
+    if (isBusy) return;
     if (selectedUri == null) {
       setState(() => statusMessage = 'Önce "Dosya Seç" ile bir dosya seç.');
       return;
     }
+
+    if (selectedTool == 'JPG -> PDF') {
+      setState(() {
+        isBusy = true;
+        statusMessage = 'PDF oluşturuluyor...';
+      });
+      try {
+        final outPath = await _channel.invokeMethod<String>(
+          'imagesToPdf',
+          {'uris': [selectedUri!]},
+        );
+        if (!mounted) return;
+        setState(() {
+          isBusy = false;
+          statusMessage = 'PDF oluşturuldu:\n$outPath';
+        });
+      } on PlatformException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          isBusy = false;
+          statusMessage = 'PDF hatası: ${e.message ?? e.code}';
+        });
+      }
+      return;
+    }
+
     setState(() {
-      statusMessage = '$selectedTool hazır -> $selectedUri';
+      statusMessage =
+          '$selectedTool için dosya hazır: ${selectedName ?? selectedUri}\n(Bu dönüşüm motoru sıradaki adımda eklenecek.)';
     });
   }
 
@@ -120,13 +182,13 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
             ),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-              onPressed: pickFileNative,
+              onPressed: isBusy ? null : pickFileNative,
               icon: const Icon(Icons.folder_open),
               label: const Text('Dosya Seç'),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: startFlow,
+              onPressed: isBusy ? null : startFlow,
               icon: const Icon(Icons.auto_fix_high),
               label: Text('Başlat: $selectedTool'),
             ),
@@ -134,9 +196,18 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(
-                  statusMessage,
-                  style: const TextStyle(fontSize: 15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(statusMessage, style: const TextStyle(fontSize: 15)),
+                    if (cachedPath != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Kaynak: $cachedPath',
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
