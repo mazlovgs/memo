@@ -35,6 +35,15 @@ jobs:
           rm -rf /tmp/app/lib
           cp -r /tmp/src/lib /tmp/app/lib
 
+          python3 -c '
+          from pathlib import Path
+          for p in Path("/tmp/app/android").rglob("build.gradle*"):
+              s = p.read_text()
+              s = s.replace("compileSdkVersion 34", "compileSdkVersion 36").replace("compileSdk 34", "compileSdk 36")
+              s = s.replace("compileSdkVersion 35", "compileSdkVersion 36").replace("compileSdk 35", "compileSdk 36")
+              p.write_text(s)
+          '
+
           cd /tmp/app
           flutter pub get
           flutter build apk --release
