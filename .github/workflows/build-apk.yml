@@ -37,9 +37,8 @@ jobs:
 
           MAIN_KT=$(find /tmp/app/android/app/src/main -name "MainActivity.kt" | head -n 1)
           PKG_LINE=$(grep -m 1 '^package ' "$MAIN_KT")
-          {
-            printf '%s\n\n' "$PKG_LINE"
-            cat <<'EOF'
+          printf '%s\n\n' "$PKG_LINE" > "$MAIN_KT"
+          cat <<'EOF' >> "$MAIN_KT"
 import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -172,7 +171,6 @@ class MainActivity : FlutterActivity() {
     }
 }
 EOF
-          } > "$MAIN_KT"
 
           cd /tmp/app
           flutter pub get
