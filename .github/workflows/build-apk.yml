@@ -24,10 +24,22 @@ jobs:
           flutter-version: "3.24.0"
           channel: "stable"
 
-      - name: Create Android project if missing
+      - name: Create project if missing
         run: |
-          if [ ! -d "android" ]; then
+          if [ ! -f "pubspec.yaml" ]; then
             flutter create --platforms=android --org com.tospik .
+          fi
+
+      - name: Upgrade Kotlin in Android project
+        run: |
+          if [ -f "android/settings.gradle" ]; then
+            sed -i 's/org.jetbrains.kotlin.android" version "[0-9.]*"/org.jetbrains.kotlin.android" version "2.1.0"/g' android/settings.gradle
+          fi
+          if [ -f "android/settings.gradle.kts" ]; then
+            sed -i 's/org.jetbrains.kotlin.android" version "[0-9.]*"/org.jetbrains.kotlin.android" version "2.1.0"/g' android/settings.gradle.kts
+          fi
+          if [ -f "android/build.gradle" ]; then
+            sed -i "s/ext.kotlin_version = '[^']*'/ext.kotlin_version = '2.1.0'/g" android/build.gradle
           fi
 
       - name: Get dependencies
