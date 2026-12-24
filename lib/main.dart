@@ -34,6 +34,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
   String? selectedName;
   int? selectedSize;
   String? cachedPath;
+  List<String> outputPaths = [];
   bool isBusy = false;
   String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
 
@@ -61,6 +62,18 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
+  String _fileNameFromPath(String path) {
+    final parts = path.split('/');
+    return parts.isEmpty ? 'cikti' : parts.last;
+  }
+
+  String _mimeForPath(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'application/octet-stream';
   }
 
   Future<void> pickFileNative() async {
@@ -95,6 +108,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         selectedName = name;
         selectedSize = size;
         cachedPath = cache;
+        outputPaths = [];
         isBusy = false;
         statusMessage =
             'Seçildi: $name (${_formatSize(size)})\nÖnbellek hazır.';
@@ -128,7 +142,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
           },
         );
         if (!mounted) return;
+        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         setState(() {
+          outputPaths = list;
           isBusy = false;
           statusMessage = 'PDF oluşturuldu:\n$outPath';
         });
@@ -159,6 +175,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         if (!mounted) return;
         final list = paths ?? const <String>[];
         setState(() {
+          outputPaths = list;
           isBusy = false;
           statusMessage =
               '${list.length} sayfa JPG üretildi:\n${list.join('\n')}';
@@ -179,8 +196,74 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     });
   }
 
+  Future<void> saveOutput() async {
+    if (isBusy || outputPaths.isEmpty) return;
+    setState(() => isBusy = true);
+    try {
+      var savedCount = 0;
+      for (final path in outputPaths) {
+        final saved = await _channel.invokeMethod<bool>(
+          'saveFile',
+          {
+            'sourcePath': path,
+            'fileName': _fileNameFromPath(path),
+            'mimeType': _mimeForPath(path),
+          },
+        );
+        if (saved == true) savedCount += 1;
+      }
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage = savedCount == 0
+            ? 'Kaydetme iptal edildi.'
+            : '$savedCount dosya seçtiğin klasöre kaydedildi.';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}';
+      });
+    }
+  }
+
+  Future<void> shareOutput() async {
+    if (isBusy || outputPaths.isEmpty) return;
+    setState(() => isBusy = true);
+    try {
+      if (outputPaths.length == 1) {
+        final path = outputPaths.first;
+        await _channel.invokeMethod<void>(
+          'shareFile',
+          {
+            'sourcePath': path,
+            'mimeType': _mimeForPath(path),
+          },
+        );
+      } else {
+        await _channel.invokeMethod<void>(
+          'shareFiles',
+          {
+            'sourcePaths': outputPaths,
+            'mimeType': 'image/jpeg',
+          },
+        );
+      }
+      if (!mounted) return;
+      setState(() => isBusy = false);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage = 'Paylaşma hatası: ${e.message ?? e.code}';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasOutput = outputPaths.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tospik PDF Dönüştürücü'),
@@ -224,6 +307,30 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
               onPressed: isBusy ? null : startFlow,
               icon: const Icon(Icons.auto_fix_high),
               label: Text('Başlat: $selectedTool'),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: (!isBusy && hasOutput) ? saveOutput : null,
+                    icon: const Icon(Icons.save_alt),
+                    label: Text(
+                      outputPaths.length > 1
+                          ? 'Kaydet (${outputPaths.length})'
+                          : 'Kaydet',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: (!isBusy && hasOutput) ? shareOutput : null,
+                    icon: const Icon(Icons.share),
+                    label: const Text('Paylaş'),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 20),
             Expanded(
