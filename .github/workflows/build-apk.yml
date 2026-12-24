@@ -41,7 +41,6 @@ jobs:
 
           app_main = Path("/tmp/app/android/app/src/main")
 
-          # 1. FileProvider paths XML
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
@@ -53,7 +52,6 @@ jobs:
               encoding="utf-8",
           )
 
-          # 2. AndroidManifest.xml içine FileProvider ekle
           manifest_path = app_main / "AndroidManifest.xml"
           manifest_text = manifest_path.read_text(encoding="utf-8")
           provider_block = """        <provider
@@ -73,7 +71,6 @@ jobs:
               )
               manifest_path.write_text(manifest_text, encoding="utf-8")
 
-          # 3. MainActivity.kt enjeksiyonu
           main_kt = next(app_main.rglob("MainActivity.kt"))
           text = main_kt.read_text(encoding="utf-8")
           m = re.search(r"(?m)^package\s+[^\r\n]+", text)
@@ -102,7 +99,7 @@ jobs:
 
           class MainActivity : FlutterActivity() {
               private val channelName = "tospik/saf_picker"
-              private val reqPickFile = 4091
+              private val reqPickFiles = 4091
               private val reqSaveFile = 4092
               private var pendingResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
@@ -112,18 +109,20 @@ jobs:
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
                       .setMethodCallHandler { call, result ->
                           when (call.method) {
-                              "pickFile" -> {
+                              "pickFiles" -> {
                                   if (pendingResult != null) {
                                       result.error("BUSY", "Picker already active", null)
                                       return@setMethodCallHandler
                                   }
                                   val mime = call.argument<String>("mimeType") ?: "*/*"
+                                  val allowMultiple = call.argument<Boolean>("allowMultiple") ?: false
                                   pendingResult = result
                                   val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                       addCategory(Intent.CATEGORY_OPENABLE)
                                       type = mime
+                                      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
                                   }
-                                  startActivityForResult(intent, reqPickFile)
+                                  startActivityForResult(intent, reqPickFiles)
                               }
                               "getFileMeta" -> {
                                   val uriStr = call.argument<String>("uri")
@@ -132,8 +131,7 @@ jobs:
                                       return@setMethodCallHandler
                                   }
                                   try {
-                                      val uri = Uri.parse(uriStr)
-                                      result.success(readMetaAndCache(uri))
+                                      result.success(readMetaAndCache(Uri.parse(uriStr)))
                                   } catch (e: Exception) {
                                       result.error("META_ERR", e.message, null)
                                   }
@@ -160,6 +158,18 @@ jobs:
                                       result.success(renderPdfToJpgs(cachedPath))
                                   } catch (e: Exception) {
                                       result.error("RENDER_ERR", e.message, null)
+                                  }
+                              }
+                              "mergePdfs" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  if (uris.size < 2) {
+                                      result.error("NO_FILES", "At least 2 PDFs required", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      result.success(mergePdfUris(uris))
+                                  } catch (e: Exception) {
+                                      result.error("MERGE_ERR", e.message, null)
                                   }
                               }
                               "saveFile" -> {
@@ -328,16 +338,87 @@ jobs:
                   return outPaths
               }
 
+              private fun mergePdfUris(uris: List<String>): String {
+                  val outDoc = PdfDocument()
+                  var totalPages = 0
+                  val tempDir = File(cacheDir, "merge_tmp").apply { mkdirs() }
+
+                  for ((idx, raw) in uris.withIndex()) {
+                      val uri = Uri.parse(raw)
+                      val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
+                      contentResolver.openInputStream(uri)?.use { input ->
+                          FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                      } ?: continue
+
+                      ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              for (i in 0 until renderer.pageCount) {
+                                  renderer.openPage(i).use { page ->
+                                      val scale = 2
+                                      val width = (page.width * scale).coerceAtMost(2480)
+                                      val height = (page.height * scale).coerceAtMost(3508)
+                                      val bitmap = Bitmap.createBitmap(
+                                          width,
+                                          height,
+                                          Bitmap.Config.ARGB_8888
+                                      )
+                                      bitmap.eraseColor(Color.WHITE)
+                                      val matrix = Matrix().apply {
+                                          setScale(
+                                              width.toFloat() / page.width.coerceAtLeast(1),
+                                              height.toFloat() / page.height.coerceAtLeast(1)
+                                          )
+                                      }
+                                      page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                      totalPages += 1
+                                      val pageInfo = PdfDocument.PageInfo.Builder(
+                                          page.width,
+                                          page.height,
+                                          totalPages
+                                      ).create()
+                                      val outPage = outDoc.startPage(pageInfo)
+                                      val drawMatrix = Matrix().apply {
+                                          setScale(
+                                              page.width.toFloat() / width.coerceAtLeast(1),
+                                              page.height.toFloat() / height.coerceAtLeast(1)
+                                          )
+                                      }
+                                      outPage.canvas.drawBitmap(bitmap, drawMatrix, null)
+                                      outDoc.finishPage(outPage)
+                                      bitmap.recycle()
+                                  }
+                              }
+                          }
+                      }
+                      tempFile.delete()
+                  }
+
+                  val outDir = File(cacheDir, "exports").apply { mkdirs() }
+                  val outFile = File(outDir, "tospik_merged_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { fos -> outDoc.writeTo(fos) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
                   super.onActivityResult(requestCode, resultCode, data)
                   when (requestCode) {
-                      reqPickFile -> {
+                      reqPickFiles -> {
                           val cb = pendingResult
                           pendingResult = null
-                          if (resultCode == Activity.RESULT_OK) {
-                              cb?.success(data?.data?.toString())
+                          if (resultCode == Activity.RESULT_OK && data != null) {
+                              val uris = mutableListOf<String>()
+                              val clip = data.clipData
+                              if (clip != null) {
+                                  for (i in 0 until clip.itemCount) {
+                                      clip.getItemAt(i)?.uri?.let { uris.add(it.toString()) }
+                                  }
+                              } else {
+                                  data.data?.let { uris.add(it.toString()) }
+                              }
+                              cb?.success(uris)
                           } else {
-                              cb?.success(null)
+                              cb?.success(emptyList<String>())
                           }
                       }
                       reqSaveFile -> {
