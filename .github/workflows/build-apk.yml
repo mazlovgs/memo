@@ -49,9 +49,12 @@ jobs:
 
           import android.app.Activity
           import android.content.Intent
+          import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.pdf.PdfDocument
+          import android.graphics.pdf.PdfRenderer
           import android.net.Uri
+          import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -107,6 +110,18 @@ jobs:
                                       result.error("PDF_ERR", e.message, null)
                                   }
                               }
+                              "pdfToJpg" -> {
+                                  val cachedPath = call.argument<String>("cachedPath")
+                                  if (cachedPath.isNullOrBlank()) {
+                                      result.error("NO_FILE", "cachedPath missing", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      result.success(renderPdfToJpgs(cachedPath))
+                                  } catch (e: Exception) {
+                                      result.error("RENDER_ERR", e.message, null)
+                                  }
+                              }
                               else -> result.notImplemented()
                           }
                       }
@@ -157,6 +172,37 @@ jobs:
                   FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
                   doc.close()
                   return outFile.absolutePath
+              }
+
+              private fun renderPdfToJpgs(cachedPath: String): List<String> {
+                  val srcFile = File(cachedPath)
+                  if (!srcFile.exists()) {
+                      throw IllegalArgumentException("Dosya bulunamadi: $cachedPath")
+                  }
+                  val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
+                  val outPaths = mutableListOf<String>()
+
+                  ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val bitmap = Bitmap.createBitmap(
+                                      page.width,
+                                      page.height,
+                                      Bitmap.Config.ARGB_8888
+                                  )
+                                  page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                  val outFile = File(outDir, "page_${i + 1}.jpg")
+                                  FileOutputStream(outFile).use { fos ->
+                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                                  }
+                                  bitmap.recycle()
+                                  outPaths.add(outFile.absolutePath)
+                              }
+                          }
+                      }
+                  }
+                  return outPaths
               }
 
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
