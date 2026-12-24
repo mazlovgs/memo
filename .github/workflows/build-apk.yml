@@ -23,6 +23,17 @@ jobs:
         with:
           channel: "stable"
 
+      - name: Cache Gradle & Pub
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: ${{ runner.os }}-gradle-pub-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-pub-
+
       - name: Build clean APK
         run: |
           mkdir -p /tmp/src
@@ -320,7 +331,7 @@ jobs:
                   for ((idx, raw) in uris.withIndex()) {
                       val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
                       contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
-                          FileOutputStream(tempFile).use { input.copyTo(output) }
+                          FileOutputStream(tempFile).use { input.copyTo(it) }
                       } ?: continue
                       ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                           PdfRenderer(pfd).use { renderer ->
@@ -502,7 +513,6 @@ jobs:
           app_dir = Path("/tmp/app/android/app")
           app_main = app_dir / "src" / "main"
 
-          # 1. ML Kit Text Recognition bağımlılığı (Groovy veya Kotlin DSL)
           gradle_kts = app_dir / "build.gradle.kts"
           gradle_groovy = app_dir / "build.gradle"
           dep_line_kts = '    implementation("com.google.mlkit:text-recognition:16.0.1")'
@@ -525,7 +535,6 @@ jobs:
                       g += "\ndependencies {\n" + dep_line_groovy + "\n}\n"
                   gradle_groovy.write_text(g, encoding="utf-8")
 
-          # 2. FileProvider XML
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
@@ -533,14 +542,12 @@ jobs:
               encoding="utf-8",
           )
 
-          # 3. AndroidManifest.xml
           manifest = app_main / "AndroidManifest.xml"
           m_txt = manifest.read_text(encoding="utf-8")
           prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
           if "FileProvider" not in m_txt:
               manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
 
-          # 4. MainActivity.kt
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
           body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
