@@ -37,10 +37,45 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import xml.etree.ElementTree as ET
           import re
 
-          root = Path("/tmp/app/android/app/src/main")
-          main_kt = next(root.rglob("MainActivity.kt"))
+          app_main = Path("/tmp/app/android/app/src/main")
+
+          # 1. FileProvider paths XML
+          xml_dir = app_main / "res" / "xml"
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          (xml_dir / "tospik_paths.xml").write_text(
+              """<?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="tospik_cache" path="." />
+          </paths>
+          """.strip() + "\n",
+              encoding="utf-8",
+          )
+
+          # 2. AndroidManifest.xml içine FileProvider ekle
+          manifest_path = app_main / "AndroidManifest.xml"
+          manifest_text = manifest_path.read_text(encoding="utf-8")
+          provider_block = """        <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/tospik_paths" />
+                  </provider>"""
+          if "androidx.core.content.FileProvider" not in manifest_text:
+              manifest_text = manifest_text.replace(
+                  "</application>",
+                  provider_block + "\n    </application>",
+                  1,
+              )
+              manifest_path.write_text(manifest_text, encoding="utf-8")
+
+          # 3. MainActivity.kt enjeksiyonu
+          main_kt = next(app_main.rglob("MainActivity.kt"))
           text = main_kt.read_text(encoding="utf-8")
           m = re.search(r"(?m)^package\s+[^\r\n]+", text)
           pkg_line = m.group(0) if m else "package com.tospik.app"
@@ -56,16 +91,20 @@ jobs:
           import android.net.Uri
           import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
+          import androidx.core.content.FileProvider
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
+          import java.io.FileInputStream
           import java.io.FileOutputStream
 
           class MainActivity : FlutterActivity() {
               private val channelName = "tospik/saf_picker"
               private val reqPickFile = 4091
+              private val reqSaveFile = 4092
               private var pendingResult: MethodChannel.Result? = null
+              private var pendingSaveSourcePath: String? = null
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -122,9 +161,82 @@ jobs:
                                       result.error("RENDER_ERR", e.message, null)
                                   }
                               }
+                              "saveFile" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Another operation active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val fileName = call.argument<String>("fileName") ?: "cikti"
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  pendingResult = result
+                                  pendingSaveSourcePath = sourcePath
+                                  val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                      addCategory(Intent.CATEGORY_OPENABLE)
+                                      type = mimeType
+                                      putExtra(Intent.EXTRA_TITLE, fileName)
+                                  }
+                                  startActivityForResult(intent, reqSaveFile)
+                              }
+                              "shareFile" -> {
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val uri = uriForCacheFile(File(sourcePath))
+                                      val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                          type = mimeType
+                                          putExtra(Intent.EXTRA_STREAM, uri)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(shareIntent, "Paylaş"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("SHARE_ERR", e.message, null)
+                                  }
+                              }
+                              "shareFiles" -> {
+                                  val sourcePaths = call.argument<List<String>>("sourcePaths") ?: emptyList()
+                                  val mimeType = call.argument<String>("mimeType") ?: "image/jpeg"
+                                  val uris = ArrayList<Uri>()
+                                  for (p in sourcePaths) {
+                                      val f = File(p)
+                                      if (f.exists()) uris.add(uriForCacheFile(f))
+                                  }
+                                  if (uris.isEmpty()) {
+                                      result.error("NO_SOURCE", "No files to share", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                          type = mimeType
+                                          putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(shareIntent, "Paylaş"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("SHARE_ERR", e.message, null)
+                                  }
+                              }
                               else -> result.notImplemented()
                           }
                       }
+              }
+
+              private fun uriForCacheFile(file: File): Uri {
+                  return FileProvider.getUriForFile(
+                      this,
+                      "${applicationContext.packageName}.fileprovider",
+                      file
+                  )
               }
 
               private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
@@ -207,13 +319,35 @@ jobs:
 
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
                   super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == reqPickFile) {
-                      val cb = pendingResult
-                      pendingResult = null
-                      if (resultCode == Activity.RESULT_OK) {
-                          cb?.success(data?.data?.toString())
-                      } else {
-                          cb?.success(null)
+                  when (requestCode) {
+                      reqPickFile -> {
+                          val cb = pendingResult
+                          pendingResult = null
+                          if (resultCode == Activity.RESULT_OK) {
+                              cb?.success(data?.data?.toString())
+                          } else {
+                              cb?.success(null)
+                          }
+                      }
+                      reqSaveFile -> {
+                          val cb = pendingResult
+                          val srcPath = pendingSaveSourcePath
+                          pendingResult = null
+                          pendingSaveSourcePath = null
+                          if (resultCode == Activity.RESULT_OK && data?.data != null && srcPath != null) {
+                              try {
+                                  contentResolver.openOutputStream(data.data!!)?.use { out ->
+                                      FileInputStream(File(srcPath)).use { input ->
+                                          input.copyTo(out)
+                                      }
+                                  }
+                                  cb?.success(true)
+                              } catch (e: Exception) {
+                                  cb?.error("SAVE_ERR", e.message, null)
+                              }
+                          } else {
+                              cb?.success(false)
+                          }
                       }
                   }
               }
@@ -234,4 +368,3 @@ jobs:
         with:
           name: tospik-pdf-apk
           path: out/app-release.apk
- 
