@@ -35,3 +35,8 @@ jobs:
         with:
           name: tospik-pdf-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Ensure Android project files exist
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org com.tospik .
+          fi
