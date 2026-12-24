@@ -216,14 +216,14 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       setState(() {
         isBusy = false;
         statusMessage = savedCount == 0
-            ? 'Kaydetme iptal edildi.'
-            : '$savedCount dosya seçtiğin klasöre kaydedildi.';
+            ? 'İndirme iptal edildi.'
+            : '$savedCount dosya indirildi.';
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}';
+        statusMessage = 'İndirme hatası: ${e.message ?? e.code}';
       });
     }
   }
@@ -314,11 +314,11 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: (!isBusy && hasOutput) ? saveOutput : null,
-                    icon: const Icon(Icons.save_alt),
+                    icon: const Icon(Icons.download),
                     label: Text(
                       outputPaths.length > 1
-                          ? 'Kaydet (${outputPaths.length})'
-                          : 'Kaydet',
+                          ? 'İndir (${outputPaths.length})'
+                          : 'İndir',
                     ),
                   ),
                 ),
