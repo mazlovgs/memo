@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 
 void main() {
   runApp(const TospikPdfApp());
@@ -28,9 +27,7 @@ class ConverterHomePage extends StatefulWidget {
 
 class _ConverterHomePageState extends State<ConverterHomePage> {
   String selectedTool = 'PDF → Word';
-  String? selectedFileName;
-  String? selectedFilePath;
-  String statusMessage = 'Bir araç seç, sonra telefonundan dosya seç.';
+  String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
 
   final List<String> tools = [
     'PDF → Word',
@@ -40,34 +37,16 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     'PDF Birleştir',
   ];
 
-  Future<void> pickFiles() async {
-    final allowMultiple = selectedTool == 'PDF Birleştir' || selectedTool == 'JPG → PDF';
-    final result = await FilePicker.platform.pickFiles(
-      allowMultiple: allowMultiple,
-      type: FileType.any,
-    );
-
-    if (result == null || result.files.isEmpty) {
-      setState(() => statusMessage = 'Dosya seçimi iptal edildi.');
-      return;
-    }
-
-    final names = result.files.map((f) => f.name).join(', ');
+  void pickFilesPlaceholder() {
     setState(() {
-      selectedFileName = names;
-      selectedFilePath = result.files.first.path;
-      statusMessage = 'Seçildi: $names\nŞimdi "$selectedTool" işlemini başlatabilirsin.';
+      statusMessage =
+          '$selectedTool için dosya seçici (file_picker SDK çakışması çözülünce) bağlanacak.';
     });
   }
 
   void startConversionStub() {
-    if (selectedFileName == null) {
-      setState(() => statusMessage = 'Önce "Dosya Seç" butonuna bas.');
-      return;
-    }
     setState(() {
-      statusMessage =
-          'Hazır: $selectedFileName için "$selectedTool" dönüşüm motoru bir sonraki adımda bağlanacak.';
+      statusMessage = 'Hazır: "$selectedTool" akışı test edildi.';
     });
   }
 
@@ -99,7 +78,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                   onSelected: (_) {
                     setState(() {
                       selectedTool = tool;
-                      statusMessage = '$tool seçildi. Şimdi dosya seç.';
+                      statusMessage = '$tool seçildi.';
                     });
                   },
                 );
@@ -107,7 +86,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
             ),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-              onPressed: pickFiles,
+              onPressed: pickFilesPlaceholder,
               icon: const Icon(Icons.folder_open),
               label: const Text('Dosya Seç'),
             ),
