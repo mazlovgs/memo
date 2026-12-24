@@ -29,7 +29,7 @@ class ConverterHomePage extends StatefulWidget {
 class _ConverterHomePageState extends State<ConverterHomePage> {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
-  String selectedTool = 'PDF Birleştir';
+  String selectedTool = 'PDF -> Word';
   List<String> selectedUris = [];
   String? selectedName;
   int? selectedSize;
@@ -47,10 +47,10 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
   ];
 
   String _mimeForTool(String tool) {
-    if (tool.startsWith('Word')) {
+    if (tool == 'Word -> PDF') {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
-    if (tool.startsWith('JPG')) {
+    if (tool == 'JPG -> PDF') {
       return 'image/*';
     }
     return 'application/pdf';
@@ -73,6 +73,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     final lower = path.toLowerCase();
     if (lower.endsWith('.pdf')) return 'application/pdf';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.docx')) {
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
     return 'application/octet-stream';
   }
 
@@ -89,7 +92,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         },
       );
       if (!mounted) return;
-      final list = (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
+      final list =
+          (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
       if (list.isEmpty) {
         setState(() {
           isBusy = false;
@@ -146,7 +150,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
           {'uris': [selectedUris.first]},
         );
         if (!mounted) return;
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         setState(() {
           outputPaths = list;
           isBusy = false;
@@ -164,7 +169,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
 
     if (selectedTool == 'PDF -> JPG') {
       if (cachedPath == null) {
-        setState(() => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
+        setState(
+            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
         return;
       }
       setState(() {
@@ -209,7 +215,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
           {'uris': selectedUris},
         );
         if (!mounted) return;
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         setState(() {
           outputPaths = list;
           isBusy = false;
@@ -225,10 +232,73 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       return;
     }
 
-    setState(() {
-      statusMessage =
-          '$selectedTool için dosya hazır: ${selectedName ?? selectedUris.first}\n(Bu dönüşüm motoru sıradaki adımda eklenecek.)';
-    });
+    if (selectedTool == 'PDF -> Word') {
+      if (cachedPath == null) {
+        setState(
+            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
+        return;
+      }
+      setState(() {
+        isBusy = true;
+        statusMessage = 'PDF metni çıkarılıp DOCX taslağı hazırlanıyor...';
+      });
+      try {
+        final outPath = await _channel.invokeMethod<String>(
+          'pdfToDocx',
+          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.pdf'},
+        );
+        if (!mounted) return;
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        setState(() {
+          outputPaths = list;
+          isBusy = false;
+          statusMessage = 'DOCX taslağı hazır:\n$outPath';
+        });
+      } on PlatformException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          isBusy = false;
+          statusMessage =
+              'PDF -> Word hatası: ${e.message ?? e.code}\n(Native tarafta pdfToDocx eklenmemiş olabilir.)';
+        });
+      }
+      return;
+    }
+
+    if (selectedTool == 'Word -> PDF') {
+      if (cachedPath == null) {
+        setState(
+            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
+        return;
+      }
+      setState(() {
+        isBusy = true;
+        statusMessage = 'DOCX paragrafları PDF\'e aktarılıyor...';
+      });
+      try {
+        final outPath = await _channel.invokeMethod<String>(
+          'docxToPdf',
+          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.docx'},
+        );
+        if (!mounted) return;
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        setState(() {
+          outputPaths = list;
+          isBusy = false;
+          statusMessage = 'PDF hazır:\n$outPath';
+        });
+      } on PlatformException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          isBusy = false;
+          statusMessage =
+              'Word -> PDF hatası: ${e.message ?? e.code}\n(Native tarafta docxToPdf eklenmemiş olabilir.)';
+        });
+      }
+      return;
+    }
   }
 
   Future<void> saveOutput() async {
