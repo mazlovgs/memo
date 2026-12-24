@@ -35,55 +35,14 @@ jobs:
           rm -rf /tmp/app/lib
           cp -r /tmp/src/lib /tmp/app/lib
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          app_main = Path("/tmp/app/android/app/src/main")
-
-          xml_dir = app_main / "res" / "xml"
-          xml_dir.mkdir(parents=True, exist_ok=True)
-          (xml_dir / "tospik_paths.xml").write_text(
-              """<?xml version="1.0" encoding="utf-8"?>
-          <paths xmlns:android="http://schemas.android.com/apk/res/android">
-              <cache-path name="tospik_cache" path="." />
-          </paths>
-          """.strip() + "\n",
-              encoding="utf-8",
-          )
-
-          manifest_path = app_main / "AndroidManifest.xml"
-          manifest_text = manifest_path.read_text(encoding="utf-8")
-          provider_block = """        <provider
-                      android:name="androidx.core.content.FileProvider"
-                      android:authorities="${applicationId}.fileprovider"
-                      android:exported="false"
-                      android:grantUriPermissions="true">
-                      <meta-data
-                          android:name="android.support.FILE_PROVIDER_PATHS"
-                          android:resource="@xml/tospik_paths" />
-                  </provider>"""
-          if "androidx.core.content.FileProvider" not in manifest_text:
-              manifest_text = manifest_text.replace(
-                  "</application>",
-                  provider_block + "\n    </application>",
-                  1,
-              )
-              manifest_path.write_text(manifest_text, encoding="utf-8")
-
-          main_kt = next(app_main.rglob("MainActivity.kt"))
-          text = main_kt.read_text(encoding="utf-8")
-          m = re.search(r"(?m)^package\s+[^\r\n]+", text)
-          pkg_line = m.group(0) if m else "package com.tospik.app"
-
-          kotlin_code = pkg_line + """
-
+          cat <<'EOF' > /tmp/MainActivity.kt
           import android.app.Activity
           import android.content.Intent
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.Color
           import android.graphics.Matrix
+          import android.graphics.Paint
           import android.graphics.pdf.PdfDocument
           import android.graphics.pdf.PdfRenderer
           import android.net.Uri
@@ -96,6 +55,9 @@ jobs:
           import java.io.File
           import java.io.FileInputStream
           import java.io.FileOutputStream
+          import java.util.zip.ZipEntry
+          import java.util.zip.ZipInputStream
+          import java.util.zip.ZipOutputStream
 
           class MainActivity : FlutterActivity() {
               private val channelName = "tospik/saf_picker"
@@ -172,6 +134,24 @@ jobs:
                                       result.error("MERGE_ERR", e.message, null)
                                   }
                               }
+                              "pdfToDocx" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  try {
+                                      result.success(extractPdfTextToDocx(cachedPath, sourceName))
+                                  } catch (e: Exception) {
+                                      result.error("DOCX_ERR", e.message, null)
+                                  }
+                              }
+                              "docxToPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.docx"
+                                  try {
+                                      result.success(convertDocxToPdf(cachedPath, sourceName))
+                                  } catch (e: Exception) {
+                                      result.error("DOCX_PDF_ERR", e.message, null)
+                                  }
+                              }
                               "saveFile" -> {
                                   if (pendingResult != null) {
                                       result.error("BUSY", "Another operation active", null)
@@ -207,7 +187,7 @@ jobs:
                                           putExtra(Intent.EXTRA_STREAM, uri)
                                           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                       }
-                                      startActivity(Intent.createChooser(shareIntent, "Paylaş"))
+                                      startActivity(Intent.createChooser(shareIntent, "Paylas"))
                                       result.success(null)
                                   } catch (e: Exception) {
                                       result.error("SHARE_ERR", e.message, null)
@@ -231,7 +211,7 @@ jobs:
                                           putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                                           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                       }
-                                      startActivity(Intent.createChooser(shareIntent, "Paylaş"))
+                                      startActivity(Intent.createChooser(shareIntent, "Paylas"))
                                       result.success(null)
                                   } catch (e: Exception) {
                                       result.error("SHARE_ERR", e.message, null)
@@ -242,13 +222,8 @@ jobs:
                       }
               }
 
-              private fun uriForCacheFile(file: File): Uri {
-                  return FileProvider.getUriForFile(
-                      this,
-                      "${applicationContext.packageName}.fileprovider",
-                      file
-                  )
-              }
+              private fun uriForCacheFile(file: File): Uri =
+                  FileProvider.getUriForFile(this, "${applicationContext.packageName}.fileprovider", file)
 
               private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
                   var displayName = "dosya"
@@ -258,9 +233,7 @@ jobs:
                       val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
                       if (cursor.moveToFirst()) {
                           if (nameIdx >= 0) displayName = cursor.getString(nameIdx) ?: displayName
-                          if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                              sizeBytes = cursor.getLong(sizeIdx)
-                          }
+                          if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) sizeBytes = cursor.getLong(sizeIdx)
                       }
                   }
                   val importDir = File(cacheDir, "saf_imports").apply { mkdirs() }
@@ -268,67 +241,45 @@ jobs:
                   contentResolver.openInputStream(uri)?.use { input ->
                       FileOutputStream(outFile).use { output -> input.copyTo(output) }
                   }
-                  return mapOf(
-                      "name" to displayName,
-                      "size" to sizeBytes,
-                      "cachedPath" to outFile.absolutePath
-                  )
+                  return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
               }
 
               private fun buildPdfFromImages(uris: List<String>): String {
                   val doc = PdfDocument()
                   var pageNum = 0
                   for (raw in uris) {
-                      val uri = Uri.parse(raw)
-                      val bitmap = contentResolver.openInputStream(uri)?.use { input ->
-                          BitmapFactory.decodeStream(input)
-                      } ?: continue
+                      val bitmap = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: continue
                       pageNum += 1
-                      val pageInfo = PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNum).create()
-                      val page = doc.startPage(pageInfo)
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNum).create())
                       page.canvas.drawBitmap(bitmap, 0f, 0f, null)
                       doc.finishPage(page)
                       bitmap.recycle()
                   }
-                  val outDir = File(cacheDir, "exports").apply { mkdirs() }
-                  val outFile = File(outDir, "tospik_export_${System.currentTimeMillis()}.pdf")
-                  FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_export_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
                   doc.close()
                   return outFile.absolutePath
               }
 
               private fun renderPdfToJpgs(cachedPath: String): List<String> {
                   val srcFile = File(cachedPath)
-                  if (!srcFile.exists()) {
-                      throw IllegalArgumentException("Dosya bulunamadi: $cachedPath")
-                  }
+                  require(srcFile.exists()) { "Dosya bulunamadi: $cachedPath" }
                   val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
                   val outPaths = mutableListOf<String>()
-
                   ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                       PdfRenderer(pfd).use { renderer ->
                           for (i in 0 until renderer.pageCount) {
                               renderer.openPage(i).use { page ->
-                                  val scale = 2
-                                  val width = (page.width * scale).coerceAtMost(4096)
-                                  val height = (page.height * scale).coerceAtMost(4096)
-                                  val bitmap = Bitmap.createBitmap(
-                                      width,
-                                      height,
-                                      Bitmap.Config.ARGB_8888
-                                  )
+                                  val width = (page.width * 2).coerceAtMost(4096)
+                                  val height = (page.height * 2).coerceAtMost(4096)
+                                  val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                   bitmap.eraseColor(Color.WHITE)
                                   val matrix = Matrix().apply {
-                                      setScale(
-                                          width.toFloat() / page.width.coerceAtLeast(1),
-                                          height.toFloat() / page.height.coerceAtLeast(1)
-                                      )
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
                                   }
                                   page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                   val outFile = File(outDir, "page_${i + 1}.jpg")
-                                  FileOutputStream(outFile).use { fos ->
-                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
-                                  }
+                                  FileOutputStream(outFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
                                   bitmap.recycle()
                                   outPaths.add(outFile.absolutePath)
                               }
@@ -342,46 +293,27 @@ jobs:
                   val outDoc = PdfDocument()
                   var totalPages = 0
                   val tempDir = File(cacheDir, "merge_tmp").apply { mkdirs() }
-
                   for ((idx, raw) in uris.withIndex()) {
-                      val uri = Uri.parse(raw)
                       val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
-                      contentResolver.openInputStream(uri)?.use { input ->
-                          FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                      contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
+                          FileOutputStream(tempFile).use { input.copyTo(it) }
                       } ?: continue
-
                       ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                           PdfRenderer(pfd).use { renderer ->
                               for (i in 0 until renderer.pageCount) {
                                   renderer.openPage(i).use { page ->
-                                      val scale = 2
-                                      val width = (page.width * scale).coerceAtMost(2480)
-                                      val height = (page.height * scale).coerceAtMost(3508)
-                                      val bitmap = Bitmap.createBitmap(
-                                          width,
-                                          height,
-                                          Bitmap.Config.ARGB_8888
-                                      )
+                                      val width = (page.width * 2).coerceAtMost(2480)
+                                      val height = (page.height * 2).coerceAtMost(3508)
+                                      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                       bitmap.eraseColor(Color.WHITE)
                                       val matrix = Matrix().apply {
-                                          setScale(
-                                              width.toFloat() / page.width.coerceAtLeast(1),
-                                              height.toFloat() / page.height.coerceAtLeast(1)
-                                          )
+                                          setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
                                       }
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                       totalPages += 1
-                                      val pageInfo = PdfDocument.PageInfo.Builder(
-                                          page.width,
-                                          page.height,
-                                          totalPages
-                                      ).create()
-                                      val outPage = outDoc.startPage(pageInfo)
+                                      val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, totalPages).create())
                                       val drawMatrix = Matrix().apply {
-                                          setScale(
-                                              page.width.toFloat() / width.coerceAtLeast(1),
-                                              page.height.toFloat() / height.coerceAtLeast(1)
-                                          )
+                                          setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
                                       }
                                       outPage.canvas.drawBitmap(bitmap, drawMatrix, null)
                                       outDoc.finishPage(outPage)
@@ -392,11 +324,77 @@ jobs:
                       }
                       tempFile.delete()
                   }
-
-                  val outDir = File(cacheDir, "exports").apply { mkdirs() }
-                  val outFile = File(outDir, "tospik_merged_${System.currentTimeMillis()}.pdf")
-                  FileOutputStream(outFile).use { fos -> outDoc.writeTo(fos) }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_merged_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
                   outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun xmlEsc(s: String): String =
+                  s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val raw = String(src.readBytes(), Charsets.ISO_8859_1)
+                  val chunks = Regex("\\(([^()\\\\]{2,})\\)").findAll(raw)
+                      .map { it.groupValues[1].replace(Regex("[^\\p{Print}]"), " ").trim() }
+                      .filter { it.length >= 2 }
+                      .take(300)
+                      .toList()
+                  val lines = if (chunks.isNotEmpty()) chunks else listOf("Kaynak: $sourceName", "Metin akisi bulunamadi.")
+                  val pXml = lines.joinToString("") { "<w:p><w:r><w:t>${xmlEsc(it)}</w:t></w:r></w:p>" }
+                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>$pXml</w:body></w:document>"
+                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
+                  val relsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+                  val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.currentTimeMillis()}.docx")
+                  ZipOutputStream(FileOutputStream(outFile)).use { zos ->
+                      listOf("[Content_Types].xml" to ctXml, "_rels/.rels" to relsXml, "word/document.xml" to docXml).forEach { (n, c) ->
+                          zos.putNextEntry(ZipEntry(n))
+                          zos.write(c.toByteArray(Charsets.UTF_8))
+                          zos.closeEntry()
+                      }
+                  }
+                  return outFile.absolutePath
+              }
+
+              private fun convertDocxToPdf(cachedPath: String, sourceName: String): String {
+                  val lines = mutableListOf<String>()
+                  ZipInputStream(FileInputStream(File(cachedPath))).use { zis ->
+                      var entry = zis.nextEntry
+                      while (entry != null) {
+                          if (entry.name == "word/document.xml") {
+                              val xml = zis.bufferedReader(Charsets.UTF_8).readText()
+                              Regex("<w:t[^>]*>(.*?)</w:t>").findAll(xml).forEach { m ->
+                                  val t = m.groupValues[1].replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
+                                  if (t.isNotEmpty()) lines.add(t)
+                              }
+                          }
+                          entry = zis.nextEntry
+                      }
+                  }
+                  if (lines.isEmpty()) lines.add("Bos DOCX: $sourceName")
+                  val doc = PdfDocument()
+                  val paint = Paint().apply { color = Color.BLACK; textSize = 32f; isAntiAlias = true }
+                  var pageNum = 1
+                  var y = 100f
+                  var page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
+                  page.canvas.drawColor(Color.WHITE)
+                  for (line in lines) {
+                      if (y > 1650f) {
+                          doc.finishPage(page)
+                          pageNum += 1
+                          page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
+                          page.canvas.drawColor(Color.WHITE)
+                          y = 100f
+                      }
+                      page.canvas.drawText(line.take(95), 80f, y, paint)
+                      y += 48f
+                  }
+                  doc.finishPage(page)
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_docx_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
+                  doc.close()
                   return outFile.absolutePath
               }
 
@@ -410,16 +408,12 @@ jobs:
                               val uris = mutableListOf<String>()
                               val clip = data.clipData
                               if (clip != null) {
-                                  for (i in 0 until clip.itemCount) {
-                                      clip.getItemAt(i)?.uri?.let { uris.add(it.toString()) }
-                                  }
+                                  for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it.toString()) }
                               } else {
                                   data.data?.let { uris.add(it.toString()) }
                               }
                               cb?.success(uris)
-                          } else {
-                              cb?.success(emptyList<String>())
-                          }
+                          } else cb?.success(emptyList<String>())
                       }
                       reqSaveFile -> {
                           val cb = pendingResult
@@ -429,23 +423,38 @@ jobs:
                           if (resultCode == Activity.RESULT_OK && data?.data != null && srcPath != null) {
                               try {
                                   contentResolver.openOutputStream(data.data!!)?.use { out ->
-                                      FileInputStream(File(srcPath)).use { input ->
-                                          input.copyTo(out)
-                                      }
+                                      FileInputStream(File(srcPath)).use { it.copyTo(out) }
                                   }
                                   cb?.success(true)
                               } catch (e: Exception) {
                                   cb?.error("SAVE_ERR", e.message, null)
                               }
-                          } else {
-                              cb?.success(false)
-                          }
+                          } else cb?.success(false)
                       }
                   }
               }
           }
-          """
-          main_kt.write_text(kotlin_code.strip() + "\n", encoding="utf-8")
+          EOF
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          app_main = Path("/tmp/app/android/app/src/main")
+          xml_dir = app_main / "res" / "xml"
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          (xml_dir / "tospik_paths.xml").write_text(
+              "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
+              encoding="utf-8",
+          )
+          manifest = app_main / "AndroidManifest.xml"
+          m_txt = manifest.read_text(encoding="utf-8")
+          prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
+          if "FileProvider" not in m_txt:
+              manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+          main_kt = next(app_main.rglob("MainActivity.kt"))
+          pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
+          body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
+          main_kt.write_text(pkg + "\n\n" + body + "\n", encoding="utf-8")
           PY
 
           cd /tmp/app
