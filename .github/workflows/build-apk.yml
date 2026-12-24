@@ -49,12 +49,17 @@ jobs:
           import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
           import androidx.core.content.FileProvider
+          import com.google.android.gms.tasks.Tasks
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.TextRecognition
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
           import java.io.FileInputStream
           import java.io.FileOutputStream
+          import java.util.concurrent.Executors
           import java.util.zip.ZipEntry
           import java.util.zip.ZipInputStream
           import java.util.zip.ZipOutputStream
@@ -63,6 +68,7 @@ jobs:
               private val channelName = "tospik/saf_picker"
               private val reqPickFiles = 4091
               private val reqSaveFile = 4092
+              private val ioExecutor = Executors.newSingleThreadExecutor()
               private var pendingResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
 
@@ -92,10 +98,13 @@ jobs:
                                       result.error("INVALID_URI", "URI missing", null)
                                       return@setMethodCallHandler
                                   }
-                                  try {
-                                      result.success(readMetaAndCache(Uri.parse(uriStr)))
-                                  } catch (e: Exception) {
-                                      result.error("META_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val data = readMetaAndCache(Uri.parse(uriStr))
+                                          runOnUiThread { result.success(data) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("META_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "imagesToPdf" -> {
@@ -104,10 +113,13 @@ jobs:
                                       result.error("NO_FILES", "No image URI provided", null)
                                       return@setMethodCallHandler
                                   }
-                                  try {
-                                      result.success(buildPdfFromImages(uris))
-                                  } catch (e: Exception) {
-                                      result.error("PDF_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = buildPdfFromImages(uris)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("PDF_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "pdfToJpg" -> {
@@ -116,10 +128,13 @@ jobs:
                                       result.error("NO_FILE", "cachedPath missing", null)
                                       return@setMethodCallHandler
                                   }
-                                  try {
-                                      result.success(renderPdfToJpgs(cachedPath))
-                                  } catch (e: Exception) {
-                                      result.error("RENDER_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = renderPdfToJpgs(cachedPath)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("RENDER_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "mergePdfs" -> {
@@ -128,28 +143,37 @@ jobs:
                                       result.error("NO_FILES", "At least 2 PDFs required", null)
                                       return@setMethodCallHandler
                                   }
-                                  try {
-                                      result.success(mergePdfUris(uris))
-                                  } catch (e: Exception) {
-                                      result.error("MERGE_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = mergePdfUris(uris)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("MERGE_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "pdfToDocx" -> {
                                   val cachedPath = call.argument<String>("cachedPath") ?: ""
                                   val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                                  try {
-                                      result.success(extractPdfTextToDocx(cachedPath, sourceName))
-                                  } catch (e: Exception) {
-                                      result.error("DOCX_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = extractPdfTextToDocx(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("DOCX_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "docxToPdf" -> {
                                   val cachedPath = call.argument<String>("cachedPath") ?: ""
                                   val sourceName = call.argument<String>("sourceName") ?: "belge.docx"
-                                  try {
-                                      result.success(convertDocxToPdf(cachedPath, sourceName))
-                                  } catch (e: Exception) {
-                                      result.error("DOCX_PDF_ERR", e.message, null)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = convertDocxToPdf(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("DOCX_PDF_ERR", e.message, null) }
+                                      }
                                   }
                               }
                               "saveFile" -> {
@@ -296,7 +320,7 @@ jobs:
                   for ((idx, raw) in uris.withIndex()) {
                       val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
                       contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
-                          FileOutputStream(tempFile).use { input.copyTo(it) }
+                          FileOutputStream(tempFile).use { input.copyTo(output) }
                       } ?: continue
                       ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                           PdfRenderer(pfd).use { renderer ->
@@ -336,14 +360,49 @@ jobs:
               private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-                  val raw = String(src.readBytes(), Charsets.ISO_8859_1)
-                  val chunks = Regex("\\(([^()\\\\]{2,})\\)").findAll(raw)
-                      .map { it.groupValues[1].replace(Regex("[^\\p{Print}]"), " ").trim() }
-                      .filter { it.length >= 2 }
-                      .take(300)
-                      .toList()
-                  val lines = if (chunks.isNotEmpty()) chunks else listOf("Kaynak: $sourceName", "Metin akisi bulunamadi.")
-                  val pXml = lines.joinToString("") { "<w:p><w:r><w:t>${xmlEsc(it)}</w:t></w:r></w:p>" }
+                  val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                  val lines = mutableListOf<String>()
+
+                  try {
+                      ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              for (i in 0 until renderer.pageCount) {
+                                  renderer.openPage(i).use { page ->
+                                      val width = (page.width * 2).coerceAtMost(2480)
+                                      val height = (page.height * 2).coerceAtMost(3508)
+                                      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                      bitmap.eraseColor(Color.WHITE)
+                                      val matrix = Matrix().apply {
+                                          setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                      }
+                                      page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+
+                                      val image = InputImage.fromBitmap(bitmap, 0)
+                                      val visionText = Tasks.await(recognizer.process(image))
+                                      bitmap.recycle()
+
+                                      val pageText = visionText.text.trim()
+                                      if (pageText.isNotEmpty()) {
+                                          lines.add("--- Sayfa ${i + 1} ---")
+                                          pageText.lines().forEach { l ->
+                                              val clean = l.trim()
+                                              if (clean.isNotEmpty()) lines.add(clean)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  } finally {
+                      recognizer.close()
+                  }
+
+                  if (lines.isEmpty()) {
+                      lines.add("Kaynak: $sourceName")
+                      lines.add("OCR ile okunabilir metin bulunamadi.")
+                  }
+
+                  val pXml = lines.joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(it)}</w:t></w:r></w:p>" }
                   val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>$pXml</w:body></w:document>"
                   val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
                   val relsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
@@ -439,18 +498,49 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          app_main = Path("/tmp/app/android/app/src/main")
+
+          app_dir = Path("/tmp/app/android/app")
+          app_main = app_dir / "src" / "main"
+
+          # 1. ML Kit Text Recognition bağımlılığı (Groovy veya Kotlin DSL)
+          gradle_kts = app_dir / "build.gradle.kts"
+          gradle_groovy = app_dir / "build.gradle"
+          dep_line_kts = '    implementation("com.google.mlkit:text-recognition:16.0.1")'
+          dep_line_groovy = "    implementation 'com.google.mlkit:text-recognition:16.0.1'"
+
+          if gradle_kts.exists():
+              g = gradle_kts.read_text(encoding="utf-8")
+              if "text-recognition" not in g:
+                  if "dependencies {" in g:
+                      g = g.replace("dependencies {", "dependencies {\n" + dep_line_kts, 1)
+                  else:
+                      g += "\ndependencies {\n" + dep_line_kts + "\n}\n"
+                  gradle_kts.write_text(g, encoding="utf-8")
+          elif gradle_groovy.exists():
+              g = gradle_groovy.read_text(encoding="utf-8")
+              if "text-recognition" not in g:
+                  if "dependencies {" in g:
+                      g = g.replace("dependencies {", "dependencies {\n" + dep_line_groovy, 1)
+                  else:
+                      g += "\ndependencies {\n" + dep_line_groovy + "\n}\n"
+                  gradle_groovy.write_text(g, encoding="utf-8")
+
+          # 2. FileProvider XML
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
               "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
               encoding="utf-8",
           )
+
+          # 3. AndroidManifest.xml
           manifest = app_main / "AndroidManifest.xml"
           m_txt = manifest.read_text(encoding="utf-8")
           prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
           if "FileProvider" not in m_txt:
               manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+
+          # 4. MainActivity.kt
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
           body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
