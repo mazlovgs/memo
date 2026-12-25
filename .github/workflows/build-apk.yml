@@ -1518,10 +1518,54 @@ jobs:
           manifest.write_text(m_txt, encoding="utf-8")
           minidom.parseString(manifest.read_text(encoding="utf-8"))
 
+          body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
+          # buildPerspectiveScannedPdf bloğunu tek parça, hatasız imzayla sabitle
+          fixed_fn = """private fun buildPerspectiveScannedPdf(
+                  pages: List>,
+                  docName: String = "Tospik_Tarama"
+              ): String {
+                  require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
+                  val doc = PdfDocument()
+                  pages.forEachIndexed { idx, p ->
+                      val path = p["path"] as? String ?: return@forEachIndexed
+                      val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
+                      val filter = p["filter"] as? String ?: "document"
+                      val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
+                      val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
+                      val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
+                      @Suppress("UNCHECKED_CAST")
+                      val corners = p["corners"] as? List<List<Double>> ?: emptyList()
+
+                      val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
+                      src.recycle()
+
+                      val maxSide = 1654f
+                      val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
+                      val pw = (processed.width * scale).toInt().coerceAtLeast(1)
+                      val ph = (processed.height * scale).toInt().coerceAtLeast(1)
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, idx + 1).create())
+                      val matrix = Matrix().apply { setScale(scale, scale) }
+                      page.canvas.drawBitmap(processed, matrix, null)
+                      doc.finishPage(page)
+                      processed.recycle()
+                  }
+                  val safeName = docName.replace(Regex("[^A-Za-z0-9._\\\\- ]"), "_").trim().ifBlank { "Tospik_Tarama" }
+                  val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
+                  doc.close()
+                  return outFile.absolutePath
+              }"""
+          body = re.sub(
+              r"private fun buildPerspectiveScannedPdf\([\s\S]*?\n\s*private fun compressPdfFile",
+              fixed_fn + "\n\n              private fun compressPdfFile",
+              body,
+              count=1,
+          )
+
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg_match = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8"))
           pkg = pkg_match.group(0) if pkg_match else "package com.tospik.app"
-          body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
           main_kt.write_text(pkg + "\n\n" + body + "\n", encoding="utf-8")
           PY
 
