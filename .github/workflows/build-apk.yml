@@ -507,7 +507,6 @@ jobs:
                                       }
                                       bitmap.recycle()
 
-                                      // A4 dar kenar boşluklarına tam sığacak oran (~7.3 x 10.3 inç)
                                       val maxEmuW = 6675120L
                                       val maxEmuH = 9418320L
                                       val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
@@ -761,7 +760,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              "<paths xmlns:android=\"http://schemas.android.com/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
+              "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
               encoding="utf-8",
           )
 
