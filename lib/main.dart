@@ -10,6 +10,79 @@ void main() {
   runApp(const TospikPdfApp());
 }
 
+enum ScanColorFilter {
+  original('Orijinal', 'original'),
+  vibrant('Vibrant', 'document'),
+  softTone('Soft Tone', 'document'),
+  gray('Gri', 'gray'),
+  bw('B&W', 'bw'),
+  carbonBlack('Carbon Black', 'mono');
+
+  final String label;
+  final String nativeKey;
+  const ScanColorFilter(this.label, this.nativeKey);
+}
+
+class TextOverlayItem {
+  final String text;
+  final Offset normalizedPos;
+  final double fontSize;
+  final Color color;
+
+  const TextOverlayItem({
+    required this.text,
+    required this.normalizedPos,
+    this.fontSize = 18,
+    this.color = const Color(0xFF111111),
+  });
+}
+
+class ScannedPageEdit {
+  final String sourcePath;
+  final ScanColorFilter filter;
+  final double contrast;
+  final double brightness;
+  final int rotateDeg;
+  final String? signaturePath;
+  final String? watermarkText;
+  final List<TextOverlayItem> textOverlays;
+
+  const ScannedPageEdit({
+    required this.sourcePath,
+    this.filter = ScanColorFilter.original,
+    this.contrast = 1.0,
+    this.brightness = 0.0,
+    this.rotateDeg = 0,
+    this.signaturePath,
+    this.watermarkText,
+    this.textOverlays = const [],
+  });
+
+  ScannedPageEdit copyWith({
+    String? sourcePath,
+    ScanColorFilter? filter,
+    double? contrast,
+    double? brightness,
+    int? rotateDeg,
+    String? signaturePath,
+    bool clearSignature = false,
+    String? watermarkText,
+    bool clearWatermark = false,
+    List<TextOverlayItem>? textOverlays,
+  }) {
+    return ScannedPageEdit(
+      sourcePath: sourcePath ?? this.sourcePath,
+      filter: filter ?? this.filter,
+      contrast: contrast ?? this.contrast,
+      brightness: brightness ?? this.brightness,
+      rotateDeg: rotateDeg ?? this.rotateDeg,
+      signaturePath: clearSignature ? null : (signaturePath ?? this.signaturePath),
+      watermarkText: clearWatermark ? null : (watermarkText ?? this.watermarkText),
+      textOverlays: textOverlays ?? this.textOverlays,
+    );
+  }
+}
+
 class TospikPdfApp extends StatefulWidget {
   const TospikPdfApp({super.key});
 
@@ -100,6 +173,9 @@ class ScanPageDraft {
   int rotateDeg;
   double contrast;
   double brightness;
+  String? watermarkText;
+  String? signaturePath;
+  List<TextOverlayItem> textOverlays;
   List<Offset> corners;
 
   ScanPageDraft({
@@ -109,14 +185,56 @@ class ScanPageDraft {
     this.rotateDeg = 0,
     this.contrast = 1.25,
     this.brightness = 0.0,
+    this.watermarkText,
+    this.signaturePath,
+    List<TextOverlayItem>? textOverlays,
     List<Offset>? corners,
-  }) : corners = corners ??
+  })  : textOverlays = textOverlays ?? const [],
+        corners = corners ??
             const [
               Offset(0.06, 0.06),
               Offset(0.94, 0.06),
               Offset(0.94, 0.94),
               Offset(0.06, 0.94),
             ];
+
+  ScanColorFilter get colorFilterEnum {
+    switch (filter) {
+      case 'gray':
+        return ScanColorFilter.gray;
+      case 'bw':
+        return ScanColorFilter.bw;
+      case 'mono':
+        return ScanColorFilter.carbonBlack;
+      case 'document':
+        return ScanColorFilter.vibrant;
+      default:
+        return ScanColorFilter.original;
+    }
+  }
+
+  ScannedPageEdit toEditModel() {
+    return ScannedPageEdit(
+      sourcePath: sourcePath,
+      filter: colorFilterEnum,
+      contrast: contrast,
+      brightness: brightness,
+      rotateDeg: rotateDeg,
+      signaturePath: signaturePath,
+      watermarkText: watermarkText,
+      textOverlays: List<TextOverlayItem>.from(textOverlays),
+    );
+  }
+
+  void applyEditModel(ScannedPageEdit edit) {
+    filter = edit.filter.nativeKey;
+    contrast = edit.contrast;
+    brightness = edit.brightness;
+    rotateDeg = edit.rotateDeg;
+    signaturePath = edit.signaturePath;
+    watermarkText = edit.watermarkText;
+    textOverlays = List<TextOverlayItem>.from(edit.textOverlays);
+  }
 }
 
 class _ConfettiParticle {
@@ -155,7 +273,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     with SingleTickerProviderStateMixin {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
-  // 0: Ana Sayfa, 1: Dosyalar, 2: Araçlar, 3: Tarayıcı, 4: Ayarlar
   int currentTab = 3;
   String selectedTool = 'PDF -> Word';
   String toolCategory = 'Tümü';
@@ -173,9 +290,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String filesFilter = 'Tümü';
   bool gridViewFiles = false;
 
-  // Ayarlar & Profil durumları
   bool isSignedIn = false;
-  String authProvider = 'none'; // 'google' | 'facebook' | 'sso' | 'email' | 'none'
+  String authProvider = 'none';
   String profileName = 'Yerel Kullanıcı';
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
@@ -534,9 +650,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await Clipboard.setData(const ClipboardData(text: shareText));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Paylaşım metni panoya kopyalandı.'),
-        ),
+        const SnackBar(content: Text('Paylaşım metni panoya kopyalandı.')),
       );
     }
   }
@@ -696,9 +810,28 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
   }
 
+  Future<bool> _ensureCameraPermission() async {
+    try {
+      final granted = await _channel.invokeMethod<bool>('requestCameraPermission');
+      if (granted == true) return true;
+      if (mounted) {
+        setState(() => statusMessage = 'Kamera izni verilmedi.');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Canlı tarama için kamera izni gerekli.')),
+        );
+      }
+      return false;
+    } on PlatformException {
+      // Native tarafta requestCameraPermission tanımlı değilse önizleme kendi hatasını gösterir.
+      return true;
+    }
+  }
+
   Future<void> openLiveCameraScanner() async {
     if (isBusy) return;
     setState(() => fabMenuOpen = false);
+    final allowed = await _ensureCameraPermission();
+    if (!allowed || !mounted) return;
     final capturedPath = await Navigator.push<String>(
       context,
       MaterialPageRoute(
@@ -779,6 +912,137 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Future<void> _openDocFilterSheet(ScanPageDraft page) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => _DocFilterSheet(
+        initial: page.toEditModel(),
+        onApply: (updated) {
+          setState(() => page.applyEditModel(updated));
+        },
+      ),
+    );
+  }
+
+  Future<void> _editPageWatermark(ScanPageDraft page) async {
+    final ctrl = TextEditingController(text: page.watermarkText ?? '');
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Filigran Ekle'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Filigran metni',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ''),
+            child: const Text('Temizle'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Uygula'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (res == null || !mounted) return;
+    setState(() => page.watermarkText = res.isEmpty ? null : res);
+  }
+
+  Future<void> _addTextOverlayToPage(ScanPageDraft page) async {
+    final ctrl = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Metin Katmanı Ekle'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Sayfa üstü metin',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Ekle'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (text == null || text.isEmpty || !mounted) return;
+    final offsetY = (0.18 + page.textOverlays.length * 0.08).clamp(0.15, 0.82);
+    setState(() {
+      page.textOverlays = [
+        ...page.textOverlays,
+        TextOverlayItem(
+          text: text,
+          normalizedPos: Offset(0.12, offsetY),
+        ),
+      ];
+    });
+  }
+
+  Future<void> _attachSignatureToPage(ScanPageDraft page) async {
+    final pngBytes = await showDialog<Uint8List>(
+      context: context,
+      builder: (_) => const _SignaturePadDialog(),
+    );
+    if (pngBytes == null || pngBytes.isEmpty || !mounted) return;
+    try {
+      final path = await _channel.invokeMethod<String>(
+        'saveSignaturePng',
+        {'bytes': pngBytes},
+      );
+      if (!mounted) return;
+      setState(() {
+        signaturePngPath = path;
+        page.signaturePath = path;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() => statusMessage = 'İmza hatası: ${e.message ?? e.code}');
+    }
+  }
+
+  Future<void> _openScanResultSheet(ProcessedItem item) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => _ScanResultSheet(
+        initialPdfPath: item.path,
+        initialName: item.name,
+        channel: _channel,
+        onRenamed: (newPath, newName) {
+          setState(() {
+            final idx = processedItems.indexOf(item);
+            if (idx != -1) {
+              processedItems[idx] = ProcessedItem(
+                path: newPath,
+                name: newName,
+                tool: item.tool,
+                mimeType: item.mimeType,
+                createdAt: item.createdAt,
+              );
+            }
+          });
+        },
+      ),
+    );
+  }
+
   Future<void> exportScannedPagesToPdf() async {
     if (isBusy || scanPages.isEmpty) return;
 
@@ -802,6 +1066,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               'rotateDeg': p.rotateDeg,
               'contrast': p.contrast,
               'brightness': p.brightness,
+              'watermarkText': p.watermarkText,
+              'signaturePath': p.signaturePath,
+              'textOverlays': p.textOverlays
+                  .map(
+                    (t) => {
+                      'text': t.text,
+                      'x': t.normalizedPos.dx,
+                      'y': t.normalizedPos.dy,
+                      'fontSize': t.fontSize,
+                    },
+                  )
+                  .toList(),
               'corners': p.corners
                   .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
                   .toList(),
@@ -809,13 +1085,42 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           )
           .toList();
 
-      final outPath = await _channel.invokeMethod<String>(
+      var outPath = await _channel.invokeMethod<String>(
         'exportScannedPdf',
         {
           'pages': payload,
           'docName': saveCfg.docName,
         },
       );
+
+      if (outPath != null && outPath.isNotEmpty) {
+        final wm = scanPages
+            .map((p) => p.watermarkText?.trim())
+            .firstWhere((w) => w != null && w.isNotEmpty, orElse: () => null);
+        if (wm != null) {
+          try {
+            final wmPath = await _channel.invokeMethod<String>(
+              'addWatermark',
+              {'cachedPath': outPath, 'text': wm},
+            );
+            if (wmPath != null && wmPath.isNotEmpty) outPath = wmPath;
+          } catch (_) {}
+        }
+
+        final sig = scanPages
+            .map((p) => p.signaturePath)
+            .firstWhere((s) => s != null && s.isNotEmpty, orElse: () => null);
+        if (sig != null) {
+          try {
+            final sigPath = await _channel.invokeMethod<String>(
+              'signPdf',
+              {'cachedPath': outPath, 'signaturePath': sig},
+            );
+            if (sigPath != null && sigPath.isNotEmpty) outPath = sigPath;
+          } catch (_) {}
+        }
+      }
+
       if (!mounted) return;
       final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
       _registerOutputs(list, 'Belge Tara');
@@ -824,6 +1129,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         statusMessage = 'PDF kaydedildi: $outPath';
       });
       _finishProgress(success: list.isNotEmpty);
+      if (list.isNotEmpty && mounted) {
+        await _openScanResultSheet(processedItems.first);
+      }
     } on PlatformException catch (e) {
       if (!mounted) return;
       _finishProgress(success: false);
@@ -1853,7 +2161,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final item = pdfItems[i];
         return Card(
           child: ListTile(
-            onTap: () => openItem(item),
+            onTap: () => _openScanResultSheet(item),
             leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFE53935)),
             title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(_formatDate(item.createdAt)),
@@ -1861,12 +2169,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.download),
-                  onPressed: () => savePaths([item.path]),
+                  tooltip: 'PDF aç',
+                  icon: const Icon(Icons.open_in_new),
+                  onPressed: () => openItem(item),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.share),
-                  onPressed: () => sharePaths([item.path]),
+                  tooltip: 'Daha fazla',
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => _openScanResultSheet(item),
                 ),
               ],
             ),
@@ -2020,6 +2330,33 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               onPressed: () =>
                   setState(() => page.rotateDeg = (page.rotateDeg + 90) % 360),
               icon: const Icon(Icons.rotate_right),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.tune, size: 18),
+              label: const Text('Renk Filtresi & Ayar'),
+              onPressed: () => _openDocFilterSheet(page),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.draw, size: 18),
+              label: Text(page.signaturePath == null ? 'İmza' : 'İmza ✓'),
+              onPressed: () => _attachSignatureToPage(page),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.branding_watermark, size: 18),
+              label: Text(page.watermarkText == null ? 'Filigran' : 'Filigran ✓'),
+              onPressed: () => _editPageWatermark(page),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.text_fields, size: 18),
+              label: Text('Metin (${page.textOverlays.length})'),
+              onPressed: () => _addTextOverlayToPage(page),
             ),
           ],
         ),
@@ -2190,7 +2527,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       children: [
         _buildAccountCard(),
         const SizedBox(height: 16),
-
         _SettingsSectionTitle(_tr('account')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2260,7 +2596,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ),
         ),
         const SizedBox(height: 16),
-
         _SettingsSectionTitle(_tr('preferences')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2315,7 +2650,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ),
         ),
         const SizedBox(height: 16),
-
         _SettingsSectionTitle(_tr('more')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2779,7 +3113,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         final item = filtered[i];
                         return Card(
                           child: InkWell(
-                            onTap: () => openItem(item),
+                            onTap: () => item.ext == 'PDF'
+                                ? _openScanResultSheet(item)
+                                : openItem(item),
                             child: Padding(
                               padding: const EdgeInsets.all(12),
                               child: Column(
@@ -2807,7 +3143,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         final item = filtered[index];
                         return Card(
                           child: ListTile(
-                            onTap: () => openItem(item),
+                            onTap: () => item.ext == 'PDF'
+                                ? _openScanResultSheet(item)
+                                : openItem(item),
                             leading: CircleAvatar(
                               backgroundColor:
                                   const Color(0xFFE53935).withValues(alpha: 0.12),
@@ -2824,6 +3162,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                             trailing: PopupMenuButton<String>(
                               onSelected: (v) {
                                 if (v == 'open') openItem(item);
+                                if (v == 'sheet') _openScanResultSheet(item);
                                 if (v == 'save') savePaths([item.path]);
                                 if (v == 'share') sharePaths([item.path]);
                                 if (v == 'remove') {
@@ -2832,6 +3171,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                               },
                               itemBuilder: (_) => const [
                                 PopupMenuItem(value: 'open', child: Text('Aç')),
+                                PopupMenuItem(
+                                    value: 'sheet',
+                                    child: Text('Sonuç Menüsü / OCR')),
                                 PopupMenuItem(value: 'save', child: Text('İndir')),
                                 PopupMenuItem(value: 'share', child: Text('Paylaş')),
                                 PopupMenuItem(
@@ -2978,6 +3320,353 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 }
 
+class _DocFilterSheet extends StatefulWidget {
+  final ScannedPageEdit initial;
+  final ValueChanged<ScannedPageEdit> onApply;
+
+  const _DocFilterSheet({
+    required this.initial,
+    required this.onApply,
+  });
+
+  @override
+  State<_DocFilterSheet> createState() => _DocFilterSheetState();
+}
+
+class _DocFilterSheetState extends State<_DocFilterSheet> {
+  late ScanColorFilter _filter;
+  late double _contrast;
+  late double _brightness;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = widget.initial.filter;
+    _contrast = widget.initial.contrast;
+    _brightness = widget.initial.brightness;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Renk filtresi',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const SizedBox(width: 78, child: Text('Kontrast')),
+                Expanded(
+                  child: Slider(
+                    min: 0.5,
+                    max: 2.2,
+                    value: _contrast,
+                    onChanged: (v) => setState(() => _contrast = v),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                const SizedBox(width: 78, child: Text('Parlaklık')),
+                Expanded(
+                  child: Slider(
+                    min: -0.4,
+                    max: 0.4,
+                    value: _brightness,
+                    onChanged: (v) => setState(() => _brightness = v),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 76,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: ScanColorFilter.values.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final f = ScanColorFilter.values[i];
+                  final selected = f == _filter;
+                  return InkWell(
+                    onTap: () => setState(() => _filter = f),
+                    child: Container(
+                      width: 86,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: selected
+                              ? const Color(0xFFE53935)
+                              : Colors.grey.shade300,
+                          width: selected ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.auto_awesome,
+                              color: selected
+                                  ? const Color(0xFFE53935)
+                                  : Colors.grey),
+                          const SizedBox(height: 4),
+                          Text(f.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.check, color: Color(0xFFE53935)),
+                  onPressed: () {
+                    widget.onApply(
+                      widget.initial.copyWith(
+                        filter: _filter,
+                        contrast: _contrast,
+                        brightness: _brightness,
+                      ),
+                    );
+                    Navigator.pop(context);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanResultSheet extends StatefulWidget {
+  final String initialPdfPath;
+  final String initialName;
+  final MethodChannel channel;
+  final void Function(String newPath, String newName)? onRenamed;
+
+  const _ScanResultSheet({
+    required this.initialPdfPath,
+    required this.initialName,
+    required this.channel,
+    this.onRenamed,
+  });
+
+  @override
+  State<_ScanResultSheet> createState() => _ScanResultSheetState();
+}
+
+class _ScanResultSheetState extends State<_ScanResultSheet> {
+  late String _pdfPath;
+  late String _docName;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pdfPath = widget.initialPdfPath;
+    _docName = widget.initialName;
+  }
+
+  Future<void> _rename() async {
+    final ctrl = TextEditingController(text: _docName);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yeniden adlandır'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(labelText: 'Belge adı'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Tamam'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next == null || next.isEmpty) return;
+
+    final file = File(_pdfPath);
+    if (!await file.exists()) return;
+    final clean = next.toLowerCase().endsWith('.pdf') ? next : '$next.pdf';
+    final target = File('${file.parent.path}/$clean');
+    final renamed = await file.rename(target.path);
+    setState(() {
+      _pdfPath = renamed.path;
+      _docName = clean;
+    });
+    widget.onRenamed?.call(renamed.path, clean);
+  }
+
+  Future<void> _ocrToText() async {
+    setState(() => _busy = true);
+    try {
+      final res = await widget.channel.invokeMapMethod<String, dynamic>(
+        'ocrPdfExtract',
+        {'cachedPath': _pdfPath, 'sourceName': _docName},
+      );
+      if (!mounted) return;
+      final text = (res?['text'] as String?) ?? '';
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Image to Text (OCR)',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: SingleChildScrollView(
+                    child: SelectableText(text.isEmpty ? 'Metin bulunamadı.' : text),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Metni Kopyala'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('OCR hatası: ${e.message ?? e.code}')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_docName,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: LinearProgressIndicator(),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _ResultActionBtn(
+                  icon: Icons.picture_as_pdf,
+                  label: 'PDF aç',
+                  onTap: () => widget.channel.invokeMethod('openFile', {
+                    'sourcePath': _pdfPath,
+                    'mimeType': 'application/pdf',
+                  }),
+                ),
+                _ResultActionBtn(
+                  icon: Icons.share,
+                  label: 'Paylaş',
+                  onTap: () => widget.channel.invokeMethod('shareFile', {
+                    'sourcePath': _pdfPath,
+                    'mimeType': 'application/pdf',
+                  }),
+                ),
+                _ResultActionBtn(
+                  icon: Icons.save,
+                  label: 'Kaydet',
+                  onTap: () => widget.channel.invokeMethod('saveFile', {
+                    'sourcePath': _pdfPath,
+                    'fileName': _docName,
+                    'mimeType': 'application/pdf',
+                  }),
+                ),
+                _ResultActionBtn(
+                  icon: Icons.text_snippet,
+                  label: 'Image to Text',
+                  onTap: _ocrToText,
+                ),
+                _ResultActionBtn(
+                  icon: Icons.edit,
+                  label: 'Yeniden adla',
+                  onTap: _rename,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ResultActionBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _ResultActionBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 84,
+        child: Column(
+          children: [
+            CircleAvatar(child: Icon(icon)),
+            const SizedBox(height: 4),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LoginPage extends StatelessWidget {
   final MethodChannel channel;
   final String currentName;
@@ -2996,7 +3685,7 @@ class _LoginPage extends StatelessWidget {
       final email = (res?['email'] as String?)?.trim();
       final name = (res?['name'] as String?)?.trim();
       if (email != null && email.isNotEmpty && context.mounted) {
-        Navigator.pop< _AuthResult>(context, (
+        Navigator.pop<_AuthResult>(context, (
           name: (name == null || name.isEmpty) ? email.split('@').first : name,
           email: email,
           provider: 'google',
@@ -3939,6 +4628,58 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
                   ),
                 ),
               ),
+              if (widget.page.watermarkText != null &&
+                  widget.page.watermarkText!.isNotEmpty)
+                IgnorePointer(
+                  child: Center(
+                    child: Transform.rotate(
+                      angle: -0.35,
+                      child: Text(
+                        widget.page.watermarkText!,
+                        style: TextStyle(
+                          color: Colors.red.withValues(alpha: 0.25),
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ...widget.page.textOverlays.map(
+                (t) => Positioned(
+                  left: t.normalizedPos.dx * w,
+                  top: t.normalizedPos.dy * h,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      t.text,
+                      style: TextStyle(
+                        color: t.color,
+                        fontSize: t.fontSize,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.page.signaturePath != null &&
+                  widget.page.signaturePath!.isNotEmpty)
+                Positioned(
+                  right: 14,
+                  bottom: 14,
+                  child: Image.file(
+                    File(widget.page.signaturePath!),
+                    width: 110,
+                    height: 52,
+                    fit: BoxFit.contain,
+                  ),
+                ),
               CustomPaint(painter: _QuadOverlayPainter(pts)),
             ],
           ),
