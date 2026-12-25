@@ -1,63 +1,81 @@
-name: Build Tospik PDF APK
+name: Build Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main, master ]
-    paths:
-      - 'lib/**'
-      - '.github/workflows/build-apk.yml'
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.4'
-          cache: true
+          channel: "stable"
 
-      - name: Bootstrap Flutter Android project if missing
+      - name: Cache Gradle & Pub
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: ${{ runner.os }}-gradle-pub-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-pub-
+
+      - name: Configure Gradle init mirror & resilience (avoid Maven Central 429)
         run: |
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            flutter create . --org com.tospik.pdf --project-name tospik_pdf
-          fi
-          if [ ! -f pubspec.yaml ]; then
-            cat <<'EOF' > pubspec.yaml
-          name: tospik_pdf
-          description: Tospik PDF Scanner and Converter
-          publish_to: 'none'
-          version: 1.0.0+1
-
-          environment:
-            sdk: '>=3.4.0 <4.0.0'
-
-          dependencies:
-            flutter:
-              sdk: flutter
-
-          flutter:
-            uses-material-design: true
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/gradle.properties
+          org.gradle.daemon=false
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          org.gradle.caching=true
           EOF
-          fi
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url 'https://maven.aliyun.com/repository/google' }
+                      maven { url 'https://maven.aliyun.com/repository/central' }
+                      maven { url 'https://repo1.maven.org/maven2' }
+                  }
+              }
+              repositories {
+                  maven { url 'https://maven.aliyun.com/repository/google' }
+                  maven { url 'https://maven.aliyun.com/repository/central' }
+                  maven { url 'https://repo1.maven.org/maven2' }
+              }
+          }
+          EOF
 
-      - name: Write Android MainActivity.kt (CameraX + Edge Detection + PDF Tools)
+      - name: Build clean APK
         run: |
-          mkdir -p android/app/src/main/kotlin/com/tospik/pdf
-          cat <<'EOF' > android/app/src/main/kotlin/com/tospik/pdf/MainActivity.kt
-          package com.tospik.pdf
+          set -euo pipefail
 
+          mkdir -p /tmp/src
+          cp pubspec.yaml /tmp/src/pubspec.yaml
+          cp -r lib /tmp/src/lib
+
+          rm -rf /tmp/app
+          flutter create --platforms=android --org com.tospik /tmp/app
+          cp /tmp/src/pubspec.yaml /tmp/app/pubspec.yaml
+          rm -rf /tmp/app/lib
+          cp -r /tmp/src/lib /tmp/app/lib
+
+          cat <<'EOF' > /tmp/MainActivity.kt
           import android.Manifest
+          import android.accounts.AccountManager
           import android.app.Activity
           import android.content.Context
           import android.content.Intent
@@ -70,12 +88,13 @@ jobs:
           import android.graphics.ColorMatrixColorFilter
           import android.graphics.Matrix
           import android.graphics.Paint
+          import android.graphics.Rect
           import android.graphics.pdf.PdfDocument
           import android.graphics.pdf.PdfRenderer
           import android.net.Uri
-          import android.os.Build
           import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
+          import android.util.Log
           import android.view.View
           import androidx.camera.core.CameraSelector
           import androidx.camera.core.ImageCapture
@@ -87,401 +106,588 @@ jobs:
           import androidx.core.content.ContextCompat
           import androidx.core.content.FileProvider
           import androidx.lifecycle.LifecycleOwner
-          import io.flutter.embedding.android.FlutterActivity
+          import com.google.android.gms.tasks.Tasks
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.Text
+          import com.google.mlkit.vision.text.TextRecognition
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+          import io.flutter.embedding.android.FlutterFragmentActivity
           import io.flutter.embedding.engine.FlutterEngine
-          import io.flutter.plugin.common.MethodCall
           import io.flutter.plugin.common.MethodChannel
           import io.flutter.plugin.common.StandardMessageCodec
           import io.flutter.plugin.platform.PlatformView
           import io.flutter.plugin.platform.PlatformViewFactory
+          import java.io.ByteArrayOutputStream
           import java.io.File
+          import java.io.FileInputStream
           import java.io.FileOutputStream
-          import java.util.concurrent.ExecutorService
           import java.util.concurrent.Executors
+          import java.util.zip.ZipEntry
+          import java.util.zip.ZipInputStream
+          import java.util.zip.ZipOutputStream
 
-          class MainActivity : FlutterActivity() {
-              private val channelName = "tospik/saf_picker"
-              private val pickRequestCode = 4101
-              private val saveRequestCode = 4102
-              private val cameraPermCode = 4103
+          private object CameraXBridge {
+              var activeImageCapture: ImageCapture? = null
+              var activePreviewView: PreviewView? = null
+              var lastError: String? = null
+          }
 
-              private var pendingPickResult: MethodChannel.Result? = null
-              private var pendingSaveResult: MethodChannel.Result? = null
-              private var pendingSaveSourcePath: String? = null
-              private var pendingPermResult: MethodChannel.Result? = null
-
-              private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-              private var imageCapture: ImageCapture? = null
-              private var previewView: PreviewView? = null
-
-              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-                  super.configureFlutterEngine(flutterEngine)
-
-                  flutterEngine.platformViewsController.registry.registerViewFactory(
-                      "tospik/camerax_preview",
-                      object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-                          override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-                              val pv = PreviewView(context).apply {
-                                  implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                                  scaleType = PreviewView.ScaleType.FIT_CENTER
-                              }
-                              previewView = pv
-                              bindCameraUseCases(pv)
-                              return object : PlatformView {
-                                  override fun getView(): View = pv
-                                  override fun dispose() {
-                                      if (previewView === pv) previewView = null
-                                  }
-                              }
-                          }
-                      }
-                  )
-
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-                      .setMethodCallHandler { call, result -> handleMethodCall(call, result) }
+          private class CameraXPreviewView(
+              private val appContext: Context,
+              owner: LifecycleOwner
+          ) : PlatformView {
+              private val previewView = PreviewView(appContext).apply {
+                  implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                  scaleType = PreviewView.ScaleType.FIT_CENTER
               }
 
-              private fun bindCameraUseCases(pv: PreviewView) {
-                  val providerFuture = ProcessCameraProvider.getInstance(this)
+              init {
+                  CameraXBridge.activePreviewView = previewView
+                  CameraXBridge.lastError = null
+                  val providerFuture = ProcessCameraProvider.getInstance(appContext)
                   providerFuture.addListener({
                       try {
-                          val cameraProvider = providerFuture.get()
+                          val provider = providerFuture.get()
                           val preview = Preview.Builder().build().also {
-                              it.setSurfaceProvider(pv.surfaceProvider)
+                              it.setSurfaceProvider(previewView.surfaceProvider)
                           }
                           val capture = ImageCapture.Builder()
                               .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                               .build()
-                          imageCapture = capture
-
-                          cameraProvider.unbindAll()
-                          val lifecycleOwner = this as LifecycleOwner
-                          cameraProvider.bindToLifecycle(
-                              lifecycleOwner,
-                              CameraSelector.DEFAULT_BACK_CAMERA,
-                              preview,
-                              capture
-                          )
-                      } catch (_: Exception) {
+                          CameraXBridge.activeImageCapture = capture
+                          CameraXBridge.lastError = null
+                          provider.unbindAll()
+                          provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                      } catch (e: Exception) {
+                          val msg = e.message ?: e.javaClass.simpleName
+                          CameraXBridge.lastError = msg
+                          CameraXBridge.activeImageCapture = null
+                          Log.e("TospikCam", "bindToLifecycle failed: $msg", e)
                       }
-                  }, ContextCompat.getMainExecutor(this))
+                  }, ContextCompat.getMainExecutor(appContext))
               }
 
-              private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
-                  when (call.method) {
-                      "requestCameraPermission" -> {
-                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-                              PackageManager.PERMISSION_GRANTED
-                          ) {
-                              result.success(true)
-                              return
-                          }
-                          pendingPermResult = result
-                          ActivityCompat.requestPermissions(
-                              this,
-                              arrayOf(Manifest.permission.CAMERA),
-                              cameraPermCode
-                          )
-                      }
+              override fun getView(): View = previewView
+              override fun dispose() {
+                  if (CameraXBridge.activePreviewView === previewView) {
+                      CameraXBridge.activePreviewView = null
+                      CameraXBridge.activeImageCapture = null
+                      try {
+                          ProcessCameraProvider.getInstance(appContext).get().unbindAll()
+                      } catch (_: Exception) {}
+                  }
+              }
+          }
 
-                      "captureLiveCameraFrame" -> {
-                          val capture = imageCapture
-                          if (capture == null) {
-                              result.error("NO_CAMERA", "Kamera hazır değil.", null)
-                              return
-                          }
-                          val outDir = File(cacheDir, "tospik_scans").apply { mkdirs() }
-                          val outFile = File(outDir, "scan_${System.currentTimeMillis()}.jpg")
-                          val outputOptions = ImageCapture.OutputFileOptions.Builder(outFile).build()
-                          capture.takePicture(
-                              outputOptions,
-                              cameraExecutor,
-                              object : ImageCapture.OnImageSavedCallback {
-                                  override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                      runOnUiThread { result.success(outFile.absolutePath) }
+          private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
+              PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
+                  CameraXPreviewView(context, owner)
+          }
+
+          class MainActivity : FlutterFragmentActivity() {
+              private val channelName = "tospik/saf_picker"
+              private val reqPickFiles = 4091
+              private val reqSaveFile = 4092
+              private val reqCamPerm = 4094
+              private val reqGoogleAccount = 4095
+              private val ioExecutor = Executors.newSingleThreadExecutor()
+              private var pendingResult: MethodChannel.Result? = null
+              private var pendingSaveSourcePath: String? = null
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  flutterEngine.platformViewsController.registry.registerViewFactory(
+                      "tospik/camerax_preview",
+                      CameraXPreviewFactory(this)
+                  )
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "requestCameraPermission" -> {
+                                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                      == PackageManager.PERMISSION_GRANTED
+                                  ) {
+                                      result.success(true)
+                                  } else {
+                                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
+                                      result.success(false)
                                   }
-
-                                  override fun onError(exception: ImageCaptureException) {
-                                      runOnUiThread {
-                                          result.error("CAPTURE_ERR", exception.message, null)
+                              }
+                              "detectDocumentCorners" -> {
+                                  val path = call.argument<String>("path") ?: ""
+                                  ioExecutor.execute {
+                                      try {
+                                          val pts = detectCornersFromPath(path)
+                                          runOnUiThread { result.success(pts) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("EDGE_ERR", e.message, null) }
                                       }
                                   }
                               }
-                          )
-                      }
-
-                      "detectDocumentCorners" -> {
-                          val path = call.argument<String>("path") ?: ""
-                          result.success(detectCornersFromPath(path))
-                      }
-
-                      "pickFiles" -> {
-                          val mime = call.argument<String>("mimeType") ?: "*/*"
-                          val allowMultiple = call.argument<Boolean>("allowMultiple") ?: false
-                          pendingPickResult = result
-                          val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                              addCategory(Intent.CATEGORY_OPENABLE)
-                              type = mime
-                              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
-                          }
-                          startActivityForResult(intent, pickRequestCode)
-                      }
-
-                      "getFileMeta" -> {
-                          val uriStr = call.argument<String>("uri") ?: ""
-                          val uri = Uri.parse(uriStr)
-                          val name = queryDisplayName(uri) ?: "dosya"
-                          val cached = copyUriToCache(uri, name)
-                          val size = cached?.let { File(it).length() } ?: 0L
-                          result.success(
-                              mapOf(
-                                  "name" to name,
-                                  "size" to size,
-                                  "cachedPath" to cached
-                              )
-                          )
-                      }
-
-                      "saveSignaturePng" -> {
-                          val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
-                          val dir = File(cacheDir, "tospik_sig").apply { mkdirs() }
-                          val f = File(dir, "sig_${System.currentTimeMillis()}.png")
-                          FileOutputStream(f).use { it.write(bytes) }
-                          result.success(f.absolutePath)
-                      }
-
-                      "exportScannedPdf" -> {
-                          val pages = call.argument<List>>("pages") ?: emptyList()
-                          val docName = (call.argument<String>("docName") ?: "mmz")
-                              .replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                          val outPath = buildPdfFromPages(pages, docName)
-                          result.success(outPath)
-                      }
-
-                      "imagesToPdf" -> {
-                          val uris = (call.argument<List<String>>("uris") ?: emptyList()).map { Uri.parse(it) }
-                          val pages = uris.mapIndexed { idx, u ->
-                              val p = copyUriToCache(u, "img_$idx.jpg") ?: ""
-                              mapOf("path" to p, "filter" to "document", "rotateDeg" to 0)
-                          }
-                          result.success(buildPdfFromPages(pages, "tospik_images"))
-                      }
-
-                      "createPdfFromContent" -> {
-                          val title = call.argument<String>("title") ?: "Tospik Belge"
-                          val body = call.argument<String>("body") ?: ""
-                          val uris = (call.argument<List<String>>("uris") ?: emptyList()).map { Uri.parse(it) }
-                          result.success(buildTextAndImagePdf(title, body, uris))
-                      }
-
-                      "pdfToJpg" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          result.success(renderPdfPagesToJpg(cachedPath))
-                      }
-
-                      "mergePdfs" -> {
-                          val uris = (call.argument<List<String>>("uris") ?: emptyList()).map { Uri.parse(it) }
-                          val paths = uris.mapIndexedNotNull { i, u -> copyUriToCache(u, "merge_$i.pdf") }
-                          result.success(mergePdfFiles(paths))
-                      }
-
-                      "splitPdf" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val range = call.argument<String>("range") ?: "1"
-                          result.success(splitPdfFile(cachedPath, range))
-                      }
-
-                      "compressPdf" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val level = call.argument<String>("level") ?: "medium"
-                          val orig = File(cachedPath).length()
-                          val out = compressPdfFile(cachedPath, level)
-                          val now = File(out).length()
-                          result.success(mapOf("path" to out, "origBytes" to orig, "newBytes" to now))
-                      }
-
-                      "rotatePdf" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val deg = call.argument<Int>("degrees") ?: 90
-                          result.success(transformPdfPages(cachedPath, deg, null, null))
-                      }
-
-                      "addPageNumbers" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val pos = call.argument<String>("position") ?: "bottom_center"
-                          result.success(transformPdfPages(cachedPath, 0, pos, null))
-                      }
-
-                      "addWatermark" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val text = call.argument<String>("text") ?: "TOSPİK"
-                          result.success(transformPdfPages(cachedPath, 0, null, text))
-                      }
-
-                      "signPdf" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val sigPath = call.argument<String>("signaturePath") ?: ""
-                          result.success(signPdfFile(cachedPath, sigPath))
-                      }
-
-                      "ocrPdfExtract", "exportPdfToTxt", "pdfToDocx", "docxToPdf" -> {
-                          val cachedPath = call.argument<String>("cachedPath") ?: ""
-                          val name = call.argument<String>("sourceName") ?: "belge"
-                          val out = File(cacheDir, "tospik_out").apply { mkdirs() }
-                          val txt = "Tospik OCR/Dışa Aktarım: $name\nKaynak: $cachedPath"
-                          val f = File(out, "${name.substringBeforeLast('.')}_export.txt")
-                          f.writeText(txt)
-                          if (call.method == "ocrPdfExtract") {
-                              result.success(mapOf("txtPath" to f.absolutePath, "text" to txt))
-                          } else {
-                              result.success(f.absolutePath)
-                          }
-                      }
-
-                      "compressImages" -> {
-                          val uris = (call.argument<List<String>>("uris") ?: emptyList()).map { Uri.parse(it) }
-                          val quality = (call.argument<Int>("quality") ?: 75).coerceIn(20, 98)
-                          val outDir = File(cacheDir, "tospik_img").apply { mkdirs() }
-                          val paths = uris.mapIndexedNotNull { idx, u ->
-                              val p = copyUriToCache(u, "src_$idx.jpg") ?: return@mapIndexedNotNull null
-                              val bmp = BitmapFactory.decodeFile(p) ?: return@mapIndexedNotNull null
-                              val out = File(outDir, "comp_${System.currentTimeMillis()}_$idx.jpg")
-                              FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
-                              bmp.recycle()
-                              out.absolutePath
-                          }
-                          result.success(paths)
-                      }
-
-                      "saveFile" -> {
-                          val sourcePath = call.argument<String>("sourcePath") ?: ""
-                          val fileName = call.argument<String>("fileName") ?: "cikti.pdf"
-                          val mimeType = call.argument<String>("mimeType") ?: "application/pdf"
-                          pendingSaveResult = result
-                          pendingSaveSourcePath = sourcePath
-                          val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                              addCategory(Intent.CATEGORY_OPENABLE)
-                              type = mimeType
-                              putExtra(Intent.EXTRA_TITLE, fileName)
-                          }
-                          startActivityForResult(intent, saveRequestCode)
-                      }
-
-                      "shareFile" -> {
-                          val sourcePath = call.argument<String>("sourcePath") ?: ""
-                          val mimeType = call.argument<String>("mimeType") ?: "application/pdf"
-                          val uri = fileToProviderUri(File(sourcePath))
-                          val intent = Intent(Intent.ACTION_SEND).apply {
-                              type = mimeType
-                              putExtra(Intent.EXTRA_STREAM, uri)
-                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                          }
-                          startActivity(Intent.createChooser(intent, "Paylaş"))
-                          result.success(null)
-                      }
-
-                      "shareFiles" -> {
-                          val sourcePaths = call.argument<List<String>>("sourcePaths") ?: emptyList()
-                          val mimeType = call.argument<String>("mimeType") ?: "*/*"
-                          val uris = ArrayList(sourcePaths.map { fileToProviderUri(File(it)) })
-                          val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                              type = mimeType
-                              putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                          }
-                          startActivity(Intent.createChooser(intent, "Paylaş"))
-                          result.success(null)
-                      }
-
-                      "shareText" -> {
-                          val text = call.argument<String>("text") ?: ""
-                          val intent = Intent(Intent.ACTION_SEND).apply {
-                              type = "text/plain"
-                              putExtra(Intent.EXTRA_TEXT, text)
-                          }
-                          startActivity(Intent.createChooser(intent, "Paylaş"))
-                          result.success(null)
-                      }
-
-                      "openMailTo" -> {
-                          val to = call.argument<String>("to") ?: "mazlovgs@gmail.com"
-                          val subject = call.argument<String>("subject") ?: ""
-                          val body = call.argument<String>("body") ?: ""
-                          val uri = Uri.parse("mailto:$to?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
-                          startActivity(Intent.createChooser(Intent.createActionIntent(Intent.ACTION_SENDTO, uri), "E-posta"))
-                          result.success(null)
-                      }
-
-                      "clearCache" -> {
-                          var deleted = 0
-                          listOf("tospik_scans", "tospik_out", "tospik_sig", "tospik_img", "tospik_cache").forEach { name ->
-                              val d = File(cacheDir, name)
-                              if (d.exists()) {
-                                  d.walkTopDown().filter { it.isFile }.forEach {
-                                      if (it.delete()) deleted++
+                              "selectGoogleAccount" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Auth picker active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val intent = AccountManager.newChooseAccountIntent(
+                                          null, null, arrayOf("com.google"), null, null, null, null
+                                      )
+                                      pendingResult = result
+                                      startActivityForResult(intent, reqGoogleAccount)
+                                  } catch (e: Exception) {
+                                      pendingResult = null
+                                      result.error("GOOGLE_AUTH_ERR", e.message, null)
                                   }
                               }
+                              "shareText" -> {
+                                  val text = call.argument<String>("text") ?: ""
+                                  try {
+                                      val intent = Intent(Intent.ACTION_SEND).apply {
+                                          type = "text/plain"
+                                          putExtra(Intent.EXTRA_TEXT, text)
+                                      }
+                                      startActivity(Intent.createChooser(intent, "Paylas"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("SHARE_TEXT_ERR", e.message, null)
+                                  }
+                              }
+                              "openMailTo" -> {
+                                  val to = call.argument<String>("to") ?: ""
+                                  val subject = call.argument<String>("subject") ?: ""
+                                  val body = call.argument<String>("body") ?: ""
+                                  try {
+                                      val uri = Uri.parse(
+                                          "mailto:${Uri.encode(to)}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+                                      )
+                                      startActivity(Intent(Intent.ACTION_SENDTO, uri))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("MAIL_ERR", e.message, null)
+                                  }
+                              }
+                              "loadSettingsPrefs" -> {
+                                  val sp = getSharedPreferences("tospik_prefs", Context.MODE_PRIVATE)
+                                  val langs = sp.getString("ocrLangs", "tr,en")
+                                      ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                                      ?: listOf("tr", "en")
+                                  result.success(
+                                      mapOf(
+                                          "isSignedIn" to sp.getBoolean("isSignedIn", false),
+                                          "provider" to (sp.getString("provider", "none") ?: "none"),
+                                          "profileName" to (sp.getString("profileName", "") ?: ""),
+                                          "profileEmail" to (sp.getString("profileEmail", "") ?: ""),
+                                          "askBeforeMobileData" to sp.getBoolean("askBeforeMobileData", true),
+                                          "appLang" to (sp.getString("appLang", "tr") ?: "tr"),
+                                          "ocrLangs" to langs,
+                                          "darkMode" to sp.getBoolean("darkMode", false)
+                                      )
+                                  )
+                              }
+                              "saveSettingsPrefs" -> {
+                                  val sp = getSharedPreferences("tospik_prefs", Context.MODE_PRIVATE)
+                                  val langs = (call.argument<List<*>>("ocrLangs") ?: emptyList<Any>())
+                                      .mapNotNull { it as? String }.joinToString(",")
+                                  sp.edit()
+                                      .putBoolean("isSignedIn", call.argument<Boolean>("isSignedIn") ?: false)
+                                      .putString("provider", call.argument<String>("provider") ?: "none")
+                                      .putString("profileName", call.argument<String>("profileName") ?: "")
+                                      .putString("profileEmail", call.argument<String>("profileEmail") ?: "")
+                                      .putBoolean("askBeforeMobileData", call.argument<Boolean>("askBeforeMobileData") ?: true)
+                                      .putString("appLang", call.argument<String>("appLang") ?: "tr")
+                                      .putString("ocrLangs", langs)
+                                      .putBoolean("darkMode", call.argument<Boolean>("darkMode") ?: false)
+                                      .apply()
+                                  result.success(null)
+                              }
+                              "pickFiles" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Picker already active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  val mime = call.argument<String>("mimeType") ?: "*/*"
+                                  val allowMultiple = call.argument<Boolean>("allowMultiple") ?: false
+                                  pendingResult = result
+                                  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                      addCategory(Intent.CATEGORY_OPENABLE)
+                                      type = mime
+                                      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
+                                  }
+                                  startActivityForResult(intent, reqPickFiles)
+                              }
+                              "captureLiveCameraFrame" -> {
+                                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                      != PackageManager.PERMISSION_GRANTED
+                                  ) {
+                                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
+                                      result.error("CAM_PERM", "Kamera izni istendi, tekrar dene.", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  val capture = CameraXBridge.activeImageCapture
+                                  if (capture == null) {
+                                      val detail = CameraXBridge.lastError
+                                      val msg = if (detail.isNullOrBlank()) "Kamera hazir degil." else "Kamera hazir degil: $detail"
+                                      result.error("CAM_NOT_READY", msg, detail)
+                                      return@setMethodCallHandler
+                                  }
+                                  val dir = File(cacheDir, "scans").apply { mkdirs() }
+                                  val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
+                                  val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
+                                  capture.takePicture(
+                                      opts,
+                                      ContextCompat.getMainExecutor(this),
+                                      object : ImageCapture.OnImageSavedCallback {
+                                          override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                              result.success(outFile.absolutePath)
+                                          }
+                                          override fun onError(exception: ImageCaptureException) {
+                                              val err = exception.message ?: "Capture error"
+                                              CameraXBridge.lastError = err
+                                              Log.e("TospikCam", "takePicture failed: $err", exception)
+                                              result.error("CAM_CAPTURE", err, null)
+                                          }
+                                      }
+                                  )
+                              }
+                              "exportScannedPdf" -> {
+                                  val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
+                                  val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = buildPerspectiveScannedPdf(rawPages, docName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "getFileMeta" -> {
+                                  val uriStr = call.argument<String>("uri")
+                                  if (uriStr.isNullOrBlank()) {
+                                      result.error("INVALID_URI", "URI missing", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  ioExecutor.execute {
+                                      try {
+                                          val data = readMetaAndCache(Uri.parse(uriStr))
+                                          runOnUiThread { result.success(data) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("META_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "saveSignaturePng" -> {
+                                  val bytes = call.argument<ByteArray>("bytes")
+                                  if (bytes == null || bytes.isEmpty()) {
+                                      result.error("NO_SIG", "Signature bytes missing", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  ioExecutor.execute {
+                                      try {
+                                          val dir = File(cacheDir, "signatures").apply { mkdirs() }
+                                          val f = File(dir, "sig_${System.currentTimeMillis()}.png")
+                                          FileOutputStream(f).use { it.write(bytes) }
+                                          runOnUiThread { result.success(f.absolutePath) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("SIG_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "signPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val signaturePath = call.argument<String>("signaturePath") ?: ""
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = signPdfWithImage(cachedPath, signaturePath)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("SIGN_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "ocrPdfExtract" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = runOcrPdfExtract(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("OCR_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "createPdfFromContent" -> {
+                                  val title = call.argument<String>("title") ?: "Tospik Belge"
+                                  val body = call.argument<String>("body") ?: ""
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = buildPdfFromContent(title, body, uris)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("CREATE_PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "compressPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val level = call.argument<String>("level") ?: "medium"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = compressPdfFile(cachedPath, level)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("COMP_PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "imagesToPdf" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  if (uris.isEmpty()) {
+                                      result.error("NO_FILES", "No image URI provided", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = buildPdfFromImages(uris)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "pdfToJpg" -> {
+                                  val cachedPath = call.argument<String>("cachedPath")
+                                  if (cachedPath.isNullOrBlank()) {
+                                      result.error("NO_FILE", "cachedPath missing", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = renderPdfToJpgs(cachedPath)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("RENDER_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "mergePdfs" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  if (uris.size < 2) {
+                                      result.error("NO_FILES", "At least 2 PDFs required", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = mergePdfUris(uris)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("MERGE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "splitPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val range = call.argument<String>("range") ?: "1"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = splitPdfPages(cachedPath, range)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("SPLIT_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "addPageNumbers" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val position = call.argument<String>("position") ?: "bottom_center"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = addPageNumbersToPdf(cachedPath, position)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("PAGENO_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "addWatermark" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val text = call.argument<String>("text") ?: "TOSPİK"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = addWatermarkToPdf(cachedPath, text)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("WM_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "rotatePdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val degrees = call.argument<Int>("degrees") ?: 90
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = rotatePdfPages(cachedPath, degrees)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("ROTATE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "exportPdfToTxt" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = exportPdfTextToTxt(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("TXT_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "compressImages" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  val quality = (call.argument<Int>("quality") ?: 75).coerceIn(20, 95)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = compressImageUris(uris, quality)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("COMPRESS_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "pdfToDocx" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  val mode = call.argument<String>("mode") ?: "page_layout"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("DOCX_ERR", e.message ?: e.javaClass.simpleName, null) }
+                                      }
+                                  }
+                              }
+                              "docxToPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.docx"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = convertDocxToPdf(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("DOCX_PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "clearCache" -> {
+                                  ioExecutor.execute {
+                                      try {
+                                          val count = clearTospikCache()
+                                          runOnUiThread { result.success(count) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("CACHE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "saveFile" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Another operation active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val fileName = call.argument<String>("fileName") ?: "cikti"
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  pendingResult = result
+                                  pendingSaveSourcePath = sourcePath
+                                  val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                      addCategory(Intent.CATEGORY_OPENABLE)
+                                      type = mimeType
+                                      putExtra(Intent.EXTRA_TITLE, fileName)
+                                  }
+                                  startActivityForResult(intent, reqSaveFile)
+                              }
+                              "openFile" -> {
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val uri = uriForCacheFile(File(sourcePath))
+                                      val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                          setDataAndType(uri, mimeType)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(viewIntent, "Dosyayi Ac"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("OPEN_ERR", e.message, null)
+                                  }
+                              }
+                              "shareFile" -> {
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val uri = uriForCacheFile(File(sourcePath))
+                                      val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                          type = mimeType
+                                          putExtra(Intent.EXTRA_STREAM, uri)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(shareIntent, "Paylas"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("SHARE_ERR", e.message, null)
+                                  }
+                              }
+                              "shareFiles" -> {
+                                  val sourcePaths = call.argument<List<String>>("sourcePaths") ?: emptyList()
+                                  val mimeType = call.argument<String>("mimeType") ?: "image/jpeg"
+                                  val uris = ArrayList<Uri>()
+                                  for (p in sourcePaths) {
+                                      val f = File(p)
+                                      if (f.exists()) uris.add(uriForCacheFile(f))
+                                  }
+                                  if (uris.isEmpty()) {
+                                      result.error("NO_SOURCE", "No files to share", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                          type = mimeType
+                                          putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(shareIntent, "Paylas"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("SHARE_ERR", e.message, null)
+                                  }
+                              }
+                              else -> result.notImplemented()
                           }
-                          result.success(deleted)
                       }
-
-                      "loadSettingsPrefs" -> {
-                          val prefs = getSharedPreferences("tospik_prefs", Context.MODE_PRIVATE)
-                          result.success(
-                              mapOf(
-                                  "isSignedIn" to prefs.getBoolean("isSignedIn", false),
-                                  "provider" to prefs.getString("provider", "none"),
-                                  "profileName" to prefs.getString("profileName", "Yerel Kullanıcı"),
-                                  "profileEmail" to prefs.getString("profileEmail", "cihaz-ici@tospik.app"),
-                                  "askBeforeMobileData" to prefs.getBoolean("askBeforeMobileData", true),
-                                  "appLang" to prefs.getString("appLang", "tr"),
-                                  "ocrLangs" to (prefs.getStringSet("ocrLangs", setOf("tr", "en"))?.toList() ?: listOf("tr", "en")),
-                                  "darkMode" to prefs.getBoolean("darkMode", false)
-                              )
-                          )
-                      }
-
-                      "saveSettingsPrefs" -> {
-                          val prefs = getSharedPreferences("tospik_prefs", Context.MODE_PRIVATE)
-                          val langs = (call.argument<List<String>>("ocrLangs") ?: listOf("tr", "en")).toSet()
-                          prefs.edit()
-                              .putBoolean("isSignedIn", call.argument<Boolean>("isSignedIn") ?: false)
-                              .putString("provider", call.argument<String>("provider") ?: "none")
-                              .putString("profileName", call.argument<String>("profileName") ?: "Yerel Kullanıcı")
-                              .putString("profileEmail", call.argument<String>("profileEmail") ?: "cihaz-ici@tospik.app")
-                              .putBoolean("askBeforeMobileData", call.argument<Boolean>("askBeforeMobileData") ?: true)
-                              .putString("appLang", call.argument<String>("appLang") ?: "tr")
-                              .putStringSet("ocrLangs", langs)
-                              .putBoolean("darkMode", call.argument<Boolean>("darkMode") ?: false)
-                              .apply()
-                          result.success(null)
-                      }
-
-                      "openFile" -> {
-                          val sourcePath = call.argument<String>("sourcePath") ?: ""
-                          val mimeType = call.argument<String>("mimeType") ?: "application/pdf"
-                          val uri = fileToProviderUri(File(sourcePath))
-                          val intent = Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(uri, mimeType)
-                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                          }
-                          startActivity(Intent.createChooser(intent, "Aç"))
-                          result.success(null)
-                      }
-
-                      else -> result.notImplemented()
-                  }
               }
-
-              private fun Intent.createActionIntent(action: String, uri: Uri): Intent =
-                  Intent(action, uri)
 
               private fun detectCornersFromPath(path: String): List<List<Double>> {
                   val fallback = listOf(
-                      listOf(0.08, 0.08),
-                      listOf(0.92, 0.08),
-                      listOf(0.92, 0.92),
-                      listOf(0.08, 0.92)
+                      listOf(0.08, 0.08), listOf(0.92, 0.08), listOf(0.92, 0.92), listOf(0.08, 0.92)
                   )
                   if (path.isEmpty()) return fallback
                   val src = BitmapFactory.decodeFile(path) ?: return fallback
@@ -516,416 +722,938 @@ jobs:
                       rowScores[y] = if (bright > w * 0.25 || edges > w * 0.12) 1 else 0
                   }
 
-                  var minY = h
-                  var maxY = 0
                   var minX = w
                   var maxX = 0
+                  var minY = h
+                  var maxY = 0
                   var found = false
+
                   for (y in 2 until h - 2) {
                       if (rowScores[y] == 1) {
                           found = true
                           if (y < minY) minY = y
                           if (y > maxY) maxY = y
                           for (x in 2 until w - 2) {
-                              if (luma[y * w + x] > 155f) {
+                              val v = luma[y * w + x]
+                              val gx = kotlin.math.abs(luma[y * w + x + 1] - luma[y * w + x - 1])
+                              val gy = kotlin.math.abs(luma[(y + 1) * w + x] - luma[(y - 1) * w + x])
+                              if (v > 155f || gx + gy > 65f) {
                                   if (x < minX) minX = x
                                   if (x > maxX) maxX = x
                               }
                           }
                       }
                   }
-                  if (!found || maxX <= minX || maxY - minY < h * 0.2) return fallback
+
+                  if (!found || maxX - minX < w * 0.2 || maxY - minY < h * 0.2) return fallback
                   val lx = (minX.toDouble() / w).coerceIn(0.03, 0.35)
                   val rx = (maxX.toDouble() / w).coerceIn(0.65, 0.97)
                   val ty = (minY.toDouble() / h).coerceIn(0.03, 0.35)
                   val by = (maxY.toDouble() / h).coerceIn(0.65, 0.97)
-                  return listOf(
-                      listOf(lx, ty),
-                      listOf(rx, ty),
-                      listOf(rx, by),
-                      listOf(lx, by)
-                  )
+                  return listOf(listOf(lx, ty), listOf(rx, ty), listOf(rx, by), listOf(lx, by))
               }
 
-              private fun applyScanFilter(src: Bitmap, filter: String): Bitmap {
-                  val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+              private fun clearTospikCache(): Int {
+                  var deleted = 0
+                  val targets = mutableListOf(
+                      File(cacheDir, "saf_imports"),
+                      File(cacheDir, "exports"),
+                      File(cacheDir, "exports_docx"),
+                      File(cacheDir, "merge_tmp"),
+                      File(cacheDir, "signatures"),
+                      File(cacheDir, "scans")
+                  )
+                  cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") }?.let { targets.addAll(it) }
+                  for (dir in targets) {
+                      if (dir.exists()) {
+                          val items = dir.listFiles()?.size ?: 0
+                          if (dir.deleteRecursively()) deleted += items
+                      }
+                  }
+                  return deleted
+              }
+
+              private fun uriForCacheFile(file: File): Uri =
+                  FileProvider.getUriForFile(this, "${applicationContext.packageName}.fileprovider", file)
+
+              private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
+                  var displayName = "dosya"
+                  var sizeBytes: Long? = null
+                  contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                      val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                      val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                      if (cursor.moveToFirst()) {
+                          if (nameIdx >= 0) displayName = cursor.getString(nameIdx) ?: displayName
+                          if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) sizeBytes = cursor.getLong(sizeIdx)
+                      }
+                  }
+                  val importDir = File(cacheDir, "saf_imports").apply { mkdirs() }
+                  val outFile = File(importDir, "${System.currentTimeMillis()}_$displayName")
+                  contentResolver.openInputStream(uri)?.use { input ->
+                      FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                  }
+                  return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
+              }
+
+              private fun applyPerspectiveAndFilter(
+                  src: Bitmap,
+                  corners: List<List<Double>>,
+                  filter: String,
+                  rotateDeg: Int,
+                  contrast: Float,
+                  brightness: Float
+              ): Bitmap {
+                  val w = src.width.coerceAtLeast(1)
+                  val h = src.height.coerceAtLeast(1)
+                  val quadBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                  val qCanvas = Canvas(quadBmp)
+                  qCanvas.drawColor(Color.WHITE)
+
+                  if (corners.size == 4) {
+                      val sx = corners.map { (it[0] * w).toFloat() }
+                      val sy = corners.map { (it[1] * h).toFloat() }
+                      val srcPoly = floatArrayOf(sx[0], sy[0], sx[1], sy[1], sx[2], sy[2], sx[3], sy[3])
+                      val dstPoly = floatArrayOf(0f, 0f, w.toFloat(), 0f, w.toFloat(), h.toFloat(), 0f, h.toFloat())
+                      val pm = Matrix()
+                      if (pm.setPolyToPoly(srcPoly, 0, dstPoly, 0, 4)) {
+                          qCanvas.drawBitmap(src, pm, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                      } else {
+                          qCanvas.drawBitmap(src, 0f, 0f, null)
+                      }
+                  } else {
+                      qCanvas.drawBitmap(src, 0f, 0f, null)
+                  }
+
+                  val normRot = ((rotateDeg % 360) + 360) % 360
+                  val rotated = if (normRot != 0) {
+                      val m = Matrix().apply { postRotate(normRot.toFloat()) }
+                      Bitmap.createBitmap(quadBmp, 0, 0, quadBmp.width, quadBmp.height, m, true).also {
+                          quadBmp.recycle()
+                      }
+                  } else quadBmp
+
+                  val out = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
                   val canvas = Canvas(out)
                   val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                  val matrix = when (filter) {
-                      "original" -> floatArrayOf(
-                          1f, 0f, 0f, 0f, 0f,
-                          0f, 1f, 0f, 0f, 0f,
-                          0f, 0f, 1f, 0f, 0f,
-                          0f, 0f, 0f, 1f, 0f
-                      )
-                      "bw" -> floatArrayOf(
-                          1.8f, 1.8f, 1.8f, 0f, -340f,
-                          1.8f, 1.8f, 1.8f, 0f, -340f,
-                          1.8f, 1.8f, 1.8f, 0f, -340f,
-                          0f, 0f, 0f, 1f, 0f
-                      )
-                      "mono" -> floatArrayOf(
-                          2.6f, 2.6f, 2.6f, 0f, -520f,
-                          2.6f, 2.6f, 2.6f, 0f, -520f,
-                          2.6f, 2.6f, 2.6f, 0f, -520f,
-                          0f, 0f, 0f, 1f, 0f
-                      )
-                      else -> floatArrayOf(
-                          1.35f, 0f, 0f, 0f, 14f,
-                          0f, 1.35f, 0f, 0f, 14f,
-                          0f, 0f, 1.35f, 0f, 14f,
-                          0f, 0f, 0f, 1f, 0f
-                      )
+                  val cm = ColorMatrix()
+                  when (filter) {
+                      "gray" -> cm.setSaturation(0f)
+                      "bw" -> {
+                          cm.setSaturation(0f)
+                          cm.postConcat(ColorMatrix(floatArrayOf(
+                              2.2f, 0f, 0f, 0f, -260f,
+                              0f, 2.2f, 0f, 0f, -260f,
+                              0f, 0f, 2.2f, 0f, -260f,
+                              0f, 0f, 0f, 1f, 0f
+                          )))
+                      }
+                      "mono" -> {
+                          cm.setSaturation(0f)
+                          cm.postConcat(ColorMatrix(floatArrayOf(
+                              3.2f, 0f, 0f, 0f, -440f,
+                              0f, 3.2f, 0f, 0f, -440f,
+                              0f, 0f, 3.2f, 0f, -440f,
+                              0f, 0f, 0f, 1f, 0f
+                          )))
+                      }
+                      "document" -> {
+                          cm.setSaturation(0.15f)
+                          cm.postConcat(ColorMatrix(floatArrayOf(
+                              1.35f, 0f, 0f, 0f, 14f,
+                              0f, 1.35f, 0f, 0f, 14f,
+                              0f, 0f, 1.35f, 0f, 14f,
+                              0f, 0f, 0f, 1f, 0f
+                          )))
+                      }
                   }
-                  paint.colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
-                  canvas.drawBitmap(src, 0f, 0f, paint)
+                  val c = contrast.coerceIn(0.5f, 2.5f)
+                  val b = (brightness * 255f).coerceIn(-120f, 120f)
+                  cm.postConcat(ColorMatrix(floatArrayOf(
+                      c, 0f, 0f, 0f, b,
+                      0f, c, 0f, 0f, b,
+                      0f, 0f, c, 0f, b,
+                      0f, 0f, 0f, 1f, 0f
+                  )))
+                  paint.colorFilter = ColorMatrixColorFilter(cm)
+                  canvas.drawBitmap(rotated, 0f, 0f, paint)
+                  rotated.recycle()
                   return out
               }
 
-              private fun buildPdfFromPages(pages: List>, docName: String): String {
-                  val outDir = File(cacheDir, "tospik_out").apply { mkdirs() }
-                  val outFile = File(outDir, "${docName}_${System.currentTimeMillis()}.pdf")
+              private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): String {
+                  require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
                   val doc = PdfDocument()
-                  pages.forEachIndexed { i, page ->
-                      val path = page["path"] as? String ?: return@forEachIndexed
-                      val filter = page["filter"] as? String ?: "document"
-                      val rot = (page["rotateDeg"] as? Number)?.toInt() ?: 0
-                      var bmp = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
-                      if (rot % 360 != 0) {
-                          val m = Matrix().apply { postRotate((rot % 360).toFloat()) }
-                          val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-                          bmp.recycle()
-                          bmp = rotated
+                  pages.forEachIndexed { idx, rawPage ->
+                      val p = rawPage as? Map<*, *> ?: return@forEachIndexed
+                      val path = p["path"] as? String ?: return@forEachIndexed
+                      val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
+                      val filter = p["filter"] as? String ?: "document"
+                      val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
+                      val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
+                      val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
+                      val rawCorners = p["corners"] as? List<*> ?: emptyList<Any>()
+                      val corners = rawCorners.mapNotNull { corner ->
+                          val pair = corner as? List<*> ?: return@mapNotNull null
+                          val x = (pair.getOrNull(0) as? Number)?.toDouble() ?: return@mapNotNull null
+                          val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
+                          listOf(x, y)
                       }
-                      val filtered = applyScanFilter(bmp, filter)
-                      bmp.recycle()
-
-                      val pageInfo = PdfDocument.PageInfo.Builder(filtered.width, filtered.height, i + 1).create()
-                      val pdfPage = doc.startPage(pageInfo)
-                      pdfPage.canvas.drawBitmap(filtered, 0f, 0f, null)
-                      doc.finishPage(pdfPage)
-                      filtered.recycle()
+                      val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
+                      src.recycle()
+                      val maxSide = 1654f
+                      val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
+                      val pw = (processed.width * scale).toInt().coerceAtLeast(1)
+                      val ph = (processed.height * scale).toInt().coerceAtLeast(1)
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, idx + 1).create())
+                      page.canvas.drawBitmap(processed, Matrix().apply { setScale(scale, scale) }, null)
+                      doc.finishPage(page)
+                      processed.recycle()
                   }
+                  val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
+                  val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
                   FileOutputStream(outFile).use { doc.writeTo(it) }
                   doc.close()
                   return outFile.absolutePath
               }
 
-              private fun buildTextAndImagePdf(title: String, body: String, uris: List<Uri>): String {
-                  val outDir = File(cacheDir, "tospik_out").apply { mkdirs() }
-                  val outFile = File(outDir, "doc_${System.currentTimeMillis()}.pdf")
-                  val doc = PdfDocument()
-                  val p1 = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
-                  val titlePaint = Paint().apply { textSize = 22f; isFakeBoldText = true; color = Color.BLACK }
-                  val bodyPaint = Paint().apply { textSize = 14f; color = Color.DKGRAY }
-                  p1.canvas.drawText(title, 40f, 64f, titlePaint)
-                  var y = 104f
-                  body.lines().forEach { line ->
-                      p1.canvas.drawText(line, 40f, y, bodyPaint)
-                      y += 22f
+              private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val origBytes = src.length()
+                  val (scale, quality) = when (level) {
+                      "high" -> 1.0f to 45
+                      "low" -> 1.5f to 80
+                      else -> 1.2f to 62
                   }
-                  doc.finishPage(p1)
+                  val outDoc = PdfDocument()
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val w = (page.width * scale).toInt().coerceIn(300, 1600)
+                                  val h = (page.height * scale).toInt().coerceIn(300, 2260)
+                                  val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(rawBmp, null, Matrix().apply {
+                                      setScale(w.toFloat() / page.width.coerceAtLeast(1), h.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                  val baos = ByteArrayOutputStream()
+                                  rawBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                                  rawBmp.recycle()
+                                  val jpgBytes = baos.toByteArray()
+                                  val decBmp = BitmapFactory.decodeByteArray(jpgBytes, 0, jpgBytes.size)
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
+                                  outPage.canvas.drawBitmap(decBmp, Matrix().apply {
+                                      setScale(page.width.toFloat() / decBmp.width.coerceAtLeast(1), page.height.toFloat() / decBmp.height.coerceAtLeast(1))
+                                  }, null)
+                                  decBmp.recycle()
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_compressed_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return mapOf("path" to outFile.absolutePath, "origBytes" to origBytes, "newBytes" to outFile.length())
+              }
 
-                  uris.forEachIndexed { idx, u ->
-                      val p = copyUriToCache(u, "cimg_$idx.jpg") ?: return@forEachIndexed
-                      val bmp = BitmapFactory.decodeFile(p) ?: return@forEachIndexed
-                      val page = doc.startPage(PdfDocument.PageInfo.Builder(bmp.width, bmp.height, idx + 2).create())
+              private fun signPdfWithImage(cachedPath: String, signaturePath: String): String {
+                  val src = File(cachedPath)
+                  val sigFile = File(signaturePath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  require(sigFile.exists()) { "Imza bulunamadi: $signaturePath" }
+                  val sigBmp = BitmapFactory.decodeFile(sigFile.absolutePath) ?: throw IllegalStateException("Imza okunamadi")
+                  val outDoc = PdfDocument()
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          val total = renderer.pageCount
+                          for (i in 0 until total) {
+                              renderer.openPage(i).use { page ->
+                                  val width = (page.width * 2).coerceAtMost(2480)
+                                  val height = (page.height * 2).coerceAtMost(3508)
+                                  val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(bmp, null, Matrix().apply {
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
+                                  outPage.canvas.drawBitmap(bmp, Matrix().apply {
+                                      setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
+                                  }, null)
+                                  bmp.recycle()
+                                  if (i == total - 1) {
+                                      val sigW = (page.width * 0.28f).coerceIn(80f, 220f)
+                                      val sigH = sigW * (sigBmp.height.toFloat() / sigBmp.width.coerceAtLeast(1))
+                                      val left = page.width - sigW - 24f
+                                      val top = page.height - sigH - 36f
+                                      outPage.canvas.drawBitmap(sigBmp, null, Rect(left.toInt(), top.toInt(), (left + sigW).toInt(), (top + sigH).toInt()), null)
+                                  }
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
+                  }
+                  sigBmp.recycle()
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_signed_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun runOcrPdfExtract(cachedPath: String, sourceName: String): Map<String, Any> {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                  val sb = StringBuilder()
+                  try {
+                      ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              val maxPages = renderer.pageCount.coerceAtMost(15)
+                              for (i in 0 until maxPages) {
+                                  renderer.openPage(i).use { page ->
+                                      val bmp = Bitmap.createBitmap(
+                                          (page.width * 2).coerceIn(1, 1800),
+                                          (page.height * 2).coerceIn(1, 2546),
+                                          Bitmap.Config.ARGB_8888
+                                      ).apply { eraseColor(Color.WHITE) }
+                                      page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                      val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)))
+                                      bmp.recycle()
+                                      sb.append("--- Sayfa ${i + 1} ---\n").append(visionText?.text?.trim().orEmpty()).append("\n\n")
+                                  }
+                              }
+                          }
+                      }
+                  } finally {
+                      try { recognizer.close() } catch (_: Throwable) {}
+                  }
+                  val fullText = sb.toString().trim()
+                  val base = sourceName.substringBeforeLast('.').ifBlank { "belge" }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "${base}_ocr_${System.currentTimeMillis()}.txt")
+                  outFile.writeText(fullText, Charsets.UTF_8)
+                  return mapOf("txtPath" to outFile.absolutePath, "text" to fullText)
+              }
+
+              private fun buildPdfFromContent(title: String, body: String, uris: List<String>): String {
+                  val doc = PdfDocument()
+                  var pageNum = 1
+                  val titlePaint = Paint().apply { color = Color.BLACK; textSize = 36f; isFakeBoldText = true; isAntiAlias = true }
+                  val bodyPaint = Paint().apply { color = Color.DKGRAY; textSize = 26f; isAntiAlias = true }
+                  if (body.isNotBlank() || uris.isEmpty()) {
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
+                      page.canvas.drawColor(Color.WHITE)
+                      page.canvas.drawText(title.take(60), 80f, 110f, titlePaint)
+                      var y = 190f
+                      for (rawLine in body.split("\n")) {
+                          if (y > 1640f) break
+                          page.canvas.drawText(rawLine.take(90), 80f, y, bodyPaint)
+                          y += 42f
+                      }
+                      doc.finishPage(page)
+                      pageNum += 1
+                  }
+                  for (raw in uris) {
+                      val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: continue
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(bmp.width, bmp.height, pageNum).create())
                       page.canvas.drawBitmap(bmp, 0f, 0f, null)
                       doc.finishPage(page)
                       bmp.recycle()
+                      pageNum += 1
                   }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_created_${System.currentTimeMillis()}.pdf")
                   FileOutputStream(outFile).use { doc.writeTo(it) }
                   doc.close()
                   return outFile.absolutePath
               }
 
-              private fun renderPdfPagesToJpg(pdfPath: String): List<String> {
-                  val outDir = File(cacheDir, "tospik_img").apply { mkdirs() }
-                  val pfd = ParcelFileDescriptor.open(File(pdfPath), ParcelFileDescriptor.MODE_READ_ONLY)
-                  val renderer = PdfRenderer(pfd)
-                  val result = mutableListOf<String>()
-                  for (i in 0 until renderer.pageCount) {
-                      val page = renderer.openPage(i)
-                      val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
-                      page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                      val f = File(outDir, "page_${i + 1}_${System.currentTimeMillis()}.jpg")
-                      FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                      result.add(f.absolutePath)
-                      bmp.recycle()
-                      page.close()
+              private fun buildPdfFromImages(uris: List<String>): String {
+                  val doc = PdfDocument()
+                  var pageNum = 0
+                  for (raw in uris) {
+                      val bitmap = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: continue
+                      pageNum += 1
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, pageNum).create())
+                      page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                      doc.finishPage(page)
+                      bitmap.recycle()
                   }
-                  renderer.close()
-                  pfd.close()
-                  return result
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_export_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
+                  doc.close()
+                  return outFile.absolutePath
               }
 
-              private fun mergePdfFiles(paths: List<String>): String {
-                  val jpgs = paths.flatMap { renderPdfPagesToJpg(it) }
-                  val pages = jpgs.map { mapOf("path" to it, "filter" to "original", "rotateDeg" to 0) }
-                  return buildPdfFromPages(pages, "merged")
-              }
-
-              private fun splitPdfFile(pdfPath: String, range: String): String {
-                  val all = renderPdfPagesToJpg(pdfPath)
-                  val selected = if (range.contains("-")) {
-                      val parts = range.split("-")
-                      val start = (parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 1).coerceAtLeast(1)
-                      val end = (parts.getOrNull(1)?.trim()?.toIntOrNull() ?: start).coerceAtMost(all.size)
-                      all.subList((start - 1).coerceAtLeast(0), end.coerceAtLeast(1))
-                  } else {
-                      val idx = ((range.trim().toIntOrNull() ?: 1) - 1).coerceIn(0, (all.size - 1).coerceAtLeast(0))
-                      if (all.isEmpty()) emptyList() else listOf(all[idx])
-                  }
-                  val pages = selected.map { mapOf("path" to it, "filter" to "original", "rotateDeg" to 0) }
-                  return buildPdfFromPages(pages, "split")
-              }
-
-              private fun compressPdfFile(pdfPath: String, level: String): String {
-                  val scale = when (level) {
-                      "high" -> 0.5f
-                      "low" -> 0.9f
-                      else -> 0.72f
-                  }
-                  val jpgs = renderPdfPagesToJpg(pdfPath)
-                  val pages = jpgs.mapIndexed { idx, p ->
-                      val bmp = BitmapFactory.decodeFile(p)
-                      val out = File(cacheDir, "tospik_img/cmp_${idx}_${System.currentTimeMillis()}.jpg")
-                      if (bmp != null) {
-                          val scaled = Bitmap.createScaledBitmap(
-                              bmp,
-                              (bmp.width * scale).toInt().coerceAtLeast(1),
-                              (bmp.height * scale).toInt().coerceAtLeast(1),
-                              true
-                          )
-                          FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }
-                          scaled.recycle()
-                          bmp.recycle()
-                      }
-                      mapOf("path" to out.absolutePath, "filter" to "original", "rotateDeg" to 0)
-                  }
-                  return buildPdfFromPages(pages, "compressed")
-              }
-
-              private fun transformPdfPages(pdfPath: String, deg: Int, pos: String?, watermark: String?): String {
-                  val jpgs = renderPdfPagesToJpg(pdfPath)
-                  val pages = jpgs.mapIndexed { idx, p ->
-                      val bmp = BitmapFactory.decodeFile(p)
-                      val out = File(cacheDir, "tospik_img/tr_${idx}_${System.currentTimeMillis()}.jpg")
-                      if (bmp != null) {
-                          val mutable = bmp.copy(Bitmap.Config.ARGB_8888, true)
-                          val canvas = Canvas(mutable)
-                          if (pos != null) {
-                              val paint = Paint().apply { textSize = 36f; color = Color.DKGRAY; isFakeBoldText = true }
-                              val x = if (pos == "bottom_right") mutable.width - 180f else mutable.width / 2f - 40f
-                              val y = if (pos == "top_center") 64f else mutable.height - 48f
-                              canvas.drawText("${idx + 1}", x, y, paint)
-                          }
-                          if (watermark != null && watermark.isNotEmpty()) {
-                              val paint = Paint().apply {
-                                  textSize = 72f
-                                  color = Color.argb(65, 229, 57, 53)
-                                  isFakeBoldText = true
+              private fun renderPdfToJpgs(cachedPath: String): List<String> {
+                  val srcFile = File(cachedPath)
+                  require(srcFile.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
+                  val outPaths = mutableListOf<String>()
+                  ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val width = (page.width * 2).coerceAtMost(4096)
+                                  val height = (page.height * 2).coerceAtMost(4096)
+                                  val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(bitmap, null, Matrix().apply {
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val outFile = File(outDir, "page_${i + 1}.jpg")
+                                  FileOutputStream(outFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                  bitmap.recycle()
+                                  outPaths.add(outFile.absolutePath)
                               }
-                              canvas.save()
-                              canvas.rotate(-30f, mutable.width / 2f, mutable.height / 2f)
-                              canvas.drawText(watermark, mutable.width / 4f, mutable.height / 2f, paint)
-                              canvas.restore()
                           }
-                          FileOutputStream(out).use { mutable.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                          mutable.recycle()
-                          bmp.recycle()
                       }
-                      mapOf("path" to out.absolutePath, "filter" to "original", "rotateDeg" to deg)
                   }
-                  return buildPdfFromPages(pages, "transformed")
+                  return outPaths
               }
 
-              private fun signPdfFile(pdfPath: String, sigPath: String): String {
-                  val jpgs = renderPdfPagesToJpg(pdfPath)
-                  val sigBmp = BitmapFactory.decodeFile(sigPath)
-                  val pages = jpgs.mapIndexed { idx, p ->
-                      val bmp = BitmapFactory.decodeFile(p)
-                      val out = File(cacheDir, "tospik_img/sig_${idx}_${System.currentTimeMillis()}.jpg")
-                      if (bmp != null) {
-                          val mutable = bmp.copy(Bitmap.Config.ARGB_8888, true)
-                          if (sigBmp != null) {
-                              val canvas = Canvas(mutable)
-                              val w = (mutable.width * 0.3f).toInt()
-                              val h = (sigBmp.height.toFloat() / sigBmp.width.coerceAtLeast(1) * w).toInt()
-                              val scaledSig = Bitmap.createScaledBitmap(sigBmp, w, h, true)
-                              canvas.drawBitmap(scaledSig, mutable.width - w - 48f, mutable.height - h - 48f, null)
-                              scaledSig.recycle()
+              private fun mergePdfUris(uris: List<String>): String {
+                  val outDoc = PdfDocument()
+                  var totalPages = 0
+                  val tempDir = File(cacheDir, "merge_tmp").apply { mkdirs() }
+                  for ((idx, raw) in uris.withIndex()) {
+                      val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
+                      contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
+                          FileOutputStream(tempFile).use { input.copyTo(it) }
+                      } ?: continue
+                      ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              for (i in 0 until renderer.pageCount) {
+                                  renderer.openPage(i).use { page ->
+                                      val width = (page.width * 2).coerceAtMost(2480)
+                                      val height = (page.height * 2).coerceAtMost(3508)
+                                      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                      page.render(bitmap, null, Matrix().apply {
+                                          setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                      }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                      totalPages += 1
+                                      val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, totalPages).create())
+                                      outPage.canvas.drawBitmap(bitmap, Matrix().apply {
+                                          setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
+                                      }, null)
+                                      bitmap.recycle()
+                                      outDoc.finishPage(outPage)
+                                  }
+                              }
                           }
-                          FileOutputStream(out).use { mutable.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                          mutable.recycle()
-                          bmp.recycle()
                       }
-                      mapOf("path" to out.absolutePath, "filter" to "original", "rotateDeg" to 0)
+                      tempFile.delete()
                   }
-                  sigBmp?.recycle()
-                  return buildPdfFromPages(pages, "signed")
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_merged_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
               }
 
-              private fun queryDisplayName(uri: Uri): String? {
-                  contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                      val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                      if (idx >= 0 && cursor.moveToFirst()) return cursor.getString(idx)
+              private fun parsePageRange(range: String, maxPages: Int): List<Int> {
+                  val out = LinkedHashSet<Int>()
+                  range.split(",").forEach { part ->
+                      val token = part.trim()
+                      if (token.isEmpty()) return@forEach
+                      if (token.contains("-")) {
+                          val bounds = token.split("-")
+                          val start = bounds.getOrNull(0)?.trim()?.toIntOrNull() ?: return@forEach
+                          val end = bounds.getOrNull(1)?.trim()?.toIntOrNull() ?: start
+                          for (p in minOf(start, end).coerceAtLeast(1)..maxOf(start, end).coerceAtMost(maxPages)) out.add(p - 1)
+                      } else {
+                          val p = token.toIntOrNull() ?: return@forEach
+                          if (p in 1..maxPages) out.add(p - 1)
+                      }
                   }
-                  return uri.lastPathSegment
+                  if (out.isEmpty() && maxPages > 0) out.add(0)
+                  return out.toList()
               }
 
-              private fun copyUriToCache(uri: Uri, name: String): String? {
-                  val dir = File(cacheDir, "tospik_cache").apply { mkdirs() }
-                  val out = File(dir, "${System.currentTimeMillis()}_$name")
-                  contentResolver.openInputStream(uri)?.use { input ->
-                      FileOutputStream(out).use { output -> input.copyTo(output) }
-                      return out.absolutePath
+              private fun splitPdfPages(cachedPath: String, range: String): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val outDoc = PdfDocument()
+                  var pageNum = 0
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (idx in parsePageRange(range, renderer.pageCount)) {
+                              renderer.openPage(idx).use { page ->
+                                  val width = (page.width * 2).coerceAtMost(2480)
+                                  val height = (page.height * 2).coerceAtMost(3508)
+                                  val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(bmp, null, Matrix().apply {
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  pageNum += 1
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, pageNum).create())
+                                  outPage.canvas.drawBitmap(bmp, Matrix().apply {
+                                      setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
+                                  }, null)
+                                  bmp.recycle()
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
                   }
-                  return null
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_split_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
               }
 
-              private fun fileToProviderUri(file: File): Uri =
-                  FileProvider.getUriForFile(this, "${applicationContext.packageName}.fileprovider", file)
-
-              override fun onRequestPermissionsResult(
-                  requestCode: Int,
-                  permissions: Array<out String>,
-                  grantResults: IntArray
-              ) {
-                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-                  if (requestCode == cameraPermCode) {
-                      val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-                      pendingPermResult?.success(granted)
-                      pendingPermResult = null
+              private fun addPageNumbersToPdf(cachedPath: String, position: String): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val outDoc = PdfDocument()
+                  val textPaint = Paint().apply {
+                      color = Color.DKGRAY
+                      isAntiAlias = true
+                      textAlign = if (position == "bottom_right") Paint.Align.RIGHT else Paint.Align.CENTER
                   }
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          val total = renderer.pageCount
+                          for (i in 0 until total) {
+                              renderer.openPage(i).use { page ->
+                                  val width = (page.width * 2).coerceAtMost(2480)
+                                  val height = (page.height * 2).coerceAtMost(3508)
+                                  val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(bmp, null, Matrix().apply {
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
+                                  outPage.canvas.drawBitmap(bmp, Matrix().apply {
+                                      setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
+                                  }, null)
+                                  bmp.recycle()
+                                  textPaint.textSize = (page.height * 0.022f).coerceIn(10f, 18f)
+                                  val x = if (position == "bottom_right") page.width - 28f else page.width / 2f
+                                  val y = if (position == "top_center") 28f else page.height - 20f
+                                  outPage.canvas.drawText("${i + 1} / $total", x, y, textPaint)
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_numbered_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun addWatermarkToPdf(cachedPath: String, text: String): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val outDoc = PdfDocument()
+                  val wmPaint = Paint().apply {
+                      color = Color.argb(60, 229, 57, 53)
+                      isAntiAlias = true
+                      isFakeBoldText = true
+                      textAlign = Paint.Align.CENTER
+                  }
+                  val safeText = text.ifBlank { "TOSPİK" }
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val width = (page.width * 2).coerceAtMost(2480)
+                                  val height = (page.height * 2).coerceAtMost(3508)
+                                  val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                  page.render(bmp, null, Matrix().apply {
+                                      setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                  }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
+                                  outPage.canvas.drawBitmap(bmp, Matrix().apply {
+                                      setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
+                                  }, null)
+                                  bmp.recycle()
+                                  wmPaint.textSize = (minOf(page.width, page.height) * 0.11f).coerceIn(28f, 96f)
+                                  outPage.canvas.save()
+                                  outPage.canvas.translate(page.width / 2f, page.height / 2f)
+                                  outPage.canvas.rotate(-35f)
+                                  outPage.canvas.drawText(safeText, 0f, 0f, wmPaint)
+                                  outPage.canvas.restore()
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_watermark_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun rotatePdfPages(cachedPath: String, degrees: Int): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val normDeg = ((degrees % 360) + 360) % 360
+                  val outDoc = PdfDocument()
+                  var pageNum = 0
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val bmp = Bitmap.createBitmap(
+                                      (page.width * 2).coerceAtMost(2480),
+                                      (page.height * 2).coerceAtMost(3508),
+                                      Bitmap.Config.ARGB_8888
+                                  ).apply { eraseColor(Color.WHITE) }
+                                  page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val rotated = if (normDeg != 0) {
+                                      Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(normDeg.toFloat()) }, true)
+                                  } else bmp
+                                  if (rotated !== bmp) bmp.recycle()
+                                  pageNum += 1
+                                  val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(rotated.width, rotated.height, pageNum).create())
+                                  outPage.canvas.drawBitmap(rotated, 0f, 0f, null)
+                                  outDoc.finishPage(outPage)
+                                  rotated.recycle()
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_rot_${normDeg}_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun exportPdfTextToTxt(cachedPath: String, sourceName: String): String {
+                  val out = runOcrPdfExtract(cachedPath, sourceName)
+                  return out["txtPath"] as String
+              }
+
+              private fun compressImageUris(uris: List<String>, quality: Int): List<String> {
+                  val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
+                  val outPaths = mutableListOf<String>()
+                  uris.forEachIndexed { idx, raw ->
+                      val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: return@forEachIndexed
+                      val outFile = File(outDir, "compressed_${idx + 1}.jpg")
+                      FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+                      bmp.recycle()
+                      outPaths.add(outFile.absolutePath)
+                  }
+                  return outPaths
+              }
+
+              private fun xmlEsc(s: String): String =
+                  s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+              private fun looksLikeTableValue(right: String): Boolean {
+                  val r = right.trim()
+                  if (r.isEmpty() || r.length > 24) return false
+                  val scoreRegex = Regex("""^(\d+([.,]\d+)?%?|A[12]|B[12]|C[12])$""", RegexOption.IGNORE_CASE)
+                  return scoreRegex.matches(r) || r.equals("erreichte Punktezahl", ignoreCase = true)
+              }
+
+              private data class OcrLineBox(val text: String, val left: Int, val top: Int)
+              private data class DocxPageAsset(
+                  val pageNum: Int,
+                  val relId: String,
+                  val mediaName: String,
+                  val jpegBytes: ByteArray,
+                  val emuWidth: Long,
+                  val emuHeight: Long,
+                  val tableRows: List<Pair<String, String>>,
+                  val plainLines: List<String>
+              )
+
+              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val isEditableOnly = mode == "editable"
+                  val recognizer = if (isEditableOnly) TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
+                  val pages = mutableListOf<DocxPageAsset>()
+                  try {
+                      ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              val maxPages = renderer.pageCount.coerceAtMost(12)
+                              for (i in 0 until maxPages) {
+                                  renderer.openPage(i).use { page ->
+                                      val width = (page.width * 2).coerceIn(1, 1800)
+                                      val height = (page.height * 2).coerceIn(1, 2546)
+                                      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                                      page.render(bitmap, null, Matrix().apply {
+                                          setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                      }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                      val baos = ByteArrayOutputStream()
+                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                                      val jpgBytes = baos.toByteArray()
+                                      val tableRows = mutableListOf<Pair<String, String>>()
+                                      val plainLines = mutableListOf<String>()
+                                      if (recognizer != null) {
+                                          val lineBoxes = mutableListOf<OcrLineBox>()
+                                          try {
+                                              val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
+                                              val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
+                                              for (b in blocks) {
+                                                  for (ln in b.lines) {
+                                                      val t = ln.text.trim()
+                                                      if (t.isNotEmpty()) {
+                                                          lineBoxes.add(OcrLineBox(t, ln.boundingBox?.left ?: 0, ln.boundingBox?.top ?: Int.MAX_VALUE))
+                                                      }
+                                                  }
+                                              }
+                                          } catch (_: Throwable) {}
+                                          val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
+                                          val rows = mutableListOf<MutableList<OcrLineBox>>()
+                                          for (item in sorted) {
+                                              val targetRow = rows.lastOrNull { r -> kotlin.math.abs(item.top - r.first().top) <= 28 }
+                                              if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
+                                          }
+                                          val midX = (width * 0.52).toInt()
+                                          for (row in rows) {
+                                              row.sortBy { it.left }
+                                              val leftParts = row.filter { it.left < midX }.map { it.text }.joinToString(" ").trim()
+                                              val rightParts = row.filter { it.left >= midX }.map { it.text }.joinToString(" ").trim()
+                                              if (leftParts.isNotEmpty() && rightParts.isNotEmpty() && row.size >= 2 && looksLikeTableValue(rightParts)) {
+                                                  tableRows.add(leftParts to rightParts)
+                                              } else {
+                                                  val merged = row.joinToString(" ") { it.text }.trim()
+                                                  if (merged.isNotEmpty()) plainLines.add(merged)
+                                              }
+                                          }
+                                      }
+                                      bitmap.recycle()
+                                      val pageNum = i + 1
+                                      pages.add(DocxPageAsset(pageNum, "rId${pageNum + 1}", "page_$pageNum.jpg", jpgBytes, 6675120L, 9418320L, tableRows, plainLines))
+                                  }
+                              }
+                          }
+                      }
+                  } finally {
+                      try { recognizer?.close() } catch (_: Throwable) {}
+                  }
+                  val bodySb = StringBuilder()
+                  val embeddedPages = if (!isEditableOnly) pages else emptyList()
+                  for (p in pages) {
+                      if (!isEditableOnly) {
+                          bodySb.append("<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/><wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>")
+                      } else {
+                          for (line in p.plainLines) {
+                              bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
+                          }
+                      }
+                      if (p.pageNum < pages.size) bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
+                  }
+                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}</w:body></w:document>"
+                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
+                  val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+                  val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">${embeddedPages.joinToString("") { "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>" }}</Relationships>"
+                  val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.currentTimeMillis()}.docx")
+                  ZipOutputStream(FileOutputStream(outFile)).use { zos ->
+                      fun put(name: String, data: ByteArray) { zos.putNextEntry(ZipEntry(name)); zos.write(data); zos.closeEntry() }
+                      put("[Content_Types].xml", ctXml.toByteArray(Charsets.UTF_8))
+                      put("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
+                      put("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
+                      put("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
+                      for (p in embeddedPages) put("word/media/${p.mediaName}", p.jpegBytes)
+                  }
+                  return outFile.absolutePath
+              }
+
+              private fun convertDocxToPdf(cachedPath: String, sourceName: String): String {
+                  val lines = mutableListOf<String>()
+                  ZipInputStream(FileInputStream(File(cachedPath))).use { zis ->
+                      var entry = zis.nextEntry
+                      while (entry != null) {
+                          if (entry.name == "word/document.xml") {
+                              val xml = zis.bufferedReader(Charsets.UTF_8).readText()
+                              Regex("<w:t[^>]*>(.*?)</w:t>").findAll(xml).forEach { m ->
+                                  val t = m.groupValues[1].replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
+                                  if (t.isNotEmpty()) lines.add(t)
+                              }
+                          }
+                          entry = zis.nextEntry
+                      }
+                  }
+                  if (lines.isEmpty()) lines.add("Bos DOCX: $sourceName")
+                  val doc = PdfDocument()
+                  val paint = Paint().apply { color = Color.BLACK; textSize = 32f; isAntiAlias = true }
+                  var pageNum = 1
+                  var y = 100f
+                  var page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
+                  page.canvas.drawColor(Color.WHITE)
+                  for (line in lines) {
+                      if (y > 1650f) {
+                          doc.finishPage(page)
+                          pageNum += 1
+                          page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
+                          page.canvas.drawColor(Color.WHITE)
+                          y = 100f
+                      }
+                      page.canvas.drawText(line.take(95), 80f, y, paint)
+                      y += 48f
+                  }
+                  doc.finishPage(page)
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_docx_${System.currentTimeMillis()}.pdf")
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
+                  doc.close()
+                  return outFile.absolutePath
               }
 
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
                   super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == pickRequestCode) {
-                      val res = pendingPickResult
-                      pendingPickResult = null
-                      if (resultCode != Activity.RESULT_OK || data == null) {
-                          res?.success(emptyList<String>())
-                          return
+                  when (requestCode) {
+                      reqGoogleAccount -> {
+                          val cb = pendingResult
+                          pendingResult = null
+                          if (resultCode == Activity.RESULT_OK && data != null) {
+                              val accountName = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+                              val accountType = data.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
+                              if (!accountName.isNullOrBlank()) {
+                                  cb?.success(mapOf("email" to accountName, "name" to accountName.substringBefore("@"), "provider" to (accountType ?: "google")))
+                              } else cb?.success(null)
+                          } else cb?.success(null)
                       }
-                      val uris = mutableListOf<String>()
-                      val clip = data.clipData
-                      if (clip != null) {
-                          for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri.toString())
-                      } else if (data.data != null) {
-                          uris.add(data.data.toString())
+                      reqPickFiles -> {
+                          val cb = pendingResult
+                          pendingResult = null
+                          if (resultCode == Activity.RESULT_OK && data != null) {
+                              val uris = mutableListOf<String>()
+                              val clip = data.clipData
+                              if (clip != null) {
+                                  for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it.toString()) }
+                              } else data.data?.let { uris.add(it.toString()) }
+                              cb?.success(uris)
+                          } else cb?.success(emptyList<String>())
                       }
-                      res?.success(uris)
-                  } else if (requestCode == saveRequestCode) {
-                      val res = pendingSaveResult
-                      val srcPath = pendingSaveSourcePath
-                      pendingSaveResult = null
-                      pendingSaveSourcePath = null
-                      if (resultCode != Activity.RESULT_OK || data?.data == null || srcPath == null) {
-                          res?.success(false)
-                          return
+                      reqSaveFile -> {
+                          val cb = pendingResult
+                          val srcPath = pendingSaveSourcePath
+                          pendingResult = null
+                          pendingSaveSourcePath = null
+                          if (resultCode == Activity.RESULT_OK && data?.data != null && srcPath != null) {
+                              try {
+                                  contentResolver.openOutputStream(data.data!!)?.use { out ->
+                                      FileInputStream(File(srcPath)).use { it.copyTo(out) }
+                                  }
+                                  cb?.success(true)
+                              } catch (e: Exception) {
+                                  cb?.error("SAVE_ERR", e.message, null)
+                              }
+                          } else cb?.success(false)
                       }
-                      contentResolver.openOutputStream(data.data!!)?.use { out ->
-                          File(srcPath).inputStream().use { it.copyTo(out) }
-                      }
-                      res?.success(true)
                   }
               }
-
-              override fun onDestroy() {
-                  cameraExecutor.shutdown()
-                  super.onDestroy()
-              }
           }
           EOF
 
-      - name: Ensure CameraX and FileProvider manifest entries
-        run: |
-          mkdir -p android/app/src/main/res/xml
-          cat <<'EOF' > android/app/src/main/res/xml/tospik_file_paths.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <paths xmlns:android="http://schemas.android.com/apk/res/android">
-              <cache-path name="tospik_cache" path="." />
-              <files-path name="tospik_files" path="." />
-          </paths>
-          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
 
-          cat <<'EOF' > android/app/src/main/AndroidManifest.xml
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.CAMERA" />
-              <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+          app_dir = Path("/tmp/app/android/app")
+          app_main = app_dir / "src" / "main"
 
-              <application
-                  android:label="Tospik PDF"
-                  android:name="${applicationName}"
-                  android:icon="@mipmap/ic_launcher">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:launchMode="singleTop"
-                      android:theme="@style/LaunchTheme"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-                      android:hardwareAccelerated="true"
-                      android:windowSoftInputMode="adjustResize">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
+          proguard_file = app_dir / "proguard-rules.pro"
+          keep_rules = """
+          -keep class com.google.mlkit.** { *; }
+          -keep class com.google.android.gms.** { *; }
+          -dontwarn com.google.mlkit.**
+          -dontwarn com.google.android.gms.**
+          """.strip() + "\n"
+          if proguard_file.exists():
+              existing = proguard_file.read_text(encoding="utf-8")
+              if "com.google.mlkit" not in existing:
+                  proguard_file.write_text(existing + "\n" + keep_rules, encoding="utf-8")
+          else:
+              proguard_file.write_text(keep_rules, encoding="utf-8")
 
-                  <provider
-                      android:name="androidx.core.content.FileProvider"
-                      android:authorities="${applicationId}.fileprovider"
-                      android:exported="false"
-                      android:grantUriPermissions="true">
-                      <meta-data
-                          android:name="android.support.FILE_PROVIDER_PATHS"
-                          android:resource="@xml/tospik_file_paths" />
-                  </provider>
+          gradle_kts = app_dir / "build.gradle.kts"
+          gradle_groovy = app_dir / "build.gradle"
+          camerax_ver = "1.3.4"
+          deps_kts = f"""    implementation("com.google.mlkit:text-recognition:16.0.1")
+          implementation("androidx.camera:camera-camera2:{camerax_ver}")
+          implementation("androidx.camera:camera-lifecycle:{camerax_ver}")
+          implementation("androidx.camera:camera-view:{camerax_ver}")"""
+          deps_groovy = f"""    implementation 'com.google.mlkit:text-recognition:16.0.1'
+          implementation 'androidx.camera:camera-camera2:{camerax_ver}'
+          implementation 'androidx.camera:camera-lifecycle:{camerax_ver}'
+          implementation 'androidx.camera:camera-view:{camerax_ver}'"""
 
-                  <meta-data
-                      android:name="flutterEmbedding"
-                      android:value="2" />
-              </application>
-          </manifest>
-          EOF
+          if gradle_kts.exists():
+              g = gradle_kts.read_text(encoding="utf-8")
+              if "camera-camera2" not in g:
+                  g = g.replace("dependencies {", "dependencies {\n" + deps_kts, 1) if "dependencies {" in g else g + "\ndependencies {\n" + deps_kts + "\n}\n"
+              if "proguard-rules.pro" not in g:
+                  g = re.sub(r"(release\s*\{)", r'\1\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")', g, count=1)
+              gradle_kts.write_text(g, encoding="utf-8")
+          elif gradle_groovy.exists():
+              g = gradle_groovy.read_text(encoding="utf-8")
+              if "camera-camera2" not in g:
+                  g = g.replace("dependencies {", "dependencies {\n" + deps_groovy, 1) if "dependencies {" in g else g + "\ndependencies {\n" + deps_groovy + "\n}\n"
+              if "proguard-rules.pro" not in g:
+                  g = re.sub(r"(release\s*\{)", r"\1\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'", g, count=1)
+              gradle_groovy.write_text(g, encoding="utf-8")
 
-          if [ -f android/app/build.gradle.kts ]; then
-            if ! grep -q "androidx.camera:camera-camera2" android/app/build.gradle.kts; then
-              cat <<'EOF' >> android/app/build.gradle.kts
+          xml_dir = app_main / "res" / "xml"
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          (xml_dir / "tospik_paths.xml").write_text(
+              '<paths><cache-path name="tospik_cache" path="."/></paths>\n',
+              encoding="utf-8",
+          )
 
-          dependencies {
-              val cameraxVersion = "1.3.4"
-              implementation("androidx.camera:camera-core:$cameraxVersion")
-              implementation("androidx.camera:camera-camera2:$cameraxVersion")
-              implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
-              implementation("androidx.camera:camera-view:$cameraxVersion")
-          }
-          EOF
-            fi
-          elif [ -f android/app/build.gradle ]; then
-            if ! grep -q "androidx.camera:camera-camera2" android/app/build.gradle; then
-              cat <<'EOF' >> android/app/build.gradle
+          manifest = app_main / "AndroidManifest.xml"
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
+          ET.register_namespace("tools", "http://schemas.android.com/tools")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
 
-          dependencies {
-              def cameraxVersion = "1.3.4"
-              implementation "androidx.camera:camera-core:$cameraxVersion"
-              implementation "androidx.camera:camera-camera2:$cameraxVersion"
-              implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
-              implementation "androidx.camera:camera-view:$cameraxVersion"
-          }
-          EOF
-            fi
-          fi
+          uses_perm_tag = f"{{{ANDROID_NS}}}name"
+          existing_perms = {el.attrib.get(uses_perm_tag) for el in root.findall("uses-permission")}
+          if "android.permission.CAMERA" not in existing_perms:
+              root.insert(0, ET.Element("uses-permission", {uses_perm_tag: "android.permission.CAMERA"}))
 
-      - name: Build release APK
-        run: |
+          app_el = root.find("application")
+          if app_el is not None:
+              has_provider = any("FileProvider" in (p.attrib.get(uses_perm_tag) or "") for p in app_el.findall("provider"))
+              if not has_provider:
+                  prov_el = ET.Element("provider", {
+                      f"{{{ANDROID_NS}}}name": "androidx.core.content.FileProvider",
+                      f"{{{ANDROID_NS}}}authorities": "${applicationId}.fileprovider",
+                      f"{{{ANDROID_NS}}}exported": "false",
+                      f"{{{ANDROID_NS}}}grantUriPermissions": "true",
+                  })
+                  ET.SubElement(prov_el, "meta-data", {
+                      f"{{{ANDROID_NS}}}name": "android.support.FILE_PROVIDER_PATHS",
+                      f"{{{ANDROID_NS}}}resource": "@xml/tospik_paths",
+                  })
+                  app_el.append(prov_el)
+
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          main_kt = next(app_main.rglob("MainActivity.kt"))
+          pkg_match = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8"))
+          pkg = pkg_match.group(0) if pkg_match else "package com.tospik.memo"
+          body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
+          main_kt.write_text(pkg + "\n\n" + body + "\n", encoding="utf-8")
+          PY
+
+          cd /tmp/app
           flutter pub get
-          flutter build apk --release
+
+          attempt=1
+          max_attempts=3
+          until flutter build apk --release --no-pub; do
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "APK derlemesi $max_attempts denemede de basarisiz oldu."
+              exit 1
+            fi
+            sleep_sec=$((attempt * 20))
+            echo "Gradle ag/429 hatasi, ${sleep_sec}s sonra tekrar deneniyor ($attempt/$max_attempts)..."
+            attempt=$((attempt + 1))
+            sleep "$sleep_sec"
+          done
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp /tmp/app/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
+          ls -lh "$GITHUB_WORKSPACE/out/app-release.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tospik-pdf-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: tospik-pdf-apk
+          path: out/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
