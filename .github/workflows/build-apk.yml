@@ -69,6 +69,7 @@ jobs:
           import android.net.Uri
           import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
+          import android.util.Log
           import android.view.View
           import androidx.camera.core.CameraSelector
           import androidx.camera.core.ImageCapture
@@ -103,19 +104,21 @@ jobs:
           private object CameraXBridge {
               var activeImageCapture: ImageCapture? = null
               var activePreviewView: PreviewView? = null
+              var lastError: String? = null
           }
 
           private class CameraXPreviewView(
-              context: Context,
+              private val appContext: Context,
               owner: LifecycleOwner
           ) : PlatformView {
-              private val previewView = PreviewView(context).apply {
+              private val previewView = PreviewView(appContext).apply {
                   implementationMode = PreviewView.ImplementationMode.COMPATIBLE
               }
 
               init {
                   CameraXBridge.activePreviewView = previewView
-                  val providerFuture = ProcessCameraProvider.getInstance(context)
+                  CameraXBridge.lastError = null
+                  val providerFuture = ProcessCameraProvider.getInstance(appContext)
                   providerFuture.addListener({
                       try {
                           val provider = providerFuture.get()
@@ -126,10 +129,16 @@ jobs:
                               .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                               .build()
                           CameraXBridge.activeImageCapture = capture
+                          CameraXBridge.lastError = null
                           provider.unbindAll()
                           provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
-                      } catch (_: Exception) {}
-                  }, ContextCompat.getMainExecutor(context))
+                      } catch (e: Exception) {
+                          val msg = e.message ?: e.javaClass.simpleName
+                          CameraXBridge.lastError = msg
+                          CameraXBridge.activeImageCapture = null
+                          Log.e("TospikCam", "bindToLifecycle failed: $msg", e)
+                      }
+                  }, ContextCompat.getMainExecutor(appContext))
               }
 
               override fun getView(): View = previewView
@@ -137,6 +146,9 @@ jobs:
                   if (CameraXBridge.activePreviewView === previewView) {
                       CameraXBridge.activePreviewView = null
                       CameraXBridge.activeImageCapture = null
+                      try {
+                          ProcessCameraProvider.getInstance(appContext).get().unbindAll()
+                      } catch (_: Exception) {}
                   }
               }
           }
@@ -166,6 +178,27 @@ jobs:
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
                       .setMethodCallHandler { call, result ->
                           when (call.method) {
+                              "requestCameraPermission" -> {
+                                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                      == PackageManager.PERMISSION_GRANTED
+                                  ) {
+                                      result.success(true)
+                                  } else {
+                                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
+                                      result.success(false)
+                                  }
+                              }
+                              "detectDocumentCorners" -> {
+                                  val path = call.argument<String>("path") ?: ""
+                                  ioExecutor.execute {
+                                      try {
+                                          val pts = detectCornersFromPath(path)
+                                          runOnUiThread { result.success(pts) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("EDGE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
                               "selectGoogleAccount" -> {
                                   if (pendingResult != null) {
                                       result.error("BUSY", "Auth picker active", null)
@@ -268,7 +301,9 @@ jobs:
                                   }
                                   val capture = CameraXBridge.activeImageCapture
                                   if (capture == null) {
-                                      result.error("CAM_NOT_READY", "Kamera hazir degil.", null)
+                                      val detail = CameraXBridge.lastError
+                                      val msg = if (detail.isNullOrBlank()) "Kamera hazir degil." else "Kamera hazir degil: $detail"
+                                      result.error("CAM_NOT_READY", msg, detail)
                                       return@setMethodCallHandler
                                   }
                                   val dir = File(cacheDir, "scans").apply { mkdirs() }
@@ -282,7 +317,10 @@ jobs:
                                               result.success(outFile.absolutePath)
                                           }
                                           override fun onError(exception: ImageCaptureException) {
-                                              result.error("CAM_CAPTURE", exception.message, null)
+                                              val err = exception.message ?: "Capture error"
+                                              CameraXBridge.lastError = err
+                                              Log.e("TospikCam", "takePicture failed: $err", exception)
+                                              result.error("CAM_CAPTURE", err, null)
                                           }
                                       }
                                   )
@@ -619,6 +657,59 @@ jobs:
                               else -> result.notImplemented()
                           }
                       }
+              }
+
+              private fun detectCornersFromPath(path: String): List<List<Double>> {
+                  val fallback = listOf(
+                      listOf(0.08, 0.08), listOf(0.92, 0.08), listOf(0.92, 0.92), listOf(0.08, 0.92)
+                  )
+                  val src = BitmapFactory.decodeFile(path) ?: return fallback
+                  val maxDim = 240
+                  val scale = maxDim.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1)
+                  val w = (src.width * scale).toInt().coerceAtLeast(10)
+                  val h = (src.height * scale).toInt().coerceAtLeast(10)
+                  val small = Bitmap.createScaledBitmap(src, w, h, true)
+                  src.recycle()
+
+                  fun isBrightPaper(x: Int, y: Int): Boolean {
+                      val c = small.getPixel(x, y)
+                      val luma = 0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)
+                      return luma > 175
+                  }
+
+                  var minX = w
+                  var maxX = 0
+                  var minY = h
+                  var maxY = 0
+                  var found = false
+
+                  for (y in 2 until h - 2) {
+                      var rowBright = 0
+                      var rowMinX = w
+                      var rowMaxX = 0
+                      for (x in 2 until w - 2) {
+                          if (isBrightPaper(x, y)) {
+                              rowBright++
+                              if (x < rowMinX) rowMinX = x
+                              if (x > rowMaxX) rowMaxX = x
+                          }
+                      }
+                      if (rowBright > w * 0.25) {
+                          found = true
+                          if (rowMinX < minX) minX = rowMinX
+                          if (rowMaxX > maxX) maxX = rowMaxX
+                          if (y < minY) minY = y
+                          if (y > maxY) maxY = y
+                      }
+                  }
+                  small.recycle()
+
+                  if (!found || maxX - minX < w * 0.2 || maxY - minY < h * 0.2) return fallback
+                  val lx = (minX.toDouble() / w).coerceIn(0.0, 0.45)
+                  val rx = (maxX.toDouble() / w).coerceIn(0.55, 1.0)
+                  val ty = (minY.toDouble() / h).coerceIn(0.0, 0.45)
+                  val by = (maxY.toDouble() / h).coerceIn(0.55, 1.0)
+                  return listOf(listOf(lx, ty), listOf(rx, ty), listOf(rx, by), listOf(lx, by))
               }
 
               private fun clearTospikCache(): Int {
