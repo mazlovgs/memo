@@ -425,7 +425,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   List<String> selectedUris = [];
   List<ScanPageDraft> scanPages = [];
   int activeScanIndex = 0;
-  int scannerSubTab = 0; // 0: Taranan Görseller, 1: Dönüştürülen PDF'ler
+  int scannerSubTab = 0;
   bool fabMenuOpen = false;
 
   final Map<String, List<ScannedPageEdit>> _undoStacks = {};
@@ -466,13 +466,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: 'Resim Sıkıştır', label: 'Resim Sıkıştır', shortLabel: 'Resim\nSıkıştır', icon: Icons.photo_size_select_small_rounded, color: Color(0xFF43A047), category: 'Görsel'),
   ];
 
-  void _pushUndo(ScanPageDraft page) {
-    final stack = _undoStacks.putIfAbsent(page.id, () => []);
-    stack.add(page.toEditModel());
-    final cStack = _cornerUndoStacks.putIfAbsent(page.id, () => []);
-    cStack.add(List<Offset>.from(page.corners));
-  }
-
   Future<List<Offset>> _detectCornersForPath(String path) async {
     try {
       final res = await _channel.invokeListMethod<dynamic>(
@@ -497,6 +490,29 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Offset(0.92, 0.92),
       Offset(0.08, 0.92),
     ];
+  }
+
+  Future<String?> _renderCroppedPreview(ScanPageDraft draft) async {
+    try {
+      final outPath = await _channel.invokeMethod<String>(
+        'cropPreviewPage',
+        {
+          'path': draft.sourcePath,
+          'filter': 'original', // Filtre önizlemede ColorFiltered ile anlık uygulanıyor
+          'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
+          'contrast': 1.0,
+          'brightness': 0.0,
+          'corners': draft.corners
+              .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
+              .toList(),
+        },
+      );
+      if (outPath != null && outPath.isNotEmpty && File(outPath).existsSync()) {
+        draft.processedPreviewPath = outPath;
+        return outPath;
+      }
+    } catch (_) {}
+    return null;
   }
 
   String _tr(String key) {
@@ -805,8 +821,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  /// iLovePDF benzeri tam akış:
-  /// 1. Canlı Kamera -> 2. Mor Köşe Kırpma (geri basınca Sil diyaloğu) -> 3. Ayrı Düzenleme Ekranı -> 4. Kaydet Diyaloğu (PDF seçilmese bile Taranan Görseller'e kaydeder).
   Future<void> openLiveCameraScanner() async {
     if (isBusy) return;
     setState(() => fabMenuOpen = false);
@@ -838,7 +852,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       corners: detected,
     );
 
-    // Adım 2: Mor köşe kırpma (geri basınca Sil diyaloğu)
+    // Adım 2: Mor köşe kırpma
     final confirmedCorners = await Navigator.push<List<Offset>>(
       context,
       MaterialPageRoute(
@@ -850,19 +864,23 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
     if (!mounted) return;
     if (confirmedCorners == null || confirmedCorners.length != 4) {
-      // Kullanıcı silmeyi onayladı -> kameraya dön
       await openLiveCameraScanner();
       return;
     }
     draft.corners = confirmedCorners;
 
-    // Adım 3: Ayrı Düzenleme Ekranı (filtre, kenar algılama, döndür, distorsiyon, tik)
+    // Kırpılmış önizlemeyi native tarafta üret (düzenleme ekranında kesilmiş hâli görünür)
+    await _renderCroppedPreview(draft);
+    if (!mounted) return;
+
+    // Adım 3: Ayrı Düzenleme Ekranı
     final editedDraft = await Navigator.push<ScanPageDraft>(
       context,
       MaterialPageRoute(
         builder: (_) => _ScanPageEditorScreen(
           page: draft,
           onDetectCorners: () => _detectCornersForPath(draft.sourcePath),
+          onRenderCroppedPreview: _renderCroppedPreview,
         ),
       ),
     );
@@ -875,7 +893,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       currentTab = 3;
     });
 
-    // Adım 4: Kaydet diyaloğu (PDF seçilmese bile kaydeder)
+    // Adım 4: Kaydet diyaloğu
     await _saveScanDraftWithDialog(editedDraft);
   }
 
@@ -916,7 +934,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final normalized = _normalizeExportResult(rawOut);
       final pdfPath = normalized['pdfPath'] as String;
       final previews = normalized['previewPaths'] as List<String>;
-      final bestPreview = previews.isNotEmpty ? previews.first : draft.sourcePath;
+      final bestPreview = previews.isNotEmpty
+          ? previews.first
+          : (draft.processedPreviewPath ?? draft.sourcePath);
 
       if (!mounted) return;
       if (saveCfg.saveAsPdf) {
@@ -1012,32 +1032,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ),
       ),
     );
-  }
-
-  Future<void> confirmDeleteScanPage(int index) async {
-    if (index < 0 || index >= scanPages.length) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.description_outlined, size: 42, color: Colors.grey),
-        title: const Text('Resmi sil'),
-        content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL', style: TextStyle(color: Color(0xFFE53935)))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold))),
-        ],
-      ),
-    );
-    if (ok == true && mounted) {
-      final removed = scanPages.removeAt(index);
-      _undoStacks.remove(removed.id);
-      _cornerUndoStacks.remove(removed.id);
-      setState(() {
-        if (activeScanIndex >= scanPages.length) {
-          activeScanIndex = math.max(0, scanPages.length - 1);
-        }
-      });
-    }
   }
 
   Future<void> openSignaturePad() async {
@@ -1807,8 +1801,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
-  /// iLovePDF benzeri sade Tarayıcı sekmesi:
-  /// Taranan Görseller & Dönüştürülen PDF'ler kartları + liste + sağ altta kırmızı + (Kamera / Galeri).
   Widget _buildScannerTab() {
     final imageScans = processedItems.where((e) => e.isImageScan).toList(growable: false);
     final pdfItems = processedItems.where((e) => !e.isImageScan && e.ext == 'PDF').toList(growable: false);
@@ -1869,7 +1861,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, i) {
                     final item = list[i];
-                    final thumb = item.pagePreviewPaths.isNotEmpty ? item.pagePreviewPaths.first : (item.isImageScan ? item.path : null);
+                    final thumb = item.pagePreviewPaths.isNotEmpty
+                        ? item.pagePreviewPaths.first
+                        : (item.isImageScan ? item.path : null);
                     return ListTile(
                       onTap: () => item.isImageScan
                           ? Navigator.push(context, MaterialPageRoute(builder: (_) => _FullScreenPageViewer(path: thumb, pdfPath: item.path)))
@@ -2453,7 +2447,6 @@ class _ScannerTopCard extends StatelessWidget {
   }
 }
 
-/// Adım 2: Mor köşe kırpma ekranı (geri tuşuna basınca "Resmi sil" diyaloğu çıkar).
 class _CornerCropStepPage extends StatefulWidget {
   final ScanPageDraft page;
   final Future<List<Offset>> Function() onAutoDetect;
@@ -2593,7 +2586,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                       width: 60,
                       height: 60,
                       child: FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE55335), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                         onPressed: () => Navigator.pop(context, _corners),
                         child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
                       ),
@@ -2609,12 +2602,16 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
   }
 }
 
-/// Adım 3: Ayrı Düzenleme Ekranı (iLovePDF'deki tik sonrası ekran).
 class _ScanPageEditorScreen extends StatefulWidget {
   final ScanPageDraft page;
   final Future<List<Offset>> Function() onDetectCorners;
+  final Future<String?> Function(ScanPageDraft draft) onRenderCroppedPreview;
 
-  const _ScanPageEditorScreen({required this.page, required this.onDetectCorners});
+  const _ScanPageEditorScreen({
+    required this.page,
+    required this.onDetectCorners,
+    required this.onRenderCroppedPreview,
+  });
 
   @override
   State<_ScanPageEditorScreen> createState() => _ScanPageEditorScreenState();
@@ -2622,16 +2619,36 @@ class _ScanPageEditorScreen extends StatefulWidget {
 
 class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   late ScanPageDraft _draft;
+  bool _rendering = false;
 
   @override
   void initState() {
     super.initState();
     _draft = widget.page;
+    if (_draft.processedPreviewPath == null) {
+      _refreshPreview();
+    }
+  }
+
+  Future<void> _refreshPreview() async {
+    if (_rendering) return;
+    setState(() => _rendering = true);
+    final out = await widget.onRenderCroppedPreview(_draft);
+    if (!mounted) return;
+    setState(() {
+      if (out != null && out.isNotEmpty) {
+        _draft.processedPreviewPath = out;
+      }
+      _rendering = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final adj = _matrixForFilter(_draft.filter);
+    final previewPath = _draft.processedPreviewPath;
+    final hasCroppedPreview = previewPath != null && previewPath.isNotEmpty && File(previewPath).existsSync();
+
     return Scaffold(
       backgroundColor: const Color(0xFF232428),
       body: SafeArea(
@@ -2653,12 +2670,36 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: RotatedBox(
-                  quarterTurns: (((_draft.rotateDeg ~/ 90) % 4) + 4) % 4,
-                  child: ColorFiltered(
-                    colorFilter: ColorFilter.matrix(adj),
-                    child: Image.file(File(_draft.sourcePath), fit: BoxFit.contain),
-                  ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    hasCroppedPreview
+                        ? ColorFiltered(
+                            colorFilter: ColorFilter.matrix(adj),
+                            child: Image.file(
+                              File(previewPath),
+                              key: ValueKey(previewPath),
+                              fit: BoxFit.contain,
+                            ),
+                          )
+                        : RotatedBox(
+                            quarterTurns: (((_draft.rotateDeg ~/ 90) % 4) + 4) % 4,
+                            child: ColorFiltered(
+                              colorFilter: ColorFilter.matrix(adj),
+                              child: Image.file(File(_draft.sourcePath), fit: BoxFit.contain),
+                            ),
+                          ),
+                    if (_rendering)
+                      const Positioned(
+                        top: 8,
+                        right: 8,
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -2672,6 +2713,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 itemBuilder: (context, i) {
                   final f = ScanColorFilter.values[i];
                   final active = _draft.colorFilterEnum == f;
+                  final thumbPath = hasCroppedPreview ? previewPath : _draft.sourcePath;
                   return GestureDetector(
                     onTap: () => setState(() => _draft.filter = f.nativeKey),
                     child: Column(
@@ -2689,7 +2731,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                             children: [
                               ColorFiltered(
                                 colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
-                                child: Image.file(File(_draft.sourcePath), fit: BoxFit.cover),
+                                child: Image.file(File(thumbPath), fit: BoxFit.cover),
                               ),
                               if (active)
                                 Container(color: Colors.black38, child: const Icon(Icons.check_circle, color: Colors.white, size: 24)),
@@ -2719,6 +2761,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                         );
                         if (res != null && res.length == 4 && mounted) {
                           setState(() => _draft.corners = res);
+                          await _refreshPreview();
                         }
                       },
                     ),
@@ -2727,7 +2770,10 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     child: _BottomBarBtn(
                       icon: Icons.rotate_right,
                       label: 'Döndür',
-                      onTap: () => setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360),
+                      onTap: () async {
+                        setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360);
+                        await _refreshPreview();
+                      },
                     ),
                   ),
                   Expanded(
@@ -2741,7 +2787,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     width: 58,
                     height: 58,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE55335), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                       onPressed: () => Navigator.pop(context, _draft),
                       child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
                     ),
@@ -2833,20 +2879,29 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
     with SingleTickerProviderStateMixin {
   bool _capturing = false;
   bool _autoScan = true;
-  bool _flashOff = true;
+  bool _flashOff = false; // Otomatik flaş varsayılan açık
   String? _error;
   late final AnimationController _pulse;
+
+  String get _flashModeName => _flashOff ? 'off' : 'auto';
 
   @override
   void initState() {
     super.initState();
     _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
+    _syncFlashMode();
   }
 
   @override
   void dispose() {
     _pulse.dispose();
     super.dispose();
+  }
+
+  Future<void> _syncFlashMode() async {
+    try {
+      await widget.channel.invokeMethod<void>('setFlashMode', {'mode': _flashModeName});
+    } catch (_) {}
   }
 
   Future<void> _capture() async {
@@ -2856,7 +2911,10 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
       _error = null;
     });
     try {
-      final path = await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
+      final path = await widget.channel.invokeMethod<String>(
+        'captureLiveCameraFrame',
+        {'flashMode': _flashModeName},
+      );
       if (!mounted) return;
       if (path != null && path.isNotEmpty) {
         Navigator.pop(context, path);
@@ -2943,7 +3001,10 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                     children: [
                       IconButton(
                         icon: Icon(_flashOff ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
-                        onPressed: () => setState(() => _flashOff = !_flashOff),
+                        onPressed: () {
+                          setState(() => _flashOff = !_flashOff);
+                          _syncFlashMode();
+                        },
                       ),
                       Text(_flashOff ? 'Flaş kapalı' : 'Otomatik', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
@@ -2992,7 +3053,7 @@ class _ScanSaveDialog extends StatefulWidget {
 
 class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
-  bool _saveAsPdf = false; // iLovePDF akışında varsayılan işaretsiz; işaretlenirse PDF olarak kaydeder.
+  bool _saveAsPdf = false;
 
   @override
   void dispose() {
