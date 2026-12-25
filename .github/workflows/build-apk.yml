@@ -165,6 +165,42 @@ jobs:
                                       }
                                   }
                               }
+                              "rotatePdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val degrees = call.argument<Int>("degrees") ?: 90
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = rotatePdfPages(cachedPath, degrees)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("ROTATE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "exportPdfToTxt" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = exportPdfTextToTxt(cachedPath, sourceName)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("TXT_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "compressImages" -> {
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  val quality = (call.argument<Int>("quality") ?: 75).coerceIn(20, 95)
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = compressImageUris(uris, quality)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("COMPRESS_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
                               "pdfToDocx" -> {
                                   val cachedPath = call.argument<String>("cachedPath") ?: ""
                                   val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
@@ -413,6 +449,101 @@ jobs:
                   FileOutputStream(outFile).use { outDoc.writeTo(it) }
                   outDoc.close()
                   return outFile.absolutePath
+              }
+
+              private fun rotatePdfPages(cachedPath: String, degrees: Int): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val normDeg = ((degrees % 360) + 360) % 360
+                  val outDoc = PdfDocument()
+                  var pageNum = 0
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val bmp = Bitmap.createBitmap(
+                                      (page.width * 2).coerceAtMost(2480),
+                                      (page.height * 2).coerceAtMost(3508),
+                                      Bitmap.Config.ARGB_8888
+                                  )
+                                  bmp.eraseColor(Color.WHITE)
+                                  page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                  val rotated = if (normDeg != 0) {
+                                      val m = Matrix().apply { postRotate(normDeg.toFloat()) }
+                                      Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+                                  } else bmp
+                                  if (rotated !== bmp) bmp.recycle()
+                                  pageNum += 1
+                                  val outPage = outDoc.startPage(
+                                      PdfDocument.PageInfo.Builder(rotated.width, rotated.height, pageNum).create()
+                                  )
+                                  outPage.canvas.drawBitmap(rotated, 0f, 0f, null)
+                                  outDoc.finishPage(outPage)
+                                  rotated.recycle()
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(
+                      File(cacheDir, "exports").apply { mkdirs() },
+                      "tospik_rot_${normDeg}_${System.currentTimeMillis()}.pdf"
+                  )
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return outFile.absolutePath
+              }
+
+              private fun exportPdfTextToTxt(cachedPath: String, sourceName: String): String {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                  val sb = StringBuilder()
+                  try {
+                      ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                          PdfRenderer(pfd).use { renderer ->
+                              val maxPages = renderer.pageCount.coerceAtMost(15)
+                              for (i in 0 until maxPages) {
+                                  renderer.openPage(i).use { page ->
+                                      val bmp = Bitmap.createBitmap(
+                                          (page.width * 2).coerceIn(1, 1800),
+                                          (page.height * 2).coerceIn(1, 2546),
+                                          Bitmap.Config.ARGB_8888
+                                      )
+                                      bmp.eraseColor(Color.WHITE)
+                                      page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                      val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)))
+                                      bmp.recycle()
+                                      sb.append("--- Sayfa ${i + 1} ---\n")
+                                      sb.append(visionText?.text?.trim().orEmpty())
+                                      sb.append("\n\n")
+                                  }
+                              }
+                          }
+                      }
+                  } finally {
+                      try { recognizer.close() } catch (_: Throwable) {}
+                  }
+                  val base = sourceName.substringBeforeLast('.').ifBlank { "belge" }
+                  val outFile = File(
+                      File(cacheDir, "exports").apply { mkdirs() },
+                      "${base}_${System.currentTimeMillis()}.txt"
+                  )
+                  outFile.writeText(sb.toString(), Charsets.UTF_8)
+                  return outFile.absolutePath
+              }
+
+              private fun compressImageUris(uris: List<String>, quality: Int): List<String> {
+                  val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
+                  val outPaths = mutableListOf<String>()
+                  uris.forEachIndexed { idx, raw ->
+                      val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) }
+                          ?: return@forEachIndexed
+                      val outFile = File(outDir, "compressed_${idx + 1}.jpg")
+                      FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+                      bmp.recycle()
+                      outPaths.add(outFile.absolutePath)
+                  }
+                  return outPaths
               }
 
               private fun xmlEsc(s: String): String =
