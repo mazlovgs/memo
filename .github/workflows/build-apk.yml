@@ -168,7 +168,7 @@ jobs:
                               "pdfToDocx" -> {
                                   val cachedPath = call.argument<String>("cachedPath") ?: ""
                                   val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                                  val mode = call.argument<String>("mode") ?: "hybrid"
+                                  val mode = call.argument<String>("mode") ?: "page_layout"
                                   ioExecutor.execute {
                                       try {
                                           val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
@@ -410,9 +410,7 @@ jobs:
               private data class OcrLineBox(
                   val text: String,
                   val left: Int,
-                  val top: Int,
-                  val right: Int,
-                  val bottom: Int
+                  val top: Int
               )
 
               private data class DocxPageAsset(
@@ -426,14 +424,12 @@ jobs:
                   val plainLines: List<String>
               )
 
-              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "hybrid"): String {
+              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
 
-                  val includeVisual = mode != "editable"
-                  val includeText = mode != "visual"
-
-                  val recognizer = if (includeText) {
+                  val isEditableOnly = mode == "editable"
+                  val recognizer = if (isEditableOnly) {
                       try {
                           TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                       } catch (_: Throwable) {
@@ -458,54 +454,44 @@ jobs:
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
                                       val baos = ByteArrayOutputStream()
-                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 76, baos)
+                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
                                       val jpgBytes = baos.toByteArray()
 
-                                      val lineBoxes = mutableListOf<OcrLineBox>()
-                                      var ocrError: String? = null
-                                      try {
-                                          if (recognizer != null) {
+                                      val tableRows = mutableListOf<Pair<String, String>>()
+                                      val plainLines = mutableListOf<String>()
+
+                                      if (recognizer != null) {
+                                          val lineBoxes = mutableListOf<OcrLineBox>()
+                                          try {
                                               val image = InputImage.fromBitmap(bitmap, 0)
                                               val visionText = Tasks.await(recognizer.process(image))
                                               val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
                                               for (b in blocks) {
                                                   for (ln in b.lines) {
                                                       val t = ln.text.trim()
-                                                      val box = ln.boundingBox
                                                       if (t.isNotEmpty()) {
                                                           lineBoxes.add(
                                                               OcrLineBox(
                                                                   text = t,
-                                                                  left = box?.left ?: 0,
-                                                                  top = box?.top ?: Int.MAX_VALUE,
-                                                                  right = box?.right ?: 0,
-                                                                  bottom = box?.bottom ?: 0
+                                                                  left = ln.boundingBox?.left ?: 0,
+                                                                  top = ln.boundingBox?.top ?: Int.MAX_VALUE
                                                               )
                                                           )
                                                       }
                                                   }
                                               }
+                                          } catch (e: Throwable) {
+                                              plainLines.add("[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]")
                                           }
-                                      } catch (e: Throwable) {
-                                          ocrError = "[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]"
-                                      } finally {
-                                          bitmap.recycle()
-                                      }
 
-                                      val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
-                                      val rows = mutableListOf<MutableList<OcrLineBox>>()
-                                      for (item in sorted) {
-                                          val targetRow = rows.lastOrNull { r ->
-                                              kotlin.math.abs(item.top - r.first().top) <= 28
+                                          val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
+                                          val rows = mutableListOf<MutableList<OcrLineBox>>()
+                                          for (item in sorted) {
+                                              val targetRow = rows.lastOrNull { r ->
+                                                  kotlin.math.abs(item.top - r.first().top) <= 28
+                                              }
+                                              if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
                                           }
-                                          if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
-                                      }
-
-                                      val tableRows = mutableListOf<Pair<String, String>>()
-                                      val plainLines = mutableListOf<String>()
-                                      if (ocrError != null) {
-                                          plainLines.add(ocrError)
-                                      } else if (includeText) {
                                           val midX = (width * 0.52).toInt()
                                           for (row in rows) {
                                               row.sortBy { it.left }
@@ -519,10 +505,11 @@ jobs:
                                               }
                                           }
                                       }
+                                      bitmap.recycle()
 
-                                      // Tek sayfaya taşmadan sığacak oran
-                                      val maxEmuW = 5486400L // ~6.0 inç
-                                      val maxEmuH = 6200000L // ~6.8 inç
+                                      // A4 dar kenar boşluklarına tam sığacak oran (~7.3 x 10.3 inç)
+                                      val maxEmuW = 6675120L
+                                      val maxEmuH = 9418320L
                                       val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
                                       var targetEmuW = maxEmuW
                                       var targetEmuH = (targetEmuW * ratio).toLong()
@@ -553,12 +540,11 @@ jobs:
                   }
 
                   val bodySb = StringBuilder()
-                  val embeddedPages = if (includeVisual) pages else emptyList()
+                  val embeddedPages = if (!isEditableOnly) pages else emptyList()
                   for (p in pages) {
-                      bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">--- Sayfa ${p.pageNum} ---</w:t></w:r></w:p>")
-                      if (includeVisual) {
+                      if (!isEditableOnly) {
                           val drawingXml =
-                              "<w:p><w:r><w:drawing>" +
+                              "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/></w:pPr><w:r><w:drawing>" +
                               "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">" +
                               "<wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/>" +
                               "<wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/>" +
@@ -570,27 +556,24 @@ jobs:
                               "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
                               "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
                           bodySb.append(drawingXml)
-                      }
-
-                      if (includeText && p.tableRows.isNotEmpty()) {
-                          val tblBorders = "<w:tblBorders>" +
-                              "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                              "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                              "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                              "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                              "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
-                              "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
-                              "</w:tblBorders>"
-                          val rowsXml = p.tableRows.joinToString("") { (left, right) ->
-                              "<w:tr>" +
-                              "<w:tc><w:tcPr><w:tcW w:w=\"5400\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(left)}</w:t></w:r></w:p></w:tc>" +
-                              "<w:tc><w:tcPr><w:tcW w:w=\"3600\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(right)}</w:t></w:r></w:p></w:tc>" +
-                              "</w:tr>"
+                      } else {
+                          if (p.tableRows.isNotEmpty()) {
+                              val tblBorders = "<w:tblBorders>" +
+                                  "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                                  "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                                  "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                                  "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                                  "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
+                                  "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
+                                  "</w:tblBorders>"
+                              val rowsXml = p.tableRows.joinToString("") { (left, right) ->
+                                  "<w:tr>" +
+                                  "<w:tc><w:tcPr><w:tcW w:w=\"5400\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(left)}</w:t></w:r></w:p></w:tc>" +
+                                  "<w:tc><w:tcPr><w:tcW w:w=\"3600\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(right)}</w:t></w:r></w:p></w:tc>" +
+                                  "</w:tr>"
+                              }
+                              bodySb.append("<w:tbl><w:tblPr>$tblBorders</w:tblPr>$rowsXml</w:tbl>")
                           }
-                          bodySb.append("<w:tbl><w:tblPr>$tblBorders</w:tblPr>$rowsXml</w:tbl>")
-                      }
-
-                      if (includeText) {
                           for (line in p.plainLines) {
                               bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
                           }
@@ -603,7 +586,11 @@ jobs:
                       bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">Kaynak: ${xmlEsc(sourceName)}</w:t></w:r></w:p>")
                   }
 
-                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}</w:body></w:document>"
+                  val sectPr = "<w:sectPr>" +
+                      "<w:pgSz w:w=\"11906\" w:h=\"16838\"/>" +
+                      "<w:pgMar w:top=\"420\" w:right=\"420\" w:bottom=\"420\" w:left=\"420\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/>" +
+                      "</w:sectPr>"
+                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}${sectPr}</w:body></w:document>"
                   val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
                       "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
                       "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
@@ -774,7 +761,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
+              "<paths xmlns:android=\"http://schemas.android.com/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
               encoding="utf-8",
           )
 
