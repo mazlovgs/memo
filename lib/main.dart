@@ -15,9 +15,37 @@ class TospikPdfApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Tospik PDF Dönüştürücü',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: ThemeData(
+        colorSchemeSeed: Colors.teal,
+        useMaterial3: true,
+        scaffoldBackgroundColor: const Color(0xFFF8F9FA),
+      ),
       home: const ConverterHomePage(),
     );
+  }
+}
+
+class ProcessedItem {
+  final String path;
+  final String name;
+  final String tool;
+  final String mimeType;
+  final DateTime createdAt;
+
+  ProcessedItem({
+    required this.path,
+    required this.name,
+    required this.tool,
+    required this.mimeType,
+    required this.createdAt,
+  });
+
+  String get ext {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.docx')) return 'DOCX';
+    if (lower.endsWith('.pdf')) return 'PDF';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'JPG';
+    return 'DOSYA';
   }
 }
 
@@ -31,14 +59,24 @@ class ConverterHomePage extends StatefulWidget {
 class _ConverterHomePageState extends State<ConverterHomePage> {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
+  int currentTab = 0; // 0: Araçlar, 1: Dosyalar
   String selectedTool = 'PDF -> Word';
+  String filesFilter = 'Tümü';
+
   List<String> selectedUris = [];
   String? selectedName;
   int? selectedSize;
   String? cachedPath;
   List<String> outputPaths = [];
+  List<ProcessedItem> processedItems = [];
+
   bool isBusy = false;
+  bool showProcessing = false;
+  bool showCompleted = false;
+  double progress = 0.0;
+  String processingStage = 'Hazırlanıyor...';
   String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
+  Timer? _progressTimer;
 
   final List<String> tools = [
     'PDF -> Word',
@@ -47,6 +85,52 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     'JPG -> PDF',
     'PDF Birleştir',
   ];
+
+  @override
+  void dispose() {
+    _progressTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startProgressSimulation(String tool) {
+    _progressTimer?.cancel();
+    setState(() {
+      showProcessing = true;
+      showCompleted = false;
+      progress = 0.08;
+      processingStage = '$tool başlatılıyor...';
+    });
+
+    _progressTimer = Timer.periodic(const Duration(milliseconds: 180), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (progress < 0.92) {
+          progress = (progress + 0.045).clamp(0.0, 0.92);
+          if (progress < 0.35) {
+            processingStage = 'Sayfalar okunuyor...';
+          } else if (progress < 0.72) {
+            processingStage = 'Düzen ve içerik işleniyor...';
+          } else {
+            processingStage = 'Dosya paketleniyor...';
+          }
+        }
+      });
+    });
+  }
+
+  void _finishProgress({required bool success}) {
+    _progressTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      progress = success ? 1.0 : 0.0;
+      showProcessing = false;
+      showCompleted = success;
+      isBusy = false;
+    });
+  }
 
   String _mimeForTool(String tool) {
     if (tool == 'Word -> PDF') {
@@ -86,6 +170,30 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     final types = paths.map(_mimeForPath).toSet();
     if (types.length == 1) return types.first;
     return 'application/octet-stream';
+  }
+
+  String _formatDate(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}.${two(dt.month)}.${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  void _registerOutputs(List<String> paths, String tool) {
+    final now = DateTime.now();
+    final added = paths
+        .map(
+          (p) => ProcessedItem(
+            path: p,
+            name: _fileNameFromPath(p),
+            tool: tool,
+            mimeType: _mimeForPath(p),
+            createdAt: now,
+          ),
+        )
+        .toList();
+    setState(() {
+      outputPaths = paths;
+      processedItems = [...added, ...processedItems];
+    });
   }
 
   Future<void> pickFileNative() async {
@@ -148,174 +256,94 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       return;
     }
 
-    if (selectedTool == 'JPG -> PDF') {
-      setState(() {
-        isBusy = true;
-        statusMessage = 'PDF oluşturuluyor...';
-      });
-      try {
+    if (selectedTool == 'PDF Birleştir' && selectedUris.length < 2) {
+      setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
+      return;
+    }
+
+    if ((selectedTool == 'PDF -> JPG' ||
+            selectedTool == 'PDF -> Word' ||
+            selectedTool == 'Word -> PDF') &&
+        cachedPath == null) {
+      setState(
+          () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
+      return;
+    }
+
+    setState(() => isBusy = true);
+    _startProgressSimulation(selectedTool);
+
+    try {
+      if (selectedTool == 'JPG -> PDF') {
         final outPath = await _channel.invokeMethod<String>(
           'imagesToPdf',
           {'uris': [selectedUris.first]},
         );
-        if (!mounted) return;
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        setState(() {
-          outputPaths = list;
-          isBusy = false;
-          statusMessage = 'PDF oluşturuldu:\n$outPath';
-        });
-      } on PlatformException catch (e) {
-        if (!mounted) return;
-        setState(() {
-          isBusy = false;
-          statusMessage = 'PDF hatası: ${e.message ?? e.code}';
-        });
-      }
-      return;
-    }
-
-    if (selectedTool == 'PDF -> JPG') {
-      if (cachedPath == null) {
-        setState(
-            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
-        return;
-      }
-      setState(() {
-        isBusy = true;
-        statusMessage = 'PDF sayfalara ayrılıyor...';
-      });
-      try {
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'PDF oluşturuldu:\n$outPath';
+      } else if (selectedTool == 'PDF -> JPG') {
         final paths = await _channel.invokeListMethod<String>(
           'pdfToJpg',
           {'cachedPath': cachedPath},
         );
-        if (!mounted) return;
         final list = paths ?? const <String>[];
-        setState(() {
-          outputPaths = list;
-          isBusy = false;
-          statusMessage =
-              '${list.length} sayfa JPG üretildi:\n${list.join('\n')}';
-        });
-      } on PlatformException catch (e) {
-        if (!mounted) return;
-        setState(() {
-          isBusy = false;
-          statusMessage = 'PDF -> JPG hatası: ${e.message ?? e.code}';
-        });
-      }
-      return;
-    }
-
-    if (selectedTool == 'PDF Birleştir') {
-      if (selectedUris.length < 2) {
-        setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
-        return;
-      }
-      setState(() {
-        isBusy = true;
-        statusMessage = '${selectedUris.length} PDF birleştiriliyor...';
-      });
-      try {
+        _registerOutputs(list, selectedTool);
+        statusMessage = '${list.length} sayfa JPG üretildi.';
+      } else if (selectedTool == 'PDF Birleştir') {
         final outPath = await _channel.invokeMethod<String>(
           'mergePdfs',
           {'uris': selectedUris},
         );
-        if (!mounted) return;
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        setState(() {
-          outputPaths = list;
-          isBusy = false;
-          statusMessage = 'Birleşik PDF hazır:\n$outPath';
-        });
-      } on PlatformException catch (e) {
-        if (!mounted) return;
-        setState(() {
-          isBusy = false;
-          statusMessage = 'Birleştirme hatası: ${e.message ?? e.code}';
-        });
-      }
-      return;
-    }
-
-    if (selectedTool == 'PDF -> Word') {
-      if (cachedPath == null) {
-        setState(
-            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
-        return;
-      }
-      setState(() {
-        isBusy = true;
-        statusMessage = 'PDF metni OCR ile okunup DOCX hazırlanıyor...';
-      });
-      try {
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'Birleşik PDF hazır:\n$outPath';
+      } else if (selectedTool == 'PDF -> Word') {
         final outPath = await _channel.invokeMethod<String>(
           'pdfToDocx',
           {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.pdf'},
         );
-        if (!mounted) return;
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        setState(() {
-          outputPaths = list;
-          isBusy = false;
-          statusMessage = 'DOCX hazır:\n$outPath';
-        });
-      } on PlatformException catch (e) {
-        if (!mounted) return;
-        setState(() {
-          isBusy = false;
-          statusMessage =
-              'PDF -> Word hatası: ${e.message ?? e.code}\n(Native tarafta pdfToDocx eklenmemiş olabilir.)';
-        });
-      }
-      return;
-    }
-
-    if (selectedTool == 'Word -> PDF') {
-      if (cachedPath == null) {
-        setState(
-            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
-        return;
-      }
-      setState(() {
-        isBusy = true;
-        statusMessage = 'DOCX paragrafları PDF\'e aktarılıyor...';
-      });
-      try {
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'DOCX hazır:\n$outPath';
+      } else if (selectedTool == 'Word -> PDF') {
         final outPath = await _channel.invokeMethod<String>(
           'docxToPdf',
-          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.docx'},
+          {
+            'cachedPath': cachedPath,
+            'sourceName': selectedName ?? 'belge.docx'
+          },
         );
-        if (!mounted) return;
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        setState(() {
-          outputPaths = list;
-          isBusy = false;
-          statusMessage = 'PDF hazır:\n$outPath';
-        });
-      } on PlatformException catch (e) {
-        if (!mounted) return;
-        setState(() {
-          isBusy = false;
-          statusMessage =
-              'Word -> PDF hatası: ${e.message ?? e.code}\n(Native tarafta docxToPdf eklenmemiş olabilir.)';
-        });
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'PDF hazır:\n$outPath';
       }
-      return;
+      _finishProgress(success: outputPaths.isNotEmpty);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      _finishProgress(success: false);
+      setState(() {
+        statusMessage = '$selectedTool hatası: ${e.message ?? e.code}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _finishProgress(success: false);
+      setState(() {
+        statusMessage = 'Beklenmeyen hata: $e';
+      });
     }
   }
 
-  Future<void> saveOutput() async {
-    if (isBusy || outputPaths.isEmpty) return;
+  Future<void> savePaths(List<String> paths) async {
+    if (isBusy || paths.isEmpty) return;
     setState(() => isBusy = true);
     try {
       var savedCount = 0;
-      for (final path in outputPaths) {
+      for (final path in paths) {
         final saved = await _channel.invokeMethod<bool>(
           'saveFile',
           {
@@ -342,12 +370,12 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     }
   }
 
-  Future<void> shareOutput() async {
-    if (isBusy || outputPaths.isEmpty) return;
+  Future<void> sharePaths(List<String> paths) async {
+    if (isBusy || paths.isEmpty) return;
     setState(() => isBusy = true);
     try {
-      if (outputPaths.length == 1) {
-        final path = outputPaths.first;
+      if (paths.length == 1) {
+        final path = paths.first;
         await _channel.invokeMethod<void>(
           'shareFile',
           {
@@ -359,8 +387,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         await _channel.invokeMethod<void>(
           'shareFiles',
           {
-            'sourcePaths': outputPaths,
-            'mimeType': _mimeForPaths(outputPaths),
+            'sourcePaths': paths,
+            'mimeType': _mimeForPaths(paths),
           },
         );
       }
@@ -389,6 +417,8 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         selectedSize = null;
         cachedPath = null;
         outputPaths = [];
+        processedItems = [];
+        showCompleted = false;
         isBusy = false;
         statusMessage = 'Önbellek temizlendi (${deleted ?? 0} öğe).';
       });
@@ -408,12 +438,413 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     }
   }
 
+  Widget _buildProcessingView() {
+    final pct = (progress * 100).round();
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 148,
+              height: 148,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 148,
+                    height: 148,
+                    child: CircularProgressIndicator(
+                      value: progress,
+                      strokeWidth: 10,
+                      backgroundColor: Colors.grey.shade200,
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
+                    ),
+                  ),
+                  Text(
+                    '$pct%',
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+            const Text(
+              'İşleniyor...',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              processingStage,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompletedView() {
+    final count = outputPaths.length;
+    final firstName = count > 0 ? _fileNameFromPath(outputPaths.first) : 'dosya';
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFF34C759), width: 7),
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                size: 64,
+                color: Color(0xFF34C759),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'İşlem tamamlandı',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              count > 1 ? '$count dosya hazır' : firstName,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 28),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFE53935),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () {
+                  setState(() {
+                    showCompleted = false;
+                    currentTab = 1;
+                  });
+                },
+                child: const Text(
+                  'Dosyaya git',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: isBusy ? null : () => savePaths(outputPaths),
+                    icon: const Icon(Icons.download),
+                    label: const Text('İndir'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: isBusy ? null : () => sharePaths(outputPaths),
+                    icon: const Icon(Icons.share),
+                    label: const Text('Paylaş'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => setState(() => showCompleted = false),
+              child: const Text('Yeni işlem yap'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolsTab() {
+    final hasOutput = outputPaths.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Ne yapmak istiyorsun?',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: tools.map((tool) {
+              final isSelected = tool == selectedTool;
+              return ChoiceChip(
+                label: Text(tool),
+                selected: isSelected,
+                onSelected: (_) {
+                  setState(() {
+                    selectedTool = tool;
+                    selectedUris = [];
+                    outputPaths = [];
+                    statusMessage = '$tool seçildi.';
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: isBusy ? null : pickFileNative,
+            icon: const Icon(Icons.folder_open),
+            label: Text(
+              selectedTool == 'PDF Birleştir'
+                  ? 'PDF Dosyaları Seç'
+                  : 'Dosya Seç',
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: isBusy ? null : startFlow,
+            icon: const Icon(Icons.auto_fix_high),
+            label: Text('Başlat: $selectedTool'),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed:
+                      (!isBusy && hasOutput) ? () => savePaths(outputPaths) : null,
+                  icon: const Icon(Icons.download),
+                  label: Text(
+                    outputPaths.length > 1
+                        ? 'İndir (${outputPaths.length})'
+                        : 'İndir',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed:
+                      (!isBusy && hasOutput) ? () => sharePaths(outputPaths) : null,
+                  icon: const Icon(Icons.share),
+                  label: const Text('Paylaş'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        statusMessage,
+                        style: const TextStyle(fontSize: 15),
+                      ),
+                      if (cachedPath != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Kaynak: $cachedPath',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilesTab() {
+    final filters = ['Tümü', 'DOCX', 'PDF', 'JPG'];
+    final filtered = filesFilter == 'Tümü'
+        ? processedItems
+        : processedItems.where((e) => e.ext == filesFilter).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Wrap(
+            spacing: 8,
+            children: filters.map((f) {
+              final selected = filesFilter == f;
+              return ChoiceChip(
+                label: Text(f),
+                selected: selected,
+                onSelected: (_) => setState(() => filesFilter = f),
+              );
+            }).toList(),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    'Henüz dönüştürülmüş dosya yok.',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 15),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final isDocx = item.ext == 'DOCX';
+                    final isPdf = item.ext == 'PDF';
+                    final badgeColor = isDocx
+                        ? const Color(0xFF1E88E5)
+                        : isPdf
+                            ? const Color(0xFFE53935)
+                            : const Color(0xFF43A047);
+
+                    return Card(
+                      elevation: 0,
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: Colors.grey.shade200),
+                      ),
+                      child: ListTile(
+                        leading: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            item.ext,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF3CD),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  item.tool,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF795548),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                _formatDate(item.createdAt),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            if (value == 'save') {
+                              savePaths([item.path]);
+                            } else if (value == 'share') {
+                              sharePaths([item.path]);
+                            } else if (value == 'remove') {
+                              setState(() {
+                                processedItems.removeAt(
+                                    processedItems.indexOf(item));
+                              });
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'save',
+                              child: Text('İndir'),
+                            ),
+                            PopupMenuItem(
+                              value: 'share',
+                              child: Text('Paylaş'),
+                            ),
+                            PopupMenuItem(
+                              value: 'remove',
+                              child: Text('Listeden kaldır'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasOutput = outputPaths.isNotEmpty;
+    Widget body;
+    if (showProcessing) {
+      body = _buildProcessingView();
+    } else if (showCompleted) {
+      body = _buildCompletedView();
+    } else {
+      body = currentTab == 0 ? _buildToolsTab() : _buildFilesTab();
+    }
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tospik PDF Dönüştürücü'),
+        title: Text(
+          currentTab == 1 && !showProcessing && !showCompleted
+              ? 'Dosyalar'
+              : 'Tospik PDF Dönüştürücü',
+        ),
         centerTitle: true,
         actions: [
           IconButton(
@@ -423,107 +854,25 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Ne yapmak istiyorsun?',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: tools.map((tool) {
-                final isSelected = tool == selectedTool;
-                return ChoiceChip(
-                  label: Text(tool),
-                  selected: isSelected,
-                  onSelected: (_) {
-                    setState(() {
-                      selectedTool = tool;
-                      selectedUris = [];
-                      outputPaths = [];
-                      statusMessage = '$tool seçildi.';
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 20),
-            OutlinedButton.icon(
-              onPressed: isBusy ? null : pickFileNative,
-              icon: const Icon(Icons.folder_open),
-              label: Text(
-                selectedTool == 'PDF Birleştir'
-                    ? 'PDF Dosyaları Seç'
-                    : 'Dosya Seç',
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: isBusy ? null : startFlow,
-              icon: const Icon(Icons.auto_fix_high),
-              label: Text('Başlat: $selectedTool'),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: (!isBusy && hasOutput) ? saveOutput : null,
-                    icon: const Icon(Icons.download),
-                    label: Text(
-                      outputPaths.length > 1
-                          ? 'İndir (${outputPaths.length})'
-                          : 'İndir',
-                    ),
-                  ),
+      body: body,
+      bottomNavigationBar: (showProcessing || showCompleted)
+          ? null
+          : NavigationBar(
+              selectedIndex: currentTab,
+              onDestinationSelected: (i) => setState(() => currentTab = i),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.build_outlined),
+                  selectedIcon: Icon(Icons.build),
+                  label: 'Araçlar',
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: (!isBusy && hasOutput) ? shareOutput : null,
-                    icon: const Icon(Icons.share),
-                    label: const Text('Paylaş'),
-                  ),
+                NavigationDestination(
+                  icon: Icon(Icons.folder_outlined),
+                  selectedIcon: Icon(Icons.folder),
+                  label: 'Dosyalar',
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          statusMessage,
-                          style: const TextStyle(fontSize: 15),
-                        ),
-                        if (cachedPath != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Kaynak: $cachedPath',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.black54,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
