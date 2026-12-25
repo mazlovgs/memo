@@ -56,7 +56,7 @@ class ToolSpec {
   final String shortLabel;
   final IconData icon;
   final Color color;
-  final String category; // PDF, Dönüştür, Görsel
+  final String category;
 
   const ToolSpec({
     required this.id,
@@ -100,7 +100,7 @@ class ScanPageDraft {
   int rotateDeg;
   double contrast;
   double brightness;
-  List<Offset> corners; // normalized 0..1: TL, TR, BR, BL
+  List<Offset> corners;
 
   ScanPageDraft({
     required this.id,
@@ -160,7 +160,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String searchQuery = '';
   int rotateDegrees = 90;
   int imageQuality = 75;
-  String compressLevel = 'medium'; // low, medium, high
+  String compressLevel = 'medium';
   String splitRange = '1-2';
   String pageNumberPosition = 'bottom_center';
   String watermarkText = 'TOSPİK';
@@ -173,13 +173,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool autoEnhanceOnScan = true;
   String defaultScanFilter = 'document';
 
-  // Ayarlar sekmesi durumları
+  // Ayarlar & Profil durumları
   String profileName = 'Yerel Kullanıcı';
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
   Set<String> selectedOcrLangs = {'tr', 'en'};
   Set<String> downloadedOcrLangs = {'tr', 'en'};
-  String selectedPlan = 'annual'; // annual, monthly
+  String selectedPlan = 'annual';
 
   static const List<({String code, String name})> _ocrLanguages = [
     (code: 'tr', name: 'Türkçe'),
@@ -218,7 +218,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   List<String> selectedUris = [];
   List<ScanPageDraft> scanPages = [];
   int activeScanIndex = 0;
-  int scannerSubTab = 0; // 0: Taranan Görseller, 1: Dönüştürülen PDF'ler
+  int scannerSubTab = 0;
   bool fabMenuOpen = false;
 
   String? selectedName;
@@ -412,8 +412,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           widget.onDarkModeChanged(dark);
         }
       });
-    } on PlatformException {
-      // Native tarafında henüz tanımlı değilse bellek içi varsayılanlarla devam et.
     } catch (_) {}
   }
 
@@ -428,9 +426,54 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'ocrLangs': selectedOcrLangs.toList(),
         'darkMode': widget.isDarkMode,
       });
-    } on PlatformException {
-      // Sessizce geç.
     } catch (_) {}
+  }
+
+  Future<void> _shareApp() async {
+    const shareText =
+        'Tospik Tarayıcı & PDF ile belgelerini tara, düzenle, dönüştür ve PDF olarak paylaş!';
+    try {
+      await _channel.invokeMethod<void>('shareText', {'text': shareText});
+    } catch (_) {
+      await Clipboard.setData(const ClipboardData(text: shareText));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paylaşım metni panoya kopyalandı.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openLoginPage() async {
+    final result = await Navigator.push<({String name, String email})>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _LoginPage(
+          currentName: profileName,
+          currentEmail: profileEmail,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      profileName = result.name;
+      profileEmail = result.email;
+    });
+    await _saveSettingsPrefs();
+  }
+
+  Future<void> _openSupportPage() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _SupportFormPage(
+          channel: _channel,
+          defaultName: profileName == 'Yerel Kullanıcı' ? '' : profileName,
+          defaultEmail: profileEmail == 'cihaz-ici@tospik.app' ? '' : profileEmail,
+        ),
+      ),
+    );
   }
 
   @override
@@ -1126,56 +1169,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  Future<void> _editProfileDialog() async {
-    final nameCtrl = TextEditingController(text: profileName);
-    final emailCtrl = TextEditingController(text: profileEmail);
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Profil Bilgileri'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Ad Soyad',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: emailCtrl,
-              decoration: const InputDecoration(
-                labelText: 'E-posta',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Kaydet'),
-          ),
-        ],
-      ),
-    );
-    if (saved == true && mounted) {
-      setState(() {
-        profileName = nameCtrl.text.trim().isEmpty ? 'Yerel Kullanıcı' : nameCtrl.text.trim();
-        profileEmail = emailCtrl.text.trim().isEmpty ? 'cihaz-ici@tospik.app' : emailCtrl.text.trim();
-      });
-      await _saveSettingsPrefs();
-    }
-    nameCtrl.dispose();
-    emailCtrl.dispose();
-  }
-
   void _openProSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1257,7 +1250,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Tospik Pro plan seçimi kaydedildi (yerel mod).'),
+                              content: Text('Tospik Pro plan seçimi kaydedildi.'),
                             ),
                           );
                         },
@@ -1300,8 +1293,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         onPressed: () async {
                           if (tempSelected.isEmpty) tempSelected.add('tr');
                           setState(() {
-                            selectedOcrLangs = tempSelected;
-                            downloadedOcrLangs = tempDownloaded;
+                            selectedOcrLangs = Set<String>.from(tempSelected);
+                            downloadedOcrLangs = Set<String>.from(tempDownloaded);
                           });
                           await _saveSettingsPrefs();
                           if (ctx.mounted) Navigator.pop(ctx);
@@ -1318,6 +1311,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                           final downloaded = tempDownloaded.contains(item.code);
                           final checked = tempSelected.contains(item.code);
                           return ListTile(
+                            onTap: () {
+                              setModalState(() {
+                                if (!downloaded) {
+                                  tempDownloaded.add(item.code);
+                                  tempSelected.add(item.code);
+                                } else if (checked) {
+                                  tempSelected.remove(item.code);
+                                } else {
+                                  tempSelected.add(item.code);
+                                }
+                              });
+                            },
                             title: Text(item.name),
                             trailing: downloaded
                                 ? Checkbox(
@@ -1364,7 +1369,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.78,
+          height: MediaQuery.of(ctx).size.height * 0.82,
           child: Column(
             children: [
               ListTile(
@@ -1377,7 +1382,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
                   child: SelectableText(
                     content,
                     style: const TextStyle(height: 1.5, fontSize: 13.5),
@@ -1935,10 +1940,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
-        // Profil kartı
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: ListTile(
+            onTap: _openLoginPage,
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: CircleAvatar(
               radius: 24,
@@ -1950,13 +1955,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             trailing: IconButton.filled(
               style: IconButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
               icon: const Icon(Icons.edit, color: Colors.white, size: 18),
-              onPressed: _editProfileDialog,
+              onPressed: _openLoginPage,
             ),
           ),
         ),
         const SizedBox(height: 16),
 
-        // Hesap
         const _SettingsSectionTitle('Hesap'),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2026,7 +2030,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ),
         const SizedBox(height: 16),
 
-        // Tercihler
         const _SettingsSectionTitle('Tercihler'),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2119,7 +2122,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ),
         const SizedBox(height: 16),
 
-        // Daha Fazlası
         const _SettingsSectionTitle('Daha Fazlası'),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -2157,36 +2159,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('Krediler'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLegalModal(
-                  title: 'Krediler',
-                  content:
-                      '• Flutter & Material 3\n• Android CameraX & PDF/Görsel işleme katmanı\n• Tospik arayüz uyarlaması',
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
                 leading: const Icon(Icons.info_outline),
                 title: const Text('Yardım / İletişim'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLegalModal(
-                  title: 'Yardım / İletişim',
-                  content:
-                      'Sorun bildirmek veya öneri göndermek için Ayarlar > Önbelleği Temizle adımını test ettikten sonra log/ekran görüntüsüyle destek kanalına iletebilirsin.',
-                ),
+                onTap: _openSupportPage,
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
                 title: const Text('Uygulamayı Paylaş'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Tospik Tarayıcı & PDF paylaşım bağlantısı hazır.')),
-                  );
-                },
+                onTap: _shareApp,
               ),
             ],
           ),
@@ -2201,7 +2184,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ),
               SizedBox(height: 4),
               Text(
-                'Sürüm 1.0.0 • Revizyon 2026-02-14',
+                'Sürüm 1.0.0 • Revizyon 2026-12-25',
                 style: TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ],
@@ -2783,6 +2766,369 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 }
 
+class _LoginPage extends StatelessWidget {
+  final String currentName;
+  final String currentEmail;
+
+  const _LoginPage({
+    required this.currentName,
+    required this.currentEmail,
+  });
+
+  Future<void> _showEmailLogin(BuildContext context) async {
+    final nameCtrl = TextEditingController(
+      text: currentName == 'Yerel Kullanıcı' ? '' : currentName,
+    );
+    final emailCtrl = TextEditingController(
+      text: currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail,
+    );
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Oturum aç veya Kaydol'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Ad Soyad',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'E-posta',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Devam Et'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && context.mounted) {
+      Navigator.pop(context, (
+        name: nameCtrl.text.trim().isEmpty ? 'Yerel Kullanıcı' : nameCtrl.text.trim(),
+        email: emailCtrl.text.trim().isEmpty ? 'cihaz-ici@tospik.app' : emailCtrl.text.trim(),
+      ));
+    }
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close, size: 28),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              const Spacer(),
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Colors.grey.shade300),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.picture_as_pdf_rounded,
+                        color: Color(0xFFE53935), size: 38),
+                    SizedBox(height: 2),
+                    Text(
+                      'TOSPIK\nPDF',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                        height: 1.05,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 28),
+              const Text(
+                'Belge yönetimini basitleştir',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 28),
+              _AuthProviderButton(
+                label: 'Google',
+                icon: Icons.g_mobiledata_rounded,
+                iconColor: const Color(0xFF4285F4),
+                onTap: () => _showEmailLogin(context),
+              ),
+              const SizedBox(height: 12),
+              _AuthProviderButton(
+                label: 'Facebook',
+                icon: Icons.facebook,
+                iconColor: const Color(0xFF1877F2),
+                onTap: () => _showEmailLogin(context),
+              ),
+              const SizedBox(height: 12),
+              _AuthProviderButton(
+                label: 'SSO',
+                icon: Icons.vpn_key_outlined,
+                iconColor: Colors.black87,
+                onTap: () => _showEmailLogin(context),
+              ),
+              const SizedBox(height: 26),
+              TextButton(
+                onPressed: () => _showEmailLogin(context),
+                child: RichText(
+                  text: TextSpan(
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                    ),
+                    children: const [
+                      TextSpan(
+                        text: 'Oturum aç',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      TextSpan(text: ' veya '),
+                      TextSpan(
+                        text: 'Kaydol',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(flex: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthProviderButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  const _AuthProviderButton({
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          side: BorderSide(color: Colors.grey.shade300),
+        ),
+        onPressed: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: iconColor, size: 22),
+            const SizedBox(width: 10),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: Theme.of(context).textTheme.bodyLarge?.color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SupportFormPage extends StatefulWidget {
+  final MethodChannel channel;
+  final String defaultName;
+  final String defaultEmail;
+
+  const _SupportFormPage({
+    required this.channel,
+    required this.defaultName,
+    required this.defaultEmail,
+  });
+
+  @override
+  State<_SupportFormPage> createState() => _SupportFormPageState();
+}
+
+class _SupportFormPageState extends State<_SupportFormPage> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.defaultName);
+  late final TextEditingController _emailCtrl =
+      TextEditingController(text: widget.defaultEmail);
+  final TextEditingController _msgCtrl = TextEditingController();
+  String _topic = 'Genel bilgi / İletişim';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _msgCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendSupportMail() async {
+    final name = _nameCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final msg = _msgCtrl.text.trim();
+    if (msg.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lütfen mesaj alanını doldurun.')),
+      );
+      return;
+    }
+
+    final subject = 'Tospik PDF - $_topic';
+    final body = 'İsim: $name\nE-posta: $email\nKonu: $_topic\n\n$msg';
+
+    try {
+      await widget.channel.invokeMethod<void>('openMailTo', {
+        'to': 'mazlovgs@gmail.com',
+        'subject': subject,
+        'body': body,
+      });
+    } catch (_) {
+      await Clipboard.setData(
+        ClipboardData(text: 'Alıcı: mazlovgs@gmail.com\nKonu: $subject\n\n$body'),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final topics = const [
+      'Genel bilgi / İletişim',
+      'Bize özellik tavsiye et',
+      'Problem bildir',
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Yardım / İletişim')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'İsim',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'E-posta',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'BİR KONU SEÇ...',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          for (final t in topics)
+            RadioListTile<String>(
+              contentPadding: EdgeInsets.zero,
+              activeColor: const Color(0xFFE53935),
+              title: Text(t),
+              value: t,
+              groupValue: _topic,
+              onChanged: (v) {
+                if (v != null) setState(() => _topic = v);
+              },
+            ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _msgCtrl,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Mesaj',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFE53935),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _sendSupportMail,
+              child: const Text(
+                'Gönder',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SettingsSectionTitle extends StatelessWidget {
   final String text;
   const _SettingsSectionTitle(this.text);
@@ -2899,39 +3245,65 @@ class _PlanOptionCard extends StatelessWidget {
   }
 }
 
-const String _tospikTermsText = '''
-TOSPIK TARAYICI & PDF — ŞARTLAR VE KOŞULLAR
-Son revizyon: 2026-02-14
+const String _tospikPrivacyText = '''
+Kanunlar ve Gizlilik — Tospik PDF Gizlilik Politikası
+Son revizyon: 25 Aralık 2026 Cuma
 
-1. Kapsam
-Bu uygulama; belge tarama, kenar hizalama, PDF birleştirme/ayırma/sıkıştırma, dönüştürme ve OCR araçlarını sunar. Uygulamayı kullanarak bu koşulları kabul etmiş sayılırsınız.
+1. Bu gizlilik politikasının amacı
+Tospik PDF, kullanıcıların gizliliğine saygı duyar ve hizmetlerimizi kullanırken bilgilerinizin güvende olduğundan emin olur. Gizliliğiniz ve kişisel verilerinizin güvenliği bizim önceliğimizdir.
 
-2. Kullanım Sorumluluğu
-İşlediğiniz belgelerin hukuka uygunluğu, telif hakları ve yedeklenmesi münhasıran kullanıcı sorumluluğundadır.
+2. Veri sorumlusu ve iletişim
+"Kişisel veri", tanımlanmış veya tanımlanabilir bir bireyle ilgili adınız, soyadınız, e-posta adresiniz veya imzanız gibi her türlü bilgi anlamına gelir.
+Bu gizlilik politikası hakkında sorularınız veya talepleriniz için bizimle iletişime geçebilirsiniz:
+E-posta: mazlovgs@gmail.com
 
-3. Fikri Mülkiyet
-Tospik Tarayıcı & PDF arayüzü ve kodları bağımsızdır; üçüncü parti markalarla kurumsal bağlantısı veya sponsorluğu bulunmaz.
+3. İşlediğimiz veriler ve içerik güvenliği
+Doğrudan sağladığınız bilgiler (ör. iletişim formu, profil bilgileri) ve hizmet kullanımı sırasında oluşan geçici veriler işlenir. Dosyalarınızın içeriğine yalnızca istediğiniz işlemi gerçekleştirmek amacıyla erişilir.
+Tospik PDF, içeriğinizi kendi veya üçüncü taraf yapay zeka modellerini eğitmek ya da geliştirmek için kullanmaz.
 
-4. Yerel ve Cihaz İçi İşleme
-Tarama, önizleme ve dosya dönüştürme işlemleri öncelikli olarak cihazınızda yerel yürütülür. İzin verdiğiniz harici paylaşım veya dışa aktarım adımlarında hedef uygulama/platform koşulları geçerlidir.
+4. İşleme amaçları
+• Tarama, dönüştürme, birleştirme, bölme, imzalama ve OCR hizmetlerini sunmak
+• Soru, öneri ve teknik destek taleplerinizi yanıtlamak
+• Yasal yükümlülüklere uymak
 
-5. Değişiklikler
-Uygulama özellikleri veya mevzuat gereksinimleri doğrultusunda bu metin güncellenebilir.
+5. Saklama ve önbellek
+Geçici tarama, imza ve çıktı dosyaları cihazınızda tutulur ve istediğiniz zaman Ayarlar > Önbelleği Temizle üzerinden silinebilir.
+
+6. Haklarınız
+Verilerinize erişim, düzeltme, silme ve itiraz haklarınızı kullanmak için mazlovgs@gmail.com adresine e-posta gönderebilirsiniz.
+
+7. Reşit olmayanların gizliliği
+Hizmetlerimiz ebeveyn, vasi veya eğitim kurumu gözetimi olmadan reşit olmayanlar tarafından kullanılmamalıdır.
+
+8. Değişiklikler
+Yasalar veya uygulama özelliklerindeki güncellemeler doğrultusunda bu politika revize edilebilir.
 ''';
 
-const String _tospikPrivacyText = '''
-TOSPIK TARAYICI & PDF — GİZLİLİK POLİTİKASI
-Son revizyon: 2026-02-14
+const String _tospikTermsText = '''
+Kanunlar ve Gizlilik — Tospik PDF Şartlar ve Koşullar
+Son revizyon: 25 Aralık 2026
 
-1. Toplanan Veriler
-Uygulama; seçtiğiniz görselleri, PDF dosyalarını ve tarama taslaklarını yalnızca istediğiniz işlemi gerçekleştirmek için kullanır.
+1. Verilerimiz ve İletişim
+Tospik PDF uygulaması ("Tospik PDF" veya "biz"), belge tarama, PDF dönüştürme, düzenleme ve OCR araçlarını sunar.
+İletişim: mazlovgs@gmail.com
 
-2. İzinler
-• Kamera: Canlı belge tarama için kullanılır.
-• Dosya / Galeri: Dönüştürme, birleştirme ve dışa aktarma için seçtiğiniz öğelere erişir.
+2. Kapsam
+Uygulamayı ve sunulan araçları kullanarak işbu Şartlar ve Koşulları ve Gizlilik Politikasını kabul etmiş olursunuz. Hizmetler yalnızca yasal amaçlarla ve üçüncü kişilerin haklarını ihlal etmeyecek şekilde kullanılabilir.
 
-3. Önbellek ve Saklama
-Geçici tarama, imza ve çıktı dosyalarını Ayarlar > Önbelleği Temizle üzerinden silebilirsiniz.
+3. Kısıtlı Kullanım Lisansı
+Tospik PDF, size münhasır olmayan, devredilemez ve geri alınabilir bir kullanım lisansı verir. Uygulamanın kaynak kodunu değiştirme, tersine mühendislik yapma veya izinsiz dağıtma yasaktır.
+
+4. Kullanıcı Hesapları ve İçerik
+Hesabınızın güvenliğinden ve işlediğiniz belgelerin yedeklenmesinden siz sorumlusunuz. İşlenen içerik üzerindeki tüm fikri mülkiyet hakları size aittir.
+
+5. Yerel İşleme ve Sorumluluk
+Tospik PDF araçları öncelikli olarak cihazınızda yerel çalışır; hizmetler "olduğu gibi" sunulur. Cihazınızda yerel olarak saklanan dosyaların kaybından veya üçüncü taraf paylaşım platformlarının politikalarından Tospik PDF sorumlu değildir.
+
+6. Ücretler ve Abonelikler
+Varsa uygulama mağazası (Google Play / App Store) üzerinden yapılan abonelikler ve iade süreçleri ilgili platformun şartlarına tabidir.
+
+7. Değişiklikler
+Bu Şartlar ve Koşullar gerektiğinde güncellenebilir. Güncellemeden sonra uygulamayı kullanmaya devam etmeniz değişiklikleri kabul ettiğiniz anlamına gelir.
 ''';
 
 class _ScannerModeCard extends StatelessWidget {
