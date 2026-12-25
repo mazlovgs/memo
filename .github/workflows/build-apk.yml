@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v7-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v11-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v7-
+            ${{ runner.os }}-gradle-pub-v11-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -175,6 +175,7 @@ jobs:
           import android.provider.OpenableColumns
           import android.util.Log
           import android.view.View
+          import androidx.camera.core.AspectRatio
           import androidx.camera.core.Camera
           import androidx.camera.core.CameraSelector
           import androidx.camera.core.FocusMeteringAction
@@ -222,7 +223,7 @@ jobs:
               var autoCaptureEnabled: Boolean = true
               var stabilityCount: Int = 0
               var lastCorners: List<List<Double>> = listOf(
-                  listOf(0.06, 0.10), listOf(0.94, 0.10), listOf(0.94, 0.90), listOf(0.06, 0.90)
+                  listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
               )
               var lastCaptureCorners: List<List<Double>>? = null
               val recentQuads = ArrayDeque<List<List<Double>>>()
@@ -253,12 +254,12 @@ jobs:
               }
           }
 
-          private fun blendCorners(prev: List<List<Double>>, next: List<List<Double>>, alpha: Double = 0.32): List<List<Double>> {
+          private fun blendCorners(prev: List<List<Double>>, next: List<List<Double>>, alpha: Double = 0.30): List<List<Double>> {
               if (prev.size != 4 || next.size != 4) return next
               return (0 until 4).map { i ->
                   val x = prev[i][0] * (1.0 - alpha) + next[i][0] * alpha
                   val y = prev[i][1] * (1.0 - alpha) + next[i][1] * alpha
-                  listOf(x.coerceIn(0.02, 0.98), y.coerceIn(0.02, 0.98))
+                  listOf(x.coerceIn(0.0, 1.0), y.coerceIn(0.0, 1.0))
               }
           }
 
@@ -283,20 +284,24 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              if (area !in 0.14..0.95) return false
+              if (area !in 0.08..0.98) return false
 
               val wTop = hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
               val wBot = hypot(pts[2][0] - pts[3][0], pts[2][1] - pts[3][1])
               val hLeft = hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1])
               val hRight = hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
-              if (minOf(wTop, wBot) < 0.25 || minOf(hLeft, hRight) < 0.22) return false
+              if (minOf(wTop, wBot) < 0.24 || minOf(hLeft, hRight) < 0.22) return false
+
+              val wRatio = minOf(wTop, wBot) / maxOf(wTop, wBot).coerceAtLeast(1e-6)
+              val hRatio = minOf(hLeft, hRight) / maxOf(hLeft, hRight).coerceAtLeast(1e-6)
+              if (wRatio < 0.55 || hRatio < 0.55) return false
               return true
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
               if (raw.size != 4) {
                   return listOf(
-                      listOf(0.06, 0.10), listOf(0.94, 0.10), listOf(0.94, 0.90), listOf(0.06, 0.90)
+                      listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
                   )
               }
               val cx = raw.map { it.first }.average()
@@ -311,13 +316,21 @@ jobs:
                       startIdx = i
                   }
               }
-              return (0 until 4).map { offset ->
+              val quad = (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.02, 0.98), p.second.coerceIn(0.02, 0.98))
+                  listOf(p.first.coerceIn(0.0, 1.0), p.second.coerceIn(0.0, 1.0))
+              }
+              val cx2 = quad.map { it[0] }.average()
+              val cy2 = quad.map { it[1] }.average()
+              return quad.map { p ->
+                  listOf(
+                      (cx2 + (p[0] - cx2) * 1.03).coerceIn(0.0, 1.0),
+                      (cy2 + (p[1] - cy2) * 1.03).coerceIn(0.0, 1.0)
+                  )
               }
           }
 
-          private fun proxyToSmallBitmap(proxy: ImageProxy): Bitmap? {
+          private fun proxyToCenterCropBitmap(proxy: ImageProxy): Bitmap? {
               return try {
                   if (proxy.format != ImageFormat.YUV_420_888 || proxy.planes.size < 3) return null
                   val w = proxy.width
@@ -363,11 +376,13 @@ jobs:
                           full.recycle()
                       }
                   } else full
-                  val scale = 720f / maxOf(rotated.width, rotated.height).coerceAtLeast(1)
-                  val rw = (rotated.width * scale).toInt().coerceAtLeast(64)
-                  val rh = (rotated.height * scale).toInt().coerceAtLeast(64)
-                  Bitmap.createScaledBitmap(rotated, rw, rh, true).also {
-                      if (it !== rotated) rotated.recycle()
+                  // Tam kareyi kullan, kenardaki kagidi kesme
+                  val cropped = rotated
+                  val scale = 640f / maxOf(cropped.width, cropped.height).coerceAtLeast(1)
+                  val rw = (cropped.width * scale).toInt().coerceAtLeast(64)
+                  val rh = (cropped.height * scale).toInt().coerceAtLeast(64)
+                  Bitmap.createScaledBitmap(cropped, rw, rh, true).also {
+                      if (it !== cropped) cropped.recycle()
                   }
               } catch (_: Throwable) {
                   null
@@ -413,60 +428,97 @@ jobs:
               return solid
           }
 
+          private fun largestComponentMask(solid: BooleanArray, sw: Int, sh: Int): BooleanArray {
+              val visited = BooleanArray(sw * sh)
+              val queue = IntArray(sw * sh)
+              var bestComp = IntArray(0)
+
+              for (start in 0 until sw * sh) {
+                  if (!solid[start] || visited[start]) continue
+                  var head = 0
+                  var tail = 0
+                  visited[start] = true
+                  queue[tail++] = start
+
+                  while (head < tail) {
+                      val cur = queue[head++]
+                      val x = cur % sw
+                      val y = cur / sw
+                      if (x > 0) {
+                          val n = cur - 1
+                          if (solid[n] && !visited[n]) { visited[n] = true; queue[tail++] = n }
+                      }
+                      if (x < sw - 1) {
+                          val n = cur + 1
+                          if (solid[n] && !visited[n]) { visited[n] = true; queue[tail++] = n }
+                      }
+                      if (y > 0) {
+                          val n = cur - sw
+                          if (solid[n] && !visited[n]) { visited[n] = true; queue[tail++] = n }
+                      }
+                      if (y < sh - 1) {
+                          val n = cur + sw
+                          if (solid[n] && !visited[n]) { visited[n] = true; queue[tail++] = n }
+                      }
+                  }
+                  if (tail > bestComp.size) {
+                      bestComp = queue.copyOf(tail)
+                  }
+              }
+
+              val out = BooleanArray(sw * sh)
+              for (idx in bestComp) out[idx] = true
+              return out
+          }
+
           private fun quadFromOuterSolidMask(
               solid: BooleanArray,
               sw: Int,
               sh: Int
           ): List<Pair<Double, Double>>? {
-              var minX = sw
-              var maxX = -1
-              var minY = sh
-              var maxY = -1
+              val comp = largestComponentMask(solid, sw, sh)
+
+              var tl: Pair<Int, Int>? = null
+              var tr: Pair<Int, Int>? = null
+              var br: Pair<Int, Int>? = null
+              var bl: Pair<Int, Int>? = null
+              var tlScore = Int.MAX_VALUE
+              var trScore = Int.MIN_VALUE
+              var brScore = Int.MIN_VALUE
+              var blScore = Int.MAX_VALUE
               var count = 0
 
               for (y in 0 until sh) {
-                  val row = y * sw
                   for (x in 0 until sw) {
-                      if (solid[row + x]) {
-                          count++
-                          if (x < minX) minX = x
-                          if (x > maxX) maxX = x
-                          if (y < minY) minY = y
-                          if (y > maxY) maxY = y
-                      }
-                  }
-              }
-              if (count < (sw * sh * 0.16).toInt() || maxX <= minX || maxY <= minY) return null
+                      if (!comp[y * sw + x]) continue
+                      count++
 
-              var bestTl = Pair(minX, minY)
-              var bestTlScore = Int.MAX_VALUE
-              var bestTr = Pair(maxX, minY)
-              var bestTrScore = Int.MIN_VALUE
-              var bestBr = Pair(maxX, maxY)
-              var bestBrScore = Int.MIN_VALUE
-              var bestBl = Pair(minX, maxY)
-              var bestBlScore = Int.MAX_VALUE
-
-              for (y in minY..maxY) {
-                  val row = y * sw
-                  for (x in minX..maxX) {
-                      if (!solid[row + x]) continue
+                      // Sol ust: x + y en kucuk
                       val s1 = x + y
+                      if (s1 < tlScore) { tlScore = s1; tl = Pair(x, y) }
+
+                      // Sag ust: x - y en buyuk
                       val s2 = x - y
-                      if (s1 < bestTlScore) { bestTlScore = s1; bestTl = Pair(x, y) }
-                      if (s2 > bestTrScore) { bestTrScore = s2; bestTr = Pair(x, y) }
-                      if (s1 > bestBrScore) { bestBrScore = s1; bestBr = Pair(x, y) }
-                      if (s2 < bestBlScore) { bestBlScore = s2; bestBl = Pair(x, y) }
+                      if (s2 > trScore) { trScore = s2; tr = Pair(x, y) }
+
+                      // Sag alt: x + y en buyuk
+                      if (s1 > brScore) { brScore = s1; br = Pair(x, y) }
+
+                      // Sol alt: x - y en kucuk
+                      if (s2 < blScore) { blScore = s2; bl = Pair(x, y) }
                   }
               }
+
+              if (count < (sw * sh * 0.10).toInt()) return null
+              if (tl == null || tr == null || br == null || bl == null) return null
 
               val denomX = (sw - 1).coerceAtLeast(1).toDouble()
               val denomY = (sh - 1).coerceAtLeast(1).toDouble()
               return listOf(
-                  Pair(bestTl.first / denomX, bestTl.second / denomY),
-                  Pair(bestTr.first / denomX, bestTr.second / denomY),
-                  Pair(bestBr.first / denomX, bestBr.second / denomY),
-                  Pair(bestBl.first / denomX, bestBl.second / denomY)
+                  Pair(tl.first / denomX, tl.second / denomY),
+                  Pair(tr.first / denomX, tr.second / denomY),
+                  Pair(br.first / denomX, br.second / denomY),
+                  Pair(bl.first / denomX, bl.second / denomY)
               )
           }
 
@@ -503,10 +555,10 @@ jobs:
                       val v = luma[y * sw + x]
                       val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                      if (gx + gy > 32f) edgeEnergy++
+                      if (gx + gy > 34f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 18f) && v > 118f
-                      val darkCard = borderMed > 155f && v < (borderMed - 34f)
+                      val brightPaper = v > (borderMed + 38f) && v > 145f
+                      val darkCard = borderMed > 160f && v < (borderMed - 38f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -516,8 +568,8 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.10f || maskRatio > 0.94f) return Pair(fallback, false)
-              if (edgeRatio < 0.015f) return Pair(fallback, false)
+              if (maskRatio < 0.10f || maskRatio > 0.98f) return Pair(fallback, false)
+              if (edgeRatio < 0.02f) return Pair(fallback, false)
 
               val solid = fillDocumentHoles(mask, sw, sh)
               val rawQuad = quadFromOuterSolidMask(solid, sw, sh) ?: return Pair(fallback, false)
@@ -532,7 +584,7 @@ jobs:
           ) : PlatformView {
               private val previewView = PreviewView(appContext).apply {
                   implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                  scaleType = PreviewView.ScaleType.FIT_CENTER
+                  scaleType = PreviewView.ScaleType.FILL_CENTER
               }
               private val analysisExecutor = Executors.newSingleThreadExecutor()
 
@@ -548,15 +600,19 @@ jobs:
                   providerFuture.addListener({
                       try {
                           val provider = providerFuture.get()
-                          val preview = Preview.Builder().build().also {
-                              it.setSurfaceProvider(previewView.surfaceProvider)
-                          }
+                          val preview = Preview.Builder()
+                              .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                              .build()
+                              .also {
+                                  it.setSurfaceProvider(previewView.surfaceProvider)
+                              }
                           val capture = ImageCapture.Builder()
                               .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                               .setFlashMode(CameraXBridge.currentFlashMode)
                               .build()
 
                           val analysis = ImageAnalysis.Builder()
+                              .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                               .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                               .build().also { analyzer ->
                                   analyzer.setAnalyzer(analysisExecutor) { proxy: ImageProxy ->
@@ -572,13 +628,13 @@ jobs:
                                                   }
                                               }
                                               val medianTarget = medianQuad(CameraXBridge.recentQuads) ?: rawCorners
-                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, medianTarget, 0.35) else CameraXBridge.lastCorners
+                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, medianTarget, 0.30) else CameraXBridge.lastCorners
                                               val delta = cornersDelta(CameraXBridge.lastCorners, smoothed)
                                               CameraXBridge.lastCorners = smoothed
                                               CameraXBridge.isLowLight = lowLight
 
-                                              if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 450L)) {
-                                                  val bmp = proxyToSmallBitmap(proxy)
+                                              if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 500L)) {
+                                                  val bmp = proxyToCenterCropBitmap(proxy)
                                                   if (bmp != null) {
                                                       CameraXBridge.lastOcrCheckMs = now
                                                       CameraXBridge.ocrBusy = true
@@ -590,15 +646,15 @@ jobs:
                                                           )
                                                           val charCount = visionText?.textBlocks
                                                               ?.sumOf { b -> b.text.replace("\\s".toRegex(), "").length } ?: 0
-                                                          CameraXBridge.textVerified = charCount >= 3
+                                                          CameraXBridge.textVerified = charCount >= 6
                                                       } catch (_: Throwable) {
-                                                          CameraXBridge.textVerified = shapeOk
+                                                          CameraXBridge.textVerified = false
                                                       } finally {
                                                           bmp.recycle()
                                                           CameraXBridge.ocrBusy = false
                                                       }
                                                   } else {
-                                                      CameraXBridge.textVerified = shapeOk
+                                                      CameraXBridge.textVerified = false
                                                   }
                                               } else if (!shapeOk) {
                                                   CameraXBridge.textVerified = false
@@ -606,7 +662,7 @@ jobs:
 
                                               val detected = shapeOk && CameraXBridge.textVerified
                                               CameraXBridge.documentDetected = detected
-                                              if (detected && delta < 0.030) {
+                                              if (detected && delta < 0.028) {
                                                   CameraXBridge.stabilityCount = (CameraXBridge.stabilityCount + 1).coerceAtMost(6)
                                               } else {
                                                   CameraXBridge.stabilityCount = 0
@@ -684,7 +740,14 @@ jobs:
                   val lowLight = meanLuma < 58.0
 
                   val (pts, detected) = estimateDocumentQuadFromLuma(luma, sw, sh, CameraXBridge.lastCorners)
-                  return Triple(pts, detected, lowLight)
+                  val rot = proxy.imageInfo.rotationDegrees
+                  val fixedPts = when (rot) {
+                      90 -> pts.map { listOf(it[1], 1.0 - it[0]) }
+                      180 -> pts.map { listOf(1.0 - it[0], 1.0 - it[1]) }
+                      270 -> pts.map { listOf(1.0 - it[1], it[0]) }
+                      else -> pts
+                  }
+                  return Triple(fixedPts, detected, lowLight)
               }
 
               override fun getView(): View = previewView
@@ -957,7 +1020,7 @@ jobs:
                                   val dir = File(cacheDir, "scans").apply { mkdirs() }
                                   val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
                                   val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
-                                  val snapCorners = if (isConvexClockwiseQuad(CameraXBridge.lastCorners)) {
+                                  val snapCorners = if (CameraXBridge.documentDetected && isConvexClockwiseQuad(CameraXBridge.lastCorners)) {
                                       CameraXBridge.lastCorners.map { it.toList() }
                                   } else {
                                       null
@@ -1348,7 +1411,7 @@ jobs:
 
               private fun detectCornersFromPath(path: String): List<List<Double>> {
                   val fallback = listOf(
-                      listOf(0.06, 0.10), listOf(0.94, 0.10), listOf(0.94, 0.90), listOf(0.06, 0.90)
+                      listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
                   )
                   val snap = CameraXBridge.lastCaptureCorners
                   if (snap != null && isConvexClockwiseQuad(snap)) {
