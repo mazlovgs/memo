@@ -155,6 +155,14 @@ jobs:
               private var pendingResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
 
+              private fun uiSuccess(result: MethodChannel.Result, value: Any?) {
+                  runOnUiThread { result.success(value) }
+              }
+
+              private fun uiError(result: MethodChannel.Result, code: String, message: String?) {
+                  runOnUiThread { result.error(code, message, null) }
+              }
+
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
                   flutterEngine.platformViewsController.registry.registerViewFactory(
@@ -218,9 +226,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = buildPerspectiveScannedPdf(pages, docName)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null); Unit }
+                                          uiError(result, "SCAN_PDF_ERR", e.message)
                                       }
                                   }
                               }
@@ -233,9 +241,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val data = readMetaAndCache(Uri.parse(uriStr))
-                                          runOnUiThread { result.success(data); Unit }
+                                          uiSuccess(result, data)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("META_ERR", e.message, null); Unit }
+                                          uiError(result, "META_ERR", e.message)
                                       }
                                   }
                               }
@@ -250,9 +258,9 @@ jobs:
                                           val dir = File(cacheDir, "signatures").apply { mkdirs() }
                                           val f = File(dir, "sig_${System.currentTimeMillis()}.png")
                                           FileOutputStream(f).use { it.write(bytes) }
-                                          runOnUiThread { result.success(f.absolutePath); Unit }
+                                          uiSuccess(result, f.absolutePath)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("SIG_ERR", e.message, null); Unit }
+                                          uiError(result, "SIG_ERR", e.message)
                                       }
                                   }
                               }
@@ -262,9 +270,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = signPdfWithImage(cachedPath, signaturePath)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("SIGN_ERR", e.message, null); Unit }
+                                          uiError(result, "SIGN_ERR", e.message)
                                       }
                                   }
                               }
@@ -274,9 +282,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = runOcrPdfExtract(cachedPath, sourceName)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("OCR_ERR", e.message, null); Unit }
+                                          uiError(result, "OCR_ERR", e.message)
                                       }
                                   }
                               }
@@ -287,9 +295,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = buildPdfFromContent(title, body, uris)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("CREATE_PDF_ERR", e.message, null); Unit }
+                                          uiError(result, "CREATE_PDF_ERR", e.message)
                                       }
                                   }
                               }
@@ -299,9 +307,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = compressPdfFile(cachedPath, level)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("COMP_PDF_ERR", e.message, null); Unit }
+                                          uiError(result, "COMP_PDF_ERR", e.message)
                                       }
                                   }
                               }
@@ -314,9 +322,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = buildPdfFromImages(uris)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("PDF_ERR", e.message, null); Unit }
+                                          uiError(result, "PDF_ERR", e.message)
                                       }
                                   }
                               }
@@ -329,9 +337,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = renderPdfToJpgs(cachedPath)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("RENDER_ERR", e.message, null); Unit }
+                                          uiError(result, "RENDER_ERR", e.message)
                                       }
                                   }
                               }
@@ -344,9 +352,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = mergePdfUris(uris)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("MERGE_ERR", e.message, null); Unit }
+                                          uiError(result, "MERGE_ERR", e.message)
                                       }
                                   }
                               }
@@ -356,9 +364,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = splitPdfPages(cachedPath, range)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("SPLIT_ERR", e.message, null); Unit }
+                                          uiError(result, "SPLIT_ERR", e.message)
                                       }
                                   }
                               }
@@ -368,9 +376,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = addPageNumbersToPdf(cachedPath, position)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("PAGENO_ERR", e.message, null); Unit }
+                                          uiError(result, "PAGENO_ERR", e.message)
                                       }
                                   }
                               }
@@ -380,9 +388,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = addWatermarkToPdf(cachedPath, text)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("WM_ERR", e.message, null); Unit }
+                                          uiError(result, "WM_ERR", e.message)
                                       }
                                   }
                               }
@@ -392,9 +400,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = rotatePdfPages(cachedPath, degrees)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("ROTATE_ERR", e.message, null); Unit }
+                                          uiError(result, "ROTATE_ERR", e.message)
                                       }
                                   }
                               }
@@ -404,9 +412,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = exportPdfTextToTxt(cachedPath, sourceName)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("TXT_ERR", e.message, null); Unit }
+                                          uiError(result, "TXT_ERR", e.message)
                                       }
                                   }
                               }
@@ -416,9 +424,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = compressImageUris(uris, quality)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("COMPRESS_ERR", e.message, null); Unit }
+                                          uiError(result, "COMPRESS_ERR", e.message)
                                       }
                                   }
                               }
@@ -429,9 +437,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("DOCX_ERR", e.message ?: e.javaClass.simpleName, null); Unit }
+                                          uiError(result, "DOCX_ERR", e.message ?: e.javaClass.simpleName)
                                       }
                                   }
                               }
@@ -441,9 +449,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val out = convertDocxToPdf(cachedPath, sourceName)
-                                          runOnUiThread { result.success(out); Unit }
+                                          uiSuccess(result, out)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("DOCX_PDF_ERR", e.message, null); Unit }
+                                          uiError(result, "DOCX_PDF_ERR", e.message)
                                       }
                                   }
                               }
@@ -451,9 +459,9 @@ jobs:
                                   ioExecutor.execute {
                                       try {
                                           val count = clearTospikCache()
-                                          runOnUiThread { result.success(count); Unit }
+                                          uiSuccess(result, count)
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("CACHE_ERR", e.message, null); Unit }
+                                          uiError(result, "CACHE_ERR", e.message)
                                       }
                                   }
                               }
@@ -677,7 +685,10 @@ jobs:
                   return out
               }
 
-              private fun buildPerspectiveScannedPdf(pages: List>, docName: String): String {
+              private fun buildPerspectiveScannedPdf(
+                  pages: List>,
+                  docName: String = "Tospik_Tarama"
+              ): String {
                   require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
                   val doc = PdfDocument()
                   pages.forEachIndexed { idx, p ->
@@ -1507,17 +1518,6 @@ jobs:
           pkg_match = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8"))
           pkg = pkg_match.group(0) if pkg_match else "package com.tospik.app"
           body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
-          body = re.sub(
-              r"runOnUiThread\s*\{(.*?)\}",
-              lambda m: "runOnUiThread { " + m.group(1).strip().rstrip(";") + "; Unit }",
-              body,
-              flags=re.DOTALL,
-          )
-          if "buildPerspectiveScannedPdf" in body and "docName" not in re.search(r"fun buildPerspectiveScannedPdf\([^)]*\)", body).group(0):
-              body = body.replace(
-                  "private fun buildPerspectiveScannedPdf(pages: List>): String {",
-                  'private fun buildPerspectiveScannedPdf(pages: List>, docName: String = "Tospik_Tarama"): String {',
-              )
           main_kt.write_text(pkg + "\n\n" + body + "\n", encoding="utf-8")
           PY
 
@@ -1531,6 +1531,7 @@ jobs:
               BUILT=1
               break
             fi
+            nl -ba /tmp/app/android/app/src/main/kotlin/com/tospik/app/MainActivity.kt | sed -n '645,675p' || true
             sleep $((attempt * 20))
           done
           test "$BUILT" -eq 1
