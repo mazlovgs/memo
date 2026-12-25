@@ -221,6 +221,25 @@ jobs:
                                   }
                                   startActivityForResult(intent, reqSaveFile)
                               }
+                              "openFile" -> {
+                                  val sourcePath = call.argument<String>("sourcePath")
+                                  val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                                  if (sourcePath.isNullOrBlank() || !File(sourcePath).exists()) {
+                                      result.error("NO_SOURCE", "Source file not found", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val uri = uriForCacheFile(File(sourcePath))
+                                      val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                          setDataAndType(uri, mimeType)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivity(Intent.createChooser(viewIntent, "Dosyayi Ac"))
+                                      result.success(null)
+                                  } catch (e: Exception) {
+                                      result.error("OPEN_ERR", e.message, null)
+                                  }
+                              }
                               "shareFile" -> {
                                   val sourcePath = call.argument<String>("sourcePath")
                                   val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
