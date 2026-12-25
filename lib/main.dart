@@ -98,12 +98,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
   int currentTab = 0; // 0: Araçlar, 1: Dosyalar
-  String selectedTool = 'PDF -> Word';
+  String selectedTool = 'Belge Tara';
   String toolCategory = 'Tümü';
   String searchQuery = '';
   int rotateDegrees = 90;
   int imageQuality = 75;
   String compressLevel = 'medium'; // low, medium, high
+  String scanFilter = 'document'; // document, grayscale, color
   String splitRange = '1-2';
   String pageNumberPosition = 'bottom_center';
   String watermarkText = 'TOSPİK';
@@ -120,6 +121,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final TextEditingController _createBodyController = TextEditingController();
 
   List<String> selectedUris = [];
+  List<String> scannedPaths = [];
   String? selectedName;
   int? selectedSize;
   String? cachedPath;
@@ -138,6 +140,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final List<_ConfettiParticle> _particles;
 
   final List<ToolSpec> tools = const [
+    ToolSpec(
+      id: 'Belge Tara',
+      label: 'Belge Tara',
+      shortLabel: 'Belge\nTara',
+      icon: Icons.document_scanner_outlined,
+      color: Color(0xFF00695C),
+      category: 'Görsel',
+    ),
     ToolSpec(
       id: 'PDF Birleştir',
       label: 'PDF Birleştir',
@@ -344,7 +354,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (tool == 'Word -> PDF') {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
-    if (tool == 'JPG -> PDF' || tool == 'Resim Sıkıştır') {
+    if (tool == 'JPG -> PDF' || tool == 'Resim Sıkıştır' || tool == 'Belge Tara') {
       return 'image/*';
     }
     return 'application/pdf';
@@ -406,6 +416,34 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
   }
 
+  Future<void> captureScanPage() async {
+    if (isBusy) return;
+    setState(() => isBusy = true);
+    try {
+      final path = await _channel.invokeMethod<String>('captureScanPhoto');
+      if (!mounted) return;
+      if (path == null || path.isEmpty) {
+        setState(() {
+          isBusy = false;
+          statusMessage = 'Kamera çekimi iptal edildi.';
+        });
+        return;
+      }
+      setState(() {
+        scannedPaths = [...scannedPaths, path];
+        outputPaths = [];
+        isBusy = false;
+        statusMessage = '${scannedPaths.length} taranmış sayfa hazır.';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage = 'Kamera hatası: ${e.message ?? e.code}';
+      });
+    }
+  }
+
   Future<void> openSignaturePad() async {
     final pngBytes = await showDialog<Uint8List>(
       context: context,
@@ -458,7 +496,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       final allowMultiple = selectedTool == 'PDF Birleştir' ||
           selectedTool == 'Resim Sıkıştır' ||
-          selectedTool == 'PDF Oluştur';
+          selectedTool == 'PDF Oluştur' ||
+          selectedTool == 'Belge Tara';
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
@@ -512,12 +551,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> startFlow() async {
     if (isBusy) return;
 
-    if (selectedTool == 'PDF Oluştur') {
+    if (selectedTool == 'Belge Tara') {
+      if (scannedPaths.isEmpty && selectedUris.isEmpty) {
+        setState(() => statusMessage =
+            'Önce "Kamera ile Sayfa Çek" veya "Galeriden Görsel Seç" kullan.');
+        return;
+      }
+    } else if (selectedTool == 'PDF Oluştur') {
       final hasText = createPdfBody.trim().isNotEmpty;
       final hasImages = selectedUris.isNotEmpty;
       if (!hasText && !hasImages) {
-        setState(
-            () => statusMessage = 'Metin yaz veya en az 1 görsel seç.');
+        setState(() => statusMessage = 'Metin yaz veya en az 1 görsel seç.');
         return;
       }
     } else {
@@ -557,7 +601,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _startProgressSimulation(selectedTool);
 
     try {
-      if (selectedTool == 'JPG -> PDF') {
+      if (selectedTool == 'Belge Tara') {
+        final outPath = await _channel.invokeMethod<String>(
+          'scanToPdf',
+          {
+            'paths': scannedPaths,
+            'uris': selectedUris,
+            'filter': scanFilter,
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        scannedPaths = [];
+        statusMessage = 'Taranmış PDF hazır:\n$outPath';
+      } else if (selectedTool == 'JPG -> PDF') {
         final outPath = await _channel.invokeMethod<String>(
           'imagesToPdf',
           {'uris': selectedUris},
@@ -820,6 +878,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         selectedUris = [];
+        scannedPaths = [];
         selectedName = null;
         selectedSize = null;
         cachedPath = null;
@@ -1062,14 +1121,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final hasOutput = outputPaths.isNotEmpty;
     final multiPick = selectedTool == 'PDF Birleştir' ||
         selectedTool == 'Resim Sıkıştır' ||
-        selectedTool == 'PDF Oluştur';
+        selectedTool == 'PDF Oluştur' ||
+        selectedTool == 'Belge Tara';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         TextField(
           decoration: InputDecoration(
-            hintText: 'Araç ara (ör. Sıkıştır, İmzala, OCR)...',
+            hintText: 'Araç ara (ör. Tara, Sıkıştır, İmzala)...',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Colors.white,
@@ -1117,6 +1177,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 setState(() {
                   selectedTool = tool.id;
                   selectedUris = [];
+                  scannedPaths = [];
                   cachedPath = null;
                   outputPaths = [];
                   lastOcrText = null;
@@ -1166,6 +1227,65 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             );
           },
         ),
+        if (selectedTool == 'Belge Tara') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: isBusy ? null : captureScanPage,
+                    icon: const Icon(Icons.photo_camera),
+                    label: Text(
+                      scannedPaths.isEmpty
+                          ? 'Kamera ile Sayfa Çek'
+                          : 'Sayfa Ekle (${scannedPaths.length} çekildi)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Filtre:',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      ChoiceChip(
+                        label: const Text('Belge'),
+                        selected: scanFilter == 'document',
+                        onSelected: (_) =>
+                            setState(() => scanFilter = 'document'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Gri'),
+                        selected: scanFilter == 'grayscale',
+                        onSelected: (_) =>
+                            setState(() => scanFilter = 'grayscale'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Renkli'),
+                        selected: scanFilter == 'color',
+                        onSelected: (_) => setState(() => scanFilter = 'color'),
+                      ),
+                    ],
+                  ),
+                  if (scannedPaths.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => setState(() => scannedPaths = []),
+                        child: const Text('Çekimleri sıfırla'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
         if (selectedTool == 'PDF Sıkıştır') ...[
           const SizedBox(height: 14),
           Card(
@@ -1176,7 +1296,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Profil:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text('Profil:',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   ChoiceChip(
                     label: const Text('Düşük'),
                     selected: compressLevel == 'low',
@@ -1219,7 +1340,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     const SizedBox(height: 6),
                     Text(
                       'İmza sağ alt köşeye eklenecek.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
                   ],
                 ],
@@ -1248,7 +1370,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     controller: _createBodyController,
                     maxLines: 4,
                     decoration: const InputDecoration(
-                      labelText: 'Metin (isteğe bağlı, görsellerle birlikte eklenir)',
+                      labelText:
+                          'Metin (isteğe bağlı, görsellerle birlikte eklenir)',
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (v) => createPdfBody = v,
@@ -1285,7 +1408,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Konum:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text('Konum:',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   ChoiceChip(
                     label: const Text('Alt Orta'),
                     selected: pageNumberPosition == 'bottom_center',
@@ -1336,7 +1460,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Açı:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text('Açı:',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   for (final deg in [90, 180, 270])
                     ChoiceChip(
                       label: Text('$deg°'),
@@ -1378,9 +1503,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           onPressed: isBusy ? null : pickFileNative,
           icon: const Icon(Icons.folder_open),
           label: Text(
-            selectedTool == 'PDF Oluştur'
-                ? 'Görsel Ekle (İsteğe Bağlı)'
-                : (multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
+            selectedTool == 'Belge Tara'
+                ? 'Galeriden Görsel Seç'
+                : selectedTool == 'PDF Oluştur'
+                    ? 'Görsel Ekle (İsteğe Bağlı)'
+                    : (multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
           ),
         ),
         const SizedBox(height: 10),
