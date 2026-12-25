@@ -258,7 +258,7 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              return area in 0.08..0.92
+              return area in 0.06..0.86
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
@@ -281,7 +281,7 @@ jobs:
               }
               return (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.03, 0.97), p.second.coerceIn(0.03, 0.97))
+                  listOf(p.first.coerceIn(0.04, 0.96), p.second.coerceIn(0.04, 0.96))
               }
           }
 
@@ -350,40 +350,36 @@ jobs:
           ): Pair<List<List<Double>>, Boolean> {
               if (sw < 16 || sh < 16) return Pair(fallback, false)
 
-              var borderSum = 0.0
-              var borderCount = 0
+              // Kenar seridinden arka plan parlakligini (medyan/ortalama) bul
+              val borderSamples = ArrayList<Float>(sw * 8 + sh * 8)
               for (x in 0 until sw) {
                   for (y in 0 until 4) {
-                      borderSum += luma[y * sw + x]
-                      borderSum += luma[(sh - 1 - y) * sw + x]
-                      borderCount += 2
+                      borderSamples.add(luma[y * sw + x])
+                      borderSamples.add(luma[(sh - 1 - y) * sw + x])
                   }
               }
               for (y in 0 until sh) {
                   for (x in 0 until 4) {
-                      borderSum += luma[y * sw + x]
-                      borderSum += luma[y * sw + (sw - 1 - x)]
-                      borderCount += 2
+                      borderSamples.add(luma[y * sw + x])
+                      borderSamples.add(luma[y * sw + (sw - 1 - x)])
                   }
               }
-              val borderMean = if (borderCount > 0) borderSum / borderCount else 128.0
+              borderSamples.sort()
+              val borderMed = if (borderSamples.isNotEmpty()) borderSamples[borderSamples.size / 2] else 128f
 
               val mask = BooleanArray(sw * sh)
               var maskCount = 0
               var edgeEnergy = 0
-              var textEnergy = 0
 
               for (y in 1 until sh - 1) {
                   for (x in 1 until sw - 1) {
                       val v = luma[y * sw + x]
                       val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                      if (gx + gy > 34f) edgeEnergy++
-                      if (gx > 38f || gy > 38f) textEnergy++
+                      if (gx + gy > 36f) edgeEnergy++
 
-                      // A4 kağıt / zarf: arka plandan belirgin parlak veya koyu dikdörtgen yüzey
-                      val brightPaper = v > (borderMean + 14.0) && v > 112f
-                      val darkCard = borderMean > 155f && v < (borderMean - 34.0)
+                      val brightPaper = v > (borderMed + 16f) && v > 118f
+                      val darkCard = borderMed > 160f && v < (borderMed - 36f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -393,43 +389,54 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              val textRatio = textEnergy.toFloat() / (sw * sh)
+              if (maskRatio < 0.09f || maskRatio > 0.94f) return Pair(fallback, false)
+              if (edgeRatio < 0.02f) return Pair(fallback, false)
 
-              // Boş oda / tek renk yüzey elemesi, ancak zarf ve A4 kağıtları geçir
-              if (maskRatio < 0.10f || maskRatio > 0.95f) return Pair(fallback, false)
-              if (edgeRatio < 0.025f && textRatio < 0.012f) return Pair(fallback, false)
-
-              var minX = sw
-              var maxX = 0
-              var minY = sh
-              var maxY = 0
-              for (y in 1 until sh - 1) {
-                  for (x in 1 until sw - 1) {
-                      if (mask[y * sw + x]) {
-                          if (x < minX) minX = x
-                          if (x > maxX) maxX = x
-                          if (y < minY) minY = y
-                          if (y > maxY) maxY = y
-                      }
-                  }
+              // Satir ve sutun doluluk projeksiyonu ile masa/arka plan gurultusunu kirp
+              val rowFill = FloatArray(sh)
+              val colFill = FloatArray(sw)
+              for (y in 0 until sh) {
+                  var c = 0
+                  for (x in 0 until sw) if (mask[y * sw + x]) c++
+                  rowFill[y] = c.toFloat() / sw
               }
-              if (maxX - minX < sw * 0.20 || maxY - minY < sh * 0.18) return Pair(fallback, false)
+              for (x in 0 until sw) {
+                  var c = 0
+                  for (y in 0 until sh) if (mask[y * sw + x]) c++
+                  colFill[x] = c.toFloat() / sh
+              }
 
-              val tlX = (minX.toDouble() / sw).coerceIn(0.03, 0.45)
-              val tlY = (minY.toDouble() / sh).coerceIn(0.03, 0.45)
-              val trX = (maxX.toDouble() / sw).coerceIn(0.55, 0.97)
-              val trY = (minY.toDouble() / sh).coerceIn(0.03, 0.45)
-              val brX = (maxX.toDouble() / sw).coerceIn(0.55, 0.97)
-              val brY = (maxY.toDouble() / sh).coerceIn(0.55, 0.97)
-              val blX = (minX.toDouble() / sw).coerceIn(0.03, 0.45)
-              val blY = (maxY.toDouble() / sh).coerceIn(0.55, 0.97)
+              var minY = 0
+              while (minY < sh - 1 && rowFill[minY] < 0.34f) minY++
+              var maxY = sh - 1
+              while (maxY > minY && rowFill[maxY] < 0.34f) maxY--
+
+              var minX = 0
+              while (minX < sw - 1 && colFill[minX] < 0.34f) minX++
+              var maxX = sw - 1
+              while (maxX > minX && colFill[maxX] < 0.34f) maxX--
+
+              if (maxX - minX < sw * 0.22 || maxY - minY < sh * 0.22) return Pair(fallback, false)
+
+              var nx0 = minX.toDouble() / sw
+              var ny0 = minY.toDouble() / sh
+              var nx1 = (maxX + 1).toDouble() / sw
+              var ny1 = (maxY + 1).toDouble() / sh
+
+              // Tam cerceveye yapismayi onle: zarf disindaki masa kenarini iceri al
+              if (nx1 - nx0 > 0.93 && ny1 - ny0 > 0.93) {
+                  nx0 = (nx0 + 0.06).coerceAtMost(0.25)
+                  ny0 = (ny0 + 0.06).coerceAtMost(0.25)
+                  nx1 = (nx1 - 0.06).coerceAtLeast(0.75)
+                  ny1 = (ny1 - 0.06).coerceAtLeast(0.75)
+              }
 
               val quad = orderQuadClockwise(
                   listOf(
-                      Pair(tlX, tlY),
-                      Pair(trX, trY),
-                      Pair(brX, brY),
-                      Pair(blX, blY)
+                      Pair(nx0.coerceIn(0.04, 0.45), ny0.coerceIn(0.04, 0.45)),
+                      Pair(nx1.coerceIn(0.55, 0.96), ny0.coerceIn(0.04, 0.45)),
+                      Pair(nx1.coerceIn(0.55, 0.96), ny1.coerceIn(0.55, 0.96)),
+                      Pair(nx0.coerceIn(0.04, 0.45), ny1.coerceIn(0.55, 0.96))
                   )
               )
               if (!isConvexClockwiseQuad(quad)) return Pair(fallback, false)
@@ -493,7 +500,6 @@ jobs:
                                                               ?.sumOf { b -> b.text.replace("\\s".toRegex(), "").length } ?: 0
                                                           CameraXBridge.textVerified = charCount >= 3
                                                       } catch (_: Throwable) {
-                                                          // OCR zaman aşımında şekil onaylıysa düşürme
                                                           CameraXBridge.textVerified = shapeOk
                                                       } finally {
                                                           bmp.recycle()
@@ -1334,7 +1340,7 @@ jobs:
                       val topW = hypot((sx[1] - sx[0]).toDouble(), (sy[1] - sy[0]).toDouble())
                       val botW = hypot((sx[2] - sx[3]).toDouble(), (sy[2] - sy[3]).toDouble())
                       val leftH = hypot((sx[3] - sx[0]).toDouble(), (sy[3] - sx[0]).toDouble())
-                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sy[1]).toDouble())
+                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sx[1]).toDouble())
                       val outW = maxOf(topW, botW).toInt().coerceIn(64, 4096)
                       val outH = maxOf(leftH, rightH).toInt().coerceIn(64, 4096)
 
