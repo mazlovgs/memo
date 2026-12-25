@@ -1547,7 +1547,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              '<paths xmlns:android="http://schemas.android.com/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
+              '<paths><cache-path name="tospik_cache" path="."/></paths>\n',
               encoding="utf-8",
           )
 
