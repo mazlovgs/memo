@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v4-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v5-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v4-
+            ${{ runner.os }}-gradle-pub-v5-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -45,7 +45,7 @@ jobs:
           org.gradle.caching=true
           EOF
 
-      - name: Patch Flutter lib (scan export, corners & mmz sync)
+      - name: Patch Flutter lib (scan export, flash, crop preview & mmz sync)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -180,6 +180,7 @@ jobs:
               var activeImageCapture: ImageCapture? = null
               var activePreviewView: PreviewView? = null
               var lastError: String? = null
+              var currentFlashMode: Int = ImageCapture.FLASH_MODE_AUTO
           }
 
           private class CameraXPreviewView(
@@ -203,6 +204,7 @@ jobs:
                           }
                           val capture = ImageCapture.Builder()
                               .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                              .setFlashMode(CameraXBridge.currentFlashMode)
                               .build()
                           CameraXBridge.activeImageCapture = capture
                           CameraXBridge.lastError = null
@@ -259,6 +261,12 @@ jobs:
                   }
               }
 
+              private fun parseFlashMode(mode: String?): Int = when (mode?.lowercase()) {
+                  "on", "always" -> ImageCapture.FLASH_MODE_ON
+                  "off", "disabled" -> ImageCapture.FLASH_MODE_OFF
+                  else -> ImageCapture.FLASH_MODE_AUTO
+              }
+
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
                   flutterEngine.platformViewsController.registry.registerViewFactory(
@@ -278,6 +286,13 @@ jobs:
                                       ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
                                   }
                               }
+                              "setFlashMode" -> {
+                                  val modeStr = call.argument<String>("mode") ?: "auto"
+                                  val flashMode = parseFlashMode(modeStr)
+                                  CameraXBridge.currentFlashMode = flashMode
+                                  CameraXBridge.activeImageCapture?.flashMode = flashMode
+                                  result.success(true)
+                              }
                               "detectDocumentCorners" -> {
                                   val path = call.argument<String>("path") ?: ""
                                   ioExecutor.execute {
@@ -286,6 +301,35 @@ jobs:
                                           runOnUiThread { result.success(pts) }
                                       } catch (e: Exception) {
                                           runOnUiThread { result.error("EDGE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
+                              "cropPreviewPage" -> {
+                                  val path = call.argument<String>("path") ?: ""
+                                  val filter = call.argument<String>("filter") ?: "original"
+                                  val rotateDeg = call.argument<Int>("rotateDeg") ?: 0
+                                  val contrast = (call.argument<Number>("contrast") ?: 1.0f).toFloat()
+                                  val brightness = (call.argument<Number>("brightness") ?: 0.0f).toFloat()
+                                  val rawCorners = call.argument<List<*>>("corners") ?: emptyList<Any>()
+                                  ioExecutor.execute {
+                                      try {
+                                          val src = BitmapFactory.decodeFile(path)
+                                              ?: throw IllegalStateException("Gorsel okunamadi: $path")
+                                          val corners = rawCorners.mapNotNull { corner ->
+                                              val pair = corner as? List<*> ?: return@mapNotNull null
+                                              val x = (pair.getOrNull(0) as? Number)?.toDouble() ?: return@mapNotNull null
+                                              val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
+                                              listOf(x, y)
+                                          }
+                                          val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
+                                          src.recycle()
+                                          val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
+                                          val outFile = File(outDir, "crop_${System.currentTimeMillis()}.jpg")
+                                          FileOutputStream(outFile).use { processed.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                                          processed.recycle()
+                                          runOnUiThread { result.success(outFile.absolutePath) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("CROP_ERR", e.message, null) }
                                       }
                                   }
                               }
@@ -396,6 +440,14 @@ jobs:
                                       val msg = if (detail.isNullOrBlank()) "Kamera hazir degil." else "Kamera hazir degil: $detail"
                                       result.error("CAM_NOT_READY", msg, detail)
                                       return@setMethodCallHandler
+                                  }
+                                  val reqFlash = call.argument<String>("flashMode")
+                                  if (!reqFlash.isNullOrBlank()) {
+                                      val mode = parseFlashMode(reqFlash)
+                                      CameraXBridge.currentFlashMode = mode
+                                      capture.flashMode = mode
+                                  } else {
+                                      capture.flashMode = CameraXBridge.currentFlashMode
                                   }
                                   val dir = File(cacheDir, "scans").apply { mkdirs() }
                                   val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
