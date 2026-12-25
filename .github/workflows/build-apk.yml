@@ -168,9 +168,10 @@ jobs:
                               "pdfToDocx" -> {
                                   val cachedPath = call.argument<String>("cachedPath") ?: ""
                                   val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                                  val mode = call.argument<String>("mode") ?: "hybrid"
                                   ioExecutor.execute {
                                       try {
-                                          val out = extractPdfTextToDocx(cachedPath, sourceName)
+                                          val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
                                           runOnUiThread { result.success(out) }
                                       } catch (e: Exception) {
                                           runOnUiThread { result.error("DOCX_ERR", e.message ?: e.javaClass.simpleName, null) }
@@ -398,6 +399,14 @@ jobs:
               private fun xmlEsc(s: String): String =
                   s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+              private fun looksLikeTableValue(right: String): Boolean {
+                  val r = right.trim()
+                  if (r.isEmpty() || r.length > 24) return false
+                  val scoreRegex = Regex("""^(\d+([.,]\d+)?%?|A[12]|B[12]|C[12])$""", RegexOption.IGNORE_CASE)
+                  if (scoreRegex.matches(r)) return true
+                  return r.equals("erreichte Punktezahl", ignoreCase = true)
+              }
+
               private data class OcrLineBox(
                   val text: String,
                   val left: Int,
@@ -417,15 +426,20 @@ jobs:
                   val plainLines: List<String>
               )
 
-              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
+              private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "hybrid"): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
 
-                  val recognizer = try {
-                      TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                  } catch (_: Throwable) {
-                      null
-                  } ?: throw IllegalStateException("ML Kit OCR baslatilamadi.")
+                  val includeVisual = mode != "editable"
+                  val includeText = mode != "visual"
+
+                  val recognizer = if (includeText) {
+                      try {
+                          TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                      } catch (_: Throwable) {
+                          null
+                      } ?: throw IllegalStateException("ML Kit OCR baslatilamadi.")
+                  } else null
 
                   val pages = mutableListOf<DocxPageAsset>()
                   try {
@@ -444,29 +458,31 @@ jobs:
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
                                       val baos = ByteArrayOutputStream()
-                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 76, baos)
                                       val jpgBytes = baos.toByteArray()
 
                                       val lineBoxes = mutableListOf<OcrLineBox>()
                                       var ocrError: String? = null
                                       try {
-                                          val image = InputImage.fromBitmap(bitmap, 0)
-                                          val visionText = Tasks.await(recognizer.process(image))
-                                          val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
-                                          for (b in blocks) {
-                                              for (ln in b.lines) {
-                                                  val t = ln.text.trim()
-                                                  val box = ln.boundingBox
-                                                  if (t.isNotEmpty()) {
-                                                      lineBoxes.add(
-                                                          OcrLineBox(
-                                                              text = t,
-                                                              left = box?.left ?: 0,
-                                                              top = box?.top ?: Int.MAX_VALUE,
-                                                              right = box?.right ?: 0,
-                                                              bottom = box?.bottom ?: 0
+                                          if (recognizer != null) {
+                                              val image = InputImage.fromBitmap(bitmap, 0)
+                                              val visionText = Tasks.await(recognizer.process(image))
+                                              val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
+                                              for (b in blocks) {
+                                                  for (ln in b.lines) {
+                                                      val t = ln.text.trim()
+                                                      val box = ln.boundingBox
+                                                      if (t.isNotEmpty()) {
+                                                          lineBoxes.add(
+                                                              OcrLineBox(
+                                                                  text = t,
+                                                                  left = box?.left ?: 0,
+                                                                  top = box?.top ?: Int.MAX_VALUE,
+                                                                  right = box?.right ?: 0,
+                                                                  bottom = box?.bottom ?: 0
+                                                              )
                                                           )
-                                                      )
+                                                      }
                                                   }
                                               }
                                           }
@@ -476,32 +492,26 @@ jobs:
                                           bitmap.recycle()
                                       }
 
-                                      // Yatay satırları top toleransıyla grupla
                                       val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
                                       val rows = mutableListOf<MutableList<OcrLineBox>>()
                                       for (item in sorted) {
                                           val targetRow = rows.lastOrNull { r ->
-                                              val refTop = r.first().top
-                                              kotlin.math.abs(item.top - refTop) <= 28
+                                              kotlin.math.abs(item.top - r.first().top) <= 28
                                           }
-                                          if (targetRow != null) {
-                                              targetRow.add(item)
-                                          } else {
-                                              rows.add(mutableListOf(item))
-                                          }
+                                          if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
                                       }
 
                                       val tableRows = mutableListOf<Pair<String, String>>()
                                       val plainLines = mutableListOf<String>()
                                       if (ocrError != null) {
                                           plainLines.add(ocrError)
-                                      } else {
+                                      } else if (includeText) {
                                           val midX = (width * 0.52).toInt()
                                           for (row in rows) {
                                               row.sortBy { it.left }
                                               val leftParts = row.filter { it.left < midX }.map { it.text }.joinToString(" ").trim()
                                               val rightParts = row.filter { it.left >= midX }.map { it.text }.joinToString(" ").trim()
-                                              if (leftParts.isNotEmpty() && rightParts.isNotEmpty() && row.size >= 2) {
+                                              if (leftParts.isNotEmpty() && rightParts.isNotEmpty() && row.size >= 2 && looksLikeTableValue(rightParts)) {
                                                   tableRows.add(leftParts to rightParts)
                                               } else {
                                                   val merged = row.joinToString(" ") { it.text }.trim()
@@ -510,9 +520,9 @@ jobs:
                                           }
                                       }
 
-                                      // A4 kenar boşluklarına tam sığacak oran (taşmayı önler)
+                                      // Tek sayfaya taşmadan sığacak oran
                                       val maxEmuW = 5486400L // ~6.0 inç
-                                      val maxEmuH = 7315200L // ~8.0 inç
+                                      val maxEmuH = 6200000L // ~6.8 inç
                                       val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
                                       var targetEmuW = maxEmuW
                                       var targetEmuH = (targetEmuW * ratio).toLong()
@@ -539,27 +549,30 @@ jobs:
                           }
                       }
                   } finally {
-                      try { recognizer.close() } catch (_: Throwable) {}
+                      try { recognizer?.close() } catch (_: Throwable) {}
                   }
 
                   val bodySb = StringBuilder()
+                  val embeddedPages = if (includeVisual) pages else emptyList()
                   for (p in pages) {
                       bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">--- Sayfa ${p.pageNum} ---</w:t></w:r></w:p>")
-                      val drawingXml =
-                          "<w:p><w:r><w:drawing>" +
-                          "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">" +
-                          "<wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/>" +
-                          "<wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/>" +
-                          "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
-                          "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-                          "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-                          "<pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr>" +
-                          "<pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
-                          "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
-                          "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
-                      bodySb.append(drawingXml)
+                      if (includeVisual) {
+                          val drawingXml =
+                              "<w:p><w:r><w:drawing>" +
+                              "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">" +
+                              "<wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/>" +
+                              "<wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/>" +
+                              "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+                              "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+                              "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+                              "<pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+                              "<pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+                              "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+                              "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+                          bodySb.append(drawingXml)
+                      }
 
-                      if (p.tableRows.isNotEmpty()) {
+                      if (includeText && p.tableRows.isNotEmpty()) {
                           val tblBorders = "<w:tblBorders>" +
                               "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
                               "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
@@ -577,8 +590,10 @@ jobs:
                           bodySb.append("<w:tbl><w:tblPr>$tblBorders</w:tblPr>$rowsXml</w:tbl>")
                       }
 
-                      for (line in p.plainLines) {
-                          bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
+                      if (includeText) {
+                          for (line in p.plainLines) {
+                              bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
+                          }
                       }
                       if (p.pageNum < pages.size) {
                           bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
@@ -598,7 +613,7 @@ jobs:
                   val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
                       "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
                       "</Relationships>"
-                  val docRelsEntries = pages.joinToString("") {
+                  val docRelsEntries = embeddedPages.joinToString("") {
                       "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>"
                   }
                   val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">$docRelsEntries</Relationships>"
@@ -614,7 +629,7 @@ jobs:
                       putBytes("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
                       putBytes("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
                       putBytes("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
-                      for (p in pages) {
+                      for (p in embeddedPages) {
                           putBytes("word/media/${p.mediaName}", p.jpegBytes)
                       }
                   }
