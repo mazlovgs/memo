@@ -18,6 +18,8 @@ import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
@@ -77,6 +79,9 @@ private object CameraXBridge {
     var currentFlashMode: Int = ImageCapture.FLASH_MODE_AUTO
     var autoCaptureEnabled: Boolean = true
     var autoEnabledAt: Long = 0L
+    var lastTapAt: Long = 0L
+    var tapX: Float = .5f
+    var tapY: Float = .5f
     @Volatile var scanState = LiveDocumentState()
 }
 
@@ -135,6 +140,7 @@ private class CameraXPreviewView(
 
     init {
         CameraXBridge.activePreviewView = previewView
+        CameraXBridge.lastTapAt = 0L
         CameraXBridge.lastError = null
         CameraXBridge.scanState = LiveDocumentState()
         CameraXBridge.activeImageCapture = null
@@ -172,7 +178,8 @@ private class CameraXPreviewView(
             val capture = ImageCapture.Builder()
                 .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                 .setTargetRotation(rotation)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(100)
                 .setFlashMode(CameraXBridge.currentFlashMode).build()
             val analysis = ImageAnalysis.Builder()
                 .setTargetAspectRatio(AspectRatio.RATIO_4_3)
@@ -344,6 +351,20 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "runExtraTool" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                        val tool = args["tool"] as? String ?: ""
+                        ioExecutor.execute {
+                            try {
+                                val outputs = ExtraTools(this, { path, size -> decodeOrientedBitmap(path, size) },
+                                    { uri -> readMetaAndCache(Uri.parse(uri))["cachedPath"] as String }).run(tool,args)
+                                runOnUiThread { result.success(outputs) }
+                            } catch (e: Exception) {
+                                Log.e("TospikTools", tool, e)
+                                runOnUiThread { result.error("TOOL_ERR", e.message ?: "İşlem başarısız.", null) }
+                            }
+                        }
+                    }
                     "requestCameraPermission" -> {
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                             == PackageManager.PERMISSION_GRANTED
@@ -409,9 +430,10 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "detectDocumentCorners" -> {
                         val path = call.argument<String>("path") ?: ""
+                        val seed = parseCaptureQuad(call.argument<List<*>>("seed"))
                         ioExecutor.execute {
                             try {
-                                val pts = detectCornersFromPath(path)
+                                val pts = detectCornersFromPath(path, seed)
                                 runOnUiThread { result.success(pts) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("EDGE_ERR", e.message, null) }
@@ -425,7 +447,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val contrast = (call.argument<Number>("contrast") ?: 1.0f).toFloat()
                         val brightness = (call.argument<Number>("brightness") ?: 0.0f).toFloat()
                         val perspective = call.argument<Boolean>("distortionEnabled") ?: true
-                        val maxSide = (call.argument<Int>("maxSide") ?: 1600).coerceIn(240,1600)
+                        val maxSide = (call.argument<Int>("maxSide") ?: 2000).coerceIn(240,2200)
                         val rawCorners = call.argument<List<*>>("corners") ?: emptyList<Any>()
                         ioExecutor.execute {
                             try {
@@ -440,7 +462,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
-                                    FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 94, it)) }
+                                    FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
                                 } finally { processed.recycle() }
                                 runOnUiThread { result.success(outFile.absolutePath) }
                             } catch (e: Exception) {
@@ -540,6 +562,24 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         startActivityForResult(intent, reqPickFiles)
                     }
+                    "focusLiveCameraAt" -> {
+                        val view = CameraXBridge.activePreviewView
+                        val cam = CameraXBridge.activeCamera
+                        val x = (call.argument<Number>("x")?.toFloat() ?: 0.5f).coerceIn(0f,1f)
+                        val y = (call.argument<Number>("y")?.toFloat() ?: 0.5f).coerceIn(0f,1f)
+                        if (view != null && cam != null) {
+                            CameraXBridge.tapX = x
+                            CameraXBridge.tapY = y
+                            CameraXBridge.lastTapAt = SystemClock.elapsedRealtime()
+                            try {
+                                val point = view.meteringPointFactory.createPoint(x*view.width, y*view.height)
+                                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                                    .setAutoCancelDuration(4, TimeUnit.SECONDS).build()
+                                if (cam.cameraInfo.isFocusMeteringSupported(action)) cam.cameraControl.startFocusAndMetering(action)
+                            } catch (_: Exception) {}
+                        }
+                        result.success(null)
+                    }
                     "captureLiveCameraFrame" -> {
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                             != PackageManager.PERMISSION_GRANTED
@@ -573,10 +613,41 @@ class MainActivity : FlutterFragmentActivity() {
                             capture.flashMode = CameraXBridge.currentFlashMode
                         }
                         val dir = File(cacheDir, "scans").apply { mkdirs() }
-                        val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
+                        val outFile = File(dir, "live_${System.nanoTime()}.jpg")
                         val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
                         val cameraSession = CameraXBridge.activePreviewView
-                        capture.takePicture(
+                        val camera = CameraXBridge.activeCamera
+                        val automatic = call.argument<Boolean>("automatic") == true
+                        val initialState = CameraXBridge.scanState
+                        val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
+                        val initialCorners = initialState.corners
+                        val handler = Handler(Looper.getMainLooper())
+                        var started = false
+                        fun takeFocusedPicture() {
+                            if (started) return
+                            started = true
+                            if (CameraXBridge.activePreviewView !== cameraSession || CameraXBridge.activeImageCapture !== capture) {
+                                result.error("CAM_NOT_READY", "Kamera kapatıldı.", null)
+                                return
+                            }
+                            val shutterState = CameraXBridge.scanState
+                            val shutterAge = SystemClock.elapsedRealtime() - shutterState.timestamp
+                            if (automatic) {
+                                if (shutterState.corners.size != 4 || cornersDelta(initialCorners, shutterState.corners) > 0.045 ||
+                                    shutterAge !in 0L..650L) {
+                                    result.error("SCAN_MOVED", "Netlerken belge hareket etti.", null)
+                                    return
+                                }
+                            }
+                            // Freeze the geometry that corresponds to THIS shutter request,
+                            // before the asynchronous camera callback can reset the live state.
+                            val shutterQuad = shutterState.corners.map { it.toDoubleArray() }.toTypedArray()
+                            val initialQuad = initialCorners.map { it.toDoubleArray() }.toTypedArray()
+                            val stableAtShutter = if (cornersDelta(initialCorners, shutterState.corners) <= 0.035)
+                                maxOf(initialState.stabilityCount, shutterState.stabilityCount) else shutterState.stabilityCount
+                            val previewWidth = cameraSession?.width ?: 0
+                            val previewHeight = cameraSession?.height ?: 0
+                            try { capture.takePicture(
                             opts,
                             ContextCompat.getMainExecutor(this),
                             object : ImageCapture.OnImageSavedCallback {
@@ -587,7 +658,35 @@ class MainActivity : FlutterFragmentActivity() {
                                     ioExecutor.execute {
                                         try {
                                             normalizeExifInPlace(outFile)
-                                            runOnUiThread { result.success(outFile.absolutePath) }
+                                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                            BitmapFactory.decodeFile(outFile.absolutePath, bounds)
+                                            val trusted = CaptureGeometry.usableSeed(shutterQuad, shutterAge, stableAtShutter,
+                                                previewWidth, previewHeight, bounds.outWidth, bounds.outHeight)
+                                            val hint = when {
+                                                CaptureGeometry.usableHint(shutterQuad, shutterAge, previewWidth, previewHeight,
+                                                    bounds.outWidth,bounds.outHeight) -> shutterQuad.map { it.toList() }
+                                                CaptureGeometry.usableHint(initialQuad, initialAge, previewWidth, previewHeight,
+                                                    bounds.outWidth,bounds.outHeight) -> initialQuad.map { it.toList() }
+                                                else -> emptyList()
+                                            }
+                                            // Even a manually captured, not-yet-stable live outline
+                                            // guides the still-image search. Only a fresh stable
+                                            // shutter outline may be used without photo evidence.
+                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted) }
+                                                catch (e: Exception) {
+                                                    Log.w("TospikCam", "Captured edge review failed", e)
+                                                    if (trusted) hint else emptyList()
+                                                }
+                                            val source = when {
+                                                points.size != 4 -> "none"
+                                                trusted && hint.isNotEmpty() && points == hint -> "live"
+                                                else -> "photo"
+                                            }
+                                            runOnUiThread { result.success(mapOf(
+                                                "path" to outFile.absolutePath,
+                                                "corners" to points,
+                                                "source" to source
+                                            )) }
                                         } catch (e: Exception) {
                                             outFile.delete()
                                             runOnUiThread { result.error("CAM_IMAGE_ERR", e.message, null) }
@@ -601,7 +700,35 @@ class MainActivity : FlutterFragmentActivity() {
                                     result.error("CAM_CAPTURE", err, null)
                                 }
                             }
-                        )
+                        ) } catch (e: Exception) { result.error("CAM_CAPTURE", e.message ?: "Fotoğraf çekilemedi.", null) }
+                        }
+                        try {
+                            if (camera != null && cameraSession != null) {
+                                val tapped = !automatic && CameraXBridge.lastTapAt > 0 && SystemClock.elapsedRealtime() - CameraXBridge.lastTapAt < 5000L
+                                val x = if (tapped) CameraXBridge.tapX else if (initialCorners.size == 4) initialCorners.map { it[0] }.average().toFloat() else .5f
+                                val y = if (tapped) CameraXBridge.tapY else if (initialCorners.size == 4) initialCorners.map { it[1] }.average().toFloat() else .5f
+                                val point = cameraSession.meteringPointFactory.createPoint(x * cameraSession.width, y * cameraSession.height)
+                                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                                    .setAutoCancelDuration(5, TimeUnit.SECONDS).build()
+                                if (camera.cameraInfo.isFocusMeteringSupported(action)) {
+                                    val focus = camera.cameraControl.startFocusAndMetering(action)
+                                    focus.addListener({
+                                            // On devices that report AF support, avoid an automatic shot when focus explicitly fails.
+                                        val focused = try { focus.get().isFocusSuccessful } catch (_: Exception) { false }
+                                        if (automatic && !focused &&
+                                            camera.cameraInfo.isFocusMeteringSupported(FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build())) {
+                                            if (!started) { started = true; result.error("SCAN_FOCUS", "Netlik sağlanamadı. Belgeye dokunup manuel çekin.", null) }
+                                        } else handler.postDelayed({ takeFocusedPicture() }, if (focused) 150L else 350L)
+                                    }, ContextCompat.getMainExecutor(this))
+                                    handler.postDelayed({
+                                        if (automatic && !started) {
+                                            started = true
+                                            result.error("SCAN_FOCUS", "Netlik beklenenden uzun sürdü. Manuel çekimi deneyin.", null)
+                                        } else takeFocusedPicture()
+                                    }, 3000L)
+                                } else takeFocusedPicture()
+                            } else takeFocusedPicture()
+                        } catch (_: Exception) { takeFocusedPicture() }
                     }
                     "exportScannedPdf" -> {
                         val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
@@ -979,28 +1106,83 @@ class MainActivity : FlutterFragmentActivity() {
         } finally { bmp.recycle(); temp.delete() }
     }
 
-    private fun detectCornersFromPath(path: String): List<List<Double>> {
-        // Always inspect this exact saved photo; a live frame may precede the capture.
+    private fun parseCaptureQuad(raw: List<*>?): List<List<Double>> {
+        val points = raw?.mapNotNull { item ->
+            val pair = item as? List<*> ?: return@mapNotNull null
+            val x = (pair.getOrNull(0) as? Number)?.toDouble() ?: return@mapNotNull null
+            val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
+            listOf(x, y)
+        } ?: emptyList()
+        return if (validCropQuad(points)) points else emptyList()
+    }
+
+    private data class DetectionImage(
+        val width: Int, val height: Int, val luma: FloatArray,
+        val neutral: FloatArray, val useNeutral: Boolean
+    )
+
+    private fun detectionImage(bitmap: Bitmap): DetectionImage {
+        val w = bitmap.width; val h = bitmap.height
+        val pixels = IntArray(w*h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val luma = FloatArray(pixels.size)
+        val neutral = FloatArray(pixels.size)
+        var colorSum = 0.0
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            val v = 0.299f*r + 0.587f*g + 0.114f*b
+            val spread = maxOf(r,g,b)-minOf(r,g,b)
+            luma[i] = v
+            neutral[i] = (v-0.8f*spread).coerceIn(0f,255f)
+            colorSum += spread
+        }
+        return DetectionImage(w,h,luma,neutral,colorSum/pixels.size > 12.0)
+    }
+
+    private fun detectImageQuad(image: DetectionImage, seed: Array<DoubleArray>): Array<DoubleArray> {
+        val candidates = mutableListOf<Array<DoubleArray>>()
+        if (image.useNeutral) candidates.add(DocumentDetector.detect(image.neutral,image.width,image.height))
+        // In seed-free gallery scans preserve neutral-first selection.
+        if (seed.isEmpty() && candidates.any { CaptureGeometry.valid(it) }) return candidates.first()
+        candidates.add(DocumentDetector.detect(image.luma,image.width,image.height))
+        val valid = candidates.filter { CaptureGeometry.valid(it) }
+        return if (seed.isEmpty()) valid.firstOrNull() ?: emptyArray()
+            else valid.minByOrNull { CaptureGeometry.maxDelta(seed,it) } ?: emptyArray()
+    }
+
+    private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true): List<List<Double>> {
+        val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
+            if (CaptureGeometry.valid(it)) it else emptyArray()
+        }
         val bitmap = decodeOrientedBitmap(path, 480)
         try {
-            val w = bitmap.width; val h = bitmap.height
-            val pixels = IntArray(w*h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val luma = FloatArray(pixels.size)
-            val neutral = FloatArray(pixels.size)
-            var colorSum = 0.0
-            for (i in pixels.indices) {
-                val c = pixels[i]
-                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
-                val v = 0.299f*r + 0.587f*g + 0.114f*b
-                val spread = maxOf(r,g,b)-minOf(r,g,b)
-                luma[i] = v
-                neutral[i] = (v-0.8f*spread).coerceIn(0f,255f)
-                colorSum += spread
+            val image = detectionImage(bitmap)
+            // A stable, viewport-matched camera outline narrows the search to
+            // the actual document edges. It tolerates a weak/folded side.
+            if (seedArray.isNotEmpty()) {
+                val refined = CaptureGeometry.refine(image.luma, if (image.useNeutral) image.neutral else null,
+                    image.width,image.height,seedArray)
+                if (CaptureGeometry.valid(refined))
+                    return refined.map { it.toList() }
             }
-            val preferred = if (colorSum/pixels.size > 12.0) DocumentDetector.detect(neutral,w,h) else emptyArray<DoubleArray>()
-            val points = if (preferred.size == 4) preferred else DocumentDetector.detect(luma,w,h)
-            return orderQuadClockwise(points.map { it.toList() })
+            // Saved RGB is different from the live YUV stream. Retry both at
+            // its original live analysis scale and at the higher still scale.
+            val large = detectImageQuad(image,seedArray)
+            var small: Array<DoubleArray> = emptyArray()
+            if (!CaptureGeometry.valid(large) || (seedArray.isNotEmpty() && CaptureGeometry.maxDelta(seedArray,large) > .085)) {
+                val scale = minOf(1f, 320f/maxOf(bitmap.width,bitmap.height))
+                if (scale < 1f) {
+                    val scaled = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),
+                        (bitmap.height*scale).toInt().coerceAtLeast(1),true)
+                    try { small = detectImageQuad(detectionImage(scaled),seedArray) }
+                    finally { if (scaled !== bitmap) scaled.recycle() }
+                }
+            }
+            val candidates = listOf(large,small).filter { CaptureGeometry.valid(it) }
+            val photo = if (seedArray.isNotEmpty()) candidates.minByOrNull { CaptureGeometry.maxDelta(seedArray,it) } ?: emptyArray()
+                else candidates.firstOrNull() ?: emptyArray()
+            return CaptureGeometry.choose(seedArray,emptyArray(),photo,allowFallback).map { it.toList() }
         } finally { bitmap.recycle() }
     }
 
@@ -1039,7 +1221,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         val importDir = File(cacheDir, "saf_imports").apply { mkdirs() }
-        val outFile = File(importDir, "${System.currentTimeMillis()}_$displayName")
+        val safeDisplayName = displayName.substringAfterLast('/').substringAfterLast('\\')
+        val outFile = File(importDir, "${System.nanoTime()}_$safeDisplayName")
         contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(outFile).use { output -> input.copyTo(output) }
         }
@@ -1165,12 +1348,30 @@ class MainActivity : FlutterFragmentActivity() {
         paint.colorFilter = ColorMatrixColorFilter(cm)
         canvas.drawBitmap(rotated, 0f, 0f, paint)
         if (rotated !== src) rotated.recycle()
+        if (filter in setOf("document", "bw", "mono", "gray")) sharpenDocument(out)
         return out
+    }
+
+    // Three-row bounded-memory unsharp mask; leaves the original/photo filters untouched.
+    private fun sharpenDocument(bitmap: Bitmap) {
+        val w = bitmap.width; val h = bitmap.height
+        if (w < 3 || h < 3) return
+        var prev = IntArray(w); var mid = IntArray(w); var next = IntArray(w)
+        val out = IntArray(w)
+        bitmap.getPixels(prev, 0, w, 0, 0, w, 1)
+        bitmap.getPixels(mid, 0, w, 0, 1, w, 1)
+        for (y in 1 until h-1) {
+            bitmap.getPixels(next, 0, w, 0, y+1, w, 1)
+            DocumentEnhancement.sharpenRow(prev, mid, next, out)
+            bitmap.setPixels(out, 0, w, 0, y, w, 1)
+            val reuse = prev; prev = mid; mid = next; next = reuse
+        }
     }
 
     private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
-        val doc = PdfDocument()
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
         val previewDir = File(cacheDir, "scans/previews_${System.currentTimeMillis()}").apply { mkdirs() }
         val previewPaths = mutableListOf<String>()
 
@@ -1178,7 +1379,7 @@ class MainActivity : FlutterFragmentActivity() {
         pages.forEachIndexed { idx, rawPage ->
             val p = rawPage as? Map<*, *> ?: error("Geçersiz sayfa.")
             val path = p["path"] as? String ?: error("Sayfa dosyası yok.")
-            val src = decodeOrientedBitmap(path, 2800)
+            val src = decodeOrientedBitmap(path, 3600)
             val filter = p["filter"] as? String ?: "document"
             val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
             val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.15f
@@ -1193,28 +1394,34 @@ class MainActivity : FlutterFragmentActivity() {
             }
             val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
 
-            val previewFile = File(previewDir, "page_${idx + 1}_${System.nanoTime()}.jpg")
-            FileOutputStream(previewFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-            previewPaths.add(previewFile.absolutePath)
+            try {
+                val previewFile = File(previewDir, "page_${idx + 1}_${System.nanoTime()}.jpg")
+                FileOutputStream(previewFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 97, it)) }
+                previewPaths.add(previewFile.absolutePath)
 
-            val maxSide = 1654f
-            val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
-            val pw = (processed.width * scale).toInt().coerceAtLeast(1)
-            val ph = (processed.height * scale).toInt().coerceAtLeast(1)
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, idx + 1).create())
-            page.canvas.drawBitmap(processed, Matrix().apply { setScale(scale, scale) }, null)
-            doc.finishPage(page)
-            processed.recycle()
+                // A standard-sized page with original high-resolution JPEG embedded once.
+                val scale = 842f / maxOf(processed.width, processed.height).coerceAtLeast(1)
+                val pw = (processed.width * scale).coerceAtLeast(1f)
+                val ph = (processed.height * scale).coerceAtLeast(1f)
+                val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(pw, ph))
+                doc.addPage(page)
+                val image = FileInputStream(previewFile).use {
+                    com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromStream(doc, it)
+                }
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
+            } finally { processed.recycle() }
         }
         val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
         val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
-        FileOutputStream(outFile).use { doc.writeTo(it) }
+        val dir = File(cacheDir, "exports").apply { mkdirs() }
+        var outFile = File(dir, finalName)
+        if (outFile.exists()) outFile = File(dir, "${finalName.substringBeforeLast('.')}_${System.nanoTime()}.pdf")
+        try { doc.save(outFile) } catch (e: Exception) { outFile.delete(); throw e }
         return mapOf(
             "pdfPath" to outFile.absolutePath,
             "previewPaths" to previewPaths
         )
-        } finally { doc.close() }
+        } catch (e: Exception) { previewDir.deleteRecursively(); throw e } finally { doc.close() }
     }
 
     private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
@@ -1308,7 +1515,8 @@ class MainActivity : FlutterFragmentActivity() {
         try {
             ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
-                    val maxPages = renderer.pageCount.coerceAtMost(15)
+                    require(renderer.pageCount <= 200) { "Bu araç en çok 200 sayfa destekler." }
+                    val maxPages = renderer.pageCount
                     for (i in 0 until maxPages) {
                         renderer.openPage(i).use { page ->
                             val bmp = Bitmap.createBitmap(
@@ -1337,33 +1545,50 @@ class MainActivity : FlutterFragmentActivity() {
     private fun buildPdfFromContent(title: String, body: String, uris: List<String>): String {
         val doc = PdfDocument()
         var pageNum = 1
-        val titlePaint = Paint().apply { color = Color.BLACK; textSize = 36f; isFakeBoldText = true; isAntiAlias = true }
-        val bodyPaint = Paint().apply { color = Color.DKGRAY; textSize = 26f; isAntiAlias = true }
-        if (body.isNotBlank() || uris.isEmpty()) {
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
-            page.canvas.drawColor(Color.WHITE)
-            page.canvas.drawText(title.take(60), 80f, 110f, titlePaint)
-            var y = 190f
-            for (rawLine in body.split("\n")) {
-                if (y > 1640f) break
-                page.canvas.drawText(rawLine.take(90), 80f, y, bodyPaint)
-                y += 42f
+        val textPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.DKGRAY; textSize = 22f }
+        try {
+            if (body.isNotBlank() || uris.isEmpty()) {
+                val text = (if(title.isNotBlank()) title + "\n\n" else "") + body
+                val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, textPaint, 1080)
+                    .setIncludePad(false).build()
+                val height = 1594
+                var start = 0
+                do {
+                    val end = if(layout.lineCount == 0) 0 else {
+                        var e = start + 1
+                        while (e < layout.lineCount && layout.getLineBottom(e) - layout.getLineTop(start) <= height) e++
+                        e
+                    }
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum++).create())
+                    try {
+                        page.canvas.drawColor(Color.WHITE)
+                        val top = if (layout.lineCount > 0) layout.getLineTop(start) else 0
+                        val bottom = if (end > 0) layout.getLineBottom(end-1) - top else 1
+                        page.canvas.save()
+                        page.canvas.clipRect(80f, 80f, 1160f, (80+bottom).toFloat())
+                        page.canvas.translate(80f, 80f-top)
+                        layout.draw(page.canvas)
+                        page.canvas.restore()
+                    } finally { doc.finishPage(page) }
+                    start = end
+                } while (start < layout.lineCount)
             }
-            doc.finishPage(page)
-            pageNum += 1
-        }
-        for (raw in uris) {
-            val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: continue
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(bmp.width, bmp.height, pageNum).create())
-            page.canvas.drawBitmap(bmp, 0f, 0f, null)
-            doc.finishPage(page)
-            bmp.recycle()
-            pageNum += 1
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_created_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { doc.writeTo(it) }
-        doc.close()
-        return outFile.absolutePath
+            for (raw in uris) {
+                val path = readMetaAndCache(Uri.parse(raw))["cachedPath"] as String
+                val bmp = decodeOrientedBitmap(path, 3600)
+                try {
+                    val scale=842f/maxOf(bmp.width,bmp.height).coerceAtLeast(1)
+                    val w=(bmp.width*scale).toInt().coerceAtLeast(1)
+                    val h=(bmp.height*scale).toInt().coerceAtLeast(1)
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w,h,pageNum++).create())
+                    page.canvas.drawBitmap(bmp,null,android.graphics.RectF(0f,0f,w.toFloat(),h.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
+                    doc.finishPage(page)
+                } finally { bmp.recycle() }
+            }
+            val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_created_${System.nanoTime()}.pdf")
+            FileOutputStream(outFile).use { doc.writeTo(it) }
+            return outFile.absolutePath
+        } finally { doc.close() }
     }
 
     private fun buildPdfFromImages(uris: List<String>): String {

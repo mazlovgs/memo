@@ -1,0 +1,196 @@
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import java.nio.charset.StandardCharsets;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.*;
+
+public final class OfficeDocuments {
+    private static final String REL="http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    private static final String CT="http://schemas.openxmlformats.org/package/2006/content-types";
+    private static final String PR="http://schemas.openxmlformats.org/package/2006/relationships";
+    private static final String W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    private static final String S="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private static final String P="http://schemas.openxmlformats.org/presentationml/2006/main";
+    private static final String A="http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static final String HEADER="<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+    private OfficeDocuments() {}
+    public static String esc(String s) {
+        StringBuilder b=new StringBuilder();
+        s.codePoints().forEach(cp -> {if(cp==9||cp==10||cp==13||cp>=32 && cp<=0xd7ff||cp>=0xe000&&cp<=0xfffd||cp>=0x10000&&cp<=0x10ffff) {
+            switch(cp) {case 38:b.append("&amp;");break;case 60:b.append("&lt;");break;case 62:b.append("&gt;");break;case 34:b.append("&quot;");break;case 39:b.append("&apos;");break;default:b.appendCodePoint(cp);}
+        }});
+        return b.toString();
+    }
+    private static void put(ZipOutputStream z,String name,String text)throws IOException {put(z,name,(HEADER+text).getBytes(StandardCharsets.UTF_8));}
+    private static void put(ZipOutputStream z,String name,byte[] data)throws IOException {z.putNextEntry(new ZipEntry(name));z.write(data);z.closeEntry();}
+    private static String defaults(){return "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>";}
+    private static String type(String part,String mime){return "<Override PartName=\"/"+part+"\" ContentType=\"application/vnd.openxmlformats-officedocument."+mime+"\"/>";}
+    private static String rel(String id,String kind,String target){return "<Relationship Id=\""+id+"\" Type=\""+REL+kind+"\" Target=\""+target+"\"/>";}
+    private static String rels(String body){return "<Relationships xmlns=\""+PR+"\">"+body+"</Relationships>";}
+    private static void root(ZipOutputStream z,String part)throws IOException {put(z,"_rels/.rels",rels(rel("rId1","officeDocument",part)));}
+    public static void docx(File file,String title,String body)throws IOException{
+        try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
+            put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+defaults()+type("word/document.xml","wordprocessingml.document.main+xml")+"</Types>");
+            root(z,"word/document.xml");
+            StringBuilder d=new StringBuilder("<w:document xmlns:w=\""+W+"\"><w:body>");
+            if(!title.trim().isEmpty()) d.append(paragraph(title,true));
+            for(String line:body.split("\\r\\n|\\r|\\n",-1))d.append(paragraph(line,false));
+            d.append("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\"/></w:sectPr></w:body></w:document>");
+            put(z,"word/document.xml",d.toString());
+        }
+    }
+    private static String paragraph(String text,boolean title){
+        StringBuilder b=new StringBuilder("<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>");
+        if(title)b.append("<w:b/><w:sz w:val=\"36\"/>");else b.append("<w:sz w:val=\"24\"/>");
+        b.append("</w:rPr>");
+        String[] parts=text.split("\\t",-1);
+        for(int i=0;i<parts.length;i++){if(i>0)b.append("<w:tab/>");b.append("<w:t xml:space=\"preserve\">").append(esc(parts[i])).append("</w:t>");}
+        return b.append("</w:r></w:p>").toString();
+    }
+    public static String col(int c){StringBuilder b=new StringBuilder();for(c++;c>0;c=(c-1)/26)b.insert(0,(char)('A'+(c-1)%26));return b.toString();}
+    public static void xlsx(File file,List<List<List<String>>> sheets)throws IOException{
+        if(sheets.isEmpty())throw new IOException("Sayfa yok.");
+        try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
+            StringBuilder types=new StringBuilder(defaults()).append(type("xl/workbook.xml","spreadsheetml.sheet.main+xml"));
+            StringBuilder rs=new StringBuilder(), wb=new StringBuilder("<workbook xmlns=\""+S+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"><sheets>");
+            root(z,"xl/workbook.xml");
+            for(int i=0;i<sheets.size();i++){
+                int k=i+1;String name="xl/worksheets/sheet"+k+".xml";
+                types.append(type(name,"spreadsheetml.worksheet+xml"));
+                rs.append(rel("rId"+k,"worksheet","worksheets/sheet"+k+".xml"));
+                wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
+                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\"><sheetData>");
+                int r=0;
+                for(List<String> row:sheets.get(i)){
+                    if(++r>1048576||row.size()>16384)throw new IOException("Çalışma sayfası sınırı aşıldı.");
+                    sh.append("<row r=\"").append(r).append("\">");
+                    for(int c=0;c<row.size();c++) {
+                        String value=row.get(c);
+                        if(value.length()>32767)throw new IOException("Hücre metni çok uzun.");
+                        sh.append("<c r=\"").append(col(c)).append(r).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(esc(value)).append("</t></is></c>");
+                    }
+                    sh.append("</row>");
+                }
+                put(z,name,sh.append("</sheetData></worksheet>").toString());
+            }
+            put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+types+"</Types>");
+            put(z,"xl/workbook.xml",wb.append("</sheets></workbook>").toString());
+            put(z,"xl/_rels/workbook.xml.rels",rels(rs.toString()));
+        }
+    }
+    private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
+    private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}
+    public static void pptx(File file,List<File> images,List<int[]> sizes)throws IOException{
+        if(images.isEmpty()||sizes.size()!=images.size())throw new IOException("Slayt yok.");
+        long w=9144000L,h=6858000L; // consistent 4:3 canvas; images contained without clipping
+        try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
+            StringBuilder types=new StringBuilder(defaults()).append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
+              .append(type("ppt/presentation.xml","presentationml.presentation.main+xml")).append(type("ppt/slideMasters/slideMaster1.xml","presentationml.slideMaster+xml")).append(type("ppt/slideLayouts/slideLayout1.xml","presentationml.slideLayout+xml")).append(type("ppt/theme/theme1.xml","theme+xml"));
+            root(z,"ppt/presentation.xml");
+            StringBuilder list=new StringBuilder(), links=new StringBuilder(rel("rId1","slideMaster","slideMasters/slideMaster1.xml"));
+            for(int i=0;i<images.size();i++){
+                int k=i+1;String path="ppt/slides/slide"+k+".xml";
+                types.append(type(path,"presentationml.slide+xml"));
+                list.append("<p:sldId id=\"").append(255+k).append("\" r:id=\"rId").append(k+1).append("\"/>");
+                links.append(rel("rId"+(k+1),"slide","slides/slide"+k+".xml"));
+                int[] dim=sizes.get(i);double scale=Math.min((double)w/dim[0],(double)h/dim[1]);
+                long iw=Math.round(dim[0]*scale),ih=Math.round(dim[1]*scale);
+                String pic="<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Sayfa "+k+"\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\""+((w-iw)/2)+"\" y=\""+((h-ih)/2)+"\"/><a:ext cx=\""+iw+"\" cy=\""+ih+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>";
+                put(z,path,"<p:sld"+pns()+"><p:cSld>"+spTree(pic)+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+                put(z,"ppt/slides/_rels/slide"+k+".xml.rels",rels(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml")+rel("rId2","image","../media/image"+k+".jpg")));
+                put(z,"ppt/media/image"+k+".jpg",readFile(images.get(i)));
+            }
+            put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+types+"</Types>");
+            put(z,"ppt/presentation.xml","<p:presentation"+pns()+"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>"+list+"</p:sldIdLst><p:sldSz cx=\""+w+"\" cy=\""+h+"\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>");
+            put(z,"ppt/_rels/presentation.xml.rels",rels(links.toString()));
+            put(z,"ppt/slideMasters/slideMaster1.xml","<p:sldMaster"+pns()+"><p:cSld>"+spTree("")+"</p:cSld><p:clrMap accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" bg1=\"lt1\" bg2=\"lt2\" folHlink=\"folHlink\" hlink=\"hlink\" tx1=\"dk1\" tx2=\"dk2\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst><p:txStyles/></p:sldMaster>");
+            put(z,"ppt/slideMasters/_rels/slideMaster1.xml.rels",rels(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml")+rel("rId2","theme","../theme/theme1.xml")));
+            put(z,"ppt/slideLayouts/slideLayout1.xml","<p:sldLayout"+pns()+" type=\"blank\" preserve=\"1\"><p:cSld name=\"Blank\">"+spTree("")+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>");
+            put(z,"ppt/slideLayouts/_rels/slideLayout1.xml.rels",rels(rel("rId1","slideMaster","../slideMasters/slideMaster1.xml")));
+            put(z,"ppt/theme/theme1.xml",theme());
+        }
+    }
+    private static byte[] readFile(File f)throws IOException{try(InputStream in=new FileInputStream(f)){return read(in,32*1024*1024);}}
+    private static byte[] read(InputStream in,int max)throws IOException{ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>max)throw new IOException("Dosya giriş sınırı aşıldı.");o.write(b,0,n);}return o.toByteArray();}
+    private static String theme(){
+        String[] names={"dk1","lt1","dk2","lt2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"};
+        String[] colors={"000000","FFFFFF","24324A","F1F4F7","4472C4","C55A11","70AD47","FFC000","5B9BD5","7030A0","0563C1","954F72"};
+        StringBuilder cl=new StringBuilder();for(int i=0;i<names.length;i++)cl.append("<a:").append(names[i]).append("><a:srgbClr val=\"").append(colors[i]).append("\"/></a:").append(names[i]).append(">");
+        String font="<a:latin typeface=\"Arial\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>";
+        String fill="<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>";
+        return "<a:theme xmlns:a=\""+A+"\" name=\"Tospik\"><a:themeElements><a:clrScheme name=\"Tospik\">"+cl+"</a:clrScheme><a:fontScheme name=\"Arial\"><a:majorFont>"+font+"</a:majorFont><a:minorFont>"+font+"</a:minorFont></a:fontScheme><a:fmtScheme name=\"Basic\"><a:fillStyleLst>"+fill+fill+fill+"</a:fillStyleLst><a:lnStyleLst><a:ln w=\"9525\">"+fill+"</a:ln><a:ln w=\"25400\">"+fill+"</a:ln><a:ln w=\"38100\">"+fill+"</a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst>"+fill+fill+fill+"</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>";
+    }
+    public static byte[] entry(ZipFile zip,String name)throws IOException{
+        ZipEntry e=zip.getEntry(name);if(e==null)throw new IOException("Office parçası bulunamadı: "+name);
+        try(InputStream in=zip.getInputStream(e)){return read(in,32*1024*1024);}
+    }
+    public static Document xml(ZipFile zip,String name)throws Exception{
+        byte[] bytes=entry(zip,name);
+        DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);
+        // Reject DTDs/entities before parsing; UTF-16 and unknown XML encodings are rejected by design.
+        String raw=new String(bytes,StandardCharsets.UTF_8);
+        if(raw.indexOf('\u0000')>=0||raw.toUpperCase(Locale.ROOT).contains("<!DOCTYPE")||raw.toUpperCase(Locale.ROOT).contains("<!ENTITY"))throw new IOException("Güvensiz XML.");
+        try{f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);}catch(Exception ignored){}
+        javax.xml.parsers.DocumentBuilder builder=f.newDocumentBuilder();
+        builder.setEntityResolver((publicId,systemId)->{throw new org.xml.sax.SAXException("External entity blocked");});
+        return builder.parse(new ByteArrayInputStream(bytes));
+    }
+    public static List<Element> elements(Node n,String local){
+        NodeList list=n instanceof Document?((Document)n).getElementsByTagNameNS("*",local):((Element)n).getElementsByTagNameNS("*",local);
+        List<Element> out=new ArrayList<>();for(int i=0;i<list.getLength();i++)out.add((Element)list.item(i));return out;
+    }
+    public static Element first(Node n,String local){List<Element> l=elements(n,local);return l.isEmpty()?null:l.get(0);}
+    public static String text(Node n,String local){Element e=first(n,local);return e==null?"":e.getTextContent();}
+    public static String allText(Node n,String local){StringBuilder b=new StringBuilder();for(Element e:elements(n,local))b.append(e.getTextContent());return b.toString();}
+    public static String rid(Element e,String attr){return e.getAttributeNS(REL.substring(0,REL.length()-1),attr);}
+    public static Map<String,String> relationships(ZipFile z,String part)throws Exception{
+        int pos=part.lastIndexOf('/');String base=pos<0?"":part.substring(0,pos+1);
+        String r=base+"_rels/"+part.substring(pos+1)+".rels";Map<String,String> out=new HashMap<>();
+        if(z.getEntry(r)==null)return out;
+        for(Element e:elements(xml(z,r),"Relationship")){
+            if("External".equalsIgnoreCase(e.getAttribute("TargetMode")))continue;
+            String target=e.getAttribute("Target").replace('\\','/');
+            String path=target.startsWith("/")?target.substring(1):base+target;
+            Deque<String> stack=new ArrayDeque<>();for(String p:path.split("/")){if(p.equals("..")){if(stack.isEmpty())throw new IOException("Geçersiz ilişki");stack.removeLast();}else if(!p.isEmpty()&&!p.equals("."))stack.add(p);}
+            out.put(e.getAttribute("Id"),String.join("/",stack));
+        }return out;
+    }
+    public static class Worksheet {
+        public final String name;public final List<List<String>> rows;
+        Worksheet(String n,List<List<String>> r){name=n;rows=r;}
+    }
+    public static List<Worksheet> readXlsx(File file)throws Exception{
+        List<Worksheet> out=new ArrayList<>();
+        try(ZipFile zip=new ZipFile(file)){
+            List<String> shared=new ArrayList<>();if(zip.getEntry("xl/sharedStrings.xml")!=null)for(Element e:elements(xml(zip,"xl/sharedStrings.xml"),"si"))shared.add(allText(e,"t"));
+            Map<String,String> rels=relationships(zip,"xl/workbook.xml");
+            int count=0;
+            for(Element sheet:elements(xml(zip,"xl/workbook.xml"),"sheet")){
+                if(out.size()>=200)throw new IOException("En çok 200 çalışma sayfası.");
+                String target=rels.get(rid(sheet,"id"));if(target==null)throw new IOException("Çalışma sayfası ilişkisi yok.");
+                List<List<String>> rows=new ArrayList<>();
+                for(Element row:elements(xml(zip,target),"row")){
+                    List<String> cells=new ArrayList<>();
+                    for(Element c:elements(row,"c")){
+                        if(++count>50000)throw new IOException("En çok 50.000 hücre.");
+                        String ref=c.getAttribute("r");int ci=0;
+                        for(int i=0;i<ref.length()&&Character.isLetter(ref.charAt(i));i++){ci=ci*26+Character.toUpperCase(ref.charAt(i))-'A'+1;if(ci>256)throw new IOException("En çok 256 sütun.");}
+                        ci=ci==0?cells.size():ci-1;
+                        while(cells.size()<=ci)cells.add("");
+                        String v=text(c,"v"),t=c.getAttribute("t");
+                        if("s".equals(t)){int index=Integer.parseInt(v);v=shared.get(index);}
+                        else if("inlineStr".equals(t))v=allText(c,"t");
+                        else if("b".equals(t))v="1".equals(v)?"TRUE":"FALSE";
+                        else if(v.isEmpty()&&first(c,"f")!=null)v="="+text(c,"f");
+                        cells.set(ci,v);
+                    }
+                    if(!cells.isEmpty())rows.add(cells);
+                }
+                out.add(new Worksheet(sheet.getAttribute("name"),rows));
+            }
+        }
+        if(out.isEmpty())throw new IOException("Çalışma sayfası yok.");
+        return out;
+    }
+}
