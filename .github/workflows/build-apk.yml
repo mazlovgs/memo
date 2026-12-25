@@ -175,6 +175,18 @@ jobs:
                                       }
                                   }
                               }
+                              "compressPdf" -> {
+                                  val cachedPath = call.argument<String>("cachedPath") ?: ""
+                                  val level = call.argument<String>("level") ?: "medium"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = compressPdfFile(cachedPath, level)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("COMP_PDF_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
                               "imagesToPdf" -> {
                                   val uris = call.argument<List<String>>("uris") ?: emptyList()
                                   if (uris.isEmpty()) {
@@ -455,6 +467,59 @@ jobs:
                       FileOutputStream(outFile).use { output -> input.copyTo(output) }
                   }
                   return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
+              }
+
+              private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
+                  val src = File(cachedPath)
+                  require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+                  val origBytes = src.length()
+                  val (scale, quality) = when (level) {
+                      "high" -> 1.0f to 45
+                      "low" -> 1.5f to 80
+                      else -> 1.2f to 62
+                  }
+                  val outDoc = PdfDocument()
+                  ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                      PdfRenderer(pfd).use { renderer ->
+                          for (i in 0 until renderer.pageCount) {
+                              renderer.openPage(i).use { page ->
+                                  val w = (page.width * scale).toInt().coerceIn(300, 1600)
+                                  val h = (page.height * scale).toInt().coerceIn(300, 2260)
+                                  val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                  rawBmp.eraseColor(Color.WHITE)
+                                  val matrix = Matrix().apply {
+                                      setScale(w.toFloat() / page.width.coerceAtLeast(1), h.toFloat() / page.height.coerceAtLeast(1))
+                                  }
+                                  page.render(rawBmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                  val baos = ByteArrayOutputStream()
+                                  rawBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                                  rawBmp.recycle()
+                                  val jpgBytes = baos.toByteArray()
+                                  val decBmp = BitmapFactory.decodeByteArray(jpgBytes, 0, jpgBytes.size)
+                                  val outPage = outDoc.startPage(
+                                      PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create()
+                                  )
+                                  val drawMatrix = Matrix().apply {
+                                      setScale(page.width.toFloat() / decBmp.width.coerceAtLeast(1), page.height.toFloat() / decBmp.height.coerceAtLeast(1))
+                                  }
+                                  outPage.canvas.drawBitmap(decBmp, drawMatrix, null)
+                                  decBmp.recycle()
+                                  outDoc.finishPage(outPage)
+                              }
+                          }
+                      }
+                  }
+                  val outFile = File(
+                      File(cacheDir, "exports").apply { mkdirs() },
+                      "tospik_compressed_${System.currentTimeMillis()}.pdf"
+                  )
+                  FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                  outDoc.close()
+                  return mapOf(
+                      "path" to outFile.absolutePath,
+                      "origBytes" to origBytes,
+                      "newBytes" to outFile.length()
+                  )
               }
 
               private fun signPdfWithImage(cachedPath: String, signaturePath: String): String {
