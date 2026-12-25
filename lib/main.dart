@@ -135,6 +135,8 @@ class _ConfettiParticle {
   });
 }
 
+typedef _AuthResult = ({String name, String email, String provider});
+
 class ConverterHomePage extends StatefulWidget {
   final bool isDarkMode;
   final ValueChanged<bool> onDarkModeChanged;
@@ -173,6 +175,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   // Ayarlar & Profil durumları
   bool isSignedIn = false;
+  String authProvider = 'none'; // 'google' | 'facebook' | 'sso' | 'email' | 'none'
   String profileName = 'Yerel Kullanıcı';
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
@@ -361,6 +364,87 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ),
   ];
 
+  String _tr(String key) {
+    final lang = selectedAppLang;
+    const dict = <String, Map<String, String>>{
+      'home': {'tr': 'Ana Sayfa', 'de': 'Startseite', 'en': 'Home'},
+      'files': {'tr': 'Dosyalar', 'de': 'Dateien', 'en': 'Files'},
+      'tools': {'tr': 'Araçlar', 'de': 'Werkzeuge', 'en': 'Tools'},
+      'scanner': {'tr': 'Tarayıcı', 'de': 'Scanner', 'en': 'Scanner'},
+      'settings': {'tr': 'Ayarlar', 'de': 'Einstellungen', 'en': 'Settings'},
+      'sign_in_or_up': {
+        'tr': 'Oturum aç veya kaydol',
+        'de': 'Anmelden oder registrieren',
+        'en': 'Sign in or sign up',
+      },
+      'account': {'tr': 'Hesap', 'de': 'Konto', 'en': 'Account'},
+      'subscription': {
+        'tr': 'Mevcut abonelik',
+        'de': 'Aktuelles Abo',
+        'en': 'Current plan',
+      },
+      'free': {'tr': 'Ücretsiz', 'de': 'Kostenlos', 'en': 'Free'},
+      'restore_purchases': {
+        'tr': 'Satın alımları geri yükle',
+        'de': 'Käufe wiederherstellen',
+        'en': 'Restore purchases',
+      },
+      'preferences': {
+        'tr': 'Tercihler',
+        'de': 'Einstellungen',
+        'en': 'Preferences',
+      },
+      'mobile_data': {
+        'tr': 'Mobil veri kullanmadan önce sor',
+        'de': 'Vor Mobilfunknutzung fragen',
+        'en': 'Ask before using mobile data',
+      },
+      'dark_mode': {'tr': 'Gece modu', 'de': 'Dunkelmodus', 'en': 'Dark mode'},
+      'app_lang': {
+        'tr': 'Uygulama dili',
+        'de': 'App-Sprache',
+        'en': 'App language',
+      },
+      'ocr_lang': {'tr': 'OCR dili', 'de': 'OCR-Sprache', 'en': 'OCR language'},
+      'clear_cache': {
+        'tr': 'Önbelleği Temizle',
+        'de': 'Cache leeren',
+        'en': 'Clear cache',
+      },
+      'clear_cache_sub': {
+        'tr': 'Geçici tarama, imza ve çıktı dosyalarını sil',
+        'de': 'Temporäre Scan-, Signatur- und Ausgabedateien löschen',
+        'en': 'Delete temporary scan, signature, and output files',
+      },
+      'more': {'tr': 'Daha Fazlası', 'de': 'Mehr', 'en': 'More'},
+      'terms': {
+        'tr': 'Şartlar ve Koşullar',
+        'de': 'AGB',
+        'en': 'Terms & Conditions',
+      },
+      'privacy': {
+        'tr': 'Gizlilik Politikası',
+        'de': 'Datenschutz',
+        'en': 'Privacy Policy',
+      },
+      'about': {'tr': 'Hakkımızda', 'de': 'Über uns', 'en': 'About'},
+      'support': {
+        'tr': 'Yardım / İletişim',
+        'de': 'Hilfe / Kontakt',
+        'en': 'Help / Contact',
+      },
+      'share_app': {
+        'tr': 'Uygulamayı Paylaş',
+        'de': 'App teilen',
+        'en': 'Share App',
+      },
+      'logout': {'tr': 'Çıkış', 'de': 'Abmelden', 'en': 'Sign out'},
+    };
+    final entry = dict[key];
+    if (entry == null) return key;
+    return entry[lang] ?? entry['en'] ?? entry['tr']!;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -394,6 +478,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (prefs == null || !mounted) return;
       setState(() {
         isSignedIn = prefs['isSignedIn'] as bool? ?? false;
+        final prov = prefs['provider'] as String?;
+        if (prov != null && prov.isNotEmpty) authProvider = prov;
         final name = prefs['profileName'] as String?;
         final email = prefs['profileEmail'] as String?;
         if (name != null && name.trim().isNotEmpty) profileName = name;
@@ -418,6 +504,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       await _channel.invokeMethod<void>('saveSettingsPrefs', {
         'isSignedIn': isSignedIn,
+        'provider': authProvider,
         'profileName': profileName,
         'profileEmail': profileEmail,
         'askBeforeMobileData': askBeforeMobileData,
@@ -426,6 +513,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'darkMode': widget.isDarkMode,
       });
     } catch (_) {}
+  }
+
+  Future<void> _signOut() async {
+    setState(() {
+      isSignedIn = false;
+      authProvider = 'none';
+      profileName = 'Yerel Kullanıcı';
+      profileEmail = 'cihaz-ici@tospik.app';
+    });
+    await _saveSettingsPrefs();
   }
 
   Future<void> _shareApp() async {
@@ -445,7 +542,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _openLoginPage() async {
-    final result = await Navigator.push<({String name, String email})>(
+    final result = await Navigator.push<_AuthResult>(
       context,
       MaterialPageRoute(
         builder: (_) => _LoginPage(
@@ -458,6 +555,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (result == null || !mounted) return;
     setState(() {
       isSignedIn = true;
+      authProvider = result.provider;
       profileName = result.name;
       profileEmail = result.email;
     });
@@ -1286,8 +1384,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 child: Column(
                   children: [
                     ListTile(
-                      title: const Text('Uygulama dili',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      title: Text(_tr('app_lang'),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: const Text('OCR dilleriyle aynı dil listesi'),
                       trailing: TextButton(
                         onPressed: () async {
@@ -1347,7 +1445,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 child: Column(
                   children: [
                     ListTile(
-                      title: const Text('OCR dili', style: TextStyle(fontWeight: FontWeight.bold)),
+                      title: Text(_tr('ocr_lang'),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text('${tempSelected.length} dil seçili'),
                       trailing: TextButton(
                         onPressed: () async {
@@ -1648,7 +1747,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         side: const BorderSide(color: Colors.white54),
                       ),
                       onPressed: () => setState(() => currentTab = 2),
-                      child: const Text('Tüm Araçlar'),
+                      child: Text(_tr('tools')),
                     ),
                   ],
                 ),
@@ -1991,6 +2090,89 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
+  Widget _buildAccountCard() {
+    final providerIcon = switch (authProvider) {
+      'google' => Icons.g_mobiledata_rounded,
+      'facebook' => Icons.facebook,
+      'sso' => Icons.vpn_key_outlined,
+      _ => Icons.verified_user_rounded,
+    };
+    final providerColor = switch (authProvider) {
+      'google' => const Color(0xFF4285F4),
+      'facebook' => const Color(0xFF1877F2),
+      'sso' => const Color(0xFF283593),
+      _ => const Color(0xFF2E7D32),
+    };
+
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: isSignedIn
+          ? ListTile(
+              onTap: _openLoginPage,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.14),
+                    child: const Icon(Icons.person, color: Color(0xFFE53935)),
+                  ),
+                  Positioned(
+                    right: -3,
+                    bottom: -3,
+                    child: CircleAvatar(
+                      radius: 11,
+                      backgroundColor: Colors.white,
+                      child: Icon(providerIcon, size: 17, color: providerColor),
+                    ),
+                  ),
+                ],
+              ),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      profileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(Icons.verified, size: 16, color: providerColor),
+                ],
+              ),
+              subtitle: Text(profileEmail),
+              trailing: IconButton.filled(
+                style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFE53935)),
+                icon: const Icon(Icons.edit, color: Colors.white, size: 18),
+                onPressed: _openLoginPage,
+              ),
+            )
+          : ListTile(
+              onTap: _openLoginPage,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              leading: CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.grey.shade200,
+                child: const Icon(Icons.person, color: Colors.grey, size: 28),
+              ),
+              title: Text(
+                _tr('sign_in_or_up'),
+                style: const TextStyle(
+                  color: Color(0xFFE53935),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+    );
+  }
+
   Widget _buildSettingsTab() {
     final activeAppLangName = _ocrLanguages
         .firstWhere(
@@ -2006,58 +2188,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: isSignedIn
-              ? ListTile(
-                  onTap: _openLoginPage,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: CircleAvatar(
-                    radius: 24,
-                    backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.14),
-                    child: const Icon(Icons.person, color: Color(0xFFE53935)),
-                  ),
-                  title: Text(profileName,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(profileEmail),
-                  trailing: IconButton.filled(
-                    style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFFE53935)),
-                    icon: const Icon(Icons.edit, color: Colors.white, size: 18),
-                    onPressed: _openLoginPage,
-                  ),
-                )
-              : ListTile(
-                  onTap: _openLoginPage,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  leading: CircleAvatar(
-                    radius: 24,
-                    backgroundColor: Colors.grey.shade200,
-                    child: const Icon(Icons.person, color: Colors.grey, size: 28),
-                  ),
-                  title: const Text(
-                    'Oturum aç veya kaydol',
-                    style: TextStyle(
-                      color: Color(0xFFE53935),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                    ),
-                  ),
-                ),
-        ),
+        _buildAccountCard(),
         const SizedBox(height: 16),
 
-        const _SettingsSectionTitle('Hesap'),
+        _SettingsSectionTitle(_tr('account')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Column(
             children: [
               ListTile(
                 leading: const Icon(Icons.workspace_premium_outlined),
-                title: const Text('Mevcut abonelik'),
-                subtitle: const Text('Ücretsiz'),
+                title: Text(_tr('subscription')),
+                subtitle: Text(_tr('free')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openProSheet,
               ),
@@ -2106,7 +2248,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.restore_outlined),
-                title: const Text('Satın alımları geri yükle'),
+                title: Text(_tr('restore_purchases')),
                 onTap: () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -2119,14 +2261,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ),
         const SizedBox(height: 16),
 
-        const _SettingsSectionTitle('Tercihler'),
+        _SettingsSectionTitle(_tr('preferences')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Column(
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.data_saver_on_outlined),
-                title: const Text('Mobil veri kullanmadan önce sor'),
+                title: Text(_tr('mobile_data')),
                 activeThumbColor: const Color(0xFFE53935),
                 value: askBeforeMobileData,
                 onChanged: (v) async {
@@ -2137,7 +2279,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               SwitchListTile(
                 secondary: const Icon(Icons.dark_mode_outlined),
-                title: const Text('Gece modu'),
+                title: Text(_tr('dark_mode')),
                 activeThumbColor: const Color(0xFFE53935),
                 value: widget.isDarkMode,
                 onChanged: (v) async {
@@ -2148,7 +2290,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.language_outlined),
-                title: const Text('Uygulama dili'),
+                title: Text(_tr('app_lang')),
                 subtitle: Text(activeAppLangName),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openAppLanguageSheet,
@@ -2156,7 +2298,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.document_scanner_outlined),
-                title: const Text('OCR dili'),
+                title: Text(_tr('ocr_lang')),
                 subtitle:
                     Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames),
                 trailing: const Icon(Icons.chevron_right),
@@ -2165,8 +2307,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.cleaning_services_outlined),
-                title: const Text('Önbelleği Temizle'),
-                subtitle: const Text('Geçici tarama, imza ve çıktı dosyalarını sil'),
+                title: Text(_tr('clear_cache')),
+                subtitle: Text(_tr('clear_cache_sub')),
                 onTap: isBusy ? null : clearCache,
               ),
             ],
@@ -2174,37 +2316,37 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ),
         const SizedBox(height: 16),
 
-        const _SettingsSectionTitle('Daha Fazlası'),
+        _SettingsSectionTitle(_tr('more')),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Column(
             children: [
               ListTile(
                 leading: const Icon(Icons.description_outlined),
-                title: const Text('Şartlar ve Koşullar'),
+                title: Text(_tr('terms')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _openLegalModal(
-                  title: 'Şartlar ve Koşullar',
+                  title: _tr('terms'),
                   content: _tospikTermsText,
                 ),
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.lock_outline),
-                title: const Text('Gizlilik Politikası'),
+                title: Text(_tr('privacy')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _openLegalModal(
-                  title: 'Gizlilik Politikası',
+                  title: _tr('privacy'),
                   content: _tospikPrivacyText,
                 ),
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.favorite_border),
-                title: const Text('Hakkımızda'),
+                title: Text(_tr('about')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _openLegalModal(
-                  title: 'Hakkımızda',
+                  title: _tr('about'),
                   content:
                       'Tospik Tarayıcı & PDF, belge tarama, kenar düzeltme, OCR ve PDF araçlarını tek uygulamada sunan bağımsız bir projedir.',
                 ),
@@ -2212,20 +2354,38 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.info_outline),
-                title: const Text('Yardım / İletişim'),
+                title: Text(_tr('support')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openSupportPage,
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
-                title: const Text('Uygulamayı Paylaş'),
+                title: Text(_tr('share_app')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _shareApp,
               ),
             ],
           ),
         ),
+        if (isSignedIn) ...[
+          const SizedBox(height: 18),
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: ListTile(
+              leading: const Icon(Icons.logout_rounded, color: Color(0xFFE53935)),
+              title: Text(
+                _tr('logout'),
+                style: const TextStyle(
+                  color: Color(0xFFE53935),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                ),
+              ),
+              onTap: _signOut,
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         const Center(
           child: Column(
@@ -2715,11 +2875,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
 
     final appTitle = switch (currentTab) {
-      0 => 'Ana Sayfa',
-      1 => 'Dosyalar',
-      2 => 'Araçlar',
-      3 => 'Tarayıcı',
-      _ => 'Ayarlar',
+      0 => _tr('home'),
+      1 => _tr('files'),
+      2 => _tr('tools'),
+      3 => _tr('scanner'),
+      _ => _tr('settings'),
     };
 
     final showFab =
@@ -2731,7 +2891,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'Önbelleği Temizle',
+            tooltip: _tr('clear_cache'),
             onPressed: isBusy ? null : clearCache,
             icon: const Icon(Icons.cleaning_services_outlined),
           ),
@@ -2786,31 +2946,31 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 currentTab = i;
                 fabMenuOpen = false;
               }),
-              destinations: const [
+              destinations: [
                 NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home),
-                  label: 'Ana Sayfa',
+                  icon: const Icon(Icons.home_outlined),
+                  selectedIcon: const Icon(Icons.home),
+                  label: _tr('home'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.folder_outlined),
-                  selectedIcon: Icon(Icons.folder),
-                  label: 'Dosyalar',
+                  icon: const Icon(Icons.folder_outlined),
+                  selectedIcon: const Icon(Icons.folder),
+                  label: _tr('files'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.build_outlined),
-                  selectedIcon: Icon(Icons.build),
-                  label: 'Araçlar',
+                  icon: const Icon(Icons.build_outlined),
+                  selectedIcon: const Icon(Icons.build),
+                  label: _tr('tools'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.crop_free),
-                  selectedIcon: Icon(Icons.document_scanner),
-                  label: 'Tarayıcı',
+                  icon: const Icon(Icons.crop_free),
+                  selectedIcon: const Icon(Icons.document_scanner),
+                  label: _tr('scanner'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings),
-                  label: 'Ayarlar',
+                  icon: const Icon(Icons.settings_outlined),
+                  selectedIcon: const Icon(Icons.settings),
+                  label: _tr('settings'),
                 ),
               ],
             ),
@@ -2831,53 +2991,31 @@ class _LoginPage extends StatelessWidget {
 
   Future<void> _signInWithGoogle(BuildContext context) async {
     try {
-      final res = await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
+      final res =
+          await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
       final email = (res?['email'] as String?)?.trim();
       final name = (res?['name'] as String?)?.trim();
       if (email != null && email.isNotEmpty && context.mounted) {
-        Navigator.pop(context, (
+        Navigator.pop< _AuthResult>(context, (
           name: (name == null || name.isEmpty) ? email.split('@').first : name,
           email: email,
+          provider: 'google',
         ));
         return;
       }
-    } catch (_) {}
+    } on PlatformException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Google hesabı alınamadı: ${e.message ?? e.code}')),
+        );
+      }
+      return;
+    }
 
-    if (!context.mounted) return;
-    final picked = await showModalBottomSheet<({String name, String email})>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text('Bir hesap seçin',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('Tospik PDF uygulamasına devam etmek için'),
-            ),
-            ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person)),
-              title: const Text('Google Hesabı'),
-              subtitle: const Text('mazlovgs@gmail.com'),
-              onTap: () => Navigator.pop(ctx, (
-                name: 'Google Kullanıcısı',
-                email: 'mazlovgs@gmail.com',
-              )),
-            ),
-            ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person_add)),
-              title: const Text('Başka hesap ekle'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null && context.mounted) {
-      Navigator.pop(context, picked);
-    } else if (context.mounted) {
-      await _showRegisterPage(context, initialEmail: '');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Google hesabı seçilmedi.')),
+      );
     }
   }
 
@@ -2936,11 +3074,12 @@ class _LoginPage extends StatelessWidget {
       ),
     );
     if (approved == true && context.mounted) {
-      Navigator.pop(context, (
+      Navigator.pop<_AuthResult>(context, (
         name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName,
         email: currentEmail == 'cihaz-ici@tospik.app'
             ? 'facebook@tospik.app'
             : currentEmail,
+        provider: 'facebook',
       ));
     }
   }
@@ -2973,9 +3112,10 @@ class _LoginPage extends StatelessWidget {
     );
     ctrl.dispose();
     if (domain != null && domain.isNotEmpty && context.mounted) {
-      Navigator.pop(context, (
+      Navigator.pop<_AuthResult>(context, (
         name: domain.contains('@') ? domain.split('@').first : domain,
         email: domain.contains('@') ? domain : 'sso@$domain',
+        provider: 'sso',
       ));
     }
   }
@@ -2984,7 +3124,7 @@ class _LoginPage extends StatelessWidget {
     BuildContext context, {
     String initialEmail = '',
   }) async {
-    final result = await Navigator.push<({String name, String email})>(
+    final result = await Navigator.push<_AuthResult>(
       context,
       MaterialPageRoute(
         builder: (_) => _RegisterAccountPage(
@@ -2996,7 +3136,7 @@ class _LoginPage extends StatelessWidget {
       ),
     );
     if (result != null && context.mounted) {
-      Navigator.pop(context, result);
+      Navigator.pop<_AuthResult>(context, result);
     }
   }
 
@@ -3162,9 +3302,10 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
       return;
     }
     final name = _nameCtrl.text.trim();
-    Navigator.pop(context, (
+    Navigator.pop<_AuthResult>(context, (
       name: name.isEmpty ? email.split('@').first : name,
       email: email,
+      provider: 'email',
     ));
   }
 
