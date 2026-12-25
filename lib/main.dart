@@ -170,8 +170,29 @@ class ProcessedItem {
     if (lower.endsWith('.pdf')) return 'PDF';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'JPG';
     if (lower.endsWith('.txt')) return 'TXT';
+    if (lower.endsWith('.pptx')) return 'PPTX';
+    if (lower.endsWith('.xlsx')) return 'XLSX';
+    if (lower.endsWith('.png')) return 'PNG';
+    if (lower.endsWith('.webp')) return 'WEBP';
     return 'DOSYA';
   }
+}
+
+List<Offset> _readScanQuad(dynamic raw) {
+  if (raw is! List || raw.length != 4) return const [];
+  final pts = <Offset>[];
+  for (final item in raw) {
+    if (item is! List || item.length != 2 || item[0] is! num || item[1] is! num) return const [];
+    pts.add(Offset((item[0] as num).toDouble(), (item[1] as num).toDouble()));
+  }
+  return _validScanQuad(pts) ? pts : const [];
+}
+
+class _CapturedScan {
+  final String path;
+  final List<Offset> corners;
+  final bool liveFallback;
+  const _CapturedScan(this.path, this.corners, this.liveFallback);
 }
 
 class ScanPageDraft {
@@ -187,6 +208,9 @@ class ScanPageDraft {
   String? signaturePath;
   List<TextOverlayItem> textOverlays;
   List<Offset> corners;
+  final List<Offset> captureSeed;
+  final bool captureFallback;
+  final bool captureAnalyzed;
 
   ScanPageDraft({
     required this.id,
@@ -201,6 +225,9 @@ class ScanPageDraft {
     this.signaturePath,
     List<TextOverlayItem>? textOverlays,
     List<Offset>? corners,
+    this.captureSeed = const [],
+    this.captureFallback = false,
+    this.captureAnalyzed = false,
   })  : textOverlays = textOverlays ?? const [],
         corners = corners ??
             const [
@@ -456,6 +483,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
+  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF'yi Düzenle","PDF Kilidini Aç","PDF'yi Koru","PDF Organize Et","PDF'yi Onar","PDF -> PDF/A","PDF'yi Kırp","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
+  static const Set<String> _extraImages = {"JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır"};
+  final Map<String, String> _extraValues = {};
+  bool _keepImageAspect = true;
+  int _passwordRevision = 0;
+  String _extraFormat = 'PNG';
+  bool get _multiPick => {'PDF Birleştir', 'Resim Sıkıştır', 'PDF Oluştur', 'JPG -> PDF'}.contains(selectedTool) || _extraImages.contains(selectedTool);
+
   final List<ToolSpec> tools = const [
     ToolSpec(id: 'PDF Birleştir', label: 'PDF Birleştir', shortLabel: 'PDF\nBirleştir', icon: Icons.merge_rounded, color: Color(0xFFE53935), category: 'PDF'),
     ToolSpec(id: 'PDF Ayır', label: 'PDF Ayır', shortLabel: 'PDF\nAyır', icon: Icons.call_split_rounded, color: Color(0xFFD81B60), category: 'PDF'),
@@ -472,25 +507,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: 'PDF Oluştur', label: 'PDF Oluştur', shortLabel: 'PDF\nOluştur', icon: Icons.note_add_rounded, color: Color(0xFFEF6C00), category: 'PDF'),
     ToolSpec(id: 'TXT Dışa Aktar', label: 'TXT Dışa Aktar', shortLabel: 'TXT\nAktar', icon: Icons.text_snippet_rounded, color: Color(0xFF00897B), category: 'Dönüştür'),
     ToolSpec(id: 'Resim Sıkıştır', label: 'Resim Sıkıştır', shortLabel: 'Resim\nSıkıştır', icon: Icons.photo_size_select_small_rounded, color: Color(0xFF43A047), category: 'Görsel'),
+    ToolSpec(id: "PDF -> PowerPoint", label: "PDF’den PowerPoint’e", shortLabel: "PDF’den PowerPoint’e", icon: Icons.slideshow, color: Color(0xFFE76F51), category: "Dönüştür"),
+    ToolSpec(id: "PDF -> Excel", label: "PDF’den Excel’e", shortLabel: "PDF’den Excel’e", icon: Icons.table_chart, color: Color(0xFF388E3C), category: "Dönüştür"),
+    ToolSpec(id: "PowerPoint -> PDF", label: "PowerPoint’ten PDF’ye", shortLabel: "PowerPoint’ten PDF’ye", icon: Icons.picture_as_pdf, color: Color(0xFFE76F51), category: "Dönüştür"),
+    ToolSpec(id: "Excel -> PDF", label: "Excel’den PDF’ye", shortLabel: "Excel’den PDF’ye", icon: Icons.table_chart, color: Color(0xFF388E3C), category: "Dönüştür"),
+    ToolSpec(id: "PDF'yi Düzenle", label: "PDF’yi Düzenle", shortLabel: "PDF’yi Düzenle", icon: Icons.edit, color: Color(0xFF8E24AA), category: "PDF"),
+    ToolSpec(id: "PDF Kilidini Aç", label: "PDF Kilidini Aç", shortLabel: "PDF Kilidini Aç", icon: Icons.lock_open, color: Color(0xFF1565C0), category: "PDF"),
+    ToolSpec(id: "PDF'yi Koru", label: "PDF’yi Koru", shortLabel: "PDF’yi Koru", icon: Icons.lock, color: Color(0xFF1565C0), category: "PDF"),
+    ToolSpec(id: "PDF Organize Et", label: "PDF Organize Et", shortLabel: "PDF Organize Et", icon: Icons.reorder, color: Color(0xFFE53935), category: "PDF"),
+    ToolSpec(id: "PDF'yi Onar", label: "PDF’yi Onar", shortLabel: "PDF’yi Onar", icon: Icons.build, color: Color(0xFF43A047), category: "PDF"),
+    ToolSpec(id: "PDF -> PDF/A", label: "PDF → PDF/A", shortLabel: "PDF → PDF/A", icon: Icons.archive, color: Color(0xFF00897B), category: "Dönüştür"),
+    ToolSpec(id: "PDF'yi Kırp", label: "PDF’yi Kırp", shortLabel: "PDF’yi Kırp", icon: Icons.crop, color: Color(0xFF8E24AA), category: "PDF"),
+    ToolSpec(id: "JPG'e Dönüştür", label: "JPG’ye Dönüştür", shortLabel: "JPG’ye Dönüştür", icon: Icons.image, color: Color(0xFF1E88E5), category: "Görsel"),
+    ToolSpec(id: "JPG'den Dönüştür", label: "JPG’den Dönüştür", shortLabel: "JPG’den Dönüştür", icon: Icons.photo_library, color: Color(0xFF1E88E5), category: "Görsel"),
+    ToolSpec(id: "Resmi Boyutlandır", label: "Resmi Boyutlandır", shortLabel: "Resmi Boyutlandır", icon: Icons.aspect_ratio, color: Color(0xFF00897B), category: "Görsel"),
+    ToolSpec(id: "Metinden DOCX", label: "Metinden DOCX", shortLabel: "Metinden DOCX", icon: Icons.description, color: Color(0xFF1565C0), category: "Dönüştür"),
   ];
 
-  Future<List<Offset>> _detectCornersForPath(String path) async {
+  Future<List<Offset>> _detectCornersForPath(String path, {List<Offset> seed = const []}) async {
     try {
       final res = await _channel.invokeListMethod<dynamic>(
         'detectDocumentCorners',
-        {'path': path},
+        {'path': path, if (_validScanQuad(seed)) 'seed': seed.map((c) => [c.dx,c.dy]).toList()},
       );
-      if (res != null && res.length == 4) {
-        final pts = <Offset>[];
-        for (final item in res) {
-          if (item is List && item.length >= 2) {
-            final x = (item[0] as num).toDouble().clamp(0.0, 1.0);
-            final y = (item[1] as num).toDouble().clamp(0.0, 1.0);
-            pts.add(Offset(x, y));
-          }
-        }
-        if (_validScanQuad(pts)) return pts;
-      }
+      return _readScanQuad(res);
     } catch (_) {}
     return <Offset>[];
   }
@@ -500,7 +540,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final outPath = await _channel.invokeMethod<String>(
         'cropPreviewPage',
         {
-          'maxSide': maxSide ?? 1600,
+          'maxSide': maxSide ?? 2000,
           'path': draft.sourcePath,
           'filter': draft.filter,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
@@ -736,6 +776,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   String _mimeForTool(String tool) {
+    if (tool == 'PowerPoint -> PDF') return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (tool == 'Excel -> PDF') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (_extraImages.contains(tool)) return 'image/*';
     if (tool == 'Word -> PDF') {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
@@ -763,6 +806,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (lower.endsWith('.pdf')) return 'application/pdf';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
     if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     if (lower.endsWith('.txt')) return 'text/plain';
     if (lower.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -827,41 +873,41 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   bool _scannerRouteActive = false;
 
+  Future<ScanPageDraft?> _captureScanPage() async {
+    if (!await _ensureCameraPermission() || !mounted) return null;
+    final captured = await Navigator.push<_CapturedScan>(context, MaterialPageRoute<_CapturedScan>(
+      builder: (_) => _LiveCameraScannerPage(channel: _channel)));
+    if (!mounted || captured == null || captured.path.isEmpty) return null;
+    return _editScanPath(captured.path, captured: captured);
+  }
+
   Future<void> openLiveCameraScanner() async {
     if (isBusy || _scannerRouteActive) return;
     _scannerRouteActive = true;
     try {
       setState(() => fabMenuOpen = false);
-      final allowed = await _ensureCameraPermission();
-      if (!allowed || !mounted) return;
-
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      if (!mounted) return;
-
-      final capturedPath = await Navigator.push<String>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => _LiveCameraScannerPage(
-            channel: _channel,
-          ),
-        ),
-      );
-      if (capturedPath == null || capturedPath.isEmpty || !mounted) return;
-      await _runScanPipelineForPath(capturedPath);
+      final page = await _captureScanPage();
+      if (page != null && mounted) await _reviewScanBatch([page]);
     } finally { _scannerRouteActive = false; }
   }
 
-  Future<void> _runScanPipelineForPath(String path) async {
-    if (!mounted) return;
-
+  Future<ScanPageDraft?> _editScanPath(String path, {ScanPageDraft? existing, _CapturedScan? captured}) async {
+    if (!mounted) return null;
     final draft = ScanPageDraft(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+      id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
-      filter: 'document',
-      contrast: 1.0,
-      brightness: 0.0,
-      corners: <Offset>[],
-      distortionEnabled: true,
+      filter: existing?.filter ?? 'document',
+      contrast: existing?.contrast ?? 1.0,
+      brightness: existing?.brightness ?? 0.0,
+      corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
+      captureSeed: List<Offset>.of(existing?.captureSeed ?? captured?.corners ?? const <Offset>[]),
+      captureFallback: existing == null && (captured?.liveFallback ?? false),
+      captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
+      distortionEnabled: existing?.distortionEnabled ?? true,
+      rotateDeg: existing?.rotateDeg ?? 0,
+      signaturePath: existing?.signaturePath,
+      watermarkText: existing?.watermarkText,
+      textOverlays: existing == null ? [] : List<TextOverlayItem>.of(existing.textOverlays),
     );
 
     final confirmedCorners = await Navigator.push<List<Offset>>(
@@ -869,12 +915,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       MaterialPageRoute(
         builder: (_) => _CornerCropStepPage(
           page: draft,
-          onAutoDetect: () => _detectCornersForPath(draft.sourcePath),
+          onAutoDetect: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed),
         ),
       ),
     );
-    if (!mounted) return;
-    if (confirmedCorners == null || !_validScanQuad(confirmedCorners)) return;
+    if (!mounted) return null;
+    if (confirmedCorners == null || !_validScanQuad(confirmedCorners)) return null;
     draft.corners = confirmedCorners;
 
     final editedDraft = await Navigator.push<ScanPageDraft>(
@@ -882,30 +928,65 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       MaterialPageRoute(
         builder: (_) => _ScanPageEditorScreen(
           page: draft,
-          onDetectCorners: () => _detectCornersForPath(draft.sourcePath),
+          onDetectCorners: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed),
           onRenderCroppedPreview: _renderCroppedPreview,
         ),
       ),
     );
-    if (!mounted || editedDraft == null) return;
+    if (!mounted || editedDraft == null) return null;
 
-    setState(() {
-      scanPages = [...scanPages, editedDraft];
-      activeScanIndex = scanPages.length - 1;
-      scannerSubTab = 0;
-      currentTab = 3;
-    });
-
-    await _saveScanDraftWithDialog(editedDraft);
+    return editedDraft;
   }
 
-  Future<void> _saveScanDraftWithDialog(ScanPageDraft draft) async {
+  Future<List<ScanPageDraft>> _pickScanGalleryPages() async {
+    final pages = <ScanPageDraft>[];
+    try {
+      final uris = await _channel.invokeListMethod<String>('pickFiles',
+        {'mimeType': 'image/*', 'allowMultiple': true});
+      for (final uri in uris ?? <String>[]) {
+        if (!mounted) break;
+        final meta = await _channel.invokeMapMethod<String, dynamic>('getFileMeta', {'uri': uri});
+        final path = meta?['cachedPath'] as String?;
+        if (path == null || path.isEmpty) continue;
+        final normalized = await _channel.invokeMethod<String>('normalizeScanImage', {'path': path});
+        if (!mounted || normalized == null) break;
+        final draft = await _editScanPath(normalized);
+        if (draft != null) pages.add(draft);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+    }
+    return pages;
+  }
+
+  Future<void> pickGalleryForScanner() async {
+    if (isBusy || _scannerRouteActive) return;
+    _scannerRouteActive = true;
+    try {
+      setState(() => fabMenuOpen = false);
+      final pages = await _pickScanGalleryPages();
+      if (pages.isNotEmpty && mounted) await _reviewScanBatch(pages);
+    } finally { _scannerRouteActive = false; }
+  }
+
+  Future<void> _reviewScanBatch(List<ScanPageDraft> pages) async {
+    while (mounted) {
+      final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
+        builder: (_) => _ScanBatchPage(initialPages: pages, capture: _captureScanPage,
+          gallery: _pickScanGalleryPages, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft))));
+      if (!mounted || accepted == null || accepted.isEmpty) return;
+      pages = accepted;
+      if (await _saveScanDraftWithDialog(pages)) return;
+    }
+  }
+
+  Future<bool> _saveScanDraftWithDialog(List<ScanPageDraft> drafts) async {
     final defaultName = 'Belge ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => _ScanSaveDialog(defaultName: defaultName),
+      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length),
     );
-    if (saveCfg == null || !mounted) return;
+    if (saveCfg == null || !mounted) return false;
 
     setState(() => isBusy = true);
     _startProgressSimulation(
@@ -914,7 +995,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     try {
       final payload = [
-        {
+        for (final draft in drafts) {
           'path': draft.sourcePath,
           'filter': draft.filter,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
@@ -939,12 +1020,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final normalized = _normalizeExportResult(rawOut);
       final pdfPath = normalized['pdfPath'] as String;
       final previews = normalized['previewPaths'] as List<String>;
-      if (pdfPath.isEmpty || previews.isEmpty) {
+      if (pdfPath.isEmpty || previews.length != drafts.length) {
         throw PlatformException(code: 'SCAN_PDF_ERR', message: 'Tarama çıktısı oluşturulamadı.');
       }
       final bestPreview = previews.first;
 
-      if (!mounted) return;
+      if (!mounted) return false;
       if (saveCfg.saveAsPdf) {
         final list = pdfPath.isEmpty ? <String>[] : [pdfPath];
         _registerOutputs(
@@ -952,11 +1033,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'Belge Tara',
           pagePreviewPaths: previews.isEmpty ? [bestPreview] : previews,
           isImageScan: false,
-          customName: '${saveCfg.docName}.pdf',
+          customName: saveCfg.docName.toLowerCase().endsWith('.pdf') ? saveCfg.docName : '${saveCfg.docName}.pdf',
         );
         setState(() {
           scannerSubTab = 1;
+          currentTab = 3;
           filesFilter = 'PDF';
+          statusMessage = '${drafts.length} sayfa tek PDF olarak kaydedildi.';
         });
       } else {
         _registerOutputs(
@@ -968,57 +1051,24 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         );
         setState(() {
           scannerSubTab = 0;
+          currentTab = 3;
           filesFilter = 'JPG';
         });
       }
       _finishProgress(success: true);
+      return true;
     } on PlatformException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       _finishProgress(success: false);
       setState(() => statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}');
-    }
-  }
-
-  Future<void> pickGalleryForScanner() async {
-    if (isBusy || _scannerRouteActive) return;
-    setState(() {
-      isBusy = true;
-      fabMenuOpen = false;
-    });
-    try {
-      final uris = await _channel.invokeListMethod<String>(
-        'pickFiles',
-        {'mimeType': 'image/*', 'allowMultiple': false},
-      );
-      if (!mounted) return;
-      final list = (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
-      if (list.isEmpty) {
-        setState(() => isBusy = false);
-        return;
-      }
-      final meta = await _channel.invokeMapMethod<String, dynamic>(
-        'getFileMeta',
-        {'uri': list.first},
-      );
-      final p = meta?['cachedPath'] as String?;
-      if (p == null || p.isEmpty) {
-        setState(() => isBusy = false);
-        return;
-      }
-      final normalized = await _channel.invokeMethod<String>(
-        'normalizeScanImage', {'path': p},
-      );
-      if (!mounted) return;
-      setState(() => isBusy = false);
-      if (normalized != null && normalized.isNotEmpty) {
-        await _runScanPipelineForPath(normalized);
-      }
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isBusy = false;
-        statusMessage = 'Galeri hatası: ${e.message ?? e.code}';
-      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusMessage)));
+      return false;
+    } catch (e) {
+      if (!mounted) return false;
+      _finishProgress(success: false);
+      setState(() => statusMessage = 'Kaydetme hatası: $e');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusMessage)));
+      return false;
     }
   }
 
@@ -1099,9 +1149,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     setState(() => isBusy = true);
     try {
-      final allowMultiple = selectedTool == 'PDF Birleştir' ||
-          selectedTool == 'Resim Sıkıştır' ||
-          selectedTool == 'PDF Oluştur';
+      final allowMultiple = _multiPick;
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
@@ -1150,8 +1198,136 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Widget _extraField(String key, String label, {String initial = '', bool number = false, bool secret = false, int lines = 1}) {
+    return Padding(padding: const EdgeInsets.only(bottom: 8), child: TextFormField(
+      key: ValueKey('$selectedTool/$key/${secret ? _passwordRevision : 0}'),
+      initialValue: _extraValues[key] ?? initial,
+      onChanged: (v) => _extraValues[key] = v,
+      enabled: !isBusy,
+      obscureText: secret,
+      maxLines: lines,
+      keyboardType: number ? TextInputType.number : TextInputType.text,
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+    ));
+  }
+
+  Widget _buildExtraToolOptions() {
+    final children = <Widget>[];
+    switch (selectedTool) {
+      case 'PDF Kilidini Aç':
+      case "PDF'yi Koru":
+        children.add(_extraField('password', selectedTool == 'PDF Kilidini Aç' ? 'Belge sahibi parolası' : 'Yeni parola', secret: true));
+        children.add(const Text('Parola yalnızca bu işlem için kullanılır.'));
+        break;
+      case 'PDF Organize Et':
+        children.add(_extraField('order', 'Yeni sayfa sırası (ör. 3,1,2)'));
+        children.add(const Text('Sıralamak istediğin sayfa numaralarını yaz. Yazmadığın sayfalar yeni PDF’ye alınmaz.'));
+        break;
+      case "PDF'yi Kırp":
+        children.addAll([
+          const Text('Her kenardan kırpılacak yüzde (0–45).'),
+          _extraField('left','Sol %', initial: '5', number: true),
+          _extraField('top','Üst %', initial: '5', number: true),
+          _extraField('right','Sağ %', initial: '5', number: true),
+          _extraField('bottom','Alt %', initial: '5', number: true),
+        ]);
+        break;
+      case "PDF'yi Düzenle":
+        children.addAll([
+          const Text('Mevcut içeriği değiştirmeden sayfaya yeni metin ekler.'),
+          _extraField('page','Sayfa', initial:'1', number:true),
+          _extraField('text','Eklenecek metin', lines:3),
+          _extraField('x','Soldan konum %', initial:'10', number:true),
+          _extraField('y','Üstten konum %', initial:'10', number:true),
+          _extraField('fontSize','Yazı boyutu (8–72)', initial:'14', number:true),
+        ]);
+        break;
+      case 'Resmi Boyutlandır':
+        children.addAll([
+          _extraField('width','Genişlik (px)',initial:'1200',number:true),
+          _extraField('height','Yükseklik (px)',initial:'1600',number:true),
+          SwitchListTile(title:const Text('En-boy oranını koru'), value:_keepImageAspect,
+            onChanged:isBusy?null:(v)=>setState(()=>_keepImageAspect=v)),
+          const Text('En fazla 4096 px. Oranı korursan resim belirlenen alana sığdırılır.'),
+        ]);
+        break;
+      case "JPG'e Dönüştür":
+        children.add(const Text('En büyük kenar 4096 pikseli aşarsa görüntü orantılı küçültülür.'));
+        break;
+      case "JPG'den Dönüştür":
+        children.add(const Text('En büyük kenar en fazla 4096 piksel.'));
+        children.add(Wrap(spacing:8,children:[
+          for(final f in ['PNG','WEBP']) ChoiceChip(label:Text(f),selected:_extraFormat==f,onSelected:isBusy?null:(_)=>setState(()=>_extraFormat=f)),
+        ]));
+        break;
+      case 'OCR PDF':
+        children.add(const Text('Taramaları okunabilir, aranabilir PDF’ye dönüştürür. Latin alfabeli metinlerde yerel OCR kullanır.'));
+        break;
+      case 'PDF -> PowerPoint':
+        children.add(const Text('Her PDF sayfası yeni bir görsel slayt olur. Metin düzenlenebilir değildir.'));
+        break;
+      case 'PDF -> Excel':
+        children.add(const Text('Okunabilir metinleri hücrelere aktarır; taramalarda OCR kullanılır. Karmaşık tablo düzenini doğrulayın.'));
+        break;
+      case 'PowerPoint -> PDF':
+      case 'Excel -> PDF':
+        children.add(const Text('Temel Office içeriği dönüştürülür. Karmaşık şekil, grafik ve özgün biçimlendirme korunmayabilir.'));
+        break;
+      case 'PDF -> PDF/A':
+        children.add(const Text('Görsel PDF/A-2b adayı üretir. Arşiv standardı uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'));
+        break;
+      case "PDF'yi Onar":
+        children.add(const Text('Okunabilen PDF verilerini yeniden kaydeder. Ağır hasarlı veya eksik belgeler kurtarılamayabilir.'));
+        break;
+    }
+    if(children.isEmpty) return const SizedBox.shrink();
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
+  }
+
+  Future<void> _runExtraTool() async {
+    final tool = selectedTool;
+    if (tool == 'Metinden DOCX' ? createPdfBody.trim().isEmpty : cachedPath == null) {
+      setState(() => statusMessage = tool == 'Metinden DOCX' ? 'Önce metin yazın.' : 'Önce dosya seçin.');
+      return;
+    }
+    final args = <String, dynamic>{
+      'tool':tool,'path':cachedPath ?? '', 'name':selectedName ?? 'Tospik',
+      'uris':List<String>.of(selectedUris), 'title':createPdfTitle, 'body':createPdfBody,
+      'format':_extraFormat,'keepAspect':_keepImageAspect,
+    };
+    for(final e in _extraValues.entries){
+      if (['left','top','right','bottom','page','x','y','fontSize','width','height'].contains(e.key)){
+        final n=int.tryParse(e.value);
+        if(n==null){setState(()=>statusMessage='Sayısal alanları kontrol edin.');return;}
+        args[e.key]=n;
+      } else {args[e.key]=e.value;}
+    }
+    setState(() {isBusy=true;outputPaths=[];});
+    _startProgressSimulation(tool);
+    try {
+      final paths = await _channel.invokeListMethod<String>('runExtraTool',args);
+      if(!mounted)return;
+      if(paths==null||paths.isEmpty)throw PlatformException(code:'EMPTY_OUTPUT',message:'Çıktı dosyası oluşmadı.');
+      _registerOutputs(paths,tool);
+      filesFilter=processedItems.first.ext;
+      statusMessage='${paths.length} dosya hazır.';
+      _finishProgress(success:true);
+    } catch(e) {
+      if(!mounted)return;
+      _finishProgress(success:false);
+      setState(()=>statusMessage=e is PlatformException ? 'İşlem hatası: ${e.message ?? e.code}' : 'İşlem hatası: $e');
+    } finally {
+      args.remove('password');
+      if(mounted && _extraValues.containsKey('password')) setState((){_extraValues.remove('password');_passwordRevision++;});
+    }
+  }
+
   Future<void> startFlow() async {
     if (isBusy) return;
+    if (_extraToolIds.contains(selectedTool)) {
+      await _runExtraTool();
+      return;
+    }
     if (selectedTool == 'PDF Oluştur') {
       final hasText = createPdfBody.trim().isNotEmpty;
       final hasImages = selectedUris.isNotEmpty;
@@ -1915,7 +2091,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.grey.shade300)),
                         clipBehavior: Clip.antiAlias,
                         child: thumb != null
-                            ? Image.file(File(thumb), fit: BoxFit.cover)
+                            ? Image.file(File(thumb), fit: BoxFit.cover, cacheWidth: 400)
                             : const Icon(Icons.picture_as_pdf, color: Color(0xFFE53935)),
                       ),
                       title: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -2099,7 +2275,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             children: [
               Text('TOSPIK PDF', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
               SizedBox(height: 4),
-              Text('Sürüm 1.0.0 • Revizyon 2026-12-25', style: TextStyle(color: Colors.grey, fontSize: 12)),
+              Text('Sürüm 1.1.1 • Revizyon 2026-12-25', style: TextStyle(color: Colors.grey, fontSize: 12)),
             ],
           ),
         ),
@@ -2117,7 +2293,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }).toList();
 
     final hasOutput = outputPaths.isNotEmpty;
-    final multiPick = selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır' || selectedTool == 'PDF Oluştur';
+    final multiPick = _multiPick;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -2145,7 +2321,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             final isSelected = tool.id == selectedTool;
             return InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: () => setState(() {
+              onTap: isBusy ? null : () => setState(() {
+                _extraValues.clear();
+                selectedName = null;
+                selectedSize = null;
                 selectedTool = tool.id;
                 selectedUris = [];
                 cachedPath = null;
@@ -2194,7 +2373,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           const SizedBox(height: 14),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: OutlinedButton.icon(onPressed: isBusy ? null : openSignaturePad, icon: const Icon(Icons.gesture), label: Text(signaturePngPath == null ? 'İmza Çiz' : 'İmzayı Yeniden Çiz (Hazır)')))),
         ],
-        if (selectedTool == 'PDF Oluştur') ...[
+        if (selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX') ...[
           const SizedBox(height: 14),
           Card(
             child: Padding(
@@ -2203,7 +2382,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 children: [
                   TextField(controller: _createTitleController, decoration: const InputDecoration(labelText: 'Belge başlığı', border: OutlineInputBorder()), onChanged: (v) => createPdfTitle = v),
                   const SizedBox(height: 10),
-                  TextField(controller: _createBodyController, maxLines: 4, decoration: const InputDecoration(labelText: 'Metin', border: OutlineInputBorder()), onChanged: (v) => createPdfBody = v),
+                  TextField(controller: _createBodyController, maxLines: selectedTool == 'Metinden DOCX' ? 8 : 4, decoration: const InputDecoration(labelText: 'Metin', border: OutlineInputBorder()), onChanged: (v) => createPdfBody = v),
                 ],
               ),
             ),
@@ -2241,8 +2420,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           const SizedBox(height: 14),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('JPEG Kalitesi: %$imageQuality'), Slider(min: 30, max: 95, divisions: 13, value: imageQuality.toDouble(), onChanged: (v) => setState(() => imageQuality = v.round()))]))),
         ],
+        if (_extraToolIds.contains(selectedTool)) _buildExtraToolOptions(),
         const SizedBox(height: 16),
-        OutlinedButton.icon(onPressed: isBusy ? null : pickFileNative, icon: const Icon(Icons.folder_open), label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç')),
+        if (selectedTool != 'Metinden DOCX')
+          OutlinedButton.icon(onPressed: isBusy ? null : pickFileNative, icon: const Icon(Icons.folder_open), label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç')),
         const SizedBox(height: 10),
         FilledButton.icon(onPressed: isBusy ? null : startFlow, icon: const Icon(Icons.auto_fix_high), label: Text('Başlat: $selectedTool')),
         const SizedBox(height: 10),
@@ -2260,7 +2441,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _buildFilesTab() {
-    final filters = ['Tümü', 'DOCX', 'PDF', 'JPG', 'TXT'];
+    final filters = ['Tümü', 'DOCX', 'PDF', 'JPG', 'PNG', 'WEBP', 'TXT', 'PPTX', 'XLSX'];
     final filtered = filesFilter == 'Tümü' ? processedItems : processedItems.where((e) => e.ext == filesFilter).toList();
 
     return Column(
@@ -2517,7 +2698,16 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
     final supplied = _validScanQuad(widget.page.corners);
     _corners = List<Offset>.from(supplied ? widget.page.corners : _fullScanFrame);
     _resolveImageSize();
-    if (!supplied) _autoDetect();
+    if (supplied && widget.page.captureFallback) {
+      _notice = 'Canlı kamera çerçevesi aktarıldı. Köşeleri kontrol edin.';
+    }
+    if (!supplied) {
+      if (widget.page.captureAnalyzed) {
+        _notice = 'Belge algılanamadı. Köşeleri elle ayarlayın veya Kenarlık algıla seçeneğine dokunun.';
+      } else {
+        _autoDetect();
+      }
+    }
   }
 
   void _resolveImageSize() {
@@ -3271,17 +3461,18 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     setState(() {
       _capturing = true;
       _error = null;
-      _hintText = 'Fotoğraf çekiliyor...';
+      _hintText = 'Netleniyor, sabit tutun...';
     });
     try {
-      final path = await widget.channel.invokeMethod<String>(
+      final photo = await widget.channel.invokeMapMethod<String, dynamic>(
         'captureLiveCameraFrame',
         {'flashMode': _flashModeName, 'automatic': automatic},
       );
       if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
+      final path = photo?['path'] as String?;
       if (path != null && path.isNotEmpty) {
         _leaving = true;
-        Navigator.pop(context, path);
+        Navigator.pop(context, _CapturedScan(path, _readScanQuad(photo?['corners']), photo?['source'] == 'live'));
       } else {
         setState(() {
           _capturing = false;
@@ -3306,6 +3497,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         _autoScan = false;
         _error = e.message ?? e.code;
       });
+      _syncAutoCaptureFlag();
+      _startLiveStatePolling();
+    } catch (e) {
+      if (!mounted || _leaving) return;
+      setState(() { _capturing = false; _autoScan = false; _error = 'Fotoğraf işlenemedi: $e'; });
       _syncAutoCaptureFlag();
       _startLiveStatePolling();
     }
@@ -3347,6 +3543,15 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                       fit: StackFit.expand,
                       children: [
                         const AndroidView(viewType: 'tospik/camerax_preview'),
+                        LayoutBuilder(builder: (_, bounds) => GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTapDown: _capturing ? null : (details) async {
+                            try { await widget.channel.invokeMethod<void>('focusLiveCameraAt', {
+                              'x': (details.localPosition.dx / bounds.maxWidth).clamp(0.0, 1.0),
+                              'y': (details.localPosition.dy / bounds.maxHeight).clamp(0.0, 1.0),
+                            }); } catch (_) {}
+                          },
+                        )),
                         if (!_ready && _error == null)
                           const IgnorePointer(child: Center(child: CircularProgressIndicator(color: Colors.white))),
                         IgnorePointer(
@@ -3432,6 +3637,96 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   }
 }
 
+
+class _ScanBatchPage extends StatefulWidget {
+  final List<ScanPageDraft> initialPages;
+  final Future<ScanPageDraft?> Function() capture;
+  final Future<List<ScanPageDraft>> Function() gallery;
+  final Future<ScanPageDraft?> Function(ScanPageDraft) edit;
+  const _ScanBatchPage({required this.initialPages, required this.capture, required this.gallery, required this.edit});
+  @override
+  State<_ScanBatchPage> createState() => _ScanBatchPageState();
+}
+
+class _ScanBatchPageState extends State<_ScanBatchPage> {
+  late final List<ScanPageDraft> _pages = List.of(widget.initialPages);
+  bool _busy = false;
+  bool _confirmingClose = false;
+  Future<void> _confirmDiscard() async {
+    if (_busy || _confirmingClose) return;
+    if (_pages.isEmpty) { Navigator.pop(context); return; }
+    _confirmingClose = true;
+    final discard = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Taramayı bırak?'),
+      content:Text('${_pages.length} kaydedilmemiş sayfa silinecek.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Devam et')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Taramayı bırak')),
+      ],
+    ));
+    _confirmingClose = false;
+    if(mounted && discard == true) Navigator.pop(context);
+  }
+  Future<void> _act(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try { await action(); }
+    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sayfa hatası: $e'))); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<List<ScanPageDraft>>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if(!didPop) _confirmDiscard(); },
+      child: Scaffold(
+      appBar: AppBar(leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:_busy?null:_confirmDiscard),title: Text('Tarama • ${_pages.length} sayfa')),
+      body: Column(children: [
+        const Padding(padding: EdgeInsets.all(14), child: Text('Sayfaları sürükleyerek sırala. Yeni sayfa ekleyebilir veya mevcut sayfayı düzenleyebilirsin.')),
+        Expanded(child: ReorderableListView.builder(
+          itemCount: _pages.length,
+          buildDefaultDragHandles: false,
+          onReorder: (oldIndex, newIndex) {
+            if (_busy) return;
+            setState(() { if (newIndex > oldIndex) newIndex--; _pages.insert(newIndex, _pages.removeAt(oldIndex)); });
+          },
+          itemBuilder: (_, i) {
+            final page = _pages[i];
+            return Card(key: ValueKey(page.id), margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: ListTile(
+                leading: Image.file(File(page.processedPreviewPath ?? page.sourcePath), width: 52, height: 66, fit: BoxFit.contain, cacheWidth: 200, errorBuilder: (_, __, ___) => const Icon(Icons.description)),
+                title: Text('Sayfa ${i+1}'),
+                subtitle: TextButton(onPressed: _busy ? null : () => _act(() async {
+                  final updated = await widget.edit(page);
+                  if (mounted && updated != null) setState(() => _pages[i] = updated);
+                }), child: const Text('Düzenle / yeniden kırp')),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(onPressed: _busy ? null : () => setState(() => _pages.removeAt(i)), icon: const Icon(Icons.delete_outline), tooltip: 'Sil'),
+                  if (!_busy) ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                ]),
+              ));
+          },
+        )),
+        SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _act(() async {
+              final page = await widget.capture();
+              if (mounted && page != null) setState(() => _pages.add(page));
+            }), icon: const Icon(Icons.add_a_photo), label: const Text('Sayfa ekle'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _act(() async {
+              final pages = await widget.gallery();
+              if (mounted) setState(() => _pages.addAll(pages));
+            }), icon: const Icon(Icons.photo_library), label: const Text('Galeri'))),
+          ]),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: Text('${_pages.length} sayfayı kaydet'))),
+        ]))),
+      ]),
+    ));
+  }
+}
+
 class _ScanSaveConfig {
   final String docName;
   final bool saveAsPdf;
@@ -3440,7 +3735,8 @@ class _ScanSaveConfig {
 
 class _ScanSaveDialog extends StatefulWidget {
   final String defaultName;
-  const _ScanSaveDialog({required this.defaultName});
+  final int pageCount;
+  const _ScanSaveDialog({required this.defaultName, required this.pageCount});
 
   @override
   State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
@@ -3448,7 +3744,7 @@ class _ScanSaveDialog extends StatefulWidget {
 
 class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
-  bool _saveAsPdf = false;
+  bool _saveAsPdf = true;
 
   @override
   void dispose() {
@@ -3459,7 +3755,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Tarama tamamlandı'),
+      title: Text('${widget.pageCount} sayfa hazır'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -3468,12 +3764,11 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: _saveAsPdf,
-            onChanged: (v) => setState(() => _saveAsPdf = v ?? false),
+            onChanged: widget.pageCount > 1 ? null : (v) => setState(() => _saveAsPdf = v ?? true),
             title: const Row(
               children: [
                 Text('PDF olarak kaydet'),
-                SizedBox(width: 6),
-                Icon(Icons.workspace_premium, color: Color(0xFFFFB300), size: 20),
+
               ],
             ),
           ),
@@ -3591,6 +3886,7 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
           Navigator.pop(context);
           widget.onAddPageFromCamera();
         },
+        tooltip: 'Yeni tarama',
         child: const Icon(Icons.document_scanner),
       ),
       body: ListView(
@@ -3612,7 +3908,7 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
                           decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300), color: Colors.white),
                           clipBehavior: Clip.antiAlias,
                           child: previews.isNotEmpty
-                              ? Image.file(File(previews[i]), fit: BoxFit.cover)
+                              ? Image.file(File(previews[i]), fit: BoxFit.cover, cacheWidth: 320)
                               : const Center(child: Icon(Icons.picture_as_pdf, size: 44, color: Color(0xFFE53935))),
                         ),
                       ),
