@@ -258,7 +258,7 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              return area in 0.06..0.88
+              return area in 0.06..0.90
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
@@ -281,7 +281,7 @@ jobs:
               }
               return (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.05, 0.95), p.second.coerceIn(0.05, 0.95))
+                  listOf(p.first.coerceIn(0.03, 0.97), p.second.coerceIn(0.03, 0.97))
               }
           }
 
@@ -342,6 +342,62 @@ jobs:
               }
           }
 
+          private fun quadFromMaskExtremePoints(
+              mask: BooleanArray,
+              sw: Int,
+              sh: Int
+          ): List<Pair<Double, Double>>? {
+              // Satir/sutun yogunlugu ile tekil parazitleri ele, ama eksene hizali kutuya zorlama
+              val rowFill = FloatArray(sh)
+              val colFill = FloatArray(sw)
+              for (y in 0 until sh) {
+                  var c = 0
+                  for (x in 0 until sw) if (mask[y * sw + x]) c++
+                  rowFill[y] = c.toFloat() / sw
+              }
+              for (x in 0 until sw) {
+                  var c = 0
+                  for (y in 0 until sh) if (mask[y * sw + x]) c++
+                  colFill[x] = c.toFloat() / sh
+              }
+
+              var minSum = Int.MAX_VALUE
+              var tl = Pair(0, 0)
+              var maxSum = Int.MIN_VALUE
+              var br = Pair(sw - 1, sh - 1)
+              var minDiff = Int.MAX_VALUE
+              var tr = Pair(sw - 1, 0)
+              var maxDiff = Int.MIN_VALUE
+              var bl = Pair(0, sh - 1)
+
+              var found = 0
+              for (y in 1 until sh - 1) {
+                  if (rowFill[y] < 0.14f) continue
+                  for (x in 1 until sw - 1) {
+                      if (!mask[y * sw + x] || colFill[x] < 0.14f) continue
+                      found++
+                      val sum = x + y
+                      val diff = y - x
+                      if (sum < minSum) { minSum = sum; tl = Pair(x, y) }
+                      if (sum > maxSum) { maxSum = sum; br = Pair(x, y) }
+                      if (diff < minDiff) { minDiff = diff; tr = Pair(x, y) }
+                      if (diff > maxDiff) { maxDiff = diff; bl = Pair(x, y) }
+                  }
+              }
+              if (found < (sw * sh * 0.06).toInt()) return null
+
+              val pts = listOf(tl, tr, br, bl).map { (px, py) ->
+                  Pair(
+                      (px.toDouble() / (sw - 1).coerceAtLeast(1)).coerceIn(0.03, 0.97),
+                      (py.toDouble() / (sh - 1).coerceAtLeast(1)).coerceIn(0.03, 0.97)
+                  )
+              }
+              val wSpan = maxOf(hypot(pts[1].first - pts[0].first, pts[1].second - pts[0].second), hypot(pts[2].first - pts[3].first, pts[2].second - pts[3].second))
+              val hSpan = maxOf(hypot(pts[3].first - pts[0].first, pts[3].second - pts[0].second), hypot(pts[2].first - pts[1].first, pts[2].second - pts[1].second))
+              if (wSpan < 0.24 || hSpan < 0.24) return null
+              return pts
+          }
+
           private fun estimateDocumentQuadFromLuma(
               luma: FloatArray,
               sw: Int,
@@ -375,10 +431,10 @@ jobs:
                       val v = luma[y * sw + x]
                       val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                      if (gx + gy > 36f) edgeEnergy++
+                      if (gx + gy > 34f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 20f) && v > 124f
-                      val darkCard = borderMed > 160f && v < (borderMed - 38f)
+                      val brightPaper = v > (borderMed + 18f) && v > 120f
+                      val darkCard = borderMed > 158f && v < (borderMed - 36f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -388,55 +444,11 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.09f || maskRatio > 0.92f) return Pair(fallback, false)
-              if (edgeRatio < 0.02f) return Pair(fallback, false)
+              if (maskRatio < 0.08f || maskRatio > 0.94f) return Pair(fallback, false)
+              if (edgeRatio < 0.018f) return Pair(fallback, false)
 
-              val rowFill = FloatArray(sh)
-              val colFill = FloatArray(sw)
-              for (y in 0 until sh) {
-                  var c = 0
-                  for (x in 0 until sw) if (mask[y * sw + x]) c++
-                  rowFill[y] = c.toFloat() / sw
-              }
-              for (x in 0 until sw) {
-                  var c = 0
-                  for (y in 0 until sh) if (mask[y * sw + x]) c++
-                  colFill[x] = c.toFloat() / sh
-              }
-
-              val fillThreshold = 0.46f
-              var minY = 0
-              while (minY < sh - 1 && rowFill[minY] < fillThreshold) minY++
-              var maxY = sh - 1
-              while (maxY > minY && rowFill[maxY] < fillThreshold) maxY--
-
-              var minX = 0
-              while (minX < sw - 1 && colFill[minX] < fillThreshold) minX++
-              var maxX = sw - 1
-              while (maxX > minX && colFill[maxX] < fillThreshold) maxX--
-
-              if (maxX - minX < sw * 0.22 || maxY - minY < sh * 0.22) return Pair(fallback, false)
-
-              var nx0 = minX.toDouble() / sw
-              var ny0 = minY.toDouble() / sh
-              var nx1 = (maxX + 1).toDouble() / sw
-              var ny1 = (maxY + 1).toDouble() / sh
-
-              if (nx1 - nx0 > 0.90 && ny1 - ny0 > 0.90) {
-                  nx0 = (nx0 + 0.06).coerceAtMost(0.25)
-                  ny0 = (ny0 + 0.06).coerceAtMost(0.25)
-                  nx1 = (nx1 - 0.06).coerceAtLeast(0.75)
-                  ny1 = (ny1 - 0.06).coerceAtLeast(0.75)
-              }
-
-              val quad = orderQuadClockwise(
-                  listOf(
-                      Pair(nx0.coerceIn(0.06, 0.46), ny0.coerceIn(0.06, 0.46)),
-                      Pair(nx1.coerceIn(0.54, 0.94), ny0.coerceIn(0.06, 0.46)),
-                      Pair(nx1.coerceIn(0.54, 0.94), ny1.coerceIn(0.54, 0.94)),
-                      Pair(nx0.coerceIn(0.06, 0.46), ny1.coerceIn(0.54, 0.94))
-                  )
-              )
+              val rawQuad = quadFromMaskExtremePoints(mask, sw, sh) ?: return Pair(fallback, false)
+              val quad = orderQuadClockwise(rawQuad)
               if (!isConvexClockwiseQuad(quad)) return Pair(fallback, false)
               return Pair(quad, true)
           }
