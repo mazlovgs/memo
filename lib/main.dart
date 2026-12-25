@@ -281,7 +281,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(
       id: 'TXT Dışa Aktar',
       label: 'TXT Dışa Aktar',
-      shortLabel: 'TXT Dışa\nAktar',
+      shortLabel: 'TXT\nAktar',
       icon: Icons.text_snippet_rounded,
       color: Color(0xFF00897B),
       category: 'Dönüştür',
@@ -2087,7 +2087,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _ => 'Ayarlar',
     };
 
-    final showFab = !showProcessing && !showCompleted && (currentTab == 3 || currentTab == 1);
+    final showFab =
+        !showProcessing && !showCompleted && (currentTab == 3 || currentTab == 1);
 
     return Scaffold(
       appBar: AppBar(
@@ -2256,39 +2257,39 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
   List<double> _matrixForFilter(String filter) {
     switch (filter) {
       case 'gray':
-        return const [
-          0.299, 0.587, 0.114, 0, 0,
-          0.299, 0.587, 0.114, 0, 0,
-          0.299, 0.587, 0.114, 0, 0,
-          0, 0, 0, 1, 0,
+        return const <double>[
+          0.299, 0.587, 0.114, 0.0, 0.0,
+          0.299, 0.587, 0.114, 0.0, 0.0,
+          0.299, 0.587, 0.114, 0.0, 0.0,
+          0.0, 0.0, 0.0, 1.0, 0.0,
         ];
       case 'bw':
-        return const [
-          1.8, 1.8, 1.8, 0, -340,
-          1.8, 1.8, 1.8, 0, -340,
-          1.8, 1.8, 1.8, 0, -340,
-          0, 0, 0, 1, 0,
+        return const <double>[
+          1.8, 1.8, 1.8, 0.0, -340.0,
+          1.8, 1.8, 1.8, 0.0, -340.0,
+          1.8, 1.8, 1.8, 0.0, -340.0,
+          0.0, 0.0, 0.0, 1.0, 0.0,
         ];
       case 'mono':
-        return const [
-          2.6, 2.6, 2.6, 0, -520,
-          2.6, 2.6, 2.6, 0, -520,
-          2.6, 2.6, 2.6, 0, -520,
-          0, 0, 0, 1, 0,
+        return const <double>[
+          2.6, 2.6, 2.6, 0.0, -520.0,
+          2.6, 2.6, 2.6, 0.0, -520.0,
+          2.6, 2.6, 2.6, 0.0, -520.0,
+          0.0, 0.0, 0.0, 1.0, 0.0,
         ];
       case 'document':
-        return const [
-          1.35, 0, 0, 0, 14,
-          0, 1.35, 0, 0, 14,
-          0, 0, 1.35, 0, 14,
-          0, 0, 0, 1, 0,
+        return const <double>[
+          1.35, 0.0, 0.0, 0.0, 14.0,
+          0.0, 1.35, 0.0, 0.0, 14.0,
+          0.0, 0.0, 1.35, 0.0, 14.0,
+          0.0, 0.0, 0.0, 1.0, 0.0,
         ];
       default:
-        return const [
-          1, 0, 0, 0, 0,
-          0, 1, 0, 0, 0,
-          0, 0, 1, 0, 0,
-          0, 0, 0, 1, 0,
+        return const <double>[
+          1.0, 0.0, 0.0, 0.0, 0.0,
+          0.0, 1.0, 0.0, 0.0, 0.0,
+          0.0, 0.0, 1.0, 0.0, 0.0,
+          0.0, 0.0, 0.0, 1.0, 0.0,
         ];
     }
   }
@@ -2298,11 +2299,11 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
     final c = widget.page.contrast;
     final b = widget.page.brightness * 255.0;
     final base = _matrixForFilter(widget.page.filter);
-    final adj = [
+    final adj = <double>[
       base[0] * c, base[1] * c, base[2] * c, base[3], base[4] + b,
       base[5] * c, base[6] * c, base[7] * c, base[8], base[9] + b,
       base[10] * c, base[11] * c, base[12] * c, base[13], base[14] + b,
-      0, 0, 0, 1, 0,
+      0.0, 0.0, 0.0, 1.0, 0.0,
     ];
 
     return LayoutBuilder(
@@ -2366,7 +2367,8 @@ class _QuadOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (corners.length != 4) return;
-    final pts = corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
+    final pts =
+        corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
     final path = Path()
       ..moveTo(pts[0].dx, pts[0].dy)
       ..lineTo(pts[1].dx, pts[1].dy)
@@ -2411,7 +2413,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       _error = null;
     });
     try {
-      final path = await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
+      final path =
+          await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
       if (!mounted) return;
       if (path != null && path.isNotEmpty) {
         Navigator.pop(context, path);
