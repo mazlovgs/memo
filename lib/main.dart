@@ -102,7 +102,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String searchQuery = '';
   int rotateDegrees = 90;
   int imageQuality = 75;
+  String splitRange = '1-2';
+  String pageNumberPosition = 'bottom_center'; // bottom_center, bottom_right, top_center
+  String watermarkText = 'TOSPİK';
   String filesFilter = 'Tümü';
+
+  final TextEditingController _splitController = TextEditingController(text: '1-2');
+  final TextEditingController _watermarkController = TextEditingController(text: 'TOSPİK');
 
   List<String> selectedUris = [];
   String? selectedName;
@@ -127,8 +133,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: 'PDF Birleştir',
       label: 'PDF Birleştir',
       shortLabel: 'PDF\nBirleştir',
-      icon: Icons.call_merge_rounded,
+      icon: Icons.merge_rounded,
       color: Color(0xFFE53935),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'PDF Ayır',
+      label: 'PDF Ayır',
+      shortLabel: 'PDF\nAyır',
+      icon: Icons.call_split_rounded,
+      color: Color(0xFFD81B60),
       category: 'PDF',
     ),
     ToolSpec(
@@ -169,6 +183,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       shortLabel: 'PDF\'yi\nDöndür',
       icon: Icons.rotate_right_rounded,
       color: Color(0xFF8E24AA),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'Sayfa Numaraları',
+      label: 'Sayfa Numaraları',
+      shortLabel: 'Sayfa\nNumaraları',
+      icon: Icons.format_list_numbered_rounded,
+      color: Color(0xFF5E35B1),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'Filigran',
+      label: 'Filigran',
+      shortLabel: 'Filigran\nEkle',
+      icon: Icons.branding_watermark_rounded,
+      color: Color(0xFFC2185B),
       category: 'PDF',
     ),
     ToolSpec(
@@ -219,6 +249,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void dispose() {
     _progressTimer?.cancel();
     _confettiController.dispose();
+    _splitController.dispose();
+    _watermarkController.dispose();
     super.dispose();
   }
 
@@ -419,6 +451,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         selectedTool == 'PDF -> Word' ||
         selectedTool == 'Word -> PDF' ||
         selectedTool == 'PDF Döndür' ||
+        selectedTool == 'PDF Ayır' ||
+        selectedTool == 'Sayfa Numaraları' ||
+        selectedTool == 'Filigran' ||
         selectedTool == 'TXT Dışa Aktar';
 
     if (needsCache && cachedPath == null) {
@@ -457,6 +492,42 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         _registerOutputs(list, selectedTool);
         statusMessage = 'Birleşik PDF hazır:\n$outPath';
+      } else if (selectedTool == 'PDF Ayır') {
+        final outPath = await _channel.invokeMethod<String>(
+          'splitPdf',
+          {
+            'cachedPath': cachedPath,
+            'range': splitRange.trim().isEmpty ? '1' : splitRange.trim(),
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'Ayrılmış PDF hazır:\n$outPath';
+      } else if (selectedTool == 'Sayfa Numaraları') {
+        final outPath = await _channel.invokeMethod<String>(
+          'addPageNumbers',
+          {
+            'cachedPath': cachedPath,
+            'position': pageNumberPosition,
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'Numaralandırılmış PDF hazır:\n$outPath';
+      } else if (selectedTool == 'Filigran') {
+        final outPath = await _channel.invokeMethod<String>(
+          'addWatermark',
+          {
+            'cachedPath': cachedPath,
+            'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'Filigranlı PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF -> Word') {
         final outPath = await _channel.invokeMethod<String>(
           'pdfToDocx',
@@ -798,11 +869,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır';
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         TextField(
           decoration: InputDecoration(
-            hintText: 'Araç ara (ör. Döndür, TXT, Sıkıştır)...',
+            hintText: 'Araç ara (ör. Ayır, Filigran, Döndür)...',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Colors.white,
@@ -898,6 +969,74 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             );
           },
         ),
+        if (selectedTool == 'PDF Ayır') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                controller: _splitController,
+                decoration: const InputDecoration(
+                  labelText: 'Sayfa aralığı (ör. 1-2 veya 1,3,5)',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => splitRange = v,
+              ),
+            ),
+          ),
+        ],
+        if (selectedTool == 'Sayfa Numaraları') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Konum:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ChoiceChip(
+                    label: const Text('Alt Orta'),
+                    selected: pageNumberPosition == 'bottom_center',
+                    onSelected: (_) =>
+                        setState(() => pageNumberPosition = 'bottom_center'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Alt Sağ'),
+                    selected: pageNumberPosition == 'bottom_right',
+                    onSelected: (_) =>
+                        setState(() => pageNumberPosition = 'bottom_right'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Üst Orta'),
+                    selected: pageNumberPosition == 'top_center',
+                    onSelected: (_) =>
+                        setState(() => pageNumberPosition = 'top_center'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (selectedTool == 'Filigran') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                controller: _watermarkController,
+                decoration: const InputDecoration(
+                  labelText: 'Filigran metni',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => watermarkText = v,
+              ),
+            ),
+          ),
+        ],
         if (selectedTool == 'PDF Döndür') ...[
           const SizedBox(height: 14),
           Card(
