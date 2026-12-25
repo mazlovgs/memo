@@ -62,9 +62,14 @@ jobs:
               return exportResult.trim();
             }
             if (exportResult is Map) {
-              for (final k in ['path', 'pdfPath', 'outputPath', 'filePath']) {
+              for (final k in ['pdfPath', 'path', 'outputPath', 'filePath']) {
                 final v = exportResult[k];
                 if (v is String && v.trim().isNotEmpty) return v.trim();
+              }
+              final previews = exportResult['previewPaths'];
+              if (previews is List && previews.isNotEmpty) {
+                final first = previews.first?.toString().trim() ?? '';
+                if (first.isNotEmpty) return first;
               }
             }
             return fallbackPath;
@@ -76,7 +81,6 @@ jobs:
               src = dart_file.read_text(encoding="utf-8")
               orig = src
 
-              # Onceki hatali yamayi temizle
               src = re.sub(
                   r"\n?// TOSPIK_SCAN_SYNC_HELPER[\s\S]*?\n\}\s*\n?",
                   "\n",
@@ -239,7 +243,21 @@ jobs:
               private val reqGoogleAccount = 4095
               private val ioExecutor = Executors.newSingleThreadExecutor()
               private var pendingResult: MethodChannel.Result? = null
+              private var pendingPermResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
+
+              override fun onRequestPermissionsResult(
+                  requestCode: Int,
+                  permissions: Array<out String>,
+                  grantResults: IntArray
+              ) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == reqCamPerm) {
+                      val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                      pendingPermResult?.success(granted)
+                      pendingPermResult = null
+                  }
+              }
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -256,8 +274,8 @@ jobs:
                                   ) {
                                       result.success(true)
                                   } else {
+                                      pendingPermResult = result
                                       ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
-                                      result.success(false)
                                   }
                               }
                               "detectDocumentCorners" -> {
@@ -367,6 +385,7 @@ jobs:
                                   if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                                       != PackageManager.PERMISSION_GRANTED
                                   ) {
+                                      pendingPermResult = null
                                       ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), reqCamPerm)
                                       result.error("CAM_PERM", "Kamera izni istendi, tekrar dene.", null)
                                       return@setMethodCallHandler
@@ -933,6 +952,15 @@ jobs:
                   val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                   val cm = ColorMatrix()
                   when (filter) {
+                      "original" -> Unit
+                      "photo" -> {
+                          cm.postConcat(ColorMatrix(floatArrayOf(
+                              1.08f, 0f, 0f, 0f, 4f,
+                              0f, 1.08f, 0f, 0f, 4f,
+                              0f, 0f, 1.08f, 0f, 4f,
+                              0f, 0f, 0f, 1f, 0f
+                          )))
+                      }
                       "gray" -> {
                           cm.setSaturation(0f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
@@ -945,22 +973,22 @@ jobs:
                       "bw" -> {
                           cm.setSaturation(0f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
-                              1.55f, 0f, 0f, 0f, -68f,
-                              0f, 1.55f, 0f, 0f, -68f,
-                              0f, 0f, 1.55f, 0f, -68f,
+                              1.35f, 0f, 0f, 0f, -42f,
+                              0f, 1.35f, 0f, 0f, -42f,
+                              0f, 0f, 1.35f, 0f, -42f,
                               0f, 0f, 0f, 1f, 0f
                           )))
                       }
                       "mono" -> {
                           cm.setSaturation(0f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
-                              1.95f, 0f, 0f, 0f, -135f,
-                              0f, 1.95f, 0f, 0f, -135f,
-                              0f, 0f, 1.95f, 0f, -135f,
+                              1.65f, 0f, 0f, 0f, -88f,
+                              0f, 1.65f, 0f, 0f, -88f,
+                              0f, 0f, 1.65f, 0f, -88f,
                               0f, 0f, 0f, 1f, 0f
                           )))
                       }
-                      "document" -> {
+                      else -> {
                           cm.setSaturation(0.22f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
                               1.22f, 0f, 0f, 0f, 10f,
@@ -984,9 +1012,12 @@ jobs:
                   return out
               }
 
-              private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): String {
+              private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): Map<String, Any> {
                   require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
                   val doc = PdfDocument()
+                  val previewDir = File(cacheDir, "scans/previews_${System.currentTimeMillis()}").apply { mkdirs() }
+                  val previewPaths = mutableListOf<String>()
+
                   pages.forEachIndexed { idx, rawPage ->
                       val p = rawPage as? Map<*, *> ?: return@forEachIndexed
                       val path = p["path"] as? String ?: return@forEachIndexed
@@ -1004,6 +1035,11 @@ jobs:
                       }
                       val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
                       src.recycle()
+
+                      val previewFile = File(previewDir, "page_${idx + 1}.jpg")
+                      FileOutputStream(previewFile).use { processed.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                      previewPaths.add(previewFile.absolutePath)
+
                       val maxSide = 1654f
                       val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
                       val pw = (processed.width * scale).toInt().coerceAtLeast(1)
@@ -1018,7 +1054,10 @@ jobs:
                   val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
                   FileOutputStream(outFile).use { doc.writeTo(it) }
                   doc.close()
-                  return outFile.absolutePath
+                  return mapOf(
+                      "pdfPath" to outFile.absolutePath,
+                      "previewPaths" to previewPaths
+                  )
               }
 
               private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
