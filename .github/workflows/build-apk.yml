@@ -210,8 +210,11 @@ jobs:
                                   )
                               }
                               "exportScannedPdf" -> {
-                                  @Suppress("UNCHECKED_CAST")
-                                  val pages = call.argument<List>>("pages") ?: emptyList()
+                                  val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
+                                  val pages = rawPages.mapNotNull { item ->
+                                      @Suppress("UNCHECKED_CAST")
+                                      item as? Map<String, Any>
+                                  }
                                   val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                                   ioExecutor.execute {
                                       try {
@@ -685,8 +688,13 @@ jobs:
                       val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
                       val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
                       val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
-                      @Suppress("UNCHECKED_CAST")
-                      val corners = p["corners"] as? List<List<Double>> ?: emptyList()
+                      val rawCorners = p["corners"] as? List<*> ?: emptyList<Any>()
+                      val corners = rawCorners.mapNotNull { corner ->
+                          val pair = corner as? List<*> ?: return@mapNotNull null
+                          val x = (pair.getOrNull(0) as? Number)?.toDouble() ?: return@mapNotNull null
+                          val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
+                          listOf(x, y)
+                      }
 
                       val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
                       src.recycle()
@@ -1469,7 +1477,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              '<paths xmlns:android="http://schemas.android.com/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
               encoding="utf-8",
           )
 
