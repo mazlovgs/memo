@@ -103,6 +103,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String searchQuery = '';
   int rotateDegrees = 90;
   int imageQuality = 75;
+  String compressLevel = 'medium'; // low, medium, high
   String splitRange = '1-2';
   String pageNumberPosition = 'bottom_center';
   String watermarkText = 'TOSPİK';
@@ -151,6 +152,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       shortLabel: 'PDF\nAyır',
       icon: Icons.call_split_rounded,
       color: Color(0xFFD81B60),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'PDF Sıkıştır',
+      label: 'PDF Sıkıştır',
+      shortLabel: 'PDF\nSıkıştır',
+      icon: Icons.compress_rounded,
+      color: Color(0xFF7CB342),
       category: 'PDF',
     ),
     ToolSpec(
@@ -245,7 +254,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: 'Resim Sıkıştır',
       label: 'Resim Sıkıştır',
       shortLabel: 'Resim\nSıkıştır',
-      icon: Icons.compress_rounded,
+      icon: Icons.photo_size_select_small_rounded,
       color: Color(0xFF43A047),
       category: 'Görsel',
     ),
@@ -507,8 +516,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final hasText = createPdfBody.trim().isNotEmpty;
       final hasImages = selectedUris.isNotEmpty;
       if (!hasText && !hasImages) {
-        setState(() =>
-            statusMessage = 'Metin yaz veya en az 1 görsel seç.');
+        setState(
+            () => statusMessage = 'Metin yaz veya en az 1 görsel seç.');
         return;
       }
     } else {
@@ -530,6 +539,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           selectedTool == 'Word -> PDF' ||
           selectedTool == 'PDF Döndür' ||
           selectedTool == 'PDF Ayır' ||
+          selectedTool == 'PDF Sıkıştır' ||
           selectedTool == 'Sayfa Numaraları' ||
           selectedTool == 'Filigran' ||
           selectedTool == 'PDF İmzala' ||
@@ -600,6 +610,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         _registerOutputs(list, selectedTool);
         statusMessage = 'Ayrılmış PDF hazır:\n$outPath';
+      } else if (selectedTool == 'PDF Sıkıştır') {
+        final res = await _channel.invokeMapMethod<String, dynamic>(
+          'compressPdf',
+          {
+            'cachedPath': cachedPath,
+            'level': compressLevel,
+          },
+        );
+        final outPath = res?['path'] as String?;
+        final origBytes = (res?['origBytes'] as num?)?.toInt();
+        final newBytes = (res?['newBytes'] as num?)?.toInt();
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage =
+            'Sıkıştırıldı: ${_formatSize(origBytes)} -> ${_formatSize(newBytes)}';
       } else if (selectedTool == 'Sayfa Numaraları') {
         final outPath = await _channel.invokeMethod<String>(
           'addPageNumbers',
@@ -926,6 +952,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
                   textAlign: TextAlign.center,
                 ),
+                if (selectedTool == 'PDF Sıkıştır') ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    statusMessage,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF2E7D32),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 if (lastOcrText != null && lastOcrText!.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Container(
@@ -1031,7 +1069,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       children: [
         TextField(
           decoration: InputDecoration(
-            hintText: 'Araç ara (ör. İmzala, OCR, Oluştur)...',
+            hintText: 'Araç ara (ör. Sıkıştır, İmzala, OCR)...',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Colors.white,
@@ -1128,6 +1166,37 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             );
           },
         ),
+        if (selectedTool == 'PDF Sıkıştır') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Profil:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ChoiceChip(
+                    label: const Text('Düşük'),
+                    selected: compressLevel == 'low',
+                    onSelected: (_) => setState(() => compressLevel = 'low'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Orta'),
+                    selected: compressLevel == 'medium',
+                    onSelected: (_) => setState(() => compressLevel = 'medium'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Yüksek'),
+                    selected: compressLevel == 'high',
+                    onSelected: (_) => setState(() => compressLevel = 'high'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (selectedTool == 'PDF İmzala') ...[
           const SizedBox(height: 14),
           Card(
