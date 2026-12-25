@@ -62,6 +62,7 @@ jobs:
           import androidx.core.content.FileProvider
           import com.google.android.gms.tasks.Tasks
           import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.Text
           import com.google.mlkit.vision.text.TextRecognition
           import com.google.mlkit.vision.text.latin.TextRecognizerOptions
           import io.flutter.embedding.android.FlutterActivity
@@ -397,6 +398,14 @@ jobs:
               private fun xmlEsc(s: String): String =
                   s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+              private data class OcrLineBox(
+                  val text: String,
+                  val left: Int,
+                  val top: Int,
+                  val right: Int,
+                  val bottom: Int
+              )
+
               private data class DocxPageAsset(
                   val pageNum: Int,
                   val relId: String,
@@ -404,7 +413,8 @@ jobs:
                   val jpegBytes: ByteArray,
                   val emuWidth: Long,
                   val emuHeight: Long,
-                  val lines: List<String>
+                  val tableRows: List<Pair<String, String>>,
+                  val plainLines: List<String>
               )
 
               private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
@@ -437,35 +447,81 @@ jobs:
                                       bitmap.compress(Bitmap.CompressFormat.JPEG, 78, baos)
                                       val jpgBytes = baos.toByteArray()
 
-                                      val orderedLines = mutableListOf<String>()
+                                      val lineBoxes = mutableListOf<OcrLineBox>()
+                                      var ocrError: String? = null
                                       try {
                                           val image = InputImage.fromBitmap(bitmap, 0)
                                           val visionText = Tasks.await(recognizer.process(image))
-                                          val blocks = visionText?.textBlocks.orEmpty()
-                                              .sortedWith(
-                                                  compareBy<com.google.mlkit.vision.text.Text.TextBlock> { it.boundingBox?.top ?: Int.MAX_VALUE }
-                                                      .thenBy { it.boundingBox?.left ?: Int.MAX_VALUE }
-                                              )
+                                          val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
                                           for (b in blocks) {
-                                              val t = b.text.trim()
-                                              if (t.isNotEmpty()) {
-                                                  t.lines().forEach { l ->
-                                                      val clean = l.trim()
-                                                      if (clean.isNotEmpty()) orderedLines.add(clean)
+                                              for (ln in b.lines) {
+                                                  val t = ln.text.trim()
+                                                  val box = ln.boundingBox
+                                                  if (t.isNotEmpty()) {
+                                                      lineBoxes.add(
+                                                          OcrLineBox(
+                                                              text = t,
+                                                              left = box?.left ?: 0,
+                                                              top = box?.top ?: Int.MAX_VALUE,
+                                                              right = box?.right ?: 0,
+                                                              bottom = box?.bottom ?: 0
+                                                          )
+                                                      )
                                                   }
                                               }
                                           }
                                       } catch (e: Throwable) {
-                                          orderedLines.add("[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]")
+                                          ocrError = "[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]"
                                       } finally {
                                           bitmap.recycle()
                                       }
 
-                                      val pageNum = i + 1
-                                      val targetEmuW = 5943600L // ~6.5 inç genişlik
-                                      val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
-                                      val targetEmuH = (targetEmuW * ratio).toLong().coerceIn(1000000L, 8200000L)
+                                      // Yatay satırları top toleransıyla grupla
+                                      val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
+                                      val rows = mutableListOf<MutableList<OcrLineBox>>()
+                                      for (item in sorted) {
+                                          val targetRow = rows.lastOrNull { r ->
+                                              val refTop = r.first().top
+                                              kotlin.math.abs(item.top - refTop) <= 28
+                                          }
+                                          if (targetRow != null) {
+                                              targetRow.add(item)
+                                          } else {
+                                              rows.add(mutableListOf(item))
+                                          }
+                                      }
 
+                                      val tableRows = mutableListOf<Pair<String, String>>()
+                                      val plainLines = mutableListOf<String>()
+                                      if (ocrError != null) {
+                                          plainLines.add(ocrError)
+                                      } else {
+                                          val midX = (width * 0.52).toInt()
+                                          for (row in rows) {
+                                              row.sortBy { it.left }
+                                              val leftParts = row.filter { it.left < midX }.map { it.text }.joinToString(" ").trim()
+                                              val rightParts = row.filter { it.left >= midX }.map { it.text }.joinToString(" ").trim()
+                                              if (leftParts.isNotEmpty() && rightParts.isNotEmpty() && row.size >= 2) {
+                                                  tableRows.add(leftParts to rightParts)
+                                              } else {
+                                                  val merged = row.joinToString(" ") { it.text }.trim()
+                                                  if (merged.isNotEmpty()) plainLines.add(merged)
+                                              }
+                                          }
+                                      }
+
+                                      // A4 kenar boşluklarına tam sığacak oran (taşmayı önler)
+                                      val maxEmuW = 5486400L // ~6.0 inç
+                                      val maxEmuH = 7315200L // ~8.0 inç
+                                      val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
+                                      var targetEmuW = maxEmuW
+                                      var targetEmuH = (targetEmuW * ratio).toLong()
+                                      if (targetEmuH > maxEmuH) {
+                                          targetEmuH = maxEmuH
+                                          targetEmuW = (targetEmuH / ratio.coerceAtLeast(0.1)).toLong()
+                                      }
+
+                                      val pageNum = i + 1
                                       pages.add(
                                           DocxPageAsset(
                                               pageNum = pageNum,
@@ -474,7 +530,8 @@ jobs:
                                               jpegBytes = jpgBytes,
                                               emuWidth = targetEmuW,
                                               emuHeight = targetEmuH,
-                                              lines = orderedLines
+                                              tableRows = tableRows,
+                                              plainLines = plainLines
                                           )
                                       )
                                   }
@@ -502,7 +559,25 @@ jobs:
                           "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
                       bodySb.append(drawingXml)
 
-                      for (line in p.lines) {
+                      if (p.tableRows.isNotEmpty()) {
+                          val tblBorders = "<w:tblBorders>" +
+                              "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                              "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                              "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                              "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
+                              "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
+                              "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
+                              "</w:tblBorders>"
+                          val rowsXml = p.tableRows.joinToString("") { (left, right) ->
+                              "<w:tr>" +
+                              "<w:tc><w:tcPr><w:tcW w:w=\"5400\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(left)}</w:t></w:r></w:p></w:tc>" +
+                              "<w:tc><w:tcPr><w:tcW w:w=\"3600\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(right)}</w:t></w:r></w:p></w:tc>" +
+                              "</w:tr>"
+                          }
+                          bodySb.append("<w:tbl><w:tblPr>$tblBorders</w:tblPr>$rowsXml</w:tbl>")
+                      }
+
+                      for (line in p.plainLines) {
                           bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
                       }
                       if (p.pageNum < pages.size) {
