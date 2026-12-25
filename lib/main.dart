@@ -79,6 +79,13 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     return 'application/octet-stream';
   }
 
+  String _mimeForPaths(List<String> paths) {
+    if (paths.isEmpty) return 'application/octet-stream';
+    final types = paths.map(_mimeForPath).toSet();
+    if (types.length == 1) return types.first;
+    return 'application/octet-stream';
+  }
+
   Future<void> pickFileNative() async {
     if (isBusy) return;
     setState(() => isBusy = true);
@@ -240,7 +247,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       }
       setState(() {
         isBusy = true;
-        statusMessage = 'PDF metni çıkarılıp DOCX taslağı hazırlanıyor...';
+        statusMessage = 'PDF metni OCR ile okunup DOCX hazırlanıyor...';
       });
       try {
         final outPath = await _channel.invokeMethod<String>(
@@ -253,7 +260,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
         setState(() {
           outputPaths = list;
           isBusy = false;
-          statusMessage = 'DOCX taslağı hazır:\n$outPath';
+          statusMessage = 'DOCX hazır:\n$outPath';
         });
       } on PlatformException catch (e) {
         if (!mounted) return;
@@ -351,7 +358,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
           'shareFiles',
           {
             'sourcePaths': outputPaths,
-            'mimeType': 'image/jpeg',
+            'mimeType': _mimeForPaths(outputPaths),
           },
         );
       }
@@ -366,6 +373,31 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     }
   }
 
+  Future<void> clearCache() async {
+    if (isBusy) return;
+    setState(() => isBusy = true);
+    try {
+      final deleted = await _channel.invokeMethod<int>('clearCache');
+      if (!mounted) return;
+      setState(() {
+        selectedUris = [];
+        selectedName = null;
+        selectedSize = null;
+        cachedPath = null;
+        outputPaths = [];
+        isBusy = false;
+        statusMessage = 'Önbellek temizlendi (${deleted ?? 0} öğe).';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage =
+            'Önbellek temizlenemedi: ${e.message ?? e.code}';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasOutput = outputPaths.isNotEmpty;
@@ -373,6 +405,13 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       appBar: AppBar(
         title: const Text('Tospik PDF Dönüştürücü'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Önbelleği Temizle',
+            onPressed: isBusy ? null : clearCache,
+            icon: const Icon(Icons.cleaning_services_outlined),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
