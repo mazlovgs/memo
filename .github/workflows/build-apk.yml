@@ -52,6 +52,8 @@ jobs:
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.Color
+          import android.graphics.ColorMatrix
+          import android.graphics.ColorMatrixColorFilter
           import android.graphics.Matrix
           import android.graphics.Paint
           import android.graphics.Rect
@@ -59,6 +61,7 @@ jobs:
           import android.graphics.pdf.PdfRenderer
           import android.net.Uri
           import android.os.ParcelFileDescriptor
+          import android.provider.MediaStore
           import android.provider.OpenableColumns
           import androidx.core.content.FileProvider
           import com.google.android.gms.tasks.Tasks
@@ -82,9 +85,11 @@ jobs:
               private val channelName = "tospik/saf_picker"
               private val reqPickFiles = 4091
               private val reqSaveFile = 4092
+              private val reqCaptureScan = 4093
               private val ioExecutor = Executors.newSingleThreadExecutor()
               private var pendingResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
+              private var pendingScanPhotoFile: File? = null
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -105,6 +110,42 @@ jobs:
                                       putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
                                   }
                                   startActivityForResult(intent, reqPickFiles)
+                              }
+                              "captureScanPhoto" -> {
+                                  if (pendingResult != null) {
+                                      result.error("BUSY", "Camera already active", null)
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val dir = File(cacheDir, "scans").apply { mkdirs() }
+                                      val photoFile = File(dir, "scan_${System.currentTimeMillis()}.jpg")
+                                      val uri = uriForCacheFile(photoFile)
+                                      pendingScanPhotoFile = photoFile
+                                      pendingResult = result
+                                      val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                          putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                                          addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                      }
+                                      startActivityForResult(intent, reqCaptureScan)
+                                  } catch (e: Exception) {
+                                      pendingResult = null
+                                      pendingScanPhotoFile = null
+                                      result.error("CAM_ERR", e.message, null)
+                                  }
+                              }
+                              "scanToPdf" -> {
+                                  val paths = call.argument<List<String>>("paths") ?: emptyList()
+                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
+                                  val filter = call.argument<String>("filter") ?: "document"
+                                  ioExecutor.execute {
+                                      try {
+                                          val out = buildScannedPdf(paths, uris, filter)
+                                          runOnUiThread { result.success(out) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
+                                      }
+                                  }
                               }
                               "getFileMeta" -> {
                                   val uriStr = call.argument<String>("uri")
@@ -435,7 +476,8 @@ jobs:
                       File(cacheDir, "exports"),
                       File(cacheDir, "exports_docx"),
                       File(cacheDir, "merge_tmp"),
-                      File(cacheDir, "signatures")
+                      File(cacheDir, "signatures"),
+                      File(cacheDir, "scans")
                   )
                   cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") }?.let { targets.addAll(it) }
                   for (dir in targets) {
@@ -467,6 +509,70 @@ jobs:
                       FileOutputStream(outFile).use { output -> input.copyTo(output) }
                   }
                   return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
+              }
+
+              private fun applyScanFilter(src: Bitmap, filter: String): Bitmap {
+                  if (filter == "color") return src
+                  val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+                  val canvas = android.graphics.Canvas(out)
+                  val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                  val cm = ColorMatrix()
+                  if (filter == "grayscale") {
+                      cm.setSaturation(0f)
+                  } else {
+                      cm.setSaturation(0.15f)
+                      val contrast = 1.38f
+                      val translate = (-0.5f * contrast + 0.5f) * 255f + 16f
+                      val cMat = ColorMatrix(
+                          floatArrayOf(
+                              contrast, 0f, 0f, 0f, translate,
+                              0f, contrast, 0f, 0f, translate,
+                              0f, 0f, contrast, 0f, translate,
+                              0f, 0f, 0f, 1f, 0f
+                          )
+                      )
+                      cm.postConcat(cMat)
+                  }
+                  paint.colorFilter = ColorMatrixColorFilter(cm)
+                  canvas.drawBitmap(src, 0f, 0f, paint)
+                  return out
+              }
+
+              private fun buildScannedPdf(paths: List<String>, uris: List<String>, filter: String): String {
+                  val bitmaps = mutableListOf<Bitmap>()
+                  for (p in paths) {
+                      val f = File(p)
+                      if (f.exists()) {
+                          BitmapFactory.decodeFile(f.absolutePath)?.let { bitmaps.add(it) }
+                      }
+                  }
+                  for (raw in uris) {
+                      contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
+                          BitmapFactory.decodeStream(input)?.let { bitmaps.add(it) }
+                      }
+                  }
+                  require(bitmaps.isNotEmpty()) { "Taranacak gorsel bulunamadi." }
+                  val doc = PdfDocument()
+                  bitmaps.forEachIndexed { index, rawBmp ->
+                      val filtered = applyScanFilter(rawBmp, filter)
+                      if (filtered !== rawBmp) rawBmp.recycle()
+                      val maxSide = 1654f
+                      val scale = minOf(1f, maxSide / maxOf(filtered.width, filtered.height).coerceAtLeast(1))
+                      val pageW = (filtered.width * scale).toInt().coerceAtLeast(1)
+                      val pageH = (filtered.height * scale).toInt().coerceAtLeast(1)
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create())
+                      val matrix = Matrix().apply { setScale(scale, scale) }
+                      page.canvas.drawBitmap(filtered, matrix, null)
+                      doc.finishPage(page)
+                      filtered.recycle()
+                  }
+                  val outFile = File(
+                      File(cacheDir, "exports").apply { mkdirs() },
+                      "tospik_scan_${System.currentTimeMillis()}.pdf"
+                  )
+                  FileOutputStream(outFile).use { doc.writeTo(it) }
+                  doc.close()
+                  return outFile.absolutePath
               }
 
               private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
@@ -1256,6 +1362,18 @@ jobs:
                               }
                               cb?.success(uris)
                           } else cb?.success(emptyList<String>())
+                      }
+                      reqCaptureScan -> {
+                          val cb = pendingResult
+                          val photoFile = pendingScanPhotoFile
+                          pendingResult = null
+                          pendingScanPhotoFile = null
+                          if (resultCode == Activity.RESULT_OK && photoFile != null && photoFile.exists() && photoFile.length() > 0L) {
+                              cb?.success(photoFile.absolutePath)
+                          } else {
+                              photoFile?.delete()
+                              cb?.success(null)
+                          }
                       }
                       reqSaveFile -> {
                           val cb = pendingResult
