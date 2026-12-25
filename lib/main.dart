@@ -291,34 +291,23 @@ Map<String, dynamic> _normalizeExportResult(dynamic exportResult) {
   return {'pdfPath': '', 'previewPaths': const <String>[]};
 }
 
-List<Offset> _reorderCorners(List<Offset> pts) {
-  if (pts.length != 4) return pts;
-  // Merkez
-  final cx = (pts[0].dx + pts[1].dx + pts[2].dx + pts[3].dx) / 4;
-  final cy = (pts[0].dy + pts[1].dy + pts[2].dy + pts[3].dy) / 4;
-  // Açıya göre sırala: sol-üst, sağ-üst, sağ-alt, sol-alt
-  final sorted = List<Offset>.from(pts)
-    ..sort((a, b) {
-      final aa = math.atan2(a.dy - cy, a.dx - cx);
-      final bb = math.atan2(b.dy - cy, b.dx - cx);
-      return aa.compareTo(bb);
-    });
-  // atan2 sıralaması TL'den başlamaz, TL'yi başa al
-  var start = 0;
-  var best = double.infinity;
+const List<Offset> _fullScanFrame = [
+  Offset(0, 0), Offset(1, 0), Offset(1, 1), Offset(0, 1),
+];
+
+bool _validScanQuad(List<Offset> pts) {
+  if (pts.length != 4 || pts.any((p) =>
+      !p.dx.isFinite || !p.dy.isFinite ||
+      p.dx < 0 || p.dx > 1 || p.dy < 0 || p.dy > 1)) return false;
+  double twiceArea = 0;
   for (var i = 0; i < 4; i++) {
-    final d = sorted[i].dx * sorted[i].dx + sorted[i].dy * sorted[i].dy;
-    if (d < best) {
-      best = d;
-      start = i;
-    }
+    final a = pts[i], b = pts[(i + 1) % 4], c = pts[(i + 2) % 4];
+    final ab = b - a, bc = c - b;
+    if (ab.dx * bc.dy - ab.dy * bc.dx <= 0.00005 ||
+        ab.distance < 0.008) return false;
+    twiceArea += a.dx * b.dy - b.dx * a.dy;
   }
-  return [
-    sorted[start],
-    sorted[(start + 1) % 4],
-    sorted[(start + 2) % 4],
-    sorted[(start + 3) % 4],
-  ];
+  return twiceArea > 0.001;
 }
 
 Rect _containRect(Size container, Size imageSize) {
@@ -339,44 +328,27 @@ Rect _containRect(Size container, Size imageSize) {
   return Rect.fromLTWH(dx, dy, w, h);
 }
 
-List<double> _matrixForFilter(String filter) {
+// Matches the Android color matrix used on the final image. Thumbnails start
+// from an unfiltered crop instead of repeatedly filtering a processed image.
+List<double> _matrixForFilter(String filter, double contrast, double brightness) {
+  double saturation = 1, gain = 1, offset = 0;
   switch (filter) {
-    case 'original':
-      return const <double>[
-        1.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 1.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
-      ];
-    case 'photo':
-      return const <double>[
-        1.06, 0.0, 0.0, 0.0, -8.0,
-        0.0, 1.06, 0.0, 0.0, -8.0,
-        0.0, 0.0, 1.06, 0.0, -8.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
-      ];
-    case 'bw':
-      return const <double>[
-        0.44, 0.86, 0.16, 0.0, -78.0,
-        0.44, 0.86, 0.16, 0.0, -78.0,
-        0.44, 0.86, 0.16, 0.0, -78.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
-      ];
-    case 'mono':
-      return const <double>[
-        0.52, 1.02, 0.20, 0.0, -112.0,
-        0.52, 1.02, 0.20, 0.0, -112.0,
-        0.52, 1.02, 0.20, 0.0, -112.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
-      ];
-    default:
-      return const <double>[
-        1.14, 0.0, 0.0, 0.0, -18.0,
-        0.0, 1.14, 0.0, 0.0, -18.0,
-        0.0, 0.0, 1.14, 0.0, -18.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
-      ];
+    case 'photo': gain = 1.06; offset = -8; break;
+    case 'document': saturation = 0.15; gain = 1.25; offset = -22; break;
+    case 'bw': saturation = 0; gain = 2.10; offset = -168; break;
+    case 'mono': saturation = 0; gain = 2.85; offset = -245; break;
   }
+  final c = contrast.clamp(0.6, 2.0);
+  final adj = (brightness * 255).clamp(-64.0, 64.0);
+  final weights = <double>[0.213, 0.715, 0.072];
+  return <double>[
+    for (var row = 0; row < 3; row++) ...[
+      for (var col = 0; col < 3; col++)
+        ((1 - saturation) * weights[col] + (row == col ? saturation : 0)) * gain * c,
+      0.0, offset * c + adj,
+    ],
+    0.0, 0.0, 0.0, 1.0, 0.0,
+  ];
 }
 
 class ConverterHomePage extends StatefulWidget {
@@ -517,34 +489,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             pts.add(Offset(x, y));
           }
         }
-        if (pts.length == 4) return _reorderCorners(pts);
+        if (_validScanQuad(pts)) return pts;
       }
     } catch (_) {}
-    return const [
-      Offset(0.08, 0.08),
-      Offset(0.92, 0.08),
-      Offset(0.92, 0.92),
-      Offset(0.08, 0.92),
-    ];
+    return <Offset>[];
   }
 
-  Future<String?> _renderCroppedPreview(ScanPageDraft draft) async {
+  Future<String?> _renderCroppedPreview(ScanPageDraft draft, {int? maxSide}) async {
     try {
       final outPath = await _channel.invokeMethod<String>(
         'cropPreviewPage',
         {
+          'maxSide': maxSide ?? 1600,
           'path': draft.sourcePath,
           'filter': draft.filter,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
+          'distortionEnabled': draft.distortionEnabled,
           'corners': draft.corners
               .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
               .toList(),
         },
       );
       if (outPath != null && outPath.isNotEmpty && File(outPath).existsSync()) {
-        draft.processedPreviewPath = outPath;
         return outPath;
       }
     } catch (_) {}
@@ -857,39 +825,43 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  bool _scannerRouteActive = false;
+
   Future<void> openLiveCameraScanner() async {
-    if (isBusy) return;
-    setState(() => fabMenuOpen = false);
-    final allowed = await _ensureCameraPermission();
-    if (!allowed || !mounted) return;
+    if (isBusy || _scannerRouteActive) return;
+    _scannerRouteActive = true;
+    try {
+      setState(() => fabMenuOpen = false);
+      final allowed = await _ensureCameraPermission();
+      if (!allowed || !mounted) return;
 
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    if (!mounted) return;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted) return;
 
-    final capturedPath = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _LiveCameraScannerPage(
-          channel: _channel,
-          detectCorners: _detectCornersForPath,
+      final capturedPath = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _LiveCameraScannerPage(
+            channel: _channel,
+          ),
         ),
-      ),
-    );
-    if (capturedPath == null || capturedPath.isEmpty || !mounted) return;
-    await _runScanPipelineForPath(capturedPath);
+      );
+      if (capturedPath == null || capturedPath.isEmpty || !mounted) return;
+      await _runScanPipelineForPath(capturedPath);
+    } finally { _scannerRouteActive = false; }
   }
 
   Future<void> _runScanPipelineForPath(String path) async {
-    final detected = await _detectCornersForPath(path);
     if (!mounted) return;
 
     final draft = ScanPageDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       filter: 'document',
-      contrast: 1.08,
-      brightness: -0.02,
-      corners: detected,
+      contrast: 1.0,
+      brightness: 0.0,
+      corners: <Offset>[],
+      distortionEnabled: true,
     );
 
     final confirmedCorners = await Navigator.push<List<Offset>>(
@@ -902,14 +874,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ),
     );
     if (!mounted) return;
-    if (confirmedCorners == null || confirmedCorners.length != 4) {
-      await openLiveCameraScanner();
-      return;
-    }
+    if (confirmedCorners == null || !_validScanQuad(confirmedCorners)) return;
     draft.corners = confirmedCorners;
-
-    await _renderCroppedPreview(draft);
-    if (!mounted) return;
 
     final editedDraft = await Navigator.push<ScanPageDraft>(
       context,
@@ -973,9 +939,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final normalized = _normalizeExportResult(rawOut);
       final pdfPath = normalized['pdfPath'] as String;
       final previews = normalized['previewPaths'] as List<String>;
-      final bestPreview = previews.isNotEmpty
-          ? previews.first
-          : (draft.processedPreviewPath ?? draft.sourcePath);
+      if (pdfPath.isEmpty || previews.isEmpty) {
+        throw PlatformException(code: 'SCAN_PDF_ERR', message: 'Tarama çıktısı oluşturulamadı.');
+      }
+      final bestPreview = previews.first;
 
       if (!mounted) return;
       if (saveCfg.saveAsPdf) {
@@ -1013,7 +980,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> pickGalleryForScanner() async {
-    if (isBusy) return;
+    if (isBusy || _scannerRouteActive) return;
     setState(() {
       isBusy = true;
       fabMenuOpen = false;
@@ -1034,9 +1001,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         {'uri': list.first},
       );
       final p = meta?['cachedPath'] as String?;
+      if (p == null || p.isEmpty) {
+        setState(() => isBusy = false);
+        return;
+      }
+      final normalized = await _channel.invokeMethod<String>(
+        'normalizeScanImage', {'path': p},
+      );
+      if (!mounted) return;
       setState(() => isBusy = false);
-      if (p != null && p.isNotEmpty && mounted) {
-        await _runScanPipelineForPath(p);
+      if (normalized != null && normalized.isNotEmpty) {
+        await _runScanPipelineForPath(normalized);
       }
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -2528,44 +2503,89 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
   int? _draggingCornerIndex;
   int? _draggingEdgeIndex; // 0: üst, 1: sağ, 2: alt, 3: sol
   Offset? _lastPanLocal;
-  Size _imageSize = const Size(3, 4);
+  Size? _imageSize;
+  ImageStream? _imageStream;
+  ImageStreamListener? _imageListener;
+  bool _detecting = false;
+  bool _imageFailed = false;
+  bool _confirming = false;
+  String? _notice;
 
   @override
   void initState() {
     super.initState();
-    _corners = List<Offset>.from(widget.page.corners);
+    final supplied = _validScanQuad(widget.page.corners);
+    _corners = List<Offset>.from(supplied ? widget.page.corners : _fullScanFrame);
     _resolveImageSize();
+    if (!supplied) _autoDetect();
   }
 
   void _resolveImageSize() {
-    final file = File(widget.page.sourcePath);
-    if (!file.existsSync()) return;
-    final img = FileImage(file);
+    final img = ResizeImage.resizeIfNeeded(1600, null, FileImage(File(widget.page.sourcePath)));
     final stream = img.resolve(const ImageConfiguration());
-    stream.addListener(
-      ImageStreamListener((info, _) {
-        if (!mounted) return;
-        setState(() {
-          _imageSize = Size(info.image.width.toDouble(), info.image.height.toDouble());
-        });
-      }),
-    );
+    final listener = ImageStreamListener((info, _) {
+      final size = Size(info.image.width.toDouble(), info.image.height.toDouble());
+      info.dispose();
+      if (mounted) setState(() => _imageSize = size);
+    }, onError: (Object error, StackTrace? stack) {
+      if (mounted) setState(() => _imageFailed = true);
+    });
+    _imageStream = stream;
+    _imageListener = listener;
+    stream.addListener(listener);
   }
 
-  Future<bool> _confirmDiscard() async {
+  @override
+  void dispose() {
+    final listener = _imageListener;
+    if (listener != null) _imageStream?.removeListener(listener);
+    super.dispose();
+  }
+
+  Future<void> _autoDetect() async {
+    if (_detecting || _imageFailed) return;
+    setState(() { _detecting = true; _notice = null; });
+    List<Offset> pts = <Offset>[];
+    try { pts = await widget.onAutoDetect(); } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _detecting = false;
+      if (_validScanQuad(pts)) {
+        _corners = List<Offset>.from(pts);
+      } else {
+        _notice = 'Belge algılanamadı. Köşeleri elle ayarlayın.';
+      }
+    });
+  }
+
+  void _setCorners(List<Offset> next) {
+    if (_validScanQuad(next)) {
+      setState(() { _corners = next; _notice = null; });
+    }
+  }
+
+  void _finishDrag() {
+    _draggingCornerIndex = null;
+    _draggingEdgeIndex = null;
+    _lastPanLocal = null;
+  }
+
+  Future<void> _discard() async {
+    if (_confirming) return;
+    _confirming = true;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.description_outlined, size: 44, color: Colors.grey),
-        title: const Text('Resmi sil'),
-        content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
+        title: const Text('Taramayı iptal et?'),
+        content: const Text('Bu sayfadaki düzenlemeler kaydedilmeyecek.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL', style: TextStyle(color: Color(0xFFE53935)))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('DÜZENLEMEYE DÖN')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İPTAL ET')),
         ],
       ),
     );
-    return ok == true;
+    _confirming = false;
+    if (ok == true && mounted) Navigator.pop(context);
   }
 
   double _distanceToSegment(Offset p, Offset a, Offset b) {
@@ -2579,25 +2599,41 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    return PopScope<List<Offset>>(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final discard = await _confirmDiscard();
-        if (discard && context.mounted) Navigator.pop(context, null);
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _discard();
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF232428),
         body: SafeArea(
           child: Column(
             children: [
+              Row(
+                children: [
+                  IconButton(onPressed: _discard, icon: const Icon(Icons.arrow_back, color: Colors.white)),
+                  const Text('Belge kenarlarını ayarla', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              if (_detecting)
+                const LinearProgressIndicator(minHeight: 2),
+              if (_notice != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text(_notice!, style: const TextStyle(color: Colors.white70)),
+                ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final container = Size(constraints.maxWidth, constraints.maxHeight);
-                      final imgRect = _containRect(container, _imageSize);
+                      final imageSize = _imageSize;
+                      if (_imageFailed) {
+                        return const Center(child: Text('Görsel açılamadı.', style: TextStyle(color: Colors.white)));
+                      }
+                      if (imageSize == null) return const Center(child: CircularProgressIndicator());
+                      final imgRect = _containRect(container, imageSize);
 
                       List<Offset> screenPts() => _corners
                           .map((c) => Offset(
@@ -2608,6 +2644,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
 
                       return GestureDetector(
                         onPanStart: (d) {
+                          if (_detecting) return;
                           final pts = screenPts();
                           _lastPanLocal = d.localPosition;
                           _draggingCornerIndex = null;
@@ -2645,11 +2682,14 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                           }
                         },
                         onPanUpdate: (d) {
+                          if (_detecting) return;
                           final cIdx = _draggingCornerIndex;
                           if (cIdx != null) {
                             final nx = ((d.localPosition.dx - imgRect.left) / imgRect.width).clamp(0.0, 1.0);
                             final ny = ((d.localPosition.dy - imgRect.top) / imgRect.height).clamp(0.0, 1.0);
-                            setState(() => _corners[cIdx] = Offset(nx, ny));
+                            final next = List<Offset>.from(_corners);
+                            next[cIdx] = Offset(nx, ny);
+                            _setCorners(next);
                             _lastPanLocal = d.localPosition;
                             return;
                           }
@@ -2661,28 +2701,23 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                             final dy = (d.localPosition.dy - prev.dy) / imgRect.height;
                             final i1 = eIdx;
                             final i2 = (eIdx + 1) % 4;
-                            setState(() {
-                              _corners[i1] = Offset(
-                                (_corners[i1].dx + dx).clamp(0.0, 1.0),
-                                (_corners[i1].dy + dy).clamp(0.0, 1.0),
+                            final next = List<Offset>.from(_corners);
+                            for (final i in [i1, i2]) {
+                              next[i] = Offset(
+                                (next[i].dx + dx).clamp(0.0, 1.0),
+                                (next[i].dy + dy).clamp(0.0, 1.0),
                               );
-                              _corners[i2] = Offset(
-                                (_corners[i2].dx + dx).clamp(0.0, 1.0),
-                                (_corners[i2].dy + dy).clamp(0.0, 1.0),
-                              );
-                            });
+                            }
+                            _setCorners(next);
                             _lastPanLocal = d.localPosition;
                           }
                         },
-                        onPanEnd: (_) {
-                          _draggingCornerIndex = null;
-                          _draggingEdgeIndex = null;
-                          _lastPanLocal = null;
-                        },
+                        onPanEnd: (_) => _finishDrag(),
+                        onPanCancel: _finishDrag,
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),
+                            Image.file(File(widget.page.sourcePath), fit: BoxFit.contain, cacheWidth: 1600, gaplessPlayback: true),
                             CustomPaint(painter: _QuadOverlayPainter(_corners, imageRect: imgRect)),
                           ],
                         ),
@@ -2699,19 +2734,16 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                       child: _BottomBarBtn(
                         icon: Icons.open_in_full,
                         label: 'Tam kenarlık',
-                        onTap: () => setState(() {
-                          _corners = const [Offset(0.02, 0.02), Offset(0.98, 0.02), Offset(0.98, 0.98), Offset(0.02, 0.98)];
-                        }),
+                        enabled: !_detecting && !_imageFailed && _imageSize != null,
+                        onTap: () => _setCorners(List<Offset>.from(_fullScanFrame)),
                       ),
                     ),
                     Expanded(
                       child: _BottomBarBtn(
                         icon: Icons.grid_view_rounded,
                         label: 'Kenarlık algıla',
-                        onTap: () async {
-                          final pts = await widget.onAutoDetect();
-                          if (mounted) setState(() => _corners = pts);
-                        },
+                        enabled: !_detecting && !_imageFailed && _imageSize != null,
+                        onTap: _autoDetect,
                       ),
                     ),
                     SizedBox(
@@ -2719,7 +2751,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                       height: 60,
                       child: FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                        onPressed: () => Navigator.pop(context, _corners),
+                        onPressed: _detecting || _imageFailed || _imageSize == null ? null : () => Navigator.pop(context, List<Offset>.from(_corners)),
                         child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
                       ),
                     ),
@@ -2737,7 +2769,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
 class _ScanPageEditorScreen extends StatefulWidget {
   final ScanPageDraft page;
   final Future<List<Offset>> Function() onDetectCorners;
-  final Future<String?> Function(ScanPageDraft draft) onRenderCroppedPreview;
+  final Future<String?> Function(ScanPageDraft draft, {int? maxSide}) onRenderCroppedPreview;
 
   const _ScanPageEditorScreen({
     required this.page,
@@ -2752,6 +2784,10 @@ class _ScanPageEditorScreen extends StatefulWidget {
 class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   late ScanPageDraft _draft;
   bool _rendering = false;
+  int _revision = 0;
+  String? _renderError;
+  String? _thumbnailPath;
+  String? _thumbnailGeometry;
 
   @override
   void initState() {
@@ -2761,23 +2797,57 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   }
 
   Future<void> _refreshPreview() async {
+    _revision++;
     if (_rendering) return;
-    setState(() => _rendering = true);
-    final out = await widget.onRenderCroppedPreview(_draft);
-    if (!mounted) return;
-    setState(() {
-      if (out != null && out.isNotEmpty) {
-        _draft.processedPreviewPath = out;
+    setState(() { _rendering = true; _renderError = null; });
+    while (mounted) {
+      final revision = _revision;
+      final geometry = '${_draft.corners}:${_draft.rotateDeg}:${_draft.distortionEnabled}';
+      final thumbnailDraft = ScanPageDraft(
+        id: _draft.id, sourcePath: _draft.sourcePath,
+        filter: 'original', contrast: 1, brightness: 0,
+        rotateDeg: _draft.rotateDeg, distortionEnabled: _draft.distortionEnabled,
+        corners: List<Offset>.from(_draft.corners),
+      );
+      // The method channel serializes the current settings before its first await.
+      final out = await widget.onRenderCroppedPreview(_draft);
+      if (!mounted) return;
+      if (revision != _revision) {
+        if (out != null) { try { await File(out).delete(); } catch (_) {} }
+        continue;
       }
-      _rendering = false;
-    });
+      String? thumbnail;
+      if (out != null && _thumbnailGeometry != geometry) {
+        thumbnail = await widget.onRenderCroppedPreview(thumbnailDraft, maxSide: 300);
+        if (!mounted) return;
+        if (revision != _revision) {
+          try { await File(out).delete(); } catch (_) {}
+          if (thumbnail != null) { try { await File(thumbnail).delete(); } catch (_) {} }
+          continue;
+        }
+      }
+      setState(() {
+        if (thumbnail != null) {
+          _thumbnailPath = thumbnail;
+          _thumbnailGeometry = geometry;
+        }
+        if (out != null && out.isNotEmpty) {
+          _draft.processedPreviewPath = out;
+          _renderError = null;
+        } else {
+          _renderError = 'Önizleme hazırlanamadı. Yeniden deneyin.';
+        }
+        _rendering = false;
+      });
+      return;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final adj = _matrixForFilter(_draft.filter);
     final previewPath = _draft.processedPreviewPath;
     final hasCroppedPreview = previewPath != null && previewPath.isNotEmpty && File(previewPath).existsSync();
+    final canConfirm = !_rendering && _renderError == null && hasCroppedPreview;
 
     return Scaffold(
       backgroundColor: const Color(0xFF232428),
@@ -2791,7 +2861,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
                   TextButton(
-                    onPressed: () => Navigator.pop(context, _draft),
+                    onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
                     child: const Text('SAYFA EKLE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                   ),
                 ],
@@ -2803,23 +2873,13 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    hasCroppedPreview
-                        ? ColorFiltered(
-                            colorFilter: ColorFilter.matrix(adj),
-                            child: Image.file(
-                              File(previewPath),
-                              key: ValueKey('${previewPath}_${_draft.filter}_${_draft.rotateDeg}'),
-                              fit: BoxFit.contain,
-                            ),
-                          )
-                        : RotatedBox(
-                            quarterTurns: (((_draft.rotateDeg ~/ 90) % 4) + 4) % 4,
-                            child: ColorFiltered(
-                              colorFilter: ColorFilter.matrix(adj),
-                              child: Image.file(File(_draft.sourcePath), fit: BoxFit.contain),
-                            ),
-                          ),
-                    if (_rendering)
+                    if (hasCroppedPreview)
+                      Image.file(File(previewPath!), fit: BoxFit.contain, gaplessPlayback: true)
+                    else if (_rendering)
+                      const Center(child: CircularProgressIndicator(color: Colors.white))
+                    else
+                      const Center(child: Text('Önizleme yok', style: TextStyle(color: Colors.white70))),
+                    if (_rendering && hasCroppedPreview)
                       const Positioned(
                         top: 8,
                         right: 8,
@@ -2833,6 +2893,14 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 ),
               ),
             ),
+            if (_renderError != null)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(child: Text(_renderError!, style: const TextStyle(color: Colors.white70))),
+                  TextButton(onPressed: _refreshPreview, child: const Text('Tekrar dene')),
+                ],
+              ),
             SizedBox(
               height: 92,
               child: ListView.separated(
@@ -2843,7 +2911,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 itemBuilder: (context, i) {
                   final f = ScanColorFilter.values[i];
                   final active = _draft.colorFilterEnum == f;
-                  final thumbPath = hasCroppedPreview ? previewPath : _draft.sourcePath;
+                  final thumbPath = _thumbnailPath ?? _draft.sourcePath;
                   return GestureDetector(
                     onTap: () async {
                       setState(() => _draft.filter = f.nativeKey);
@@ -2863,8 +2931,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                             fit: StackFit.expand,
                             children: [
                               ColorFiltered(
-                                colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
-                                child: Image.file(File(thumbPath), key: ValueKey('${thumbPath}_${f.nativeKey}'), fit: BoxFit.cover),
+                                colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey, _draft.contrast, _draft.brightness)),
+                                child: Image.file(File(thumbPath), key: ValueKey('${thumbPath}_${f.nativeKey}'), fit: BoxFit.cover, cacheWidth: 160),
                               ),
                               if (active)
                                 Container(color: Colors.black38, child: const Icon(Icons.check_circle, color: Colors.white, size: 24)),
@@ -2892,7 +2960,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                           context,
                           MaterialPageRoute(builder: (_) => _CornerCropStepPage(page: _draft, onAutoDetect: widget.onDetectCorners)),
                         );
-                        if (res != null && res.length == 4 && mounted) {
+                        if (res != null && _validScanQuad(res) && mounted) {
                           setState(() => _draft.corners = res);
                           await _refreshPreview();
                         }
@@ -2912,8 +2980,11 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   Expanded(
                     child: _BottomBarBtn(
                       icon: Icons.grid_on,
-                      label: _draft.distortionEnabled ? 'Distorsiyon\naçık' : 'Distorsiyon\nkapalı',
-                      onTap: () => setState(() => _draft.distortionEnabled = !_draft.distortionEnabled),
+                      label: _draft.distortionEnabled ? 'Perspektif\naçık' : 'Perspektif\nkapalı',
+                      onTap: () async {
+                        setState(() => _draft.distortionEnabled = !_draft.distortionEnabled);
+                        await _refreshPreview();
+                      },
                     ),
                   ),
                   SizedBox(
@@ -2921,7 +2992,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     height: 58,
                     child: FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: () => Navigator.pop(context, _draft),
+                      onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
                       child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
                     ),
                   ),
@@ -3099,9 +3170,8 @@ class _AutoScanFramePainter extends CustomPainter {
 
 class _LiveCameraScannerPage extends StatefulWidget {
   final MethodChannel channel;
-  final Future<List<Offset>> Function(String path) detectCorners;
 
-  const _LiveCameraScannerPage({required this.channel, required this.detectCorners});
+  const _LiveCameraScannerPage({required this.channel});
 
   @override
   State<_LiveCameraScannerPage> createState() => _LiveCameraScannerPageState();
@@ -3109,6 +3179,8 @@ class _LiveCameraScannerPage extends StatefulWidget {
 
 class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _capturing = false;
+  bool _ready = false;
+  bool _leaving = false;
   bool _autoScan = true;
   bool _flashOff = false;
   bool _docFound = false;
@@ -3150,11 +3222,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   void _startLiveStatePolling() {
     _livePollTimer?.cancel();
     _livePollTimer = Timer.periodic(const Duration(milliseconds: 220), (_) async {
-      if (!mounted || _capturing || _polling) return;
+      if (!mounted || _capturing || _polling || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       _polling = true;
       try {
         final state = await widget.channel.invokeMapMethod<String, dynamic>('getLiveScanState');
-        if (!mounted || state == null) return;
+        if (!mounted || _leaving || _capturing || state == null || ModalRoute.of(context)?.isCurrent != true) return;
 
         final detected = state['detected'] == true;
         final stable = state['stable'] == true;
@@ -3175,14 +3247,16 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         }
 
         setState(() {
-          _docFound = detected && parsed.length == 4;
-          _stable = stable;
-          _liveCorners = _docFound ? _reorderCorners(parsed) : const [];
-          _hintText = _autoScan ? statusText : 'Belgeyi çerçeveye hizalayın ve çekin.';
+          _ready = state['ready'] == true;
+          if (!_ready && state['error'] is String) _error = state['error'] as String;
+          _docFound = detected && _validScanQuad(parsed);
+          _stable = _docFound && stable;
+          _liveCorners = _docFound ? parsed : const [];
+          _hintText = !_ready || _autoScan ? statusText : 'Belgeyi çerçeveye hizalayın ve çekin.';
         });
 
         if (_autoScan && shouldAuto && _docFound && !_capturing) {
-          await _capture();
+          await _capture(automatic: true);
         }
       } catch (_) {
       } finally {
@@ -3191,34 +3265,48 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     });
   }
 
-  Future<void> _capture() async {
-    if (_capturing) return;
+  Future<void> _capture({bool automatic = false}) async {
+    if (_capturing || _leaving || !_ready) return;
     _livePollTimer?.cancel();
     setState(() {
       _capturing = true;
       _error = null;
+      _hintText = 'Fotoğraf çekiliyor...';
     });
     try {
       final path = await widget.channel.invokeMethod<String>(
         'captureLiveCameraFrame',
-        {'flashMode': _flashModeName},
+        {'flashMode': _flashModeName, 'automatic': automatic},
       );
-      if (!mounted) return;
+      if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       if (path != null && path.isNotEmpty) {
+        _leaving = true;
         Navigator.pop(context, path);
       } else {
         setState(() {
           _capturing = false;
-          _error = 'Kare yakalanamadı.';
+          _autoScan = false;
+          _error = 'Kare yakalanamadı. Manuel çekimi deneyin.';
         });
+        _syncAutoCaptureFlag();
         _startLiveStatePolling();
       }
     } on PlatformException catch (e) {
-      if (!mounted) return;
+      if (!mounted || _leaving) return;
+      if (e.code == 'SCAN_MOVED') {
+        setState(() {
+          _capturing = false;
+          _hintText = 'Belgeyi sabit tutun.';
+        });
+        _startLiveStatePolling();
+        return;
+      }
       setState(() {
         _capturing = false;
+        _autoScan = false;
         _error = e.message ?? e.code;
       });
+      _syncAutoCaptureFlag();
       _startLiveStatePolling();
     }
   }
@@ -3234,7 +3322,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
               child: Row(
                 children: [
-                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () { _leaving = true; Navigator.pop(context); }),
                   const Spacer(),
                   Container(
                     padding: const EdgeInsets.all(8),
@@ -3259,6 +3347,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                       fit: StackFit.expand,
                       children: [
                         const AndroidView(viewType: 'tospik/camerax_preview'),
+                        if (!_ready && _error == null)
+                          const IgnorePointer(child: Center(child: CircularProgressIndicator(color: Colors.white))),
                         IgnorePointer(
                           child: CustomPaint(
                             painter: _AutoScanFramePainter(
@@ -3293,7 +3383,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     children: [
                       IconButton(
                         icon: Icon(_flashOff ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
-                        onPressed: () {
+                        onPressed: _capturing ? null : () {
                           setState(() => _flashOff = !_flashOff);
                           _syncFlashMode();
                         },
@@ -3302,7 +3392,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     ],
                   ),
                   GestureDetector(
-                    onTap: _capturing ? null : _capture,
+                    onTap: _capturing || !_ready ? null : () => _capture(),
                     child: Container(
                       width: 76,
                       height: 76,
@@ -3312,7 +3402,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                           color: _stable && _docFound ? const Color(0xFF34C759) : Colors.white,
                           width: 5,
                         ),
-                        color: _capturing ? Colors.grey : Colors.white,
+                        color: _capturing || !_ready ? Colors.grey : Colors.white,
                       ),
                       child: _capturing ? const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()) : null,
                     ),
@@ -3321,7 +3411,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     children: [
                       IconButton(
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
-                        onPressed: () {
+                        onPressed: _capturing ? null : () {
                           setState(() {
                             _autoScan = !_autoScan;
                             _hintText = _autoScan ? 'Belge aranıyor...' : 'Belgeyi çerçeveye hizalayın ve çekin.';
