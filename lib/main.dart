@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -103,12 +104,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   int rotateDegrees = 90;
   int imageQuality = 75;
   String splitRange = '1-2';
-  String pageNumberPosition = 'bottom_center'; // bottom_center, bottom_right, top_center
+  String pageNumberPosition = 'bottom_center';
   String watermarkText = 'TOSPİK';
+  String createPdfTitle = 'Tospik Belge';
+  String createPdfBody = '';
+  String? signaturePngPath;
+  String? lastOcrText;
   String filesFilter = 'Tümü';
 
   final TextEditingController _splitController = TextEditingController(text: '1-2');
   final TextEditingController _watermarkController = TextEditingController(text: 'TOSPİK');
+  final TextEditingController _createTitleController =
+      TextEditingController(text: 'Tospik Belge');
+  final TextEditingController _createBodyController = TextEditingController();
 
   List<String> selectedUris = [];
   String? selectedName;
@@ -202,6 +210,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       category: 'PDF',
     ),
     ToolSpec(
+      id: 'PDF İmzala',
+      label: 'PDF İmzala',
+      shortLabel: 'PDF\nİmzala',
+      icon: Icons.draw_rounded,
+      color: Color(0xFF283593),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'OCR PDF',
+      label: 'OCR PDF',
+      shortLabel: 'OCR\nPDF',
+      icon: Icons.document_scanner_rounded,
+      color: Color(0xFF2E7D32),
+      category: 'Dönüştür',
+    ),
+    ToolSpec(
+      id: 'PDF Oluştur',
+      label: 'PDF Oluştur',
+      shortLabel: 'PDF\nOluştur',
+      icon: Icons.note_add_rounded,
+      color: Color(0xFFEF6C00),
+      category: 'PDF',
+    ),
+    ToolSpec(
       id: 'TXT Dışa Aktar',
       label: 'TXT Dışa Aktar',
       shortLabel: 'TXT Dışa\nAktar',
@@ -251,6 +283,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _confettiController.dispose();
     _splitController.dispose();
     _watermarkController.dispose();
+    _createTitleController.dispose();
+    _createBodyController.dispose();
     super.dispose();
   }
 
@@ -324,6 +358,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final lower = path.toLowerCase();
     if (lower.endsWith('.pdf')) return 'application/pdf';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
     if (lower.endsWith('.txt')) return 'text/plain';
     if (lower.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -362,6 +397,33 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
   }
 
+  Future<void> openSignaturePad() async {
+    final pngBytes = await showDialog<Uint8List>(
+      context: context,
+      builder: (_) => const _SignaturePadDialog(),
+    );
+    if (pngBytes == null || pngBytes.isEmpty || !mounted) return;
+    setState(() => isBusy = true);
+    try {
+      final path = await _channel.invokeMethod<String>(
+        'saveSignaturePng',
+        {'bytes': pngBytes},
+      );
+      if (!mounted) return;
+      setState(() {
+        signaturePngPath = path;
+        isBusy = false;
+        statusMessage = 'İmza kaydedildi. Şimdi PDF seçip imzalayabilirsin.';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
+        statusMessage = 'İmza kaydedilemedi: ${e.message ?? e.code}';
+      });
+    }
+  }
+
   Future<void> openItem(ProcessedItem item) async {
     if (isBusy) return;
     try {
@@ -385,12 +447,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     setState(() => isBusy = true);
     try {
-      final allowMultiple =
-          selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır';
+      final allowMultiple = selectedTool == 'PDF Birleştir' ||
+          selectedTool == 'Resim Sıkıştır' ||
+          selectedTool == 'PDF Oluştur';
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
-          'mimeType': _mimeForTool(selectedTool),
+          'mimeType': selectedTool == 'PDF Oluştur'
+              ? 'image/*'
+              : _mimeForTool(selectedTool),
           'allowMultiple': allowMultiple,
         },
       );
@@ -437,29 +502,45 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> startFlow() async {
     if (isBusy) return;
-    if (selectedUris.isEmpty) {
-      setState(() => statusMessage = 'Önce "Dosya Seç" ile bir dosya seç.');
-      return;
-    }
 
-    if (selectedTool == 'PDF Birleştir' && selectedUris.length < 2) {
-      setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
-      return;
-    }
+    if (selectedTool == 'PDF Oluştur') {
+      final hasText = createPdfBody.trim().isNotEmpty;
+      final hasImages = selectedUris.isNotEmpty;
+      if (!hasText && !hasImages) {
+        setState(() =>
+            statusMessage = 'Metin yaz veya en az 1 görsel seç.');
+        return;
+      }
+    } else {
+      if (selectedUris.isEmpty) {
+        setState(() => statusMessage = 'Önce "Dosya Seç" ile bir dosya seç.');
+        return;
+      }
+      if (selectedTool == 'PDF Birleştir' && selectedUris.length < 2) {
+        setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
+        return;
+      }
+      if (selectedTool == 'PDF İmzala' &&
+          (signaturePngPath == null || signaturePngPath!.isEmpty)) {
+        setState(() => statusMessage = 'Önce "İmza Çiz" ile imzanı oluştur.');
+        return;
+      }
+      final needsCache = selectedTool == 'PDF -> JPG' ||
+          selectedTool == 'PDF -> Word' ||
+          selectedTool == 'Word -> PDF' ||
+          selectedTool == 'PDF Döndür' ||
+          selectedTool == 'PDF Ayır' ||
+          selectedTool == 'Sayfa Numaraları' ||
+          selectedTool == 'Filigran' ||
+          selectedTool == 'PDF İmzala' ||
+          selectedTool == 'OCR PDF' ||
+          selectedTool == 'TXT Dışa Aktar';
 
-    final needsCache = selectedTool == 'PDF -> JPG' ||
-        selectedTool == 'PDF -> Word' ||
-        selectedTool == 'Word -> PDF' ||
-        selectedTool == 'PDF Döndür' ||
-        selectedTool == 'PDF Ayır' ||
-        selectedTool == 'Sayfa Numaraları' ||
-        selectedTool == 'Filigran' ||
-        selectedTool == 'TXT Dışa Aktar';
-
-    if (needsCache && cachedPath == null) {
-      setState(
-          () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
-      return;
+      if (needsCache && cachedPath == null) {
+        setState(
+            () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
+        return;
+      }
     }
 
     setState(() => isBusy = true);
@@ -475,6 +556,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         _registerOutputs(list, selectedTool);
         statusMessage = 'PDF oluşturuldu:\n$outPath';
+      } else if (selectedTool == 'PDF Oluştur') {
+        final outPath = await _channel.invokeMethod<String>(
+          'createPdfFromContent',
+          {
+            'title': createPdfTitle.trim().isEmpty
+                ? 'Tospik Belge'
+                : createPdfTitle.trim(),
+            'body': createPdfBody,
+            'uris': selectedUris,
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'Yeni PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF -> JPG') {
         final paths = await _channel.invokeListMethod<String>(
           'pdfToJpg',
@@ -521,13 +617,41 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'addWatermark',
           {
             'cachedPath': cachedPath,
-            'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
+            'text':
+                watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
           },
         );
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         _registerOutputs(list, selectedTool);
         statusMessage = 'Filigranlı PDF hazır:\n$outPath';
+      } else if (selectedTool == 'PDF İmzala') {
+        final outPath = await _channel.invokeMethod<String>(
+          'signPdf',
+          {
+            'cachedPath': cachedPath,
+            'signaturePath': signaturePngPath,
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'İmzalı PDF hazır:\n$outPath';
+      } else if (selectedTool == 'OCR PDF') {
+        final res = await _channel.invokeMapMethod<String, dynamic>(
+          'ocrPdfExtract',
+          {
+            'cachedPath': cachedPath,
+            'sourceName': selectedName ?? 'belge.pdf',
+          },
+        );
+        final txtPath = res?['txtPath'] as String?;
+        final text = res?['text'] as String? ?? '';
+        final list =
+            txtPath == null || txtPath.isEmpty ? <String>[] : [txtPath];
+        lastOcrText = text;
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'OCR tamamlandı (${text.length} karakter).';
       } else if (selectedTool == 'PDF -> Word') {
         final outPath = await _channel.invokeMethod<String>(
           'pdfToDocx',
@@ -673,6 +797,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         selectedName = null;
         selectedSize = null;
         cachedPath = null;
+        signaturePngPath = null;
+        lastOcrText = null;
         outputPaths = [];
         processedItems = [];
         showCompleted = false;
@@ -770,7 +896,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ),
         ),
         Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -800,7 +926,38 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 28),
+                if (lastOcrText != null && lastOcrText!.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        lastOcrText!,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: lastOcrText!));
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('OCR metni kopyalandı')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('Metni kopyala'),
+                  ),
+                ],
+                const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -865,15 +1022,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }).toList();
 
     final hasOutput = outputPaths.isNotEmpty;
-    final multiPick =
-        selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır';
+    final multiPick = selectedTool == 'PDF Birleştir' ||
+        selectedTool == 'Resim Sıkıştır' ||
+        selectedTool == 'PDF Oluştur';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         TextField(
           decoration: InputDecoration(
-            hintText: 'Araç ara (ör. Ayır, Filigran, Döndür)...',
+            hintText: 'Araç ara (ör. İmzala, OCR, Oluştur)...',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Colors.white,
@@ -923,6 +1081,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   selectedUris = [];
                   cachedPath = null;
                   outputPaths = [];
+                  lastOcrText = null;
                   statusMessage = '${tool.label} seçildi.';
                 });
               },
@@ -969,6 +1128,67 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             );
           },
         ),
+        if (selectedTool == 'PDF İmzala') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: isBusy ? null : openSignaturePad,
+                    icon: const Icon(Icons.gesture),
+                    label: Text(
+                      signaturePngPath == null
+                          ? 'İmza Çiz'
+                          : 'İmzayı Yeniden Çiz (Hazır)',
+                    ),
+                  ),
+                  if (signaturePngPath != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'İmza sağ alt köşeye eklenecek.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (selectedTool == 'PDF Oluştur') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _createTitleController,
+                    decoration: const InputDecoration(
+                      labelText: 'Belge başlığı',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => createPdfTitle = v,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _createBodyController,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Metin (isteğe bağlı, görsellerle birlikte eklenir)',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => createPdfBody = v,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (selectedTool == 'PDF Ayır') ...[
           const SizedBox(height: 14),
           Card(
@@ -1088,7 +1308,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         OutlinedButton.icon(
           onPressed: isBusy ? null : pickFileNative,
           icon: const Icon(Icons.folder_open),
-          label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
+          label: Text(
+            selectedTool == 'PDF Oluştur'
+                ? 'Görsel Ekle (İsteğe Bağlı)'
+                : (multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
+          ),
         ),
         const SizedBox(height: 10),
         FilledButton.icon(
@@ -1339,6 +1563,134 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
     );
   }
+}
+
+class _SignaturePadDialog extends StatefulWidget {
+  const _SignaturePadDialog();
+
+  @override
+  State<_SignaturePadDialog> createState() => _SignaturePadDialogState();
+}
+
+class _SignaturePadDialogState extends State<_SignaturePadDialog> {
+  final List<List<Offset>> _strokes = [];
+  final GlobalKey _padKey = GlobalKey();
+
+  Future<void> _exportPng() async {
+    if (_strokes.isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    const w = 600.0;
+    const h = 260.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()
+      ..color = const Color(0xFF102A43)
+      ..strokeWidth = 5.0
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    final box = _padKey.currentContext?.findRenderObject() as RenderBox?;
+    final sx = box != null && box.size.width > 0 ? w / box.size.width : 1.0;
+    final sy = box != null && box.size.height > 0 ? h / box.size.height : 1.0;
+
+    for (final stroke in _strokes) {
+      if (stroke.length == 1) {
+        canvas.drawCircle(
+          Offset(stroke.first.dx * sx, stroke.first.dy * sy),
+          2.5,
+          paint..style = PaintingStyle.fill,
+        );
+        paint.style = PaintingStyle.stroke;
+        continue;
+      }
+      final path = Path()..moveTo(stroke.first.dx * sx, stroke.first.dy * sy);
+      for (var i = 1; i < stroke.length; i++) {
+        path.lineTo(stroke[i].dx * sx, stroke[i].dy * sy);
+      }
+      canvas.drawPath(path, paint);
+    }
+
+    final picture = recorder.endRecording();
+    final img = await picture.toImage(w.toInt(), h.toInt());
+    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    if (!mounted) return;
+    Navigator.pop(context, byteData?.buffer.asUint8List());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('İmza Çiz'),
+      content: SizedBox(
+        width: 340,
+        height: 180,
+        child: Container(
+          key: _padKey,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFDFEFE),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade400),
+          ),
+          child: GestureDetector(
+            onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
+            onPanUpdate: (d) =>
+                setState(() => _strokes.last.add(d.localPosition)),
+            child: CustomPaint(
+              painter: _SignaturePainter(_strokes),
+              size: Size.infinite,
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => setState(() => _strokes.clear()),
+          child: const Text('Temizle'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('İptal'),
+        ),
+        FilledButton(
+          onPressed: _exportPng,
+          child: const Text('Kaydet'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SignaturePainter extends CustomPainter {
+  final List<List<Offset>> strokes;
+  const _SignaturePainter(this.strokes);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF102A43)
+      ..strokeWidth = 3.5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    for (final s in strokes) {
+      if (s.isEmpty) continue;
+      if (s.length == 1) {
+        canvas.drawCircle(s.first, 2.0, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+        continue;
+      }
+      final p = Path()..moveTo(s.first.dx, s.first.dy);
+      for (var i = 1; i < s.length; i++) {
+        p.lineTo(s[i].dx, s[i].dy);
+      }
+      canvas.drawPath(p, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
 }
 
 class _ConfettiPainter extends CustomPainter {
