@@ -210,6 +210,7 @@ jobs:
                                   )
                               }
                               "exportScannedPdf" -> {
+                                  @Suppress("UNCHECKED_CAST")
                                   val pages = call.argument<List>>("pages") ?: emptyList()
                                   val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                                   ioExecutor.execute {
@@ -1403,6 +1404,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import xml.etree.ElementTree as ET
 
           app_dir = Path("/tmp/app/android/app")
           app_main = app_dir / "src" / "main"
@@ -1467,19 +1469,47 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              "<paths xmlns:android=\"http://schemas.android.com/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
+              '<paths xmlns:android="http://schemas.android.com/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
               encoding="utf-8",
           )
 
           manifest = app_main / "AndroidManifest.xml"
-          m_txt = manifest.read_text(encoding="utf-8")
-          if "android.permission.CAMERA" not in m_txt:
-              m_txt = m_txt.replace("<manifest", '<manifest xmlns:tools="http://schemas.android.com/tools"', 1) if 'xmlns:tools=' not in m_txt else m_txt
-              m_txt = '<uses-permission android:name="android.permission.CAMERA"/>\n' + m_txt
-          prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
-          if "FileProvider" not in m_txt:
-              m_txt = m_txt.replace("</application>", prov + "\n    </application>", 1)
-          manifest.write_text(m_txt, encoding="utf-8")
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
+          ET.register_namespace("tools", "http://schemas.android.com/tools")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+
+          uses_perm_tag = f"{{{ANDROID_NS}}}name"
+          existing_perms = {
+              el.attrib.get(uses_perm_tag)
+              for el in root.findall("uses-permission")
+          }
+          if "android.permission.CAMERA" not in existing_perms:
+              perm_el = ET.Element("uses-permission", {uses_perm_tag: "android.permission.CAMERA"})
+              root.insert(0, perm_el)
+
+          app_el = root.find("application")
+          if app_el is not None:
+              provider_name_tag = f"{{{ANDROID_NS}}}name"
+              has_provider = any(
+                  "FileProvider" in (p.attrib.get(provider_name_tag) or "")
+                  for p in app_el.findall("provider")
+              )
+              if not has_provider:
+                  prov_el = ET.Element("provider", {
+                      f"{{{ANDROID_NS}}}name": "androidx.core.content.FileProvider",
+                      f"{{{ANDROID_NS}}}authorities": "${applicationId}.fileprovider",
+                      f"{{{ANDROID_NS}}}exported": "false",
+                      f"{{{ANDROID_NS}}}grantUriPermissions": "true",
+                  })
+                  ET.SubElement(prov_el, "meta-data", {
+                      f"{{{ANDROID_NS}}}name": "android.support.FILE_PROVIDER_PATHS",
+                      f"{{{ANDROID_NS}}}resource": "@xml/tospik_paths",
+                  })
+                  app_el.append(prov_el)
+
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
