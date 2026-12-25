@@ -555,7 +555,7 @@ jobs:
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
                       if (gx + gy > 34f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 55f) && v > 185f
+                      val brightPaper = v > (borderMed + 40f) && v > 170f
                       val darkCard = borderMed > 160f && v < (borderMed - 38f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
@@ -566,7 +566,7 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.10f || maskRatio > 0.85f) return Pair(fallback, false)
+              if (maskRatio < 0.10f || maskRatio > 0.70f) return Pair(fallback, false)
               if (edgeRatio < 0.02f) return Pair(fallback, false)
 
               val solid = fillDocumentHoles(mask, sw, sh)
