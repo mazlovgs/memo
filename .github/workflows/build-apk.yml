@@ -219,6 +219,8 @@ jobs:
               var lastCorners: List<List<Double>> = listOf(
                   listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
               )
+              var lastCaptureCorners: List<List<Double>>? = null
+              val recentQuads = ArrayDeque<List<List<Double>>>()
               var documentDetected: Boolean = false
               var textVerified: Boolean = false
               var isLowLight: Boolean = false
@@ -237,12 +239,21 @@ jobs:
               return sum / 4.0
           }
 
+          private fun medianQuad(history: Collection<List<List<Double>>>): List<List<Double>>? {
+              if (history.isEmpty()) return null
+              return (0 until 4).map { i ->
+                  val xs = history.map { it[i][0] }.sorted()
+                  val ys = history.map { it[i][1] }.sorted()
+                  listOf(xs[xs.size / 2], ys[ys.size / 2])
+              }
+          }
+
           private fun blendCorners(prev: List<List<Double>>, next: List<List<Double>>, alpha: Double = 0.35): List<List<Double>> {
               if (prev.size != 4 || next.size != 4) return next
               return (0 until 4).map { i ->
                   val x = prev[i][0] * (1.0 - alpha) + next[i][0] * alpha
                   val y = prev[i][1] * (1.0 - alpha) + next[i][1] * alpha
-                  listOf(x.coerceIn(0.04, 0.96), y.coerceIn(0.04, 0.96))
+                  listOf(x.coerceIn(0.02, 0.98), y.coerceIn(0.02, 0.98))
               }
           }
 
@@ -267,14 +278,13 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              if (area !in 0.08..0.85) return false
+              if (area !in 0.08..0.94) return false
 
-              // Herhangi bir kenar asiri kisa veya ekran disina yapismis mi kontrol et
               val wTop = hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
               val wBot = hypot(pts[2][0] - pts[3][0], pts[2][1] - pts[3][1])
               val hLeft = hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1])
               val hRight = hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
-              if (minOf(wTop, wBot) < 0.22 || minOf(hLeft, hRight) < 0.22) return false
+              if (minOf(wTop, wBot) < 0.20 || minOf(hLeft, hRight) < 0.20) return false
               return true
           }
 
@@ -298,7 +308,7 @@ jobs:
               }
               return (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.05, 0.95), p.second.coerceIn(0.05, 0.95))
+                  listOf(p.first.coerceIn(0.03, 0.97), p.second.coerceIn(0.03, 0.97))
               }
           }
 
@@ -401,10 +411,10 @@ jobs:
                           val nx = x.toDouble() / (sw - 1).coerceAtLeast(1)
                           val ny = y.toDouble() / (sh - 1).coerceAtLeast(1)
                           val cornerBias = when (mode) {
-                              0 -> (1.0 - nx) + (1.0 - ny) // TL
-                              1 -> nx + (1.0 - ny)         // TR
-                              2 -> nx + ny                 // BR
-                              else -> (1.0 - nx) + ny      // BL
+                              0 -> (1.0 - nx) + (1.0 - ny)
+                              1 -> nx + (1.0 - ny)
+                              2 -> nx + ny
+                              else -> (1.0 - nx) + ny
                           }
                           val score = cornerBias * 2.2 + (grad / 90.0)
                           if (score > bestScore) {
@@ -469,7 +479,7 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.09f || maskRatio > 0.90f) return Pair(fallback, false)
+              if (maskRatio < 0.09f || maskRatio > 0.92f) return Pair(fallback, false)
               if (edgeRatio < 0.02f) return Pair(fallback, false)
 
               val rawQuad = quadFromQuadrantCorners(mask, luma, sw, sh) ?: return Pair(fallback, false)
@@ -494,6 +504,7 @@ jobs:
                   CameraXBridge.stabilityCount = 0
                   CameraXBridge.documentDetected = false
                   CameraXBridge.textVerified = false
+                  CameraXBridge.recentQuads.clear()
 
                   val providerFuture = ProcessCameraProvider.getInstance(appContext)
                   providerFuture.addListener({
@@ -516,7 +527,14 @@ jobs:
                                           if (now - CameraXBridge.lastAnalysisMs >= 160L) {
                                               CameraXBridge.lastAnalysisMs = now
                                               val (rawCorners, shapeOk, lowLight) = analyzeProxyCorners(proxy)
-                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, rawCorners, 0.35) else CameraXBridge.lastCorners
+                                              if (shapeOk) {
+                                                  CameraXBridge.recentQuads.addLast(rawCorners)
+                                                  while (CameraXBridge.recentQuads.size > 3) {
+                                                      CameraXBridge.recentQuads.removeFirst()
+                                                  }
+                                              }
+                                              val medianTarget = medianQuad(CameraXBridge.recentQuads) ?: rawCorners
+                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, medianTarget, 0.35) else CameraXBridge.lastCorners
                                               val delta = cornersDelta(CameraXBridge.lastCorners, smoothed)
                                               CameraXBridge.lastCorners = smoothed
                                               CameraXBridge.isLowLight = lowLight
@@ -901,11 +919,17 @@ jobs:
                                   val dir = File(cacheDir, "scans").apply { mkdirs() }
                                   val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
                                   val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
+                                  val snapCorners = if (CameraXBridge.documentDetected && isConvexClockwiseQuad(CameraXBridge.lastCorners)) {
+                                      CameraXBridge.lastCorners.map { it.toList() }
+                                  } else {
+                                      null
+                                  }
                                   capture.takePicture(
                                       opts,
                                       ContextCompat.getMainExecutor(this),
                                       object : ImageCapture.OnImageSavedCallback {
                                           override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                              CameraXBridge.lastCaptureCorners = snapCorners
                                               CameraXBridge.stabilityCount = 0
                                               CameraXBridge.documentDetected = false
                                               CameraXBridge.textVerified = false
@@ -1288,6 +1312,11 @@ jobs:
                   val fallback = listOf(
                       listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
                   )
+                  val snap = CameraXBridge.lastCaptureCorners
+                  if (snap != null && isConvexClockwiseQuad(snap)) {
+                      CameraXBridge.lastCaptureCorners = null
+                      return snap
+                  }
                   if (path.isEmpty()) return fallback
                   val src = BitmapFactory.decodeFile(path) ?: return fallback
                   val maxDim = 280
