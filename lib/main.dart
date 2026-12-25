@@ -26,6 +26,24 @@ class TospikPdfApp extends StatelessWidget {
   }
 }
 
+class ToolSpec {
+  final String id;
+  final String label;
+  final String shortLabel;
+  final IconData icon;
+  final Color color;
+  final String category; // PDF, Dönüştür, Görsel
+
+  const ToolSpec({
+    required this.id,
+    required this.label,
+    required this.shortLabel,
+    required this.icon,
+    required this.color,
+    required this.category,
+  });
+}
+
 class ProcessedItem {
   final String path;
   final String name;
@@ -46,6 +64,7 @@ class ProcessedItem {
     if (lower.endsWith('.docx')) return 'DOCX';
     if (lower.endsWith('.pdf')) return 'PDF';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'JPG';
+    if (lower.endsWith('.txt')) return 'TXT';
     return 'DOSYA';
   }
 }
@@ -79,6 +98,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   int currentTab = 0; // 0: Araçlar, 1: Dosyalar
   String selectedTool = 'PDF -> Word';
+  String toolCategory = 'Tümü';
+  String searchQuery = '';
+  int rotateDegrees = 90;
+  int imageQuality = 75;
   String filesFilter = 'Tümü';
 
   List<String> selectedUris = [];
@@ -93,18 +116,77 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool showCompleted = false;
   double progress = 0.0;
   String processingStage = 'Hazırlanıyor...';
-  String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
+  String statusMessage = 'Bir araç seç, dosya al ve dönüştür.';
   Timer? _progressTimer;
 
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
-  final List<String> tools = [
-    'PDF -> Word',
-    'Word -> PDF',
-    'PDF -> JPG',
-    'JPG -> PDF',
-    'PDF Birleştir',
+  final List<ToolSpec> tools = const [
+    ToolSpec(
+      id: 'PDF Birleştir',
+      label: 'PDF Birleştir',
+      shortLabel: 'PDF\nBirleştir',
+      icon: Icons.call_merge_rounded,
+      color: Color(0xFFE53935),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'PDF -> Word',
+      label: 'PDF -> Word',
+      shortLabel: 'PDF\'den\nWord\'e',
+      icon: Icons.description_rounded,
+      color: Color(0xFF1E88E5),
+      category: 'Dönüştür',
+    ),
+    ToolSpec(
+      id: 'Word -> PDF',
+      label: 'Word -> PDF',
+      shortLabel: 'Word\'den\nPDF\'ye',
+      icon: Icons.picture_as_pdf_rounded,
+      color: Color(0xFF1565C0),
+      category: 'Dönüştür',
+    ),
+    ToolSpec(
+      id: 'PDF -> JPG',
+      label: 'PDF -> JPG',
+      shortLabel: 'PDF\'den\nJPG\'ye',
+      icon: Icons.photo_library_rounded,
+      color: Color(0xFFF9A825),
+      category: 'Görsel',
+    ),
+    ToolSpec(
+      id: 'JPG -> PDF',
+      label: 'JPG -> PDF',
+      shortLabel: 'JPG\'den\nPDF\'ye',
+      icon: Icons.image_rounded,
+      color: Color(0xFFFB8C00),
+      category: 'Görsel',
+    ),
+    ToolSpec(
+      id: 'PDF Döndür',
+      label: 'PDF Döndür',
+      shortLabel: 'PDF\'yi\nDöndür',
+      icon: Icons.rotate_right_rounded,
+      color: Color(0xFF8E24AA),
+      category: 'PDF',
+    ),
+    ToolSpec(
+      id: 'TXT Dışa Aktar',
+      label: 'TXT Dışa Aktar',
+      shortLabel: 'TXT Dışa\nAktar',
+      icon: Icons.text_snippet_rounded,
+      color: Color(0xFF00897B),
+      category: 'Dönüştür',
+    ),
+    ToolSpec(
+      id: 'Resim Sıkıştır',
+      label: 'Resim Sıkıştır',
+      shortLabel: 'Resim\nSıkıştır',
+      icon: Icons.compress_rounded,
+      color: Color(0xFF43A047),
+      category: 'Görsel',
+    ),
   ];
 
   @override
@@ -187,7 +269,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (tool == 'Word -> PDF') {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
-    if (tool == 'JPG -> PDF') {
+    if (tool == 'JPG -> PDF' || tool == 'Resim Sıkıştır') {
       return 'image/*';
     }
     return 'application/pdf';
@@ -210,6 +292,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final lower = path.toLowerCase();
     if (lower.endsWith('.pdf')) return 'application/pdf';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.txt')) return 'text/plain';
     if (lower.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
@@ -270,7 +353,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     setState(() => isBusy = true);
     try {
-      final allowMultiple = selectedTool == 'PDF Birleştir';
+      final allowMultiple =
+          selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır';
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
@@ -307,7 +391,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         outputPaths = [];
         isBusy = false;
         statusMessage = allowMultiple
-            ? '${list.length} PDF seçildi (ilki: $name).'
+            ? '${list.length} dosya seçildi (ilki: $name).'
             : 'Seçildi: $name (${_formatSize(size)})\nÖnbellek hazır.';
       });
     } on PlatformException catch (e) {
@@ -331,10 +415,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       return;
     }
 
-    if ((selectedTool == 'PDF -> JPG' ||
-            selectedTool == 'PDF -> Word' ||
-            selectedTool == 'Word -> PDF') &&
-        cachedPath == null) {
+    final needsCache = selectedTool == 'PDF -> JPG' ||
+        selectedTool == 'PDF -> Word' ||
+        selectedTool == 'Word -> PDF' ||
+        selectedTool == 'PDF Döndür' ||
+        selectedTool == 'TXT Dışa Aktar';
+
+    if (needsCache && cachedPath == null) {
       setState(
           () => statusMessage = 'Önbellek dosyası bulunamadı, tekrar seç.');
       return;
@@ -347,7 +434,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (selectedTool == 'JPG -> PDF') {
         final outPath = await _channel.invokeMethod<String>(
           'imagesToPdf',
-          {'uris': [selectedUris.first]},
+          {'uris': selectedUris},
         );
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
@@ -384,13 +471,42 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'docxToPdf',
           {
             'cachedPath': cachedPath,
-            'sourceName': selectedName ?? 'belge.docx'
+            'sourceName': selectedName ?? 'belge.docx',
           },
         );
         final list =
             outPath == null || outPath.isEmpty ? <String>[] : [outPath];
         _registerOutputs(list, selectedTool);
         statusMessage = 'PDF hazır:\n$outPath';
+      } else if (selectedTool == 'PDF Döndür') {
+        final outPath = await _channel.invokeMethod<String>(
+          'rotatePdf',
+          {'cachedPath': cachedPath, 'degrees': rotateDegrees},
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = '$rotateDegrees° döndürülmüş PDF hazır:\n$outPath';
+      } else if (selectedTool == 'TXT Dışa Aktar') {
+        final outPath = await _channel.invokeMethod<String>(
+          'exportPdfToTxt',
+          {
+            'cachedPath': cachedPath,
+            'sourceName': selectedName ?? 'belge.pdf',
+          },
+        );
+        final list =
+            outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+        _registerOutputs(list, selectedTool);
+        statusMessage = 'TXT hazır:\n$outPath';
+      } else if (selectedTool == 'Resim Sıkıştır') {
+        final paths = await _channel.invokeListMethod<String>(
+          'compressImages',
+          {'uris': selectedUris, 'quality': imageQuality},
+        );
+        final list = paths ?? const <String>[];
+        _registerOutputs(list, selectedTool);
+        statusMessage = '${list.length} görsel sıkıştırıldı (%$imageQuality).';
       }
       _finishProgress(success: outputPaths.isNotEmpty);
     } on PlatformException catch (e) {
@@ -562,7 +678,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _buildCompletedView() {
     final count = outputPaths.length;
-    final firstName = count > 0 ? _fileNameFromPath(outputPaths.first) : 'dosya';
+    final firstName =
+        count > 0 ? _fileNameFromPath(outputPaths.first) : 'dosya';
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -668,116 +785,232 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _buildToolsTab() {
+    final categories = ['Tümü', 'PDF', 'Dönüştür', 'Görsel'];
+    final visibleTools = tools.where((t) {
+      final matchesCat = toolCategory == 'Tümü' || t.category == toolCategory;
+      final q = searchQuery.trim().toLowerCase();
+      final matchesQuery = q.isEmpty || t.label.toLowerCase().contains(q);
+      return matchesCat && matchesQuery;
+    }).toList();
+
     final hasOutput = outputPaths.isNotEmpty;
-    return Padding(
+    final multiPick =
+        selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır';
+
+    return ListView(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Ne yapmak istiyorsun?',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: tools.map((tool) {
-              final isSelected = tool == selectedTool;
-              return ChoiceChip(
-                label: Text(tool),
-                selected: isSelected,
-                onSelected: (_) {
-                  setState(() {
-                    selectedTool = tool;
-                    selectedUris = [];
-                    outputPaths = [];
-                    statusMessage = '$tool seçildi.';
-                  });
-                },
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 20),
-          OutlinedButton.icon(
-            onPressed: isBusy ? null : pickFileNative,
-            icon: const Icon(Icons.folder_open),
-            label: Text(
-              selectedTool == 'PDF Birleştir'
-                  ? 'PDF Dosyaları Seç'
-                  : 'Dosya Seç',
+      children: [
+        TextField(
+          decoration: InputDecoration(
+            hintText: 'Araç ara (ör. Döndür, TXT, Sıkıştır)...',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: Colors.grey.shade300),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: Colors.grey.shade200),
             ),
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: isBusy ? null : startFlow,
-            icon: const Icon(Icons.auto_fix_high),
-            label: Text('Başlat: $selectedTool'),
+          onChanged: (v) => setState(() => searchQuery = v),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: categories.map((c) {
+            final active = toolCategory == c;
+            return ChoiceChip(
+              label: Text(c),
+              selected: active,
+              onSelected: (_) => setState(() => toolCategory = c),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: visibleTools.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.96,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: (!isBusy && hasOutput)
-                      ? () => savePaths(outputPaths)
-                      : null,
-                  icon: const Icon(Icons.download),
-                  label: Text(
-                    outputPaths.length > 1
-                        ? 'İndir (${outputPaths.length})'
-                        : 'İndir',
+          itemBuilder: (context, index) {
+            final tool = visibleTools[index];
+            final isSelected = tool.id == selectedTool;
+            return InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                setState(() {
+                  selectedTool = tool.id;
+                  selectedUris = [];
+                  cachedPath = null;
+                  outputPaths = [];
+                  statusMessage = '${tool.label} seçildi.';
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? tool.color.withValues(alpha: 0.08)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isSelected ? tool.color : Colors.grey.shade200,
+                    width: isSelected ? 2 : 1,
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: (!isBusy && hasOutput)
-                      ? () => sharePaths(outputPaths)
-                      : null,
-                  icon: const Icon(Icons.share),
-                  label: const Text('Paylaş'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        statusMessage,
-                        style: const TextStyle(fontSize: 15),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: tool.color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(13),
                       ),
-                      if (cachedPath != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Kaynak: $cachedPath',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black54,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                      child: Icon(tool.icon, color: tool.color, size: 25),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tool.shortLabel,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.2,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+            );
+          },
+        ),
+        if (selectedTool == 'PDF Döndür') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Açı:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  for (final deg in [90, 180, 270])
+                    ChoiceChip(
+                      label: Text('$deg°'),
+                      selected: rotateDegrees == deg,
+                      onSelected: (_) => setState(() => rotateDegrees = deg),
+                    ),
+                ],
               ),
             ),
           ),
         ],
-      ),
+        if (selectedTool == 'Resim Sıkıştır') ...[
+          const SizedBox(height: 14),
+          Card(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'JPEG Kalitesi: %$imageQuality',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Slider(
+                    min: 30,
+                    max: 95,
+                    divisions: 13,
+                    value: imageQuality.toDouble(),
+                    onChanged: (v) => setState(() => imageQuality = v.round()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: isBusy ? null : pickFileNative,
+          icon: const Icon(Icons.folder_open),
+          label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: isBusy ? null : startFlow,
+          icon: const Icon(Icons.auto_fix_high),
+          label: Text('Başlat: $selectedTool'),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: (!isBusy && hasOutput)
+                    ? () => savePaths(outputPaths)
+                    : null,
+                icon: const Icon(Icons.download),
+                label: Text(
+                  outputPaths.length > 1
+                      ? 'İndir (${outputPaths.length})'
+                      : 'İndir',
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: (!isBusy && hasOutput)
+                    ? () => sharePaths(outputPaths)
+                    : null,
+                icon: const Icon(Icons.share),
+                label: const Text('Paylaş'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Card(
+          color: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(statusMessage, style: const TextStyle(fontSize: 14)),
+                if (cachedPath != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Kaynak: $cachedPath',
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildFilesTab() {
-    final filters = ['Tümü', 'DOCX', 'PDF', 'JPG'];
+    final filters = ['Tümü', 'DOCX', 'PDF', 'JPG', 'TXT'];
     final filtered = filesFilter == 'Tümü'
         ? processedItems
         : processedItems.where((e) => e.ext == filesFilter).toList();
@@ -813,13 +1046,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final item = filtered[index];
-                    final isDocx = item.ext == 'DOCX';
-                    final isPdf = item.ext == 'PDF';
-                    final badgeColor = isDocx
+                    final badgeColor = item.ext == 'DOCX'
                         ? const Color(0xFF1E88E5)
-                        : isPdf
+                        : item.ext == 'PDF'
                             ? const Color(0xFFE53935)
-                            : const Color(0xFF43A047);
+                            : item.ext == 'TXT'
+                                ? const Color(0xFF00897B)
+                                : const Color(0xFF43A047);
 
                     return Card(
                       elevation: 0,
@@ -901,18 +1134,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                             }
                           },
                           itemBuilder: (context) => const [
-                            PopupMenuItem(
-                              value: 'open',
-                              child: Text('Aç'),
-                            ),
-                            PopupMenuItem(
-                              value: 'save',
-                              child: Text('İndir'),
-                            ),
-                            PopupMenuItem(
-                              value: 'share',
-                              child: Text('Paylaş'),
-                            ),
+                            PopupMenuItem(value: 'open', child: Text('Aç')),
+                            PopupMenuItem(value: 'save', child: Text('İndir')),
+                            PopupMenuItem(value: 'share', child: Text('Paylaş')),
                             PopupMenuItem(
                               value: 'remove',
                               child: Text('Listeden kaldır'),
@@ -1007,7 +1231,8 @@ class _ConfettiPainter extends CustomPainter {
       canvas.rotate(progress * p.spin);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6),
+          Rect.fromCenter(
+              center: Offset.zero, width: p.size, height: p.size * 0.6),
           const Radius.circular(2),
         ),
         paint,
