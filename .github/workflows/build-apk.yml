@@ -107,9 +107,6 @@ jobs:
               )
               src = src.replace(".isNotEmpty()", ".isNotEmpty")
 
-              src = re.sub(r"(['\"])Manuel çekim\1", r"\1Otomatik tarama\1", src)
-              src = re.sub(r"(['\"])Manuel\1", r"\1Otomatik\1", src)
-
               src = src.replace("'black_and_white'", "'bw'").replace('"black_and_white"', '"bw"')
               src = src.replace("'monochrome'", "'mono'").replace('"monochrome"', '"mono"')
               src = src.replace("Tarayıcıya git", "Dosyalara git")
@@ -229,6 +226,146 @@ jobs:
               return sum / 4.0
           }
 
+          private fun estimateDocumentQuadFromLuma(
+              luma: FloatArray,
+              sw: Int,
+              sh: Int,
+              fallback: List<List<Double>>
+          ): Pair<List<List<Double>>, Boolean> {
+              if (sw < 16 || sh < 16) return Pair(fallback, false)
+
+              // Arka plan parlakligi (kenar seritleri) ve ic bolge kontrastini hesapla
+              var borderSum = 0.0
+              var borderCount = 0
+              for (x in 0 until sw) {
+                  for (y in 0 until 4) {
+                      borderSum += luma[y * sw + x]
+                      borderSum += luma[(sh - 1 - y) * sw + x]
+                      borderCount += 2
+                  }
+              }
+              for (y in 0 until sh) {
+                  for (x in 0 until 4) {
+                      borderSum += luma[y * sw + x]
+                      borderSum += luma[y * sw + (sw - 1 - x)]
+                      borderCount += 2
+                  }
+              }
+              val borderMean = if (borderCount > 0) borderSum / borderCount else 128.0
+
+              // Kagida benzer parlak/kontrastli piksellerin maskesi
+              val mask = BooleanArray(sw * sh)
+              var maskCount = 0
+              var edgeEnergy = 0
+              var textEnergy = 0
+
+              for (y in 1 until sh - 1) {
+                  for (x in 1 until sw - 1) {
+                      val v = luma[y * sw + x]
+                      val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
+                      val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
+                      if (gx + gy > 44f) edgeEnergy++
+                      if (gx > 55f) textEnergy++
+
+                      val brightPaper = v > (borderMean + 18.0) && v > 125f
+                      val darkCard = borderMean > 155f && v < (borderMean - 38.0)
+                      if (brightPaper || darkCard) {
+                          mask[y * sw + x] = true
+                          maskCount++
+                      }
+                  }
+              }
+
+              val maskRatio = maskCount.toFloat() / (sw * sh)
+              val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
+              val textRatio = textEnergy.toFloat() / (sw * sh)
+
+              // Bos oda / duz duvar / tek renk masa elemesi
+              if (maskRatio < 0.14f || maskRatio > 0.94f) return Pair(fallback, false)
+              if (edgeRatio < 0.045f && textRatio < 0.022f) return Pair(fallback, false)
+
+              // Satir ve sutun bazinda perspektif sinir noktalarini cikar
+              val topPts = ArrayList<Pair<Double, Double>>()
+              val botPts = ArrayList<Pair<Double, Double>>()
+              val leftPts = ArrayList<Pair<Double, Double>>()
+              val rightPts = ArrayList<Pair<Double, Double>>()
+
+              for (x in (sw * 0.12).toInt() until (sw * 0.88).toInt() step 2) {
+                  var ty = -1
+                  for (y in 1 until (sh * 0.65).toInt()) {
+                      if (mask[y * sw + x]) { ty = y; break }
+                  }
+                  var by = -1
+                  for (y in (sh - 2) downTo (sh * 0.35).toInt()) {
+                      if (mask[y * sw + x]) { by = y; break }
+                  }
+                  if (ty >= 0 && by > ty + sh * 0.18) {
+                      topPts.add(Pair(x.toDouble() / sw, ty.toDouble() / sh))
+                      botPts.add(Pair(x.toDouble() / sw, by.toDouble() / sh))
+                  }
+              }
+
+              for (y in (sh * 0.12).toInt() until (sh * 0.88).toInt() step 2) {
+                  var lx = -1
+                  for (x in 1 until (sw * 0.65).toInt()) {
+                      if (mask[y * sw + x]) { lx = x; break }
+                  }
+                  var rx = -1
+                  for (x in (sw - 2) downTo (sw * 0.35).toInt()) {
+                      if (mask[y * sw + x]) { rx = x; break }
+                  }
+                  if (lx >= 0 && rx > lx + sw * 0.18) {
+                      leftPts.add(Pair(lx.toDouble() / sw, y.toDouble() / sh))
+                      rightPts.add(Pair(rx.toDouble() / sw, y.toDouble() / sh))
+                  }
+              }
+
+              if (topPts.size < 8 || botPts.size < 8 || leftPts.size < 8 || rightPts.size < 8) {
+                  return Pair(fallback, false)
+              }
+
+              fun avgLeft(list: List<Pair<Double, Double>>): Pair<Double, Double> {
+                  val sub = list.take((list.size * 0.25).toInt().coerceAtLeast(1))
+                  return Pair(sub.map { it.first }.average(), sub.map { it.second }.average())
+              }
+              fun avgRight(list: List<Pair<Double, Double>>): Pair<Double, Double> {
+                  val sub = list.takeLast((list.size * 0.25).toInt().coerceAtLeast(1))
+                  return Pair(sub.map { it.first }.average(), sub.map { it.second }.average())
+              }
+
+              val tlA = avgLeft(topPts)
+              val tlB = avgLeft(leftPts)
+              val trA = avgRight(topPts)
+              val trB = avgRight(leftPts)
+              val brA = avgRight(botPts)
+              val brB = avgRight(rightPts)
+              val blA = avgLeft(botPts)
+              val blB = avgLeft(rightPts)
+
+              val tl = listOf(
+                  ((tlA.first + tlB.first) * 0.5).coerceIn(0.02, 0.42),
+                  ((tlA.second + tlB.second) * 0.5).coerceIn(0.02, 0.42)
+              )
+              val tr = listOf(
+                  ((trA.first + trB.first) * 0.5).coerceIn(0.58, 0.98),
+                  ((trA.second + trB.second) * 0.5).coerceIn(0.02, 0.42)
+              )
+              val br = listOf(
+                  ((brA.first + brB.first) * 0.5).coerceIn(0.58, 0.98),
+                  ((brA.second + brB.second) * 0.5).coerceIn(0.58, 0.98)
+              )
+              val bl = listOf(
+                  ((blA.first + blB.first) * 0.5).coerceIn(0.02, 0.42),
+                  ((blA.second + blB.second) * 0.5).coerceIn(0.58, 0.98)
+              )
+
+              val widthSpan = (((tr[0] - tl[0]) + (br[0] - bl[0])) * 0.5)
+              val heightSpan = (((bl[1] - tl[1]) + (br[1] - tr[1])) * 0.5)
+              val valid = widthSpan in 0.24..0.96 && heightSpan in 0.26..0.96
+
+              return Pair(listOf(tl, tr, br, bl), valid)
+          }
+
           private class CameraXPreviewView(
               private val appContext: Context,
               owner: LifecycleOwner
@@ -270,7 +407,7 @@ jobs:
                                               CameraXBridge.lastCorners = corners
                                               CameraXBridge.documentDetected = detected
                                               CameraXBridge.isLowLight = lowLight
-                                              if (detected && delta < 0.035) {
+                                              if (detected && delta < 0.024) {
                                                   CameraXBridge.stabilityCount = (CameraXBridge.stabilityCount + 1).coerceAtMost(6)
                                               } else {
                                                   CameraXBridge.stabilityCount = 0
@@ -337,7 +474,7 @@ jobs:
                           val px = sx * stepX * yPlane.pixelStride
                           val idx = rowOffset + px
                           val v = if (idx >= 0 && idx < buf.limit()) (buf.get(idx).toInt() and 0xFF).toFloat() else 0f
-                          val clamped = if (v > 244f) 215f else v
+                          val clamped = if (v > 246f) 215f else v
                           luma[sy * sw + sx] = clamped
                           sumLuma += v
                           count++
@@ -347,49 +484,7 @@ jobs:
                   val meanLuma = if (count > 0) sumLuma / count else 128.0
                   val lowLight = meanLuma < 58.0
 
-                  val gradX = IntArray(sw)
-                  val gradY = IntArray(sh)
-                  for (y in 1 until sh - 1) {
-                      for (x in 1 until sw - 1) {
-                          val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
-                          val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                          if (gx + gy > 42f) {
-                              gradX[x]++
-                              gradY[y]++
-                          }
-                      }
-                  }
-
-                  val threshX = (sh * 0.14).toInt().coerceAtLeast(2)
-                  val threshY = (sw * 0.14).toInt().coerceAtLeast(2)
-
-                  var left = (sw * 0.08).toInt()
-                  var right = (sw * 0.92).toInt()
-                  var top = (sh * 0.08).toInt()
-                  var bottom = (sh * 0.92).toInt()
-
-                  for (x in 2 until (sw * 0.45).toInt()) {
-                      if (gradX[x] >= threshX) { left = x; break }
-                  }
-                  for (x in (sw - 3) downTo (sw * 0.55).toInt()) {
-                      if (gradX[x] >= threshX) { right = x; break }
-                  }
-                  for (y in 2 until (sh * 0.45).toInt()) {
-                      if (gradY[y] >= threshY) { top = y; break }
-                  }
-                  for (y in (sh - 3) downTo (sh * 0.55).toInt()) {
-                      if (gradY[y] >= threshY) { bottom = y; break }
-                  }
-
-                  val boxW = (right - left).toFloat() / sw
-                  val boxH = (bottom - top).toFloat() / sh
-                  val detected = boxW in 0.25f..0.96f && boxH in 0.25f..0.96f
-
-                  val lx = (left.toDouble() / sw).coerceIn(0.03, 0.35)
-                  val rx = (right.toDouble() / sw).coerceIn(0.65, 0.97)
-                  val ty = (top.toDouble() / sh).coerceIn(0.03, 0.35)
-                  val by = (bottom.toDouble() / sh).coerceIn(0.65, 0.97)
-                  val pts = listOf(listOf(lx, ty), listOf(rx, ty), listOf(rx, by), listOf(lx, by))
+                  val (pts, detected) = estimateDocumentQuadFromLuma(luma, sw, sh, CameraXBridge.lastCorners)
                   return Triple(pts, detected, lowLight)
               }
 
@@ -476,7 +571,7 @@ jobs:
                               }
                               "getLiveScanState" -> {
                                   val detected = CameraXBridge.documentDetected
-                                  val stable = CameraXBridge.stabilityCount >= 3
+                                  val stable = CameraXBridge.stabilityCount >= 4
                                   val statusText = when {
                                       !detected -> "Belge aranıyor..."
                                       !stable -> "Belge bulundu. Lütfen sabit tutun."
@@ -1058,46 +1153,8 @@ jobs:
                   }
                   small.recycle()
 
-                  val colEdges = IntArray(w)
-                  val rowEdges = IntArray(h)
-                  for (y in 1 until h - 1) {
-                      for (x in 1 until w - 1) {
-                          val gx = abs(luma[y * w + x + 1] - luma[y * w + x - 1])
-                          val gy = abs(luma[(y + 1) * w + x] - luma[(y - 1) * w + x])
-                          if (gx + gy > 48f) {
-                              colEdges[x]++
-                              rowEdges[y]++
-                          }
-                      }
-                  }
-
-                  val threshX = (h * 0.16).toInt().coerceAtLeast(3)
-                  val threshY = (w * 0.16).toInt().coerceAtLeast(3)
-
-                  var left = (w * 0.08).toInt()
-                  var right = (w * 0.92).toInt()
-                  var top = (h * 0.08).toInt()
-                  var bottom = (h * 0.92).toInt()
-
-                  for (x in 2 until (w * 0.45).toInt()) {
-                      if (colEdges[x] >= threshX) { left = x; break }
-                  }
-                  for (x in (w - 3) downTo (w * 0.55).toInt()) {
-                      if (colEdges[x] >= threshX) { right = x; break }
-                  }
-                  for (y in 2 until (h * 0.45).toInt()) {
-                      if (rowEdges[y] >= threshY) { top = y; break }
-                  }
-                  for (y in (h - 3) downTo (h * 0.55).toInt()) {
-                      if (rowEdges[y] >= threshY) { bottom = y; break }
-                  }
-
-                  if (right - left < w * 0.25 || bottom - top < h * 0.25) return fallback
-                  val lx = (left.toDouble() / w).coerceIn(0.03, 0.35)
-                  val rx = (right.toDouble() / w).coerceIn(0.65, 0.97)
-                  val ty = (top.toDouble() / h).coerceIn(0.03, 0.35)
-                  val by = (bottom.toDouble() / h).coerceIn(0.65, 0.97)
-                  return listOf(listOf(lx, ty), listOf(rx, ty), listOf(rx, by), listOf(lx, by))
+                  val (pts, detected) = estimateDocumentQuadFromLuma(luma, w, h, fallback)
+                  return if (detected) pts else fallback
               }
 
               private fun clearTospikCache(): Int {
