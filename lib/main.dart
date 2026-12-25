@@ -192,10 +192,10 @@ class ScanPageDraft {
     required this.id,
     required this.sourcePath,
     this.processedPreviewPath,
-    this.filter = 'original',
+    this.filter = 'document',
     this.rotateDeg = 0,
-    this.contrast = 1.04,
-    this.brightness = 0.0,
+    this.contrast = 1.08,
+    this.brightness = -0.02,
     this.distortionEnabled = false,
     this.watermarkText,
     this.signaturePath,
@@ -320,30 +320,32 @@ List<double> _matrixForFilter(String filter) {
       ];
     case 'photo':
       return const <double>[
-        1.02, 0.0, 0.0, 0.0, -4.0,
-        0.0, 1.02, 0.0, 0.0, -4.0,
-        0.0, 0.0, 1.02, 0.0, -4.0,
+        1.06, 0.0, 0.0, 0.0, -8.0,
+        0.0, 1.06, 0.0, 0.0, -8.0,
+        0.0, 0.0, 1.06, 0.0, -8.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'bw':
+      // Parlamayı bastıran, yüksek kontrastlı Siyah-Beyaz
       return const <double>[
-        0.34, 0.62, 0.14, 0.0, -28.0,
-        0.34, 0.62, 0.14, 0.0, -28.0,
-        0.34, 0.62, 0.14, 0.0, -28.0,
+        0.44, 0.86, 0.16, 0.0, -78.0,
+        0.44, 0.86, 0.16, 0.0, -78.0,
+        0.44, 0.86, 0.16, 0.0, -78.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'mono':
+      // Keskin okunaklı Monokrom
       return const <double>[
-        0.38, 0.72, 0.18, 0.0, -44.0,
-        0.38, 0.72, 0.18, 0.0, -44.0,
-        0.38, 0.72, 0.18, 0.0, -44.0,
+        0.52, 1.02, 0.20, 0.0, -112.0,
+        0.52, 1.02, 0.20, 0.0, -112.0,
+        0.52, 1.02, 0.20, 0.0, -112.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     default: // document
       return const <double>[
-        1.06, 0.0, 0.0, 0.0, -12.0,
-        0.0, 1.06, 0.0, 0.0, -12.0,
-        0.0, 0.0, 1.06, 0.0, -12.0,
+        1.14, 0.0, 0.0, 0.0, -18.0,
+        0.0, 1.14, 0.0, 0.0, -18.0,
+        0.0, 0.0, 1.14, 0.0, -18.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
   }
@@ -504,10 +506,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'cropPreviewPage',
         {
           'path': draft.sourcePath,
-          'filter': 'original',
+          'filter': draft.filter,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
-          'contrast': 1.0,
-          'brightness': 0.0,
+          'contrast': draft.contrast,
+          'brightness': draft.brightness,
           'corners': draft.corners
               .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
               .toList(),
@@ -853,8 +855,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final draft = ScanPageDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
-      filter: 'original',
-      contrast: 1.04,
+      filter: 'document',
+      contrast: 1.08,
+      brightness: -0.02,
       corners: detected,
     );
 
@@ -2657,9 +2660,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   void initState() {
     super.initState();
     _draft = widget.page;
-    if (_draft.processedPreviewPath == null) {
-      _refreshPreview();
-    }
+    _refreshPreview();
   }
 
   Future<void> _refreshPreview() async {
@@ -2710,7 +2711,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                             colorFilter: ColorFilter.matrix(adj),
                             child: Image.file(
                               File(previewPath),
-                              key: ValueKey(previewPath),
+                              key: ValueKey('${previewPath}_${_draft.filter}_${_draft.rotateDeg}'),
                               fit: BoxFit.contain,
                             ),
                           )
@@ -2747,7 +2748,10 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   final active = _draft.colorFilterEnum == f;
                   final thumbPath = hasCroppedPreview ? previewPath : _draft.sourcePath;
                   return GestureDetector(
-                    onTap: () => setState(() => _draft.filter = f.nativeKey),
+                    onTap: () async {
+                      setState(() => _draft.filter = f.nativeKey);
+                      await _refreshPreview();
+                    },
                     child: Column(
                       children: [
                         Container(
@@ -2763,7 +2767,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                             children: [
                               ColorFiltered(
                                 colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
-                                child: Image.file(File(thumbPath), fit: BoxFit.cover),
+                                child: Image.file(File(thumbPath), key: ValueKey('${thumbPath}_${f.nativeKey}'), fit: BoxFit.cover),
                               ),
                               if (active)
                                 Container(color: Colors.black38, child: const Icon(Icons.check_circle, color: Colors.white, size: 24)),
@@ -2897,6 +2901,62 @@ class _QuadOverlayPainter extends CustomPainter {
   bool shouldRepaint(covariant _QuadOverlayPainter oldDelegate) => true;
 }
 
+class _AutoScanFramePainter extends CustomPainter {
+  final double progress;
+  final bool docFound;
+  final bool autoScan;
+
+  const _AutoScanFramePainter({
+    required this.progress,
+    required this.docFound,
+    required this.autoScan,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inset = 18.0;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(inset, inset, size.width - inset * 2, size.height - inset * 2),
+      const Radius.circular(8),
+    );
+    final basePaint = Paint()
+      ..color = docFound ? Colors.white : Colors.white.withValues(alpha: 0.45)
+      ..strokeWidth = docFound ? 2.6 : 1.8
+      ..style = PaintingStyle.stroke;
+    canvas.drawRRect(rect, basePaint);
+
+    if (!autoScan) return;
+
+    final path = Path()..addRRect(rect);
+    final metrics = path.computeMetrics().toList();
+    if (metrics.isEmpty) return;
+    final metric = metrics.first;
+    final total = metric.length;
+    final segLen = total * (docFound ? 0.22 : 0.14);
+    final start = (progress * total) % total;
+    final end = start + segLen;
+
+    final glowPaint = Paint()
+      ..color = docFound ? Colors.white : Colors.white.withValues(alpha: 0.85)
+      ..strokeWidth = docFound ? 5.0 : 3.5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    if (end <= total) {
+      canvas.drawPath(metric.extractPath(start, end), glowPaint);
+    } else {
+      canvas.drawPath(metric.extractPath(start, total), glowPaint);
+      canvas.drawPath(metric.extractPath(0, end - total), glowPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AutoScanFramePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.docFound != docFound ||
+      oldDelegate.autoScan != autoScan;
+}
+
 class _LiveCameraScannerPage extends StatefulWidget {
   final MethodChannel channel;
   final Future<List<Offset>> Function(String path) detectCorners;
@@ -2910,24 +2970,58 @@ class _LiveCameraScannerPage extends StatefulWidget {
 class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
     with SingleTickerProviderStateMixin {
   bool _capturing = false;
-  bool _autoScan = false;
+  bool _autoScan = true;
   bool _flashOff = false;
+  bool _docFound = false;
   String? _error;
-  late final AnimationController _pulse;
+  String _hintText = 'Belge aranıyor...';
+  late final AnimationController _snakeController;
+  Timer? _autoHoldTimer;
 
   String get _flashModeName => _flashOff ? 'off' : 'auto';
 
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
+    _snakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
     _syncFlashMode();
+    _restartAutoHintCycle();
   }
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _autoHoldTimer?.cancel();
+    _snakeController.dispose();
     super.dispose();
+  }
+
+  void _restartAutoHintCycle() {
+    _autoHoldTimer?.cancel();
+    if (!_autoScan) {
+      setState(() {
+        _docFound = false;
+        _hintText = 'Belgeyi çerçeveye hizalayın ve çekin.';
+      });
+      return;
+    }
+    setState(() {
+      _docFound = false;
+      _hintText = 'Belge aranıyor...';
+    });
+    _autoHoldTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (!mounted || !_autoScan || _capturing) return;
+      setState(() {
+        _docFound = true;
+        _hintText = 'Belge bulundu. Lütfen sabit tutun.';
+      });
+      _autoHoldTimer = Timer(const Duration(milliseconds: 1300), () {
+        if (!mounted || !_autoScan || _capturing) return;
+        _capture();
+      });
+    });
   }
 
   Future<void> _syncFlashMode() async {
@@ -2938,6 +3032,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
 
   Future<void> _capture() async {
     if (_capturing) return;
+    _autoHoldTimer?.cancel();
     setState(() {
       _capturing = true;
       _error = null;
@@ -3003,14 +3098,12 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                         const AndroidView(viewType: 'tospik/camerax_preview'),
                         IgnorePointer(
                           child: AnimatedBuilder(
-                            animation: _pulse,
-                            builder: (_, __) => Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: Colors.white.withValues(alpha: 0.45 + 0.2 * _pulse.value), width: 2.0),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
+                            animation: _snakeController,
+                            builder: (_, __) => CustomPaint(
+                              painter: _AutoScanFramePainter(
+                                progress: _snakeController.value,
+                                docFound: _docFound,
+                                autoScan: _autoScan,
                               ),
                             ),
                           ),
@@ -3022,7 +3115,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
               ),
             ),
             const SizedBox(height: 10),
-            const Text('Belgeyi çerçeveye hizalayın ve çekin.', style: TextStyle(color: Colors.white70, fontSize: 13.5)),
+            Text(_hintText, style: TextStyle(color: _docFound ? Colors.white : Colors.white70, fontSize: 13.5, fontWeight: _docFound ? FontWeight.w600 : FontWeight.normal)),
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 0, 28, 22),
@@ -3054,9 +3147,12 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                     children: [
                       IconButton(
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
-                        onPressed: () => setState(() => _autoScan = !_autoScan),
+                        onPressed: () {
+                          setState(() => _autoScan = !_autoScan);
+                          _restartAutoHintCycle();
+                        },
                       ),
-                      const Text('Manuel çekim', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      Text(_autoScan ? 'Otomatik tarama' : 'Manuel çekim', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                 ],
