@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v14-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml', 'native/**') }}
+          key: ${{ runner.os }}-gradle-pub-v15-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml', 'native/**') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v14-
+            ${{ runner.os }}-gradle-pub-v15-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -45,11 +45,13 @@ jobs:
           org.gradle.caching=true
           EOF
 
-      - name: Test document detection
+      - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test native/DocumentDetector.java tests/DocumentDetectorTest.java
+          javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
+          java -cp /tmp/tospik-detector-test OfficeDocumentsTest
+          java -cp /tmp/tospik-detector-test CaptureGeometryTest
 
       - name: Build clean APK
         run: |
@@ -95,11 +97,13 @@ jobs:
           deps_kts = f"""    implementation("com.google.mlkit:text-recognition:16.0.1")
           implementation("androidx.camera:camera-camera2:{camerax_ver}")
           implementation("androidx.camera:camera-lifecycle:{camerax_ver}")
-          implementation("androidx.camera:camera-view:{camerax_ver}")"""
+          implementation("androidx.camera:camera-view:{camerax_ver}")
+          implementation("com.tom-roush:pdfbox-android:2.0.27.0")"""
           deps_groovy = f"""    implementation 'com.google.mlkit:text-recognition:16.0.1'
           implementation 'androidx.camera:camera-camera2:{camerax_ver}'
           implementation 'androidx.camera:camera-lifecycle:{camerax_ver}'
-          implementation 'androidx.camera:camera-view:{camerax_ver}'"""
+          implementation 'androidx.camera:camera-view:{camerax_ver}'
+          implementation 'com.tom-roush:pdfbox-android:2.0.27.0'"""
 
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
@@ -158,14 +162,22 @@ jobs:
           pkg = pkg_match.group(0) if pkg_match else "package com.tospik.memo"
           body = Path(os.environ["GITHUB_WORKSPACE"], "native", "MainActivity.kt").read_text(encoding="utf-8")
           main_kt.write_text(pkg + "\n\n" + body + "\n", encoding="utf-8")
-          detector = Path(os.environ["GITHUB_WORKSPACE"], "native", "DocumentDetector.java").read_text(encoding="utf-8")
+          native_dir = Path(os.environ["GITHUB_WORKSPACE"], "native")
           java_dir = app_main / "java" / pkg.split()[1].replace(".", "/")
           java_dir.mkdir(parents=True, exist_ok=True)
-          (java_dir / "DocumentDetector.java").write_text(pkg + ";\n\n" + detector, encoding="utf-8")
+          for java in native_dir.glob("*.java"):
+              (java_dir / java.name).write_text(pkg + ";\n\n" + java.read_text(encoding="utf-8"), encoding="utf-8")
+          for kotlin in native_dir.glob("*.kt"):
+              if kotlin.name != "MainActivity.kt":
+                  (main_kt.parent / kotlin.name).write_text(pkg + "\n\n" + kotlin.read_text(encoding="utf-8"), encoding="utf-8")
+          assets = app_main / "assets"
+          assets.mkdir(parents=True, exist_ok=True)
+          (assets / "tospik_srgb.icc").write_bytes((native_dir / "srgb.icc").read_bytes())
           PY
 
           cd /tmp/app
           flutter pub get
+          flutter analyze --no-fatal-warnings --no-fatal-infos
 
           attempt=1
           max_attempts=3
