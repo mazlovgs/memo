@@ -30,11 +30,14 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v2-${{ hashFiles('pubspec.yaml') }}
           restore-keys: |
+            ${{ runner.os }}-gradle-pub-v2-
             ${{ runner.os }}-gradle-pub-
 
       - name: Build clean APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2"
         run: |
           mkdir -p /tmp/src
           cp pubspec.yaml /tmp/src/pubspec.yaml
@@ -1509,7 +1512,17 @@ jobs:
 
           cd /tmp/app
           flutter pub get
-          flutter build apk --release
+
+          BUILT=0
+          for attempt in 1 2 3 4; do
+            echo "Build attempt $attempt..."
+            if flutter build apk --release; then
+              BUILT=1
+              break
+            fi
+            sleep $((attempt * 20))
+          done
+          test "$BUILT" -eq 1
 
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp /tmp/app/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
