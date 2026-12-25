@@ -326,7 +326,6 @@ List<double> _matrixForFilter(String filter) {
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'bw':
-      // Parlamayı bastıran, yüksek kontrastlı Siyah-Beyaz
       return const <double>[
         0.44, 0.86, 0.16, 0.0, -78.0,
         0.44, 0.86, 0.16, 0.0, -78.0,
@@ -334,14 +333,13 @@ List<double> _matrixForFilter(String filter) {
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'mono':
-      // Keskin okunaklı Monokrom
       return const <double>[
         0.52, 1.02, 0.20, 0.0, -112.0,
         0.52, 1.02, 0.20, 0.0, -112.0,
         0.52, 1.02, 0.20, 0.0, -112.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
-    default: // document
+    default:
       return const <double>[
         1.14, 0.0, 0.0, 0.0, -18.0,
         0.0, 1.14, 0.0, 0.0, -18.0,
@@ -834,6 +832,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     setState(() => fabMenuOpen = false);
     final allowed = await _ensureCameraPermission();
     if (!allowed || !mounted) return;
+
+    // İzin diyaloğu kapandıktan hemen sonra kameranın sorunsuz açılması için kısa bekleme
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return;
 
     final capturedPath = await Navigator.push<String>(
       context,
@@ -2902,59 +2904,76 @@ class _QuadOverlayPainter extends CustomPainter {
 }
 
 class _AutoScanFramePainter extends CustomPainter {
-  final double progress;
+  final List<Offset> corners;
   final bool docFound;
   final bool autoScan;
 
   const _AutoScanFramePainter({
-    required this.progress,
+    required this.corners,
     required this.docFound,
     required this.autoScan,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final inset = 18.0;
-    final rect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(inset, inset, size.width - inset * 2, size.height - inset * 2),
-      const Radius.circular(8),
-    );
-    final basePaint = Paint()
-      ..color = docFound ? Colors.white : Colors.white.withValues(alpha: 0.45)
-      ..strokeWidth = docFound ? 2.6 : 1.8
-      ..style = PaintingStyle.stroke;
-    canvas.drawRRect(rect, basePaint);
+    if (!docFound || corners.length != 4) {
+      // Belge henüz algılanmadı: sade köşe rehberi göster (rastgele dikdörtgen kilidi yok)
+      final inset = 28.0;
+      final len = 34.0;
+      final guidePaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.45)
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
 
-    if (!autoScan) return;
+      final l = inset;
+      final t = inset;
+      final r = size.width - inset;
+      final b = size.height - inset;
 
-    final path = Path()..addRRect(rect);
-    final metrics = path.computeMetrics().toList();
-    if (metrics.isEmpty) return;
-    final metric = metrics.first;
-    final total = metric.length;
-    final segLen = total * (docFound ? 0.22 : 0.14);
-    final start = (progress * total) % total;
-    final end = start + segLen;
-
-    final glowPaint = Paint()
-      ..color = docFound ? Colors.white : Colors.white.withValues(alpha: 0.85)
-      ..strokeWidth = docFound ? 5.0 : 3.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    if (end <= total) {
-      canvas.drawPath(metric.extractPath(start, end), glowPaint);
-    } else {
-      canvas.drawPath(metric.extractPath(start, total), glowPaint);
-      canvas.drawPath(metric.extractPath(0, end - total), glowPaint);
+      canvas.drawLine(Offset(l, t), Offset(l + len, t), guidePaint);
+      canvas.drawLine(Offset(l, t), Offset(l, t + len), guidePaint);
+      canvas.drawLine(Offset(r, t), Offset(r - len, t), guidePaint);
+      canvas.drawLine(Offset(r, t), Offset(r, t + len), guidePaint);
+      canvas.drawLine(Offset(r, b), Offset(r - len, b), guidePaint);
+      canvas.drawLine(Offset(r, b), Offset(r, b - len), guidePaint);
+      canvas.drawLine(Offset(l, b), Offset(l + len, b), guidePaint);
+      canvas.drawLine(Offset(l, b), Offset(l, b - len), guidePaint);
+      return;
     }
+
+    // Belge algılandı: 4 köşe noktasına göre gerçek asimetrik/simetrik beyaz çerçeve
+    final pts = corners
+        .map((c) => Offset(c.dx.clamp(0.0, 1.0) * size.width, c.dy.clamp(0.0, 1.0) * size.height))
+        .toList();
+    final quadPath = Path()
+      ..moveTo(pts[0].dx, pts[0].dy)
+      ..lineTo(pts[1].dx, pts[1].dy)
+      ..lineTo(pts[2].dx, pts[2].dy)
+      ..lineTo(pts[3].dx, pts[3].dy)
+      ..close();
+
+    // Dış alanı hafif karart, belgeyi öne çıkar (iLovePDF tarzı)
+    final outer = Path()..addRect(Offset.zero & size);
+    final mask = Path.combine(PathOperation.difference, outer, quadPath);
+    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.35));
+
+    // Belge içine çok hafif beyaz vurgulu dolgu
+    canvas.drawPath(quadPath, Paint()..color = Colors.white.withValues(alpha: 0.10));
+
+    // Keskin beyaz çerçeve
+    canvas.drawPath(
+      quadPath,
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = 3.2
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _AutoScanFramePainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.docFound != docFound ||
-      oldDelegate.autoScan != autoScan;
+  bool shouldRepaint(covariant _AutoScanFramePainter oldDelegate) => true;
 }
 
 class _LiveCameraScannerPage extends StatefulWidget {
@@ -2967,61 +2986,32 @@ class _LiveCameraScannerPage extends StatefulWidget {
   State<_LiveCameraScannerPage> createState() => _LiveCameraScannerPageState();
 }
 
-class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
-    with SingleTickerProviderStateMixin {
+class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _capturing = false;
   bool _autoScan = true;
   bool _flashOff = false;
   bool _docFound = false;
+  bool _stable = false;
+  bool _polling = false;
   String? _error;
   String _hintText = 'Belge aranıyor...';
-  late final AnimationController _snakeController;
-  Timer? _autoHoldTimer;
+  List<Offset> _liveCorners = const [];
+  Timer? _livePollTimer;
 
   String get _flashModeName => _flashOff ? 'off' : 'auto';
 
   @override
   void initState() {
     super.initState();
-    _snakeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat();
     _syncFlashMode();
-    _restartAutoHintCycle();
+    _syncAutoCaptureFlag();
+    _startLiveStatePolling();
   }
 
   @override
   void dispose() {
-    _autoHoldTimer?.cancel();
-    _snakeController.dispose();
+    _livePollTimer?.cancel();
     super.dispose();
-  }
-
-  void _restartAutoHintCycle() {
-    _autoHoldTimer?.cancel();
-    if (!_autoScan) {
-      setState(() {
-        _docFound = false;
-        _hintText = 'Belgeyi çerçeveye hizalayın ve çekin.';
-      });
-      return;
-    }
-    setState(() {
-      _docFound = false;
-      _hintText = 'Belge aranıyor...';
-    });
-    _autoHoldTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (!mounted || !_autoScan || _capturing) return;
-      setState(() {
-        _docFound = true;
-        _hintText = 'Belge bulundu. Lütfen sabit tutun.';
-      });
-      _autoHoldTimer = Timer(const Duration(milliseconds: 1300), () {
-        if (!mounted || !_autoScan || _capturing) return;
-        _capture();
-      });
-    });
   }
 
   Future<void> _syncFlashMode() async {
@@ -3030,9 +3020,61 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
     } catch (_) {}
   }
 
+  Future<void> _syncAutoCaptureFlag() async {
+    try {
+      await widget.channel.invokeMethod<void>('setAutoCaptureEnabled', {'enabled': _autoScan});
+    } catch (_) {}
+  }
+
+  void _startLiveStatePolling() {
+    _livePollTimer?.cancel();
+    _livePollTimer = Timer.periodic(const Duration(milliseconds: 220), (_) async {
+      if (!mounted || _capturing || _polling) return;
+      _polling = true;
+      try {
+        final state = await widget.channel.invokeMapMethod<String, dynamic>('getLiveScanState');
+        if (!mounted || state == null) return;
+
+        final detected = state['detected'] == true;
+        final stable = state['stable'] == true;
+        final shouldAuto = state['shouldAutoCapture'] == true;
+        final statusText = (state['statusText'] as String?) ?? 'Belge aranıyor...';
+
+        final rawCorners = state['corners'];
+        final parsed = <Offset>[];
+        if (rawCorners is List && rawCorners.length == 4) {
+          for (final item in rawCorners) {
+            if (item is List && item.length >= 2) {
+              parsed.add(Offset(
+                (item[0] as num).toDouble().clamp(0.0, 1.0),
+                (item[1] as num).toDouble().clamp(0.0, 1.0),
+              ));
+            }
+          }
+        }
+
+        setState(() {
+          _docFound = detected && parsed.length == 4;
+          _stable = stable;
+          _liveCorners = _docFound ? parsed : const [];
+          _hintText = _autoScan
+              ? statusText
+              : 'Belgeyi çerçeveye hizalayın ve çekin.';
+        });
+
+        if (_autoScan && shouldAuto && _docFound && !_capturing) {
+          await _capture();
+        }
+      } catch (_) {
+      } finally {
+        _polling = false;
+      }
+    });
+  }
+
   Future<void> _capture() async {
     if (_capturing) return;
-    _autoHoldTimer?.cancel();
+    _livePollTimer?.cancel();
     setState(() {
       _capturing = true;
       _error = null;
@@ -3050,6 +3092,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
           _capturing = false;
           _error = 'Kare yakalanamadı.';
         });
+        _startLiveStatePolling();
       }
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -3057,6 +3100,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
         _capturing = false;
         _error = e.message ?? e.code;
       });
+      _startLiveStatePolling();
     }
   }
 
@@ -3097,14 +3141,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                       children: [
                         const AndroidView(viewType: 'tospik/camerax_preview'),
                         IgnorePointer(
-                          child: AnimatedBuilder(
-                            animation: _snakeController,
-                            builder: (_, __) => CustomPaint(
-                              painter: _AutoScanFramePainter(
-                                progress: _snakeController.value,
-                                docFound: _docFound,
-                                autoScan: _autoScan,
-                              ),
+                          child: CustomPaint(
+                            painter: _AutoScanFramePainter(
+                              corners: _liveCorners,
+                              docFound: _docFound,
+                              autoScan: _autoScan,
                             ),
                           ),
                         ),
@@ -3115,7 +3156,14 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
               ),
             ),
             const SizedBox(height: 10),
-            Text(_hintText, style: TextStyle(color: _docFound ? Colors.white : Colors.white70, fontSize: 13.5, fontWeight: _docFound ? FontWeight.w600 : FontWeight.normal)),
+            Text(
+              _hintText,
+              style: TextStyle(
+                color: _docFound ? Colors.white : Colors.white70,
+                fontSize: 13.5,
+                fontWeight: _docFound ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 0, 28, 22),
@@ -3139,7 +3187,14 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                     child: Container(
                       width: 76,
                       height: 76,
-                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 5), color: _capturing ? Colors.grey : Colors.white),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _stable && _docFound ? const Color(0xFF34C759) : Colors.white,
+                          width: 5,
+                        ),
+                        color: _capturing ? Colors.grey : Colors.white,
+                      ),
                       child: _capturing ? const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()) : null,
                     ),
                   ),
@@ -3148,8 +3203,13 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                       IconButton(
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
                         onPressed: () {
-                          setState(() => _autoScan = !_autoScan);
-                          _restartAutoHintCycle();
+                          setState(() {
+                            _autoScan = !_autoScan;
+                            _hintText = _autoScan
+                                ? 'Belge aranıyor...'
+                                : 'Belgeyi çerçeveye hizalayın ve çekin.';
+                          });
+                          _syncAutoCaptureFlag();
                         },
                       ),
                       Text(_autoScan ? 'Otomatik tarama' : 'Manuel çekim', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
