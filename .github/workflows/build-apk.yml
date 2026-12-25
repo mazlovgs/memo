@@ -187,6 +187,16 @@ jobs:
                                       }
                                   }
                               }
+                              "clearCache" -> {
+                                  ioExecutor.execute {
+                                      try {
+                                          val count = clearTospikCache()
+                                          runOnUiThread { result.success(count) }
+                                      } catch (e: Exception) {
+                                          runOnUiThread { result.error("CACHE_ERR", e.message, null) }
+                                      }
+                                  }
+                              }
                               "saveFile" -> {
                                   if (pendingResult != null) {
                                       result.error("BUSY", "Another operation active", null)
@@ -255,6 +265,24 @@ jobs:
                               else -> result.notImplemented()
                           }
                       }
+              }
+
+              private fun clearTospikCache(): Int {
+                  var deleted = 0
+                  val targets = mutableListOf(
+                      File(cacheDir, "saf_imports"),
+                      File(cacheDir, "exports"),
+                      File(cacheDir, "exports_docx"),
+                      File(cacheDir, "merge_tmp")
+                  )
+                  cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") }?.let { targets.addAll(it) }
+                  for (dir in targets) {
+                      if (dir.exists()) {
+                          val items = dir.listFiles()?.size ?: 0
+                          if (dir.deleteRecursively()) deleted += items
+                      }
+                  }
+                  return deleted
               }
 
               private fun uriForCacheFile(file: File): Uri =
@@ -528,7 +556,6 @@ jobs:
           app_dir = Path("/tmp/app/android/app")
           app_main = app_dir / "src" / "main"
 
-          # 1. ProGuard / R8 keep kuralları
           proguard_file = app_dir / "proguard-rules.pro"
           keep_rules = """
           -keep class com.google.mlkit.** { *; }
@@ -543,7 +570,6 @@ jobs:
           else:
               proguard_file.write_text(keep_rules, encoding="utf-8")
 
-          # 2. ML Kit Text Recognition bağımlılığı + proguard bağlama
           gradle_kts = app_dir / "build.gradle.kts"
           gradle_groovy = app_dir / "build.gradle"
           dep_line_kts = '    implementation("com.google.mlkit:text-recognition:16.0.1")'
@@ -580,7 +606,6 @@ jobs:
                   )
               gradle_groovy.write_text(g, encoding="utf-8")
 
-          # 3. FileProvider XML
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
@@ -588,14 +613,12 @@ jobs:
               encoding="utf-8",
           )
 
-          # 4. AndroidManifest.xml
           manifest = app_main / "AndroidManifest.xml"
           m_txt = manifest.read_text(encoding="utf-8")
           prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
           if "FileProvider" not in m_txt:
               manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
 
-          # 5. MainActivity.kt
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
           body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
