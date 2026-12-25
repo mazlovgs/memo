@@ -174,7 +174,7 @@ class ProcessedItem {
 class ScanPageDraft {
   final String id;
   final String sourcePath;
-  String filter; // original, document, bw, mono
+  String filter;
   int rotateDeg;
   double contrast;
   double brightness;
@@ -238,7 +238,7 @@ class ScanPageDraft {
     filter = edit.filter.nativeKey;
     contrast = edit.contrast;
     brightness = edit.brightness;
-    rotateDeg = edit.rotateDeg;
+    rotateDeg = ((edit.rotateDeg % 360) + 360) % 360;
     distortionEnabled = edit.distortionEnabled;
     signaturePath = edit.signaturePath;
     watermarkText = edit.watermarkText;
@@ -263,6 +263,20 @@ class _ConfettiParticle {
 }
 
 typedef _AuthResult = ({String name, String email, String provider});
+
+String _normalizeExportResultPath(dynamic exportResult, String fallbackPath) {
+  if (exportResult is String) {
+    final trimmed = exportResult.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+  }
+  if (exportResult is Map) {
+    for (final k in const ['path', 'pdfPath', 'outputPath', 'filePath']) {
+      final v = exportResult[k];
+      if (v is String && v.trim().isNotEmpty) return v.trim();
+    }
+  }
+  return fallbackPath;
+}
 
 class ConverterHomePage extends StatefulWidget {
   final bool isDarkMode;
@@ -439,16 +453,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Offset(0.92, 0.92),
       Offset(0.08, 0.92),
     ];
-  }
-
-  Future<void> _autoDetectCorners(ScanPageDraft page) async {
-    _pushUndo(page);
-    final pts = await _detectCornersForPath(page.sourcePath);
-    if (!mounted) return;
-    setState(() {
-      page.corners = pts;
-      statusMessage = 'Belge kenarları algılandı.';
-    });
   }
 
   String _tr(String key) {
@@ -995,9 +999,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => _ScanSaveDialog(
-        defaultName: 'mmz',
-      ),
+      builder: (_) => const _ScanSaveDialog(defaultName: 'mmz'),
     );
     if (saveCfg == null || !mounted) return;
 
@@ -1012,7 +1014,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             (p) => {
               'path': p.sourcePath,
               'filter': p.filter,
-              'rotateDeg': p.rotateDeg,
+              'rotateDeg': ((p.rotateDeg % 360) + 360) % 360,
               'contrast': p.contrast,
               'brightness': p.brightness,
               'distortionEnabled': p.distortionEnabled,
@@ -1035,25 +1037,26 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           )
           .toList();
 
-      var outPath = await _channel.invokeMethod<String>(
+      final rawOut = await _channel.invokeMethod<dynamic>(
         'exportScannedPdf',
         {
           'pages': payload,
           'docName': saveCfg.docName,
         },
       );
+      var outPath = _normalizeExportResultPath(rawOut, '');
 
-      if (outPath != null && outPath.isNotEmpty) {
+      if (outPath.isNotEmpty) {
         final wm = scanPages
             .map((p) => p.watermarkText?.trim())
             .firstWhere((w) => w != null && w.isNotEmpty, orElse: () => null);
         if (wm != null) {
           try {
-            final wmPath = await _channel.invokeMethod<String>(
+            final wmRaw = await _channel.invokeMethod<dynamic>(
               'addWatermark',
               {'cachedPath': outPath, 'text': wm},
             );
-            if (wmPath != null && wmPath.isNotEmpty) outPath = wmPath;
+            outPath = _normalizeExportResultPath(wmRaw, outPath);
           } catch (_) {}
         }
 
@@ -1062,21 +1065,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             .firstWhere((s) => s != null && s.isNotEmpty, orElse: () => null);
         if (sig != null) {
           try {
-            final sigPath = await _channel.invokeMethod<String>(
+            final sigRaw = await _channel.invokeMethod<dynamic>(
               'signPdf',
               {'cachedPath': outPath, 'signaturePath': sig},
             );
-            if (sigPath != null && sigPath.isNotEmpty) outPath = sigPath;
+            outPath = _normalizeExportResultPath(sigRaw, outPath);
           } catch (_) {}
         }
       }
 
       if (!mounted) return;
-      final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
+      final list = outPath.isEmpty ? <String>[] : [outPath];
       _registerOutputs(list, 'Belge Tara', pagePreviewPaths: previewPaths);
       setState(() {
         scannerSubTab = 1;
-        statusMessage = 'PDF kaydedildi: $outPath';
+        statusMessage = list.isEmpty ? 'PDF üretilemedi.' : 'PDF kaydedildi: $outPath';
       });
       _finishProgress(success: list.isNotEmpty);
       if (list.isNotEmpty && mounted) {
@@ -2058,7 +2061,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 fit: StackFit.expand,
                 children: [
                   RotatedBox(
-                    quarterTurns: (page.rotateDeg ~/ 90) % 4,
+                    quarterTurns: (((page.rotateDeg ~/ 90) % 4) + 4) % 4,
                     child: ColorFiltered(
                       colorFilter: ColorFilter.matrix(adj),
                       child: Image.file(File(page.sourcePath), fit: BoxFit.contain),
@@ -2885,7 +2888,12 @@ class _QuadOverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (corners.length != 4) return;
     final pts = corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
-    final path = Path()..moveTo(pts[0].dx, pts[0].dy)..lineTo(pts[1].dx, pts[1].dy)..lineTo(pts[2].dx, pts[2].dy)..lineTo(pts[3].dx, pts[3].dy)..close();
+    final path = Path()
+      ..moveTo(pts[0].dx, pts[0].dy)
+      ..lineTo(pts[1].dx, pts[1].dy)
+      ..lineTo(pts[2].dx, pts[2].dy)
+      ..lineTo(pts[3].dx, pts[3].dy)
+      ..close();
     canvas.drawPath(path, Paint()..color = const Color(0xFF7E57C2)..strokeWidth = 2.6..style = PaintingStyle.stroke);
 
     final gridPaint = Paint()..color = const Color(0xFF9575CD).withValues(alpha: 0.75)..strokeWidth = 1.2..style = PaintingStyle.stroke;
