@@ -221,7 +221,11 @@ jobs:
                                   )
                               }
                               "exportScannedPdf" -> {
-                                  val pages = call.argument<List>>("pages") ?: emptyList()
+                                  val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
+                                  val pages = rawPages.mapNotNull { item ->
+                                      @Suppress("UNCHECKED_CAST")
+                                      item as? Map<String, Any>
+                                  }
                                   val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                                   ioExecutor.execute {
                                       try {
@@ -1524,16 +1528,11 @@ jobs:
           cd /tmp/app
           flutter pub get
 
-          BUILT=0
-          for attempt in 1 2 3 4; do
-            echo "Build attempt $attempt..."
-            if flutter build apk --release 2>&1 | tee /tmp/gradle_err.log || { grep -n -C 3 "e: " /tmp/gradle_err.log | head -n 60; exit 1; }; then
-              BUILT=1
-              break
-            fi
-            sleep $((attempt * 20))
-          done
-          test "$BUILT" -eq 1
+          if ! flutter build apk --release 2>&1 | tee /tmp/gradle_err.log; then
+            echo "=== FIRST KOTLIN ERRORS ==="
+            grep -n -C 2 "e: " /tmp/gradle_err.log | head -n 60 || true
+            exit 1
+          fi
 
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp /tmp/app/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
