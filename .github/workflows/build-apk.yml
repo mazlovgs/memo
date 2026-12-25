@@ -211,10 +211,7 @@ jobs:
                               }
                               "exportScannedPdf" -> {
                                   val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
-                                  val pages = rawPages.mapNotNull { item ->
-                                      @Suppress("UNCHECKED_CAST")
-                                      item as? Map<String, Any>
-                                  }
+                                  val pages: List<*> = rawPages.mapNotNull { it as? Map<*, *> }
                                   val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                                   ioExecutor.execute {
                                       try {
@@ -678,10 +675,11 @@ jobs:
                   return out
               }
 
-              private fun buildPerspectiveScannedPdf(pages: List>, docName: String): String {
+              private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): String {
                   require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
                   val doc = PdfDocument()
-                  pages.forEachIndexed { idx, p ->
+                  pages.forEachIndexed { idx, rawPage ->
+                      val p = rawPage as? Map<*, *> ?: return@forEachIndexed
                       val path = p["path"] as? String ?: return@forEachIndexed
                       val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
                       val filter = p["filter"] as? String ?: "document"
@@ -1412,6 +1410,72 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+
+          p = Path("/tmp/MainActivity.kt")
+          txt = p.read_text(encoding="utf-8")
+
+          txt = re.sub(
+              r'val out = buildPerspectiveScannedPdf\([^)]*\)',
+              'val out = buildPerspectiveScannedPdf(pages, docName)',
+              txt,
+              count=1,
+          )
+
+          pattern = re.compile(
+              r'private fun buildPerspectiveScannedPdf\([^\n]*\n(.*?)\n\s*private fun compressPdfFile',
+              re.S,
+          )
+          replacement = """private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): String {
+                            require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
+                            val doc = PdfDocument()
+                            pages.forEachIndexed { idx, rawPage ->
+                                val p = rawPage as? Map<*, *> ?: return@forEachIndexed
+                                val path = p["path"] as? String ?: return@forEachIndexed
+                                val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
+                                val filter = p["filter"] as? String ?: "document"
+                                val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
+                                val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
+                                val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
+                                val rawCorners = p["corners"] as? List<*> ?: emptyList<Any>()
+                                val corners = rawCorners.mapNotNull { corner ->
+                                    val pair = corner as? List<*> ?: return@mapNotNull null
+                                    val x = (pair.getOrNull(0) as? Number)?.toDouble() ?: return@mapNotNull null
+                                    val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
+                                    listOf(x, y)
+                                }
+
+                                val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
+                                src.recycle()
+
+                                val maxSide = 1654f
+                                val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
+                                val pw = (processed.width * scale).toInt().coerceAtLeast(1)
+                                val ph = (processed.height * scale).toInt().coerceAtLeast(1)
+                                val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, idx + 1).create())
+                                val matrix = Matrix().apply { setScale(scale, scale) }
+                                page.canvas.drawBitmap(processed, matrix, null)
+                                doc.finishPage(page)
+                                processed.recycle()
+                            }
+                            val safeName = docName.replace(Regex("[^A-Za-z0-9._\\\\- ]"), "_").trim().ifBlank { "Tospik_Tarama" }
+                            val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
+                            val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
+                            FileOutputStream(outFile).use { doc.writeTo(it) }
+                            doc.close()
+                            return outFile.absolutePath
+                        }
+
+                        private fun compressPdfFile"""
+
+          new_txt, n = pattern.subn(replacement, txt, count=1)
+          assert n == 1, f"buildPerspectiveScannedPdf blok eslesmedi: {n}"
+          p.write_text(new_txt, encoding="utf-8")
+          print("OK: buildPerspectiveScannedPdf duzeltildi")
+          PY
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
           import xml.etree.ElementTree as ET
 
           app_dir = Path("/tmp/app/android/app")
@@ -1477,7 +1541,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              '<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
+              '<paths xmlns:android="http://schemas.android.com/res/android"><cache-path name="tospik_cache" path="."/></paths>\n',
               encoding="utf-8",
           )
 
