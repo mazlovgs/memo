@@ -50,7 +50,7 @@ class ScannedPageEdit {
   const ScannedPageEdit({
     required this.sourcePath,
     this.filter = ScanColorFilter.document,
-    this.contrast = 1.12,
+    this.contrast = 1.06,
     this.brightness = 0.0,
     this.rotateDeg = 0,
     this.distortionEnabled = false,
@@ -194,7 +194,7 @@ class ScanPageDraft {
     this.processedPreviewPath,
     this.filter = 'original',
     this.rotateDeg = 0,
-    this.contrast = 1.08,
+    this.contrast = 1.04,
     this.brightness = 0.0,
     this.distortionEnabled = false,
     this.watermarkText,
@@ -292,10 +292,16 @@ Map<String, dynamic> _normalizeExportResult(dynamic exportResult) {
 }
 
 Rect _containRect(Size container, Size imageSize) {
-  if (container.width <= 0 || container.height <= 0 || imageSize.width <= 0 || imageSize.height <= 0) {
+  if (container.width <= 0 ||
+      container.height <= 0 ||
+      imageSize.width <= 0 ||
+      imageSize.height <= 0) {
     return Offset.zero & container;
   }
-  final scale = math.min(container.width / imageSize.width, container.height / imageSize.height);
+  final scale = math.min(
+    container.width / imageSize.width,
+    container.height / imageSize.height,
+  );
   final w = imageSize.width * scale;
   final h = imageSize.height * scale;
   final dx = (container.width - w) / 2.0;
@@ -314,30 +320,30 @@ List<double> _matrixForFilter(String filter) {
       ];
     case 'photo':
       return const <double>[
-        1.08, 0.0, 0.0, 0.0, 4.0,
-        0.0, 1.08, 0.0, 0.0, 4.0,
-        0.0, 0.0, 1.08, 0.0, 4.0,
+        1.02, 0.0, 0.0, 0.0, -4.0,
+        0.0, 1.02, 0.0, 0.0, -4.0,
+        0.0, 0.0, 1.02, 0.0, -4.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'bw':
       return const <double>[
-        0.56, 1.08, 0.22, 0.0, -58.0,
-        0.56, 1.08, 0.22, 0.0, -58.0,
-        0.56, 1.08, 0.22, 0.0, -58.0,
+        0.34, 0.62, 0.14, 0.0, -28.0,
+        0.34, 0.62, 0.14, 0.0, -28.0,
+        0.34, 0.62, 0.14, 0.0, -28.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     case 'mono':
       return const <double>[
-        0.75, 1.45, 0.30, 0.0, -110.0,
-        0.75, 1.45, 0.30, 0.0, -110.0,
-        0.75, 1.45, 0.30, 0.0, -110.0,
+        0.38, 0.72, 0.18, 0.0, -44.0,
+        0.38, 0.72, 0.18, 0.0, -44.0,
+        0.38, 0.72, 0.18, 0.0, -44.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
     default: // document
       return const <double>[
-        1.18, 0.0, 0.0, 0.0, 8.0,
-        0.0, 1.18, 0.0, 0.0, 8.0,
-        0.0, 0.0, 1.18, 0.0, 8.0,
+        1.06, 0.0, 0.0, 0.0, -12.0,
+        0.0, 1.06, 0.0, 0.0, -12.0,
+        0.0, 0.0, 1.06, 0.0, -12.0,
         0.0, 0.0, 0.0, 1.0, 0.0,
       ];
   }
@@ -498,7 +504,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'cropPreviewPage',
         {
           'path': draft.sourcePath,
-          'filter': 'original', // Filtre önizlemede ColorFiltered ile anlık uygulanıyor
+          'filter': 'original',
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': 1.0,
           'brightness': 0.0,
@@ -848,11 +854,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       filter: 'original',
-      contrast: 1.08,
+      contrast: 1.04,
       corners: detected,
     );
 
-    // Adım 2: Mor köşe kırpma
     final confirmedCorners = await Navigator.push<List<Offset>>(
       context,
       MaterialPageRoute(
@@ -869,11 +874,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
     draft.corners = confirmedCorners;
 
-    // Kırpılmış önizlemeyi native tarafta üret (düzenleme ekranında kesilmiş hâli görünür)
     await _renderCroppedPreview(draft);
     if (!mounted) return;
 
-    // Adım 3: Ayrı Düzenleme Ekranı
     final editedDraft = await Navigator.push<ScanPageDraft>(
       context,
       MaterialPageRoute(
@@ -893,19 +896,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       currentTab = 3;
     });
 
-    // Adım 4: Kaydet diyaloğu
     await _saveScanDraftWithDialog(editedDraft);
   }
 
   Future<void> _saveScanDraftWithDialog(ScanPageDraft draft) async {
+    final defaultName = 'Belge ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => const _ScanSaveDialog(defaultName: 'Belge adım'),
+      builder: (_) => _ScanSaveDialog(defaultName: defaultName),
     );
     if (saveCfg == null || !mounted) return;
 
     setState(() => isBusy = true);
-    _startProgressSimulation(saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet');
+    _startProgressSimulation(
+      saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
+    );
 
     try {
       final payload = [
@@ -948,7 +953,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           isImageScan: false,
           customName: '${saveCfg.docName}.pdf',
         );
-        setState(() => scannerSubTab = 1);
+        setState(() {
+          scannerSubTab = 1;
+          filesFilter = 'PDF';
+        });
       } else {
         _registerOutputs(
           [bestPreview],
@@ -957,7 +965,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           isImageScan: true,
           customName: saveCfg.docName,
         );
-        setState(() => scannerSubTab = 0);
+        setState(() {
+          scannerSubTab = 0;
+          filesFilter = 'JPG';
+        });
       }
       _finishProgress(success: true);
     } on PlatformException catch (e) {
@@ -1042,7 +1053,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (pngBytes == null || pngBytes.isEmpty || !mounted) return;
     setState(() => isBusy = true);
     try {
-      final path = await _channel.invokeMethod<String>('saveSignaturePng', {'bytes': pngBytes});
+      final path =
+          await _channel.invokeMethod<String>('saveSignaturePng', {'bytes': pngBytes});
       if (!mounted) return;
       setState(() {
         signaturePngPath = path;
@@ -1084,7 +1096,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
-          'mimeType': selectedTool == 'PDF Oluştur' ? 'image/*' : _mimeForTool(selectedTool),
+          'mimeType':
+              selectedTool == 'PDF Oluştur' ? 'image/*' : _mimeForTool(selectedTool),
           'allowMultiple': allowMultiple,
         },
       );
@@ -1174,8 +1187,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     try {
       if (selectedTool == 'JPG -> PDF') {
-        final outPath = await _channel.invokeMethod<String>('imagesToPdf', {'uris': selectedUris});
+        final outPath =
+            await _channel.invokeMethod<String>('imagesToPdf', {'uris': selectedUris});
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'PDF oluşturuldu:\n$outPath';
       } else if (selectedTool == 'PDF Oluştur') {
         final outPath = await _channel.invokeMethod<String>('createPdfFromContent', {
@@ -1184,14 +1199,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'uris': selectedUris,
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Yeni PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF -> JPG') {
-        final paths = await _channel.invokeListMethod<String>('pdfToJpg', {'cachedPath': cachedPath});
+        final paths =
+            await _channel.invokeListMethod<String>('pdfToJpg', {'cachedPath': cachedPath});
         _registerOutputs(paths ?? const <String>[], selectedTool);
+        filesFilter = 'JPG';
         statusMessage = '${outputPaths.length} sayfa JPG üretildi.';
       } else if (selectedTool == 'PDF Birleştir') {
-        final outPath = await _channel.invokeMethod<String>('mergePdfs', {'uris': selectedUris});
+        final outPath =
+            await _channel.invokeMethod<String>('mergePdfs', {'uris': selectedUris});
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Birleşik PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Ayır') {
         final outPath = await _channel.invokeMethod<String>('splitPdf', {
@@ -1199,6 +1219,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'range': splitRange.trim().isEmpty ? '1' : splitRange.trim(),
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Ayrılmış PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Sıkıştır') {
         final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
@@ -1209,6 +1230,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final origBytes = (res?['origBytes'] as num?)?.toInt();
         final newBytes = (res?['newBytes'] as num?)?.toInt();
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Sıkıştırıldı: ${_formatSize(origBytes)} -> ${_formatSize(newBytes)}';
       } else if (selectedTool == 'Sayfa Numaraları') {
         final outPath = await _channel.invokeMethod<String>('addPageNumbers', {
@@ -1216,6 +1238,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'position': pageNumberPosition,
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Numaralandırılmış PDF hazır:\n$outPath';
       } else if (selectedTool == 'Filigran') {
         final outPath = await _channel.invokeMethod<String>('addWatermark', {
@@ -1223,6 +1246,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'Filigranlı PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF İmzala') {
         final outPath = await _channel.invokeMethod<String>('signPdf', {
@@ -1230,6 +1254,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'signaturePath': signaturePngPath,
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'İmzalı PDF hazır:\n$outPath';
       } else if (selectedTool == 'OCR PDF') {
         final res = await _channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {
@@ -1241,6 +1266,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final text = res?['text'] as String? ?? '';
         lastOcrText = text;
         _registerOutputs(txtPath == null || txtPath.isEmpty ? [] : [txtPath], selectedTool);
+        filesFilter = 'TXT';
         statusMessage = 'OCR tamamlandı (${text.length} karakter).';
       } else if (selectedTool == 'PDF -> Word') {
         final outPath = await _channel.invokeMethod<String>('pdfToDocx', {
@@ -1248,6 +1274,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'sourceName': selectedName ?? 'belge.pdf',
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'DOCX';
         statusMessage = 'DOCX hazır:\n$outPath';
       } else if (selectedTool == 'Word -> PDF') {
         final outPath = await _channel.invokeMethod<String>('docxToPdf', {
@@ -1255,6 +1282,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'sourceName': selectedName ?? 'belge.docx',
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = 'PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Döndür') {
         final outPath = await _channel.invokeMethod<String>('rotatePdf', {
@@ -1262,6 +1290,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'degrees': rotateDegrees,
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'PDF';
         statusMessage = '$rotateDegrees° döndürülmüş PDF hazır:\n$outPath';
       } else if (selectedTool == 'TXT Dışa Aktar') {
         final outPath = await _channel.invokeMethod<String>('exportPdfToTxt', {
@@ -1269,6 +1298,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'sourceName': selectedName ?? 'belge.pdf',
         });
         _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        filesFilter = 'TXT';
         statusMessage = 'TXT hazır:\n$outPath';
       } else if (selectedTool == 'Resim Sıkıştır') {
         final paths = await _channel.invokeListMethod<String>('compressImages', {
@@ -1276,6 +1306,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'quality': imageQuality,
         });
         _registerOutputs(paths ?? const <String>[], selectedTool);
+        filesFilter = 'JPG';
         statusMessage = '${outputPaths.length} görsel sıkıştırıldı (%$imageQuality).';
       }
       _finishProgress(success: outputPaths.isNotEmpty);
@@ -1306,7 +1337,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = savedCount == 0 ? 'İndirme iptal edildi.' : '$savedCount dosya indirildi.';
+        statusMessage =
+            savedCount == 0 ? 'İndirme iptal edildi.' : '$savedCount dosya indirildi.';
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -1719,9 +1751,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
                     onPressed: () => setState(() {
                       showCompleted = false;
-                      currentTab = 3;
+                      currentTab = 1;
                     }),
-                    child: const Text('Tarayıcıya git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    child: const Text('Dosyalara git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2878,8 +2910,8 @@ class _LiveCameraScannerPage extends StatefulWidget {
 class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
     with SingleTickerProviderStateMixin {
   bool _capturing = false;
-  bool _autoScan = true;
-  bool _flashOff = false; // Otomatik flaş varsayılan açık
+  bool _autoScan = false;
+  bool _flashOff = false;
   String? _error;
   late final AnimationController _pulse;
 
@@ -2976,7 +3008,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                               padding: const EdgeInsets.all(16),
                               child: Container(
                                 decoration: BoxDecoration(
-                                  border: Border.all(color: Colors.white.withValues(alpha: 0.72 + 0.28 * _pulse.value), width: 3.2),
+                                  border: Border.all(color: Colors.white.withValues(alpha: 0.45 + 0.2 * _pulse.value), width: 2.0),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                               ),
@@ -2990,7 +3022,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
               ),
             ),
             const SizedBox(height: 10),
-            const Text('Belge bulundu. Lütfen sabit tutun.', style: TextStyle(color: Colors.white70, fontSize: 13.5)),
+            const Text('Belgeyi çerçeveye hizalayın ve çekin.', style: TextStyle(color: Colors.white70, fontSize: 13.5)),
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 0, 28, 22),
@@ -3024,7 +3056,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
                         onPressed: () => setState(() => _autoScan = !_autoScan),
                       ),
-                      const Text('Otomatik tarama', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      const Text('Manuel çekim', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                 ],
