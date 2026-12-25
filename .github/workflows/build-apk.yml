@@ -1531,8 +1531,8 @@ jobs:
               BUILT=1
               break
             fi
-            echo "=== KOTLIN ERRORS ==="
-            grep -nE "e: |FAILURE:|error:" /tmp/gradle_err.log | head -n 40 || true
+            echo "=== FIRST KOTLIN ERRORS ==="
+            grep -n "e: " /tmp/gradle_err.log | head -n 25 || true
             sleep $((attempt * 20))
           done
           test "$BUILT" -eq 1
