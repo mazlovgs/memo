@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v11-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v12-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v11-
+            ${{ runner.os }}-gradle-pub-v12-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -45,7 +45,7 @@ jobs:
           org.gradle.caching=true
           EOF
 
-      - name: Patch Flutter lib (scan export, flash, auto-capture, crop preview & transition)
+      - name: Patch Flutter lib (scan export, flash, auto-capture, crop preview, 4:3 preview & transition)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -124,6 +124,15 @@ jobs:
                   "Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),",
                   "ColoredBox(color: const Color(0xFF232428), child: Image.file(File(widget.page.sourcePath), fit: BoxFit.contain, gaplessPlayback: true)),",
               )
+
+              # v12: Kamera önizleme PlatformView kutusunu 4:3 AspectRatio ile sar (çift sarmalamayı önle)
+              if "tospik/camerax_preview" in src and "aspectRatio: 4 / 3" not in src:
+                  src = re.sub(
+                      r"(AndroidView\s*\(\s*viewType\s*:\s*['\"]tospik/camerax_preview['\"][\s\S]*?\))",
+                      r"Center(child: AspectRatio(aspectRatio: 4 / 3, child: \1))",
+                      src,
+                      count=1,
+                  )
 
               if ("exportScannedPdf" in src or "cropPreviewPage" in src) and "TOSPIK_SCAN_SYNC_HELPER" not in src:
                   src = src + "\n" + helper_code
@@ -324,8 +333,8 @@ jobs:
               val cy2 = quad.map { it[1] }.average()
               return quad.map { p ->
                   listOf(
-                      (cx2 + (p[0] - cx2) * 1.03).coerceIn(0.0, 1.0),
-                      (cy2 + (p[1] - cy2) * 1.03).coerceIn(0.0, 1.0)
+                      (cx2 + (p[0] - cx2) * 1.00).coerceIn(0.0, 1.0),
+                      (cy2 + (p[1] - cy2) * 1.00).coerceIn(0.0, 1.0)
                   )
               }
           }
@@ -376,7 +385,6 @@ jobs:
                           full.recycle()
                       }
                   } else full
-                  // Tam kareyi kullan, kenardaki kagidi kesme
                   val cropped = rotated
                   val scale = 640f / maxOf(cropped.width, cropped.height).coerceAtLeast(1)
                   val rw = (cropped.width * scale).toInt().coerceAtLeast(64)
@@ -493,18 +501,14 @@ jobs:
                       if (!comp[y * sw + x]) continue
                       count++
 
-                      // Sol ust: x + y en kucuk
                       val s1 = x + y
                       if (s1 < tlScore) { tlScore = s1; tl = Pair(x, y) }
 
-                      // Sag ust: x - y en buyuk
                       val s2 = x - y
                       if (s2 > trScore) { trScore = s2; tr = Pair(x, y) }
 
-                      // Sag alt: x + y en buyuk
                       if (s1 > brScore) { brScore = s1; br = Pair(x, y) }
 
-                      // Sol alt: x - y en kucuk
                       if (s2 < blScore) { blScore = s2; bl = Pair(x, y) }
                   }
               }
@@ -584,7 +588,7 @@ jobs:
           ) : PlatformView {
               private val previewView = PreviewView(appContext).apply {
                   implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                  scaleType = PreviewView.ScaleType.FILL_CENTER
+                  scaleType = PreviewView.ScaleType.FIT_CENTER
               }
               private val analysisExecutor = Executors.newSingleThreadExecutor()
 
