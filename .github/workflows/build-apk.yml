@@ -171,7 +171,7 @@ jobs:
                                           val out = extractPdfTextToDocx(cachedPath, sourceName)
                                           runOnUiThread { result.success(out) }
                                       } catch (e: Exception) {
-                                          runOnUiThread { result.error("DOCX_ERR", e.message, null) }
+                                          runOnUiThread { result.error("DOCX_ERR", e.message ?: e.javaClass.simpleName, null) }
                                       }
                                   }
                               }
@@ -371,16 +371,25 @@ jobs:
               private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-                  val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                   val lines = mutableListOf<String>()
+
+                  val recognizer = try {
+                      TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                  } catch (e: Throwable) {
+                      null
+                  }
+
+                  if (recognizer == null) {
+                      throw IllegalStateException("ML Kit OCR baslatilamadi (cihaz/servis uyumsuzlugu).")
+                  }
 
                   try {
                       ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                           PdfRenderer(pfd).use { renderer ->
                               for (i in 0 until renderer.pageCount) {
                                   renderer.openPage(i).use { page ->
-                                      val width = (page.width * 2).coerceAtMost(2480)
-                                      val height = (page.height * 2).coerceAtMost(3508)
+                                      val width = (page.width * 2).coerceIn(1, 2480)
+                                      val height = (page.height * 2).coerceIn(1, 3508)
                                       val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                       bitmap.eraseColor(Color.WHITE)
                                       val matrix = Matrix().apply {
@@ -388,11 +397,17 @@ jobs:
                                       }
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
-                                      val image = InputImage.fromBitmap(bitmap, 0)
-                                      val visionText = Tasks.await(recognizer.process(image))
-                                      bitmap.recycle()
+                                      val pageText = try {
+                                          val image = InputImage.fromBitmap(bitmap, 0)
+                                          val task = recognizer.process(image)
+                                          val visionText = Tasks.await(task)
+                                          visionText?.text?.trim().orEmpty()
+                                      } catch (e: Throwable) {
+                                          "[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]"
+                                      } finally {
+                                          bitmap.recycle()
+                                      }
 
-                                      val pageText = visionText.text.trim()
                                       if (pageText.isNotEmpty()) {
                                           lines.add("--- Sayfa ${i + 1} ---")
                                           pageText.lines().forEach { l ->
@@ -405,7 +420,7 @@ jobs:
                           }
                       }
                   } finally {
-                      recognizer.close()
+                      try { recognizer.close() } catch (_: Throwable) {}
                   }
 
                   if (lines.isEmpty()) {
@@ -513,6 +528,22 @@ jobs:
           app_dir = Path("/tmp/app/android/app")
           app_main = app_dir / "src" / "main"
 
+          # 1. ProGuard / R8 keep kuralları
+          proguard_file = app_dir / "proguard-rules.pro"
+          keep_rules = """
+          -keep class com.google.mlkit.** { *; }
+          -keep class com.google.android.gms.** { *; }
+          -dontwarn com.google.mlkit.**
+          -dontwarn com.google.android.gms.**
+          """.strip() + "\n"
+          if proguard_file.exists():
+              existing = proguard_file.read_text(encoding="utf-8")
+              if "com.google.mlkit" not in existing:
+                  proguard_file.write_text(existing + "\n" + keep_rules, encoding="utf-8")
+          else:
+              proguard_file.write_text(keep_rules, encoding="utf-8")
+
+          # 2. ML Kit Text Recognition bağımlılığı + proguard bağlama
           gradle_kts = app_dir / "build.gradle.kts"
           gradle_groovy = app_dir / "build.gradle"
           dep_line_kts = '    implementation("com.google.mlkit:text-recognition:16.0.1")'
@@ -525,7 +556,14 @@ jobs:
                       g = g.replace("dependencies {", "dependencies {\n" + dep_line_kts, 1)
                   else:
                       g += "\ndependencies {\n" + dep_line_kts + "\n}\n"
-                  gradle_kts.write_text(g, encoding="utf-8")
+              if "proguard-rules.pro" not in g:
+                  g = re.sub(
+                      r"(release\s*\{)",
+                      r'\1\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                      g,
+                      count=1,
+                  )
+              gradle_kts.write_text(g, encoding="utf-8")
           elif gradle_groovy.exists():
               g = gradle_groovy.read_text(encoding="utf-8")
               if "text-recognition" not in g:
@@ -533,8 +571,16 @@ jobs:
                       g = g.replace("dependencies {", "dependencies {\n" + dep_line_groovy, 1)
                   else:
                       g += "\ndependencies {\n" + dep_line_groovy + "\n}\n"
-                  gradle_groovy.write_text(g, encoding="utf-8")
+              if "proguard-rules.pro" not in g:
+                  g = re.sub(
+                      r"(release\s*\{)",
+                      r"\1\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+                      g,
+                      count=1,
+                  )
+              gradle_groovy.write_text(g, encoding="utf-8")
 
+          # 3. FileProvider XML
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
@@ -542,12 +588,14 @@ jobs:
               encoding="utf-8",
           )
 
+          # 4. AndroidManifest.xml
           manifest = app_main / "AndroidManifest.xml"
           m_txt = manifest.read_text(encoding="utf-8")
           prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
           if "FileProvider" not in m_txt:
               manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
 
+          # 5. MainActivity.kt
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
           body = Path("/tmp/MainActivity.kt").read_text(encoding="utf-8")
