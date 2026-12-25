@@ -30,33 +30,19 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v2-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
+            ${{ runner.os }}-gradle-pub-v2-
             ${{ runner.os }}-gradle-pub-
 
-      - name: Configure Gradle init mirror & resilience (avoid Maven Central 429)
+      - name: Configure Gradle resilience (no init.d repo conflict)
         run: |
-          mkdir -p ~/.gradle/init.d
+          rm -rf ~/.gradle/init.d
+          mkdir -p ~/.gradle
           cat <<'EOF' > ~/.gradle/gradle.properties
           org.gradle.daemon=false
           org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           org.gradle.caching=true
-          EOF
-          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url 'https://maven.aliyun.com/repository/google' }
-                      maven { url 'https://maven.aliyun.com/repository/central' }
-                      maven { url 'https://repo1.maven.org/maven2' }
-                  }
-              }
-              repositories {
-                  maven { url 'https://maven.aliyun.com/repository/google' }
-                  maven { url 'https://maven.aliyun.com/repository/central' }
-                  maven { url 'https://repo1.maven.org/maven2' }
-              }
-          }
           EOF
 
       - name: Build clean APK
