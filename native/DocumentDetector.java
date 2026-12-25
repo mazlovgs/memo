@@ -1,0 +1,225 @@
+// Android-independent luminance detector; copied into the generated Android package by CI.
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+public final class DocumentDetector {
+    private DocumentDetector() {}
+    private static final class P {
+        final double x, y;
+        P(double x, double y) { this.x=x; this.y=y; }
+    }
+    private static double cross(P a,P b,P c) {
+        return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    }
+    private static double dist(P a,P b) { return Math.hypot(a.x-b.x,a.y-b.y); }
+    private static double area(List<P> p) {
+        double a=0;
+        for(int i=0;i<p.size();i++) {
+            P x=p.get(i), y=p.get((i+1)%p.size());
+            a+=x.x*y.y-y.x*x.y;
+        }
+        return Math.abs(a)*.5;
+    }
+    private static List<P> hull(List<P> pts) {
+        pts.sort(Comparator.comparingDouble((P p)->p.x).thenComparingDouble(p->p.y));
+        List<P> h=new ArrayList<>();
+        for(P p:pts) {
+            while(h.size()>1 && cross(h.get(h.size()-2),h.get(h.size()-1),p)<=0) h.remove(h.size()-1);
+            h.add(p);
+        }
+        int lower=h.size();
+        for(int i=pts.size()-2;i>=0;i--) {
+            P p=pts.get(i);
+            while(h.size()>lower && cross(h.get(h.size()-2),h.get(h.size()-1),p)<=0) h.remove(h.size()-1);
+            h.add(p);
+        }
+        if(h.size()>1) h.remove(h.size()-1);
+        return h;
+    }
+    private static List<P> quad(List<P> h) {
+        List<P> q=new ArrayList<>(h);
+        while(q.size()>4) {
+            double least=Double.POSITIVE_INFINITY; int at=0;
+            for(int i=0;i<q.size();i++) {
+                P a=q.get((i+q.size()-1)%q.size()), b=q.get(i), c=q.get((i+1)%q.size());
+                double loss=Math.abs(cross(a,b,c));
+                if(loss<least) { least=loss; at=i; }
+            }
+            q.remove(at);
+        }
+        return q;
+    }
+    private static float pixel(float[] l,int w,int h,double x,double y) {
+        int xx=(int)Math.round(x), yy=(int)Math.round(y);
+        if(xx<0||xx>=w||yy<0||yy>=h) return Float.NaN;
+        return l[yy*w+xx];
+    }
+    // A genuine outline must have contrast along ALL four sides, not just texture inside.
+    private static double score(List<P> q,List<P> hull,float[] l,int w,int h) {
+        if(q.size()!=4) return -1;
+        double a=area(q), fraction=a/(w*h);
+        if(fraction<.085 || fraction>.94 || a/area(hull)<.89) return -1;
+        double minSupport=1, totalSupport=0, totalContrast=0;
+        int n=28;
+        for(int i=0;i<4;i++) {
+            P p=q.get(i), r=q.get((i+1)%4), s=q.get((i+2)%4);
+            double len=dist(p,r), next=dist(r,s);
+            if(len<Math.min(w,h)*.15 || next==0) return -1;
+            double sin=cross(p,r,s)/(len*next);
+            if(sin<.28) return -1;
+            double margin=Math.max(3,Math.min(w,h)*.026);
+            if(p.x<margin || p.y<margin || p.x>w-1-margin || p.y>h-1-margin) return -1;
+            double nx=-(r.y-p.y)/len, ny=(r.x-p.x)/len;
+            int hits=0, positive=0, negative=0; double contrast=0;
+            for(int j=0;j<n;j++) {
+                double t=.08+.84*(j+.5)/n;
+                double x=p.x+(r.x-p.x)*t, y=p.y+(r.y-p.y)*t;
+                double best=0;
+                // Compensates for a one-pixel contour dilation and mild edge blur.
+                for(int d=2;d<=7;d++) {
+                    float in=pixel(l,w,h,x+nx*d,y+ny*d), out=pixel(l,w,h,x-nx*d,y-ny*d);
+                    if(!Float.isNaN(in)&&!Float.isNaN(out) && Math.abs(in-out)>Math.abs(best)) best=in-out;
+                }
+                if(Math.abs(best)>=9) {
+                    hits++; if(best>0)positive++; else negative++;
+                    contrast+=Math.min(60,Math.abs(best));
+                }
+            }
+            double support=(double)hits/n;
+            if(support<.50 || Math.max(positive,negative)<hits*.62) return -1;
+            minSupport=Math.min(minSupport,support); totalSupport+=support; totalContrast+=contrast/n;
+        }
+        // Prefer an actual page surface over a large, mixed background polygon.
+        float[] interior=new float[49]; int pos=0;
+        for(int iy=1;iy<=7;iy++) for(int ix=1;ix<=7;ix++) {
+            double u=ix/8.0,v=iy/8.0;
+            P a0=q.get(0),b0=q.get(1),c0=q.get(2),d0=q.get(3);
+            double px=(1-v)*((1-u)*a0.x+u*b0.x)+v*((1-u)*d0.x+u*c0.x);
+            double py=(1-v)*((1-u)*a0.y+u*b0.y)+v*((1-u)*d0.y+u*c0.y);
+            interior[pos++]=pixel(l,w,h,px,py);
+        }
+        java.util.Arrays.sort(interior);
+        double spread=interior[36]-interior[12];
+        return fraction*.42 + minSupport*.95 + totalSupport*.15 + totalContrast*.002 - spread*.007;
+    }
+    private static final class Candidate {
+        double score=-1;
+        List<P> quad=null;
+    }
+    private static void evaluate(boolean[] mask,boolean region,float[] smooth,int w,int h,int[] queue,Candidate result) {
+        int n=w*h;
+        boolean[] visited=new boolean[n];
+            for(int start=0;start<n;start++) {
+                if(!mask[start]||visited[start]) continue;
+                int head=0,tail=0; visited[start]=true; queue[tail++]=start;
+                int minX=w,maxX=0,minY=h,maxY=0;
+                while(head<tail) {
+                    int k=queue[head++],x=k%w,y=k/w;
+                    minX=Math.min(minX,x); maxX=Math.max(maxX,x);
+                    minY=Math.min(minY,y); maxY=Math.max(maxY,y);
+                    for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++) {
+                        int m=k+dy*w+dx;
+                        if(mask[m]&&!visited[m]) {visited[m]=true; queue[tail++]=m;}
+                    }
+                }
+                if(region && (tail<n*.065 || minX<=2 || minY<=2 || maxX>=w-3 || maxY>=h-3)) continue;
+                if(tail<Math.min(w,h)*.5 || (maxX-minX)*(maxY-minY)<n*.085) continue;
+                // Only outer extremes per row/column can belong to the convex hull.
+                int[] left=new int[h],right=new int[h],top=new int[w],bottom=new int[w];
+                java.util.Arrays.fill(left,w); java.util.Arrays.fill(right,-1);
+                java.util.Arrays.fill(top,h); java.util.Arrays.fill(bottom,-1);
+                for(int j=0;j<tail;j++) {
+                    int x=queue[j]%w,y=queue[j]/w;
+                    left[y]=Math.min(left[y],x);right[y]=Math.max(right[y],x);
+                    top[x]=Math.min(top[x],y);bottom[x]=Math.max(bottom[x],y);
+                }
+                List<P> points=new ArrayList<>();
+                for(int y=minY;y<=maxY;y++) if(right[y]>=0) {points.add(new P(left[y],y));points.add(new P(right[y],y));}
+                for(int x=minX;x<=maxX;x++) if(bottom[x]>=0) {points.add(new P(x,top[x]));points.add(new P(x,bottom[x]));}
+                List<P> hull=hull(points), q=quad(hull);
+                double score=score(q,hull,smooth,w,h);
+                if(region && tail<area(q)*.65) continue;
+                if(score>result.score) {result.score=score;result.quad=q;}
+            }
+    }
+    /**
+     * Returns four normalized clockwise points starting at the upper-left,
+     * or zero points when the outline is unconvincing.
+     */
+    public static double[][] detect(float[] luma,int w,int h) {
+        if(w<32||h<32||luma.length!=w*h) return new double[0][];
+        int n=w*h;
+        float[] smooth=new float[n], grad=new float[n];
+        for(int y=1;y<h-1;y++) for(int x=1;x<w-1;x++) {
+            int k=y*w+x;
+            smooth[k]=(4*luma[k]+2*(luma[k-1]+luma[k+1]+luma[k-w]+luma[k+w])
+                +luma[k-w-1]+luma[k-w+1]+luma[k+w-1]+luma[k+w+1])/16f;
+        }
+        for(int y=2;y<h-2;y++) for(int x=2;x<w-2;x++) {
+            int k=y*w+x;
+            float dx=smooth[k+1]-smooth[k-1],dy=smooth[k+w]-smooth[k-w];
+            grad[k]=Math.abs(dx)+Math.abs(dy);
+        }
+        Candidate result=new Candidate();
+        int[] queue=new int[n];
+        // Several gradient thresholds rather than assuming white paper on a dark background.
+        for(int threshold:new int[]{32,18,9}) {
+            boolean[] edge=new boolean[n];
+            for(int y=3;y<h-3;y++) for(int x=3;x<w-3;x++) {
+                int k=y*w+x;
+                if(grad[k]>=threshold) edge[k]=true;
+                // Bridge very small discontinuities without growing the contour outward.
+                else if((grad[k-1]>=threshold&&grad[k+1]>=threshold)
+                    ||(grad[k-w]>=threshold&&grad[k+w]>=threshold)) edge[k]=true;
+            }
+            evaluate(edge, false, smooth, w, h, queue, result);
+        }
+        // Edge contours can join with wood grain or table seams. Independently
+        // propose solid bright/dark regions, but still verify all four boundaries.
+        int[] hist=new int[256]; int count=0;
+        for(int y=3;y<h-3;y++) for(int x=3;x<w-3;x++) {
+            hist[Math.max(0,Math.min(255,Math.round(smooth[y*w+x]))) ]++; count++;
+        }
+        int[] percentiles={30,45,55,65,75,85};
+        java.util.TreeSet<Integer> levels=new java.util.TreeSet<>();
+        for(int percentile:percentiles) {
+            int sum=0;
+            for(int level=0;level<256;level++) {
+                sum+=hist[level];
+                if(sum>=count*percentile/100) { levels.add(level); break; }
+            }
+        }
+        // A small number of adaptively selected thresholds, plus useful
+        // middle intensities. 3x3 majority suppresses thin background texture.
+        levels.add(112); levels.add(160); levels.add(170); levels.add(180); levels.add(190); levels.add(200);
+        int lastLevel=-20;
+        for(int level:levels) {
+            if(level-lastLevel<3) continue;
+            lastLevel=level;
+            for(boolean bright:new boolean[]{true,false}) {
+                boolean[] raw=new boolean[n], mask=new boolean[n];
+                for(int y=2;y<h-2;y++)for(int x=2;x<w-2;x++) {
+                    int k=y*w+x; raw[k]=bright?smooth[k]>=level:smooth[k]<level;
+                }
+                for(int y=2;y<h-2;y++)for(int x=2;x<w-2;x++) {
+                    int k=y*w+x, votes=0;
+                    if(raw[k-w-1])votes++; if(raw[k-w])votes++; if(raw[k-w+1])votes++;
+                    if(raw[k-1])votes++; if(raw[k])votes++; if(raw[k+1])votes++;
+                    if(raw[k+w-1])votes++; if(raw[k+w])votes++; if(raw[k+w+1])votes++;
+                    mask[k]=votes>=6;
+                }
+                evaluate(mask, true, smooth, w, h, queue, result);
+            }
+        }
+        List<P> winner=result.quad;
+        if(winner==null) return new double[0][];
+        int at=0;
+        for(int i=1;i<4;i++) if(winner.get(i).x/w+winner.get(i).y/h < winner.get(at).x/w+winner.get(at).y/h) at=i;
+        Collections.rotate(winner,-at);
+        double[][] out=new double[4][2];
+        for(int i=0;i<4;i++) {out[i][0]=winner.get(i).x/(w-1);out[i][1]=winner.get(i).y/(h-1);}
+        return out;
+    }
+}
