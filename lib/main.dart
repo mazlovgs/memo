@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -377,7 +379,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
     if (isBusy) return;
     setState(() => isBusy = true);
     try {
-      final deleted = await _channel.invokeMethod<int>('clearCache');
+      final deleted = await _channel
+          .invokeMethod<int>('clearCache')
+          .timeout(const Duration(seconds: 5));
       if (!mounted) return;
       setState(() {
         selectedUris = [];
@@ -392,8 +396,14 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       if (!mounted) return;
       setState(() {
         isBusy = false;
+        statusMessage = 'Önbellek temizlenemedi: ${e.message ?? e.code}';
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        isBusy = false;
         statusMessage =
-            'Önbellek temizlenemedi: ${e.message ?? e.code}';
+            'Önbellek yanıt vermedi (native clearCache eksik olabilir).';
       });
     }
   }
