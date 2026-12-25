@@ -12,7 +12,7 @@ void main() {
 
 enum ScanColorFilter {
   original('Hiçbiri', 'original'),
-  photo('Fotoğraf', 'document'),
+  photo('Fotoğraf', 'photo'),
   document('Belge', 'document'),
   bw('Siyah-Beyaz', 'bw'),
   mono('Monokrom', 'mono');
@@ -50,7 +50,7 @@ class ScannedPageEdit {
   const ScannedPageEdit({
     required this.sourcePath,
     this.filter = ScanColorFilter.document,
-    this.contrast = 1.25,
+    this.contrast = 1.12,
     this.brightness = 0.0,
     this.rotateDeg = 0,
     this.distortionEnabled = false,
@@ -151,6 +151,7 @@ class ProcessedItem {
   final String mimeType;
   final DateTime createdAt;
   final List<String> pagePreviewPaths;
+  final bool isImageScan;
 
   ProcessedItem({
     required this.path,
@@ -159,9 +160,11 @@ class ProcessedItem {
     required this.mimeType,
     required this.createdAt,
     this.pagePreviewPaths = const [],
+    this.isImageScan = false,
   });
 
   String get ext {
+    if (isImageScan) return 'JPG';
     final lower = name.toLowerCase();
     if (lower.endsWith('.docx')) return 'DOCX';
     if (lower.endsWith('.pdf')) return 'PDF';
@@ -174,6 +177,7 @@ class ProcessedItem {
 class ScanPageDraft {
   final String id;
   final String sourcePath;
+  String? processedPreviewPath;
   String filter;
   int rotateDeg;
   double contrast;
@@ -187,9 +191,10 @@ class ScanPageDraft {
   ScanPageDraft({
     required this.id,
     required this.sourcePath,
-    this.filter = 'document',
+    this.processedPreviewPath,
+    this.filter = 'original',
     this.rotateDeg = 0,
-    this.contrast = 1.25,
+    this.contrast = 1.08,
     this.brightness = 0.0,
     this.distortionEnabled = false,
     this.watermarkText,
@@ -264,18 +269,78 @@ class _ConfettiParticle {
 
 typedef _AuthResult = ({String name, String email, String provider});
 
-String _normalizeExportResultPath(dynamic exportResult, String fallbackPath) {
-  if (exportResult is String) {
-    final trimmed = exportResult.trim();
-    if (trimmed.isNotEmpty) return trimmed;
+Map<String, dynamic> _normalizeExportResult(dynamic exportResult) {
+  if (exportResult is String && exportResult.trim().isNotEmpty) {
+    return {'pdfPath': exportResult.trim(), 'previewPaths': const <String>[]};
   }
   if (exportResult is Map) {
-    for (final k in const ['path', 'pdfPath', 'outputPath', 'filePath']) {
+    String pdfPath = '';
+    for (final k in const ['pdfPath', 'path', 'outputPath', 'filePath']) {
       final v = exportResult[k];
-      if (v is String && v.trim().isNotEmpty) return v.trim();
+      if (v is String && v.trim().isNotEmpty) {
+        pdfPath = v.trim();
+        break;
+      }
     }
+    final rawPreviews = exportResult['previewPaths'];
+    final previews = rawPreviews is List
+        ? rawPreviews.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    return {'pdfPath': pdfPath, 'previewPaths': previews};
   }
-  return fallbackPath;
+  return {'pdfPath': '', 'previewPaths': const <String>[]};
+}
+
+Rect _containRect(Size container, Size imageSize) {
+  if (container.width <= 0 || container.height <= 0 || imageSize.width <= 0 || imageSize.height <= 0) {
+    return Offset.zero & container;
+  }
+  final scale = math.min(container.width / imageSize.width, container.height / imageSize.height);
+  final w = imageSize.width * scale;
+  final h = imageSize.height * scale;
+  final dx = (container.width - w) / 2.0;
+  final dy = (container.height - h) / 2.0;
+  return Rect.fromLTWH(dx, dy, w, h);
+}
+
+List<double> _matrixForFilter(String filter) {
+  switch (filter) {
+    case 'original':
+      return const <double>[
+        1.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+      ];
+    case 'photo':
+      return const <double>[
+        1.08, 0.0, 0.0, 0.0, 4.0,
+        0.0, 1.08, 0.0, 0.0, 4.0,
+        0.0, 0.0, 1.08, 0.0, 4.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+      ];
+    case 'bw':
+      return const <double>[
+        0.56, 1.08, 0.22, 0.0, -58.0,
+        0.56, 1.08, 0.22, 0.0, -58.0,
+        0.56, 1.08, 0.22, 0.0, -58.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+      ];
+    case 'mono':
+      return const <double>[
+        0.75, 1.45, 0.30, 0.0, -110.0,
+        0.75, 1.45, 0.30, 0.0, -110.0,
+        0.75, 1.45, 0.30, 0.0, -110.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+      ];
+    default: // document
+      return const <double>[
+        1.18, 0.0, 0.0, 0.0, 8.0,
+        0.0, 1.18, 0.0, 0.0, 8.0,
+        0.0, 0.0, 1.18, 0.0, 8.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+      ];
+  }
 }
 
 class ConverterHomePage extends StatefulWidget {
@@ -360,7 +425,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   List<String> selectedUris = [];
   List<ScanPageDraft> scanPages = [];
   int activeScanIndex = 0;
-  int scannerSubTab = 0;
+  int scannerSubTab = 0; // 0: Taranan Görseller, 1: Dönüştürülen PDF'ler
   bool fabMenuOpen = false;
 
   final Map<String, List<ScannedPageEdit>> _undoStacks = {};
@@ -406,27 +471,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     stack.add(page.toEditModel());
     final cStack = _cornerUndoStacks.putIfAbsent(page.id, () => []);
     cStack.add(List<Offset>.from(page.corners));
-  }
-
-  bool _canUndo(ScanPageDraft page) {
-    final stack = _undoStacks[page.id];
-    final cStack = _cornerUndoStacks[page.id];
-    return (stack != null && stack.isNotEmpty) || (cStack != null && cStack.isNotEmpty);
-  }
-
-  void _undoPageEdit(ScanPageDraft page) {
-    final stack = _undoStacks[page.id];
-    final cStack = _cornerUndoStacks[page.id];
-    if (!_canUndo(page)) return;
-    setState(() {
-      if (stack != null && stack.isNotEmpty) {
-        page.applyEditModel(stack.removeLast());
-      }
-      if (cStack != null && cStack.isNotEmpty) {
-        page.corners = cStack.removeLast();
-      }
-      statusMessage = 'Son işlem geri alındı.';
-    });
   }
 
   Future<List<Offset>> _detectCornersForPath(String path) async {
@@ -650,7 +694,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           } else if (progress < 0.72) {
             processingStage = 'Perspektif ve filtreler uygulanıyor...';
           } else {
-            processingStage = 'PDF paketleniyor...';
+            processingStage = 'Kaydediliyor...';
           }
         }
       });
@@ -722,17 +766,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     List<String> paths,
     String tool, {
     List<String> pagePreviewPaths = const [],
+    bool isImageScan = false,
+    String? customName,
   }) {
     final now = DateTime.now();
     final added = paths
         .map(
           (p) => ProcessedItem(
             path: p,
-            name: _fileNameFromPath(p),
+            name: customName ?? _fileNameFromPath(p),
             tool: tool,
             mimeType: _mimeForPath(p),
             createdAt: now,
             pagePreviewPaths: pagePreviewPaths,
+            isImageScan: isImageScan,
           ),
         )
         .toList();
@@ -747,7 +794,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final granted = await _channel.invokeMethod<bool>('requestCameraPermission');
       if (granted == true) return true;
       if (mounted) {
-        setState(() => statusMessage = 'Kamera izni istendi, izin verip tekrar dene.');
+        setState(() => statusMessage = 'Kamera izni verilmedi.');
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Canlı tarama için kamera izni gerekli.')),
         );
@@ -758,11 +805,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  /// iLovePDF benzeri tam akış:
+  /// 1. Canlı Kamera -> 2. Mor Köşe Kırpma (geri basınca Sil diyaloğu) -> 3. Ayrı Düzenleme Ekranı -> 4. Kaydet Diyaloğu (PDF seçilmese bile Taranan Görseller'e kaydeder).
   Future<void> openLiveCameraScanner() async {
     if (isBusy) return;
     setState(() => fabMenuOpen = false);
     final allowed = await _ensureCameraPermission();
     if (!allowed || !mounted) return;
+
     final capturedPath = await Navigator.push<String>(
       context,
       MaterialPageRoute(
@@ -773,20 +823,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ),
     );
     if (capturedPath == null || capturedPath.isEmpty || !mounted) return;
-    await _addScanDraftWithCropStep(capturedPath);
+    await _runScanPipelineForPath(capturedPath);
   }
 
-  Future<void> _addScanDraftWithCropStep(String path) async {
+  Future<void> _runScanPipelineForPath(String path) async {
     final detected = await _detectCornersForPath(path);
     if (!mounted) return;
+
     final draft = ScanPageDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
-      filter: 'document',
-      contrast: 1.25,
+      filter: 'original',
+      contrast: 1.08,
       corners: detected,
     );
 
+    // Adım 2: Mor köşe kırpma (geri basınca Sil diyaloğu)
     final confirmedCorners = await Navigator.push<List<Offset>>(
       context,
       MaterialPageRoute(
@@ -797,17 +849,102 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ),
     );
     if (!mounted) return;
-    if (confirmedCorners != null && confirmedCorners.length == 4) {
-      draft.corners = confirmedCorners;
+    if (confirmedCorners == null || confirmedCorners.length != 4) {
+      // Kullanıcı silmeyi onayladı -> kameraya dön
+      await openLiveCameraScanner();
+      return;
     }
+    draft.corners = confirmedCorners;
+
+    // Adım 3: Ayrı Düzenleme Ekranı (filtre, kenar algılama, döndür, distorsiyon, tik)
+    final editedDraft = await Navigator.push<ScanPageDraft>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ScanPageEditorScreen(
+          page: draft,
+          onDetectCorners: () => _detectCornersForPath(draft.sourcePath),
+        ),
+      ),
+    );
+    if (!mounted || editedDraft == null) return;
 
     setState(() {
-      scanPages = [...scanPages, draft];
+      scanPages = [...scanPages, editedDraft];
       activeScanIndex = scanPages.length - 1;
       scannerSubTab = 0;
       currentTab = 3;
-      statusMessage = '${scanPages.length} taranmış sayfa hazır.';
     });
+
+    // Adım 4: Kaydet diyaloğu (PDF seçilmese bile kaydeder)
+    await _saveScanDraftWithDialog(editedDraft);
+  }
+
+  Future<void> _saveScanDraftWithDialog(ScanPageDraft draft) async {
+    final saveCfg = await showDialog<_ScanSaveConfig>(
+      context: context,
+      builder: (_) => const _ScanSaveDialog(defaultName: 'Belge adım'),
+    );
+    if (saveCfg == null || !mounted) return;
+
+    setState(() => isBusy = true);
+    _startProgressSimulation(saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet');
+
+    try {
+      final payload = [
+        {
+          'path': draft.sourcePath,
+          'filter': draft.filter,
+          'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
+          'contrast': draft.contrast,
+          'brightness': draft.brightness,
+          'distortionEnabled': draft.distortionEnabled,
+          'watermarkText': draft.watermarkText,
+          'signaturePath': draft.signaturePath,
+          'corners': draft.corners
+              .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
+              .toList(),
+        }
+      ];
+
+      final rawOut = await _channel.invokeMethod<dynamic>(
+        'exportScannedPdf',
+        {
+          'pages': payload,
+          'docName': saveCfg.docName,
+        },
+      );
+      final normalized = _normalizeExportResult(rawOut);
+      final pdfPath = normalized['pdfPath'] as String;
+      final previews = normalized['previewPaths'] as List<String>;
+      final bestPreview = previews.isNotEmpty ? previews.first : draft.sourcePath;
+
+      if (!mounted) return;
+      if (saveCfg.saveAsPdf) {
+        final list = pdfPath.isEmpty ? <String>[] : [pdfPath];
+        _registerOutputs(
+          list,
+          'Belge Tara',
+          pagePreviewPaths: previews.isEmpty ? [bestPreview] : previews,
+          isImageScan: false,
+          customName: '${saveCfg.docName}.pdf',
+        );
+        setState(() => scannerSubTab = 1);
+      } else {
+        _registerOutputs(
+          [bestPreview],
+          'Taranan Görsel',
+          pagePreviewPaths: [bestPreview],
+          isImageScan: true,
+          customName: saveCfg.docName,
+        );
+        setState(() => scannerSubTab = 0);
+      }
+      _finishProgress(success: true);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      _finishProgress(success: false);
+      setState(() => statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}');
+    }
   }
 
   Future<void> pickGalleryForScanner() async {
@@ -819,7 +956,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
-        {'mimeType': 'image/*', 'allowMultiple': true},
+        {'mimeType': 'image/*', 'allowMultiple': false},
       );
       if (!mounted) return;
       final list = (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
@@ -827,139 +964,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         setState(() => isBusy = false);
         return;
       }
-      final copied = <String>[];
-      for (final uri in list) {
-        final meta = await _channel.invokeMapMethod<String, dynamic>(
-          'getFileMeta',
-          {'uri': uri},
-        );
-        final p = meta?['cachedPath'] as String?;
-        if (p != null && p.isNotEmpty) copied.add(p);
+      final meta = await _channel.invokeMapMethod<String, dynamic>(
+        'getFileMeta',
+        {'uri': list.first},
+      );
+      final p = meta?['cachedPath'] as String?;
+      setState(() => isBusy = false);
+      if (p != null && p.isNotEmpty && mounted) {
+        await _runScanPipelineForPath(p);
       }
-      if (!mounted) return;
-      final drafts = <ScanPageDraft>[];
-      for (final p in copied) {
-        final pts = await _detectCornersForPath(p);
-        drafts.add(
-          ScanPageDraft(
-            id: '${DateTime.now().microsecondsSinceEpoch}_${p.hashCode}',
-            sourcePath: p,
-            filter: 'document',
-            contrast: 1.25,
-            corners: pts,
-          ),
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        scanPages = [...scanPages, ...drafts];
-        activeScanIndex = scanPages.isEmpty ? 0 : scanPages.length - 1;
-        scannerSubTab = 0;
-        currentTab = 3;
-        isBusy = false;
-        statusMessage = '${drafts.length} görsel tarayıcıya eklendi.';
-      });
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
         isBusy = false;
         statusMessage = 'Galeri hatası: ${e.message ?? e.code}';
       });
-    }
-  }
-
-  Future<void> _openCropEditorForActivePage(ScanPageDraft page) async {
-    _pushUndo(page);
-    final confirmedCorners = await Navigator.push<List<Offset>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _CornerCropStepPage(
-          page: page,
-          onAutoDetect: () => _detectCornersForPath(page.sourcePath),
-        ),
-      ),
-    );
-    if (!mounted || confirmedCorners == null || confirmedCorners.length != 4) return;
-    setState(() {
-      page.corners = confirmedCorners;
-      statusMessage = 'Kırpma çerçevesi güncellendi.';
-    });
-  }
-
-  Future<void> _editPageWatermark(ScanPageDraft page) async {
-    final ctrl = TextEditingController(text: page.watermarkText ?? '');
-    final res = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Filigran Ekle'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Filigran metni',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Temizle')),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Uygula')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (res == null || !mounted) return;
-    _pushUndo(page);
-    setState(() => page.watermarkText = res.isEmpty ? null : res);
-  }
-
-  Future<void> _addTextOverlayToPage(ScanPageDraft page) async {
-    final ctrl = TextEditingController();
-    final text = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Metin Katmanı Ekle'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Sayfa üstü metin',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Ekle')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (text == null || text.isEmpty || !mounted) return;
-    _pushUndo(page);
-    final offsetY = (0.18 + page.textOverlays.length * 0.08).clamp(0.15, 0.82);
-    setState(() {
-      page.textOverlays = [
-        ...page.textOverlays,
-        TextOverlayItem(text: text, normalizedPos: Offset(0.12, offsetY)),
-      ];
-    });
-  }
-
-  Future<void> _attachSignatureToPage(ScanPageDraft page) async {
-    final pngBytes = await showDialog<Uint8List>(
-      context: context,
-      builder: (_) => const _SignaturePadDialog(),
-    );
-    if (pngBytes == null || pngBytes.isEmpty || !mounted) return;
-    try {
-      final path = await _channel.invokeMethod<String>('saveSignaturePng', {'bytes': pngBytes});
-      if (!mounted) return;
-      _pushUndo(page);
-      setState(() {
-        signaturePngPath = path;
-        page.signaturePath = path;
-      });
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      setState(() => statusMessage = 'İmza hatası: ${e.message ?? e.code}');
     }
   }
 
@@ -985,6 +1004,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   mimeType: item.mimeType,
                   createdAt: item.createdAt,
                   pagePreviewPaths: item.pagePreviewPaths,
+                  isImageScan: item.isImageScan,
                 );
               }
             });
@@ -994,115 +1014,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
-  Future<void> exportScannedPagesToPdf() async {
-    if (isBusy || scanPages.isEmpty) return;
-
-    final saveCfg = await showDialog<_ScanSaveConfig>(
-      context: context,
-      builder: (_) => const _ScanSaveDialog(defaultName: 'mmz'),
-    );
-    if (saveCfg == null || !mounted) return;
-
-    setState(() => isBusy = true);
-    _startProgressSimulation('Belge Tara');
-
-    final previewPaths = scanPages.map((p) => p.sourcePath).toList();
-
-    try {
-      final payload = scanPages
-          .map(
-            (p) => {
-              'path': p.sourcePath,
-              'filter': p.filter,
-              'rotateDeg': ((p.rotateDeg % 360) + 360) % 360,
-              'contrast': p.contrast,
-              'brightness': p.brightness,
-              'distortionEnabled': p.distortionEnabled,
-              'watermarkText': p.watermarkText,
-              'signaturePath': p.signaturePath,
-              'textOverlays': p.textOverlays
-                  .map(
-                    (t) => {
-                      'text': t.text,
-                      'x': t.normalizedPos.dx,
-                      'y': t.normalizedPos.dy,
-                      'fontSize': t.fontSize,
-                    },
-                  )
-                  .toList(),
-              'corners': p.corners
-                  .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
-                  .toList(),
-            },
-          )
-          .toList();
-
-      final rawOut = await _channel.invokeMethod<dynamic>(
-        'exportScannedPdf',
-        {
-          'pages': payload,
-          'docName': saveCfg.docName,
-        },
-      );
-      var outPath = _normalizeExportResultPath(rawOut, '');
-
-      if (outPath.isNotEmpty) {
-        final wm = scanPages
-            .map((p) => p.watermarkText?.trim())
-            .firstWhere((w) => w != null && w.isNotEmpty, orElse: () => null);
-        if (wm != null) {
-          try {
-            final wmRaw = await _channel.invokeMethod<dynamic>(
-              'addWatermark',
-              {'cachedPath': outPath, 'text': wm},
-            );
-            outPath = _normalizeExportResultPath(wmRaw, outPath);
-          } catch (_) {}
-        }
-
-        final sig = scanPages
-            .map((p) => p.signaturePath)
-            .firstWhere((s) => s != null && s.isNotEmpty, orElse: () => null);
-        if (sig != null) {
-          try {
-            final sigRaw = await _channel.invokeMethod<dynamic>(
-              'signPdf',
-              {'cachedPath': outPath, 'signaturePath': sig},
-            );
-            outPath = _normalizeExportResultPath(sigRaw, outPath);
-          } catch (_) {}
-        }
-      }
-
-      if (!mounted) return;
-      final list = outPath.isEmpty ? <String>[] : [outPath];
-      _registerOutputs(list, 'Belge Tara', pagePreviewPaths: previewPaths);
-      setState(() {
-        scannerSubTab = 1;
-        statusMessage = list.isEmpty ? 'PDF üretilemedi.' : 'PDF kaydedildi: $outPath';
-      });
-      _finishProgress(success: list.isNotEmpty);
-      if (list.isNotEmpty && mounted) {
-        await _openScanDocumentDetail(processedItems.first);
-      }
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      _finishProgress(success: false);
-      setState(() => statusMessage = 'Tarama PDF hatası: ${e.message ?? e.code}');
-    }
-  }
-
   Future<void> confirmDeleteScanPage(int index) async {
     if (index < 0 || index >= scanPages.length) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.delete_outline, size: 40, color: Colors.red),
+        icon: const Icon(Icons.description_outlined, size: 42, color: Colors.grey),
         title: const Text('Resmi sil'),
         content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL', style: TextStyle(color: Color(0xFFE53935)))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold))),
         ],
       ),
     );
@@ -1796,20 +1718,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 const Text('İşlem tamamlandı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(count > 1 ? '$count dosya hazır' : firstName, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
-                if (lastOcrText != null && lastOcrText!.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(maxHeight: 160),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).cardColor,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade300),
-                    ),
-                    child: SingleChildScrollView(child: SelectableText(lastOcrText!, style: const TextStyle(fontSize: 12.5))),
-                  ),
-                ],
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
@@ -1817,9 +1725,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
                     onPressed: () => setState(() {
                       showCompleted = false;
-                      currentTab = 1;
+                      currentTab = 3;
                     }),
-                    child: const Text('Dosyaya git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    child: const Text('Tarayıcıya git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1855,7 +1763,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               children: [
                 const Text('Tospik Tarayıcı & PDF', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('Canlı kamera ile belge tara, 4 köşeden hizala ve PDF olarak kaydet.', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                const Text('Canlı kamera ile belge tara, 4 köşeden hizala ve kaydet.', style: TextStyle(color: Colors.white70, fontSize: 13)),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -1888,7 +1796,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 onTap: () => item.ext == 'PDF' ? _openScanDocumentDetail(item) : openItem(item),
-                leading: Icon(Icons.picture_as_pdf, color: Colors.red.shade700),
+                leading: Icon(item.isImageScan ? Icons.image : Icons.picture_as_pdf, color: Colors.red.shade700),
                 title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text('${item.tool} • ${_formatDate(item.createdAt)}'),
                 trailing: const Icon(Icons.chevron_right),
@@ -1899,29 +1807,36 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
+  /// iLovePDF benzeri sade Tarayıcı sekmesi:
+  /// Taranan Görseller & Dönüştürülen PDF'ler kartları + liste + sağ altta kırmızı + (Kamera / Galeri).
   Widget _buildScannerTab() {
-    final pdfItems = processedItems.where((e) => e.ext == 'PDF').toList(growable: false);
+    final imageScans = processedItems.where((e) => e.isImageScan).toList(growable: false);
+    final pdfItems = processedItems.where((e) => !e.isImageScan && e.ext == 'PDF').toList(growable: false);
+    final list = scannerSubTab == 0 ? imageScans : pdfItems;
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: Row(
             children: [
               Expanded(
-                child: _ScannerModeCard(
+                child: _ScannerTopCard(
                   title: 'Taranan Görseller',
-                  subtitle: '${scanPages.length} sayfa',
-                  icon: Icons.photo_library_outlined,
+                  count: imageScans.length,
+                  icon: Icons.photo_library_rounded,
+                  iconColor: const Color(0xFF43A047),
                   selected: scannerSubTab == 0,
                   onTap: () => setState(() => scannerSubTab = 0),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
-                child: _ScannerModeCard(
+                child: _ScannerTopCard(
                   title: 'Dönüştürülen PDF\'ler',
-                  subtitle: '${pdfItems.length} PDF',
-                  icon: Icons.picture_as_pdf_outlined,
+                  count: pdfItems.length,
+                  icon: Icons.description_rounded,
+                  iconColor: const Color(0xFF1E88E5),
                   selected: scannerSubTab == 1,
                   onTap: () => setState(() => scannerSubTab = 1),
                 ),
@@ -1929,305 +1844,66 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ],
           ),
         ),
-        Expanded(child: scannerSubTab == 1 ? _buildScannedPdfList(pdfItems) : _buildScanEditorBody()),
-      ],
-    );
-  }
-
-  Widget _buildScannedPdfList(List<ProcessedItem> pdfItems) {
-    if (pdfItems.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.document_scanner_outlined, size: 64, color: Colors.grey.shade400),
-            const SizedBox(height: 12),
-            const Text('Dosya bulunamadı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text('Başlamak için sağ alttaki + tuşuna dokun.', style: TextStyle(color: Colors.grey.shade600)),
-          ],
-        ),
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: pdfItems.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, i) {
-        final item = pdfItems[i];
-        final pagesCount = item.pagePreviewPaths.isEmpty ? 1 : item.pagePreviewPaths.length;
-        return Card(
-          child: ListTile(
-            onTap: () => _openScanDocumentDetail(item),
-            leading: Container(
-              width: 44,
-              height: 56,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.grey.shade300)),
-              clipBehavior: Clip.antiAlias,
-              child: item.pagePreviewPaths.isNotEmpty
-                  ? Image.file(File(item.pagePreviewPaths.first), fit: BoxFit.cover)
-                  : const Icon(Icons.picture_as_pdf, color: Color(0xFFE53935)),
-            ),
-            title: Text(item.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('$pagesCount Bileşen • ${_formatDate(item.createdAt)}'),
-            trailing: IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _openScanDocumentDetail(item)),
-          ),
-        );
-      },
-    );
-  }
-
-  List<double> _matrixForFilter(String filter) {
-    switch (filter) {
-      case 'original':
-        return const <double>[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-      case 'bw':
-        return const <double>[1.8, 1.8, 1.8, 0.0, -340.0, 1.8, 1.8, 1.8, 0.0, -340.0, 1.8, 1.8, 1.8, 0.0, -340.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-      case 'mono':
-        return const <double>[2.6, 2.6, 2.6, 0.0, -520.0, 2.6, 2.6, 2.6, 0.0, -520.0, 2.6, 2.6, 2.6, 0.0, -520.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-      case 'photo':
-        return const <double>[1.08, 0.0, 0.0, 0.0, 4.0, 0.0, 1.08, 0.0, 0.0, 4.0, 0.0, 0.0, 1.08, 0.0, 4.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-      default:
-        return const <double>[1.35, 0.0, 0.0, 0.0, 14.0, 0.0, 1.35, 0.0, 0.0, 14.0, 0.0, 0.0, 1.35, 0.0, 14.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-    }
-  }
-
-  Widget _buildScanEditorBody() {
-    if (scanPages.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.crop_free_rounded, size: 72, color: Colors.grey.shade400),
-              const SizedBox(height: 12),
-              const Text('Dosya bulunamadı', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              Text('Canlı kamera ile sayfa çek veya galeriden görsel ekle.', style: TextStyle(color: Colors.grey.shade600), textAlign: TextAlign.center),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-                onPressed: openLiveCameraScanner,
-                icon: const Icon(Icons.photo_camera),
-                label: const Text('Canlı Kamera ile Tara'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final page = scanPages[activeScanIndex.clamp(0, scanPages.length - 1)];
-    final c = page.contrast;
-    final b = page.brightness * 255.0;
-    final base = _matrixForFilter(page.filter);
-    final adj = <double>[
-      base[0] * c, base[1] * c, base[2] * c, base[3], base[4] + b,
-      base[5] * c, base[6] * c, base[7] * c, base[8], base[9] + b,
-      base[10] * c, base[11] * c, base[12] * c, base[13], base[14] + b,
-      0.0, 0.0, 0.0, 1.0, 0.0,
-    ];
-
-    return Container(
-      color: const Color(0xFF232428),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
-            child: Row(
-              children: [
-                Text(
-                  'Sayfa ${activeScanIndex + 1} / ${scanPages.length}',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: openLiveCameraScanner,
-                  child: const Text('SAYFA EKLE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                ),
-                IconButton(
-                  tooltip: 'Resmi sil',
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  onPressed: () => confirmDeleteScanPage(activeScanIndex),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RotatedBox(
-                    quarterTurns: (((page.rotateDeg ~/ 90) % 4) + 4) % 4,
-                    child: ColorFiltered(
-                      colorFilter: ColorFilter.matrix(adj),
-                      child: Image.file(File(page.sourcePath), fit: BoxFit.contain),
-                    ),
-                  ),
-                  if (page.distortionEnabled)
-                    IgnorePointer(child: CustomPaint(painter: _DistortionGridPainter())),
-                  if (page.watermarkText != null && page.watermarkText!.isNotEmpty)
-                    IgnorePointer(
-                      child: Center(
-                        child: Transform.rotate(
-                          angle: -0.35,
-                          child: Text(
-                            page.watermarkText!,
-                            style: TextStyle(color: Colors.red.withValues(alpha: 0.25), fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 4),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ...page.textOverlays.map(
-                    (t) => Positioned(
-                      left: t.normalizedPos.dx * 260,
-                      top: t.normalizedPos.dy * 320,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(4)),
-                        child: Text(t.text, style: TextStyle(color: t.color, fontSize: t.fontSize, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
-                  ),
-                  if (page.signaturePath != null && page.signaturePath!.isNotEmpty)
-                    Positioned(right: 14, bottom: 14, child: Image.file(File(page.signaturePath!), width: 110, height: 52, fit: BoxFit.contain)),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              scrollDirection: Axis.horizontal,
-              itemCount: ScanColorFilter.values.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, i) {
-                final f = ScanColorFilter.values[i];
-                final active = page.colorFilterEnum == f;
-                return GestureDetector(
-                  onTap: () {
-                    _pushUndo(page);
-                    setState(() => page.filter = f.nativeKey);
-                  },
+        Expanded(
+          child: list.isEmpty
+              ? Center(
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 60,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: active ? Colors.white : Colors.white24, width: active ? 2.5 : 1),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ColorFiltered(
-                              colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
-                              child: Image.file(File(page.sourcePath), fit: BoxFit.cover),
-                            ),
-                            if (active)
-                              Container(
-                                color: Colors.black38,
-                                child: const Icon(Icons.check_circle, color: Colors.white, size: 24),
-                              ),
-                          ],
-                        ),
+                      Icon(Icons.document_scanner_outlined, size: 64, color: Colors.grey.shade400),
+                      const SizedBox(height: 12),
+                      const Text('Dosya bulunamadı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+                        onPressed: openLiveCameraScanner,
+                        icon: const Icon(Icons.photo_camera),
+                        label: const Text('Kamera ile Tara'),
                       ),
-                      const SizedBox(height: 4),
-                      Text(f.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11)),
                     ],
                   ),
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _BottomBarBtn(
-                    icon: Icons.crop_free,
-                    label: 'Kenar\nalgılama',
-                    onTap: () => _openCropEditorForActivePage(page),
-                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+                  itemCount: list.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) {
+                    final item = list[i];
+                    final thumb = item.pagePreviewPaths.isNotEmpty ? item.pagePreviewPaths.first : (item.isImageScan ? item.path : null);
+                    return ListTile(
+                      onTap: () => item.isImageScan
+                          ? Navigator.push(context, MaterialPageRoute(builder: (_) => _FullScreenPageViewer(path: thumb, pdfPath: item.path)))
+                          : _openScanDocumentDetail(item),
+                      leading: Container(
+                        width: 48,
+                        height: 60,
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.grey.shade300)),
+                        clipBehavior: Clip.antiAlias,
+                        child: thumb != null
+                            ? Image.file(File(thumb), fit: BoxFit.cover)
+                            : const Icon(Icons.picture_as_pdf, color: Color(0xFFE53935)),
+                      ),
+                      title: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: const Text('1 Bileşen'),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (v) {
+                          if (v == 'open') openItem(item);
+                          if (v == 'save') savePaths([item.path]);
+                          if (v == 'share') sharePaths([item.path]);
+                          if (v == 'delete') setState(() => processedItems.remove(item));
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'open', child: Text('Aç')),
+                          PopupMenuItem(value: 'save', child: Text('Kaydet')),
+                          PopupMenuItem(value: 'share', child: Text('Paylaş')),
+                          PopupMenuItem(value: 'delete', child: Text('Sil')),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-                Expanded(
-                  child: _BottomBarBtn(
-                    icon: Icons.undo_rounded,
-                    label: 'Geri al',
-                    enabled: _canUndo(page),
-                    onTap: () => _undoPageEdit(page),
-                  ),
-                ),
-                Expanded(
-                  child: _BottomBarBtn(
-                    icon: Icons.rotate_right,
-                    label: 'Döndür',
-                    onTap: () {
-                      _pushUndo(page);
-                      setState(() => page.rotateDeg = (page.rotateDeg + 90) % 360);
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: _BottomBarBtn(
-                    icon: Icons.grid_on,
-                    label: page.distortionEnabled ? 'Distorsiyon\naçık' : 'Distorsiyon\nkapalı',
-                    onTap: () {
-                      _pushUndo(page);
-                      setState(() => page.distortionEnabled = !page.distortionEnabled);
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFE55335),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      padding: EdgeInsets.zero,
-                    ),
-                    onPressed: isBusy ? null : exportScannedPagesToPdf,
-                    child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: Row(
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.draw, size: 16),
-                  label: Text(page.signaturePath == null ? 'İmza' : 'İmza ✓'),
-                  onPressed: () => _attachSignatureToPage(page),
-                ),
-                const SizedBox(width: 8),
-                ActionChip(
-                  avatar: const Icon(Icons.branding_watermark, size: 16),
-                  label: Text(page.watermarkText == null ? 'Filigran' : 'Filigran ✓'),
-                  onPressed: () => _editPageWatermark(page),
-                ),
-                const SizedBox(width: 8),
-                ActionChip(
-                  avatar: const Icon(Icons.text_fields, size: 16),
-                  label: Text('Metin (${page.textOverlays.length})'),
-                  onPressed: () => _addTextOverlayToPage(page),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -2720,6 +2396,366 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 }
 
+class _ScannerTopCard extends StatelessWidget {
+  final String title;
+  final int count;
+  final IconData icon;
+  final Color iconColor;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ScannerTopCard({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.iconColor,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: selected ? const Color(0xFFE53935) : Colors.grey.shade300, width: selected ? 2 : 1),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: iconColor, size: 30),
+                const SizedBox(height: 8),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              ],
+            ),
+            if (count > 0)
+              Positioned(
+                right: 0,
+                top: -4,
+                child: CircleAvatar(
+                  radius: 12,
+                  backgroundColor: const Color(0xFFE3F2FD),
+                  child: Text('$count', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1565C0))),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Adım 2: Mor köşe kırpma ekranı (geri tuşuna basınca "Resmi sil" diyaloğu çıkar).
+class _CornerCropStepPage extends StatefulWidget {
+  final ScanPageDraft page;
+  final Future<List<Offset>> Function() onAutoDetect;
+
+  const _CornerCropStepPage({required this.page, required this.onAutoDetect});
+
+  @override
+  State<_CornerCropStepPage> createState() => _CornerCropStepPageState();
+}
+
+class _CornerCropStepPageState extends State<_CornerCropStepPage> {
+  late List<Offset> _corners;
+  int? _draggingIndex;
+  Size _imageSize = const Size(3, 4);
+
+  @override
+  void initState() {
+    super.initState();
+    _corners = List<Offset>.from(widget.page.corners);
+    _resolveImageSize();
+  }
+
+  void _resolveImageSize() {
+    final file = File(widget.page.sourcePath);
+    if (!file.existsSync()) return;
+    final img = FileImage(file);
+    final stream = img.resolve(const ImageConfiguration());
+    stream.addListener(
+      ImageStreamListener((info, _) {
+        if (!mounted) return;
+        setState(() {
+          _imageSize = Size(info.image.width.toDouble(), info.image.height.toDouble());
+        });
+      }),
+    );
+  }
+
+  Future<bool> _confirmDiscard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.description_outlined, size: 44, color: Colors.grey),
+        title: const Text('Resmi sil'),
+        content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL', style: TextStyle(color: Color(0xFFE53935)))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final discard = await _confirmDiscard();
+        if (discard && context.mounted) Navigator.pop(context, null);
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF232428),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final container = Size(constraints.maxWidth, constraints.maxHeight);
+                      final imgRect = _containRect(container, _imageSize);
+
+                      return GestureDetector(
+                        onPanStart: (d) {
+                          var best = 0;
+                          var bestDist = double.infinity;
+                          for (var i = 0; i < _corners.length; i++) {
+                            final p = Offset(
+                              imgRect.left + _corners[i].dx * imgRect.width,
+                              imgRect.top + _corners[i].dy * imgRect.height,
+                            );
+                            final dist = (p - d.localPosition).distance;
+                            if (dist < bestDist) {
+                              bestDist = dist;
+                              best = i;
+                            }
+                          }
+                          if (bestDist < 72) _draggingIndex = best;
+                        },
+                        onPanUpdate: (d) {
+                          final idx = _draggingIndex;
+                          if (idx == null) return;
+                          final nx = ((d.localPosition.dx - imgRect.left) / imgRect.width).clamp(0.0, 1.0);
+                          final ny = ((d.localPosition.dy - imgRect.top) / imgRect.height).clamp(0.0, 1.0);
+                          setState(() => _corners[idx] = Offset(nx, ny));
+                        },
+                        onPanEnd: (_) => _draggingIndex = null,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),
+                            CustomPaint(painter: _QuadOverlayPainter(_corners, imageRect: imgRect)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _BottomBarBtn(
+                        icon: Icons.open_in_full,
+                        label: 'Tam kenarlık',
+                        onTap: () => setState(() {
+                          _corners = const [Offset(0.02, 0.02), Offset(0.98, 0.02), Offset(0.98, 0.98), Offset(0.02, 0.98)];
+                        }),
+                      ),
+                    ),
+                    Expanded(
+                      child: _BottomBarBtn(
+                        icon: Icons.grid_view_rounded,
+                        label: 'Kenarlık algıla',
+                        onTap: () async {
+                          final pts = await widget.onAutoDetect();
+                          if (mounted) setState(() => _corners = pts);
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 60,
+                      height: 60,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE55335), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                        onPressed: () => Navigator.pop(context, _corners),
+                        child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Adım 3: Ayrı Düzenleme Ekranı (iLovePDF'deki tik sonrası ekran).
+class _ScanPageEditorScreen extends StatefulWidget {
+  final ScanPageDraft page;
+  final Future<List<Offset>> Function() onDetectCorners;
+
+  const _ScanPageEditorScreen({required this.page, required this.onDetectCorners});
+
+  @override
+  State<_ScanPageEditorScreen> createState() => _ScanPageEditorScreenState();
+}
+
+class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
+  late ScanPageDraft _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.page;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adj = _matrixForFilter(_draft.filter);
+    return Scaffold(
+      backgroundColor: const Color(0xFF232428),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, _draft),
+                    child: const Text('SAYFA EKLE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: RotatedBox(
+                  quarterTurns: (((_draft.rotateDeg ~/ 90) % 4) + 4) % 4,
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.matrix(adj),
+                    child: Image.file(File(_draft.sourcePath), fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                scrollDirection: Axis.horizontal,
+                itemCount: ScanColorFilter.values.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final f = ScanColorFilter.values[i];
+                  final active = _draft.colorFilterEnum == f;
+                  return GestureDetector(
+                    onTap: () => setState(() => _draft.filter = f.nativeKey),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: active ? Colors.white : Colors.white24, width: active ? 2.5 : 1),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColorFiltered(
+                                colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
+                                child: Image.file(File(_draft.sourcePath), fit: BoxFit.cover),
+                              ),
+                              if (active)
+                                Container(color: Colors.black38, child: const Icon(Icons.check_circle, color: Colors.white, size: 24)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(f.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11)),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 18),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.crop_free,
+                      label: 'Kenar\nalgılama',
+                      onTap: () async {
+                        final res = await Navigator.push<List<Offset>>(
+                          context,
+                          MaterialPageRoute(builder: (_) => _CornerCropStepPage(page: _draft, onAutoDetect: widget.onDetectCorners)),
+                        );
+                        if (res != null && res.length == 4 && mounted) {
+                          setState(() => _draft.corners = res);
+                        }
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.rotate_right,
+                      label: 'Döndür',
+                      onTap: () => setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360),
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.grid_on,
+                      label: _draft.distortionEnabled ? 'Distorsiyon\naçık' : 'Distorsiyon\nkapalı',
+                      onTap: () => setState(() => _draft.distortionEnabled = !_draft.distortionEnabled),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE55335), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      onPressed: () => Navigator.pop(context, _draft),
+                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _BottomBarBtn extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -2749,145 +2785,16 @@ class _BottomBarBtn extends StatelessWidget {
   }
 }
 
-class _DistortionGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.35)
-      ..strokeWidth = 1.0;
-    for (var i = 1; i < 4; i++) {
-      final x = size.width * i / 4;
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _CornerCropStepPage extends StatefulWidget {
-  final ScanPageDraft page;
-  final Future<List<Offset>> Function() onAutoDetect;
-
-  const _CornerCropStepPage({required this.page, required this.onAutoDetect});
-
-  @override
-  State<_CornerCropStepPage> createState() => _CornerCropStepPageState();
-}
-
-class _CornerCropStepPageState extends State<_CornerCropStepPage> {
-  late List<Offset> _corners;
-  int? _draggingIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _corners = List<Offset>.from(widget.page.corners);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF232428),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final w = constraints.maxWidth;
-                    final h = constraints.maxHeight;
-                    return GestureDetector(
-                      onPanStart: (d) {
-                        var best = 0;
-                        var bestDist = double.infinity;
-                        for (var i = 0; i < _corners.length; i++) {
-                          final p = Offset(_corners[i].dx * w, _corners[i].dy * h);
-                          final dist = (p - d.localPosition).distance;
-                          if (dist < bestDist) {
-                            bestDist = dist;
-                            best = i;
-                          }
-                        }
-                        if (bestDist < 54) _draggingIndex = best;
-                      },
-                      onPanUpdate: (d) {
-                        final idx = _draggingIndex;
-                        if (idx == null) return;
-                        setState(() {
-                          _corners[idx] = Offset(
-                            (d.localPosition.dx / w).clamp(0.0, 1.0),
-                            (d.localPosition.dy / h).clamp(0.0, 1.0),
-                          );
-                        });
-                      },
-                      onPanEnd: (_) => _draggingIndex = null,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),
-                          CustomPaint(painter: _QuadOverlayPainter(_corners)),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _BottomBarBtn(
-                      icon: Icons.open_in_full,
-                      label: 'Tam kenarlık',
-                      onTap: () => setState(() {
-                        _corners = const [Offset(0.02, 0.02), Offset(0.98, 0.02), Offset(0.98, 0.98), Offset(0.02, 0.98)];
-                      }),
-                    ),
-                  ),
-                  Expanded(
-                    child: _BottomBarBtn(
-                      icon: Icons.grid_view_rounded,
-                      label: 'Kenarlık algıla',
-                      onTap: () async {
-                        final pts = await widget.onAutoDetect();
-                        if (mounted) setState(() => _corners = pts);
-                      },
-                    ),
-                  ),
-                  SizedBox(
-                    width: 60,
-                    height: 60,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE55335), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: () => Navigator.pop(context, _corners),
-                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _QuadOverlayPainter extends CustomPainter {
   final List<Offset> corners;
-  const _QuadOverlayPainter(this.corners);
+  final Rect? imageRect;
+  const _QuadOverlayPainter(this.corners, {this.imageRect});
 
   @override
   void paint(Canvas canvas, Size size) {
     if (corners.length != 4) return;
-    final pts = corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
+    final rect = imageRect ?? (Offset.zero & size);
+    final pts = corners.map((c) => Offset(rect.left + c.dx * rect.width, rect.top + c.dy * rect.height)).toList();
     final path = Path()
       ..moveTo(pts[0].dx, pts[0].dy)
       ..lineTo(pts[1].dx, pts[1].dy)
@@ -2922,11 +2829,25 @@ class _LiveCameraScannerPage extends StatefulWidget {
   State<_LiveCameraScannerPage> createState() => _LiveCameraScannerPageState();
 }
 
-class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
+class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage>
+    with SingleTickerProviderStateMixin {
   bool _capturing = false;
   bool _autoScan = true;
-  bool _docDetected = true;
+  bool _flashOff = true;
   String? _error;
+  late final AnimationController _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
 
   Future<void> _capture() async {
     if (_capturing) return;
@@ -2938,9 +2859,6 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       final path = await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
       if (!mounted) return;
       if (path != null && path.isNotEmpty) {
-        final pts = await widget.detectCorners(path);
-        if (!mounted) return;
-        setState(() => _docDetected = pts.length == 4);
         Navigator.pop(context, path);
       } else {
         setState(() {
@@ -2994,12 +2912,15 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                       children: [
                         const AndroidView(viewType: 'tospik/camerax_preview'),
                         IgnorePointer(
-                          child: Padding(
-                            padding: const EdgeInsets.all(18),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(color: _docDetected ? Colors.white : Colors.white54, width: 3.5),
-                                borderRadius: BorderRadius.circular(6),
+                          child: AnimatedBuilder(
+                            animation: _pulse,
+                            builder: (_, __) => Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: Colors.white.withValues(alpha: 0.72 + 0.28 * _pulse.value), width: 3.2),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
                               ),
                             ),
                           ),
@@ -3020,8 +2941,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                 children: [
                   Column(
                     children: [
-                      IconButton(icon: const Icon(Icons.flash_auto, color: Colors.white), onPressed: () {}),
-                      const Text('Otomatik', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      IconButton(
+                        icon: Icon(_flashOff ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
+                        onPressed: () => setState(() => _flashOff = !_flashOff),
+                      ),
+                      Text(_flashOff ? 'Flaş kapalı' : 'Otomatik', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                   GestureDetector(
@@ -3048,6 +2972,67 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ScanSaveConfig {
+  final String docName;
+  final bool saveAsPdf;
+  const _ScanSaveConfig(this.docName, this.saveAsPdf);
+}
+
+class _ScanSaveDialog extends StatefulWidget {
+  final String defaultName;
+  const _ScanSaveDialog({required this.defaultName});
+
+  @override
+  State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
+}
+
+class _ScanSaveDialogState extends State<_ScanSaveDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
+  bool _saveAsPdf = false; // iLovePDF akışında varsayılan işaretsiz; işaretlenirse PDF olarak kaydeder.
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tarama tamamlandı'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(controller: _ctrl, decoration: const InputDecoration(labelText: 'Belge adı', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _saveAsPdf,
+            onChanged: (v) => setState(() => _saveAsPdf = v ?? false),
+            title: const Row(
+              children: [
+                Text('PDF olarak kaydet'),
+                SizedBox(width: 6),
+                Icon(Icons.workspace_premium, color: Color(0xFFFFB300), size: 20),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal', style: TextStyle(color: Color(0xFFE53935)))),
+        TextButton(
+          onPressed: () {
+            final name = _ctrl.text.trim();
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _saveAsPdf));
+          },
+          child: const Text('Devam', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+        ),
+      ],
     );
   }
 }
@@ -3221,66 +3206,6 @@ class _FullScreenPageViewer extends StatelessWidget {
             ? InteractiveViewer(child: Image.file(File(path!), fit: BoxFit.contain))
             : const Icon(Icons.picture_as_pdf, size: 96, color: Colors.white),
       ),
-    );
-  }
-}
-
-class _ScanSaveConfig {
-  final String docName;
-  const _ScanSaveConfig(this.docName);
-}
-
-class _ScanSaveDialog extends StatefulWidget {
-  final String defaultName;
-  const _ScanSaveDialog({required this.defaultName});
-
-  @override
-  State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
-}
-
-class _ScanSaveDialogState extends State<_ScanSaveDialog> {
-  late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
-  bool _saveAsPdf = true;
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Tarama tamamlandı'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(controller: _ctrl, decoration: const InputDecoration(labelText: 'Belge adı', border: OutlineInputBorder())),
-          const SizedBox(height: 10),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _saveAsPdf,
-            onChanged: (v) => setState(() => _saveAsPdf = v ?? true),
-            title: const Row(
-              children: [
-                Text('PDF olarak kaydet'),
-                SizedBox(width: 6),
-                Icon(Icons.workspace_premium, color: Color(0xFFFFB300), size: 20),
-              ],
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal', style: TextStyle(color: Color(0xFFE53935)))),
-        TextButton(
-          onPressed: () {
-            final name = _ctrl.text.trim();
-            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name));
-          },
-          child: const Text('Devam', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
-        ),
-      ],
     );
   }
 }
@@ -3786,43 +3711,6 @@ class _PlanOptionCard extends StatelessWidget {
             Text(priceText, style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(width: 10),
             Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? const Color(0xFFFFB300) : Colors.grey),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScannerModeCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ScannerModeCard({required this.title, required this.subtitle, required this.icon, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: selected ? const Color(0xFFE53935) : Colors.grey.shade300, width: selected ? 2 : 1)),
-        child: Row(
-          children: [
-            Icon(icon, color: selected ? const Color(0xFFE53935) : Colors.grey),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-                  Text(subtitle, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                ],
-              ),
-            ),
           ],
         ),
       ),
