@@ -291,6 +291,36 @@ Map<String, dynamic> _normalizeExportResult(dynamic exportResult) {
   return {'pdfPath': '', 'previewPaths': const <String>[]};
 }
 
+List<Offset> _reorderCorners(List<Offset> pts) {
+  if (pts.length != 4) return pts;
+  // Merkez
+  final cx = (pts[0].dx + pts[1].dx + pts[2].dx + pts[3].dx) / 4;
+  final cy = (pts[0].dy + pts[1].dy + pts[2].dy + pts[3].dy) / 4;
+  // Açıya göre sırala: sol-üst, sağ-üst, sağ-alt, sol-alt
+  final sorted = List<Offset>.from(pts)
+    ..sort((a, b) {
+      final aa = math.atan2(a.dy - cy, a.dx - cx);
+      final bb = math.atan2(b.dy - cy, b.dx - cx);
+      return aa.compareTo(bb);
+    });
+  // atan2 sıralaması TL'den başlamaz, TL'yi başa al
+  var start = 0;
+  var best = double.infinity;
+  for (var i = 0; i < 4; i++) {
+    final d = sorted[i].dx * sorted[i].dx + sorted[i].dy * sorted[i].dy;
+    if (d < best) {
+      best = d;
+      start = i;
+    }
+  }
+  return [
+    sorted[start],
+    sorted[(start + 1) % 4],
+    sorted[(start + 2) % 4],
+    sorted[(start + 3) % 4],
+  ];
+}
+
 Rect _containRect(Size container, Size imageSize) {
   if (container.width <= 0 ||
       container.height <= 0 ||
@@ -487,7 +517,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             pts.add(Offset(x, y));
           }
         }
-        if (pts.length == 4) return pts;
+        if (pts.length == 4) return _reorderCorners(pts);
       }
     } catch (_) {}
     return const [
@@ -3147,7 +3177,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         setState(() {
           _docFound = detected && parsed.length == 4;
           _stable = stable;
-          _liveCorners = _docFound ? parsed : const [];
+          _liveCorners = _docFound ? _reorderCorners(parsed) : const [];
           _hintText = _autoScan ? statusText : 'Belgeyi çerçeveye hizalayın ve çekin.';
         });
 
