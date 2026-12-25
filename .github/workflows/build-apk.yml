@@ -107,6 +107,9 @@ jobs:
               )
               src = src.replace(".isNotEmpty()", ".isNotEmpty")
 
+              src = re.sub(r"(['\"])Manuel çekim\1", r"\1Otomatik tarama\1", src)
+              src = re.sub(r"(['\"])Manuel\1", r"\1Otomatik\1", src)
+
               src = src.replace("'black_and_white'", "'bw'").replace('"black_and_white"', '"bw"')
               src = src.replace("'monochrome'", "'mono'").replace('"monochrome"', '"mono"')
               src = src.replace("Tarayıcıya git", "Dosyalara git")
@@ -154,9 +157,11 @@ jobs:
           import android.graphics.Color
           import android.graphics.ColorMatrix
           import android.graphics.ColorMatrixColorFilter
+          import android.graphics.ImageFormat
           import android.graphics.Matrix
           import android.graphics.Paint
           import android.graphics.Rect
+          import android.graphics.YuvImage
           import android.graphics.pdf.PdfDocument
           import android.graphics.pdf.PdfRenderer
           import android.media.ExifInterface
@@ -195,10 +200,12 @@ jobs:
           import java.io.FileInputStream
           import java.io.FileOutputStream
           import java.util.concurrent.Executors
+          import java.util.concurrent.TimeUnit
           import java.util.zip.ZipEntry
           import java.util.zip.ZipInputStream
           import java.util.zip.ZipOutputStream
           import kotlin.math.abs
+          import kotlin.math.atan2
           import kotlin.math.hypot
 
           private object CameraXBridge {
@@ -210,11 +217,15 @@ jobs:
               var autoCaptureEnabled: Boolean = true
               var stabilityCount: Int = 0
               var lastCorners: List<List<Double>> = listOf(
-                  listOf(0.08, 0.08), listOf(0.92, 0.08), listOf(0.92, 0.92), listOf(0.08, 0.92)
+                  listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
               )
               var documentDetected: Boolean = false
+              var textVerified: Boolean = false
               var isLowLight: Boolean = false
               var lastAnalysisMs: Long = 0L
+              var lastOcrCheckMs: Long = 0L
+              var ocrBusy: Boolean = false
+              val liveRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
           }
 
           private fun cornersDelta(a: List<List<Double>>, b: List<List<Double>>): Double {
@@ -226,6 +237,90 @@ jobs:
               return sum / 4.0
           }
 
+          private fun isConvexClockwiseQuad(pts: List<List<Double>>): Boolean {
+              if (pts.size != 4) return false
+              var crossSum = 0.0
+              for (i in 0 until 4) {
+                  val p0 = pts[i]
+                  val p1 = pts[(i + 1) % 4]
+                  val p2 = pts[(i + 2) % 4]
+                  val dx1 = p1[0] - p0[0]
+                  val dy1 = p1[1] - p0[1]
+                  val dx2 = p2[0] - p1[0]
+                  val dy2 = p2[1] - p1[1]
+                  val cross = dx1 * dy2 - dy1 * dx2
+                  if (i == 0) crossSum = cross
+                  else if (cross * crossSum <= 0.0) return false
+              }
+              val area = abs(
+                  (pts[0][0] * pts[1][1] - pts[1][0] * pts[0][1]) +
+                  (pts[1][0] * pts[2][1] - pts[2][0] * pts[1][1]) +
+                  (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
+                  (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
+              ) * 0.5
+              return area in 0.08..0.90
+          }
+
+          private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
+              if (raw.size != 4) {
+                  return listOf(
+                      listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
+                  )
+              }
+              val cx = raw.map { it.first }.average()
+              val cy = raw.map { it.second }.average()
+              val sorted = raw.sortedBy { atan2(it.second - cy, it.first - cx) }
+              // En ust-sol koseyi ilk eleman yap
+              var startIdx = 0
+              var bestScore = Double.MAX_VALUE
+              for (i in sorted.indices) {
+                  val score = sorted[i].first + sorted[i].second
+                  if (score < bestScore) {
+                      bestScore = score
+                      startIdx = i
+                  }
+              }
+              return (0 until 4).map { offset ->
+                  val p = sorted[(startIdx + offset) % 4]
+                  listOf(p.first.coerceIn(0.03, 0.97), p.second.coerceIn(0.03, 0.97))
+              }
+          }
+
+          private fun proxyToSmallBitmap(proxy: ImageProxy): Bitmap? {
+              return try {
+                  if (proxy.format != ImageFormat.YUV_420_888) return null
+                  val yPlane = proxy.planes[0]
+                  val uPlane = proxy.planes[1]
+                  val vPlane = proxy.planes[2]
+                  val ySize = yPlane.buffer.remaining()
+                  val uSize = uPlane.buffer.remaining()
+                  val vSize = vPlane.buffer.remaining()
+                  val nv21 = ByteArray(ySize + uSize + vSize)
+                  yPlane.buffer.get(nv21, 0, ySize)
+                  vPlane.buffer.get(nv21, ySize, vSize)
+                  uPlane.buffer.get(nv21, ySize + vSize, uSize)
+                  val yuv = YuvImage(nv21, ImageFormat.NV21, proxy.width, proxy.height, null)
+                  val baos = ByteArrayOutputStream()
+                  yuv.compressToJpeg(Rect(0, 0, proxy.width, proxy.height), 55, baos)
+                  val bytes = baos.toByteArray()
+                  val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+                  val rot = proxy.imageInfo.rotationDegrees
+                  val rotated = if (rot != 0) {
+                      Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(rot.toFloat()) }, true).also {
+                          full.recycle()
+                      }
+                  } else full
+                  val scale = 640f / maxOf(rotated.width, rotated.height).coerceAtLeast(1)
+                  val w = (rotated.width * scale).toInt().coerceAtLeast(64)
+                  val h = (rotated.height * scale).toInt().coerceAtLeast(64)
+                  Bitmap.createScaledBitmap(rotated, w, h, true).also {
+                      if (it !== rotated) rotated.recycle()
+                  }
+              } catch (_: Throwable) {
+                  null
+              }
+          }
+
           private fun estimateDocumentQuadFromLuma(
               luma: FloatArray,
               sw: Int,
@@ -234,7 +329,6 @@ jobs:
           ): Pair<List<List<Double>>, Boolean> {
               if (sw < 16 || sh < 16) return Pair(fallback, false)
 
-              // Arka plan parlakligi (kenar seritleri) ve ic bolge kontrastini hesapla
               var borderSum = 0.0
               var borderCount = 0
               for (x in 0 until sw) {
@@ -253,7 +347,6 @@ jobs:
               }
               val borderMean = if (borderCount > 0) borderSum / borderCount else 128.0
 
-              // Kagida benzer parlak/kontrastli piksellerin maskesi
               val mask = BooleanArray(sw * sh)
               var maskCount = 0
               var edgeEnergy = 0
@@ -264,11 +357,11 @@ jobs:
                       val v = luma[y * sw + x]
                       val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                      if (gx + gy > 44f) edgeEnergy++
-                      if (gx > 55f) textEnergy++
+                      if (gx + gy > 46f) edgeEnergy++
+                      if (gx > 58f) textEnergy++
 
-                      val brightPaper = v > (borderMean + 18.0) && v > 125f
-                      val darkCard = borderMean > 155f && v < (borderMean - 38.0)
+                      val brightPaper = v > (borderMean + 24.0) && v > 132f
+                      val darkCard = borderMean > 165f && v < (borderMean - 48.0)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -280,90 +373,45 @@ jobs:
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
               val textRatio = textEnergy.toFloat() / (sw * sh)
 
-              // Bos oda / duz duvar / tek renk masa elemesi
-              if (maskRatio < 0.14f || maskRatio > 0.94f) return Pair(fallback, false)
-              if (edgeRatio < 0.045f && textRatio < 0.022f) return Pair(fallback, false)
+              if (maskRatio < 0.14f || maskRatio > 0.92f) return Pair(fallback, false)
+              if (edgeRatio < 0.05f || textRatio < 0.025f) return Pair(fallback, false)
 
-              // Satir ve sutun bazinda perspektif sinir noktalarini cikar
-              val topPts = ArrayList<Pair<Double, Double>>()
-              val botPts = ArrayList<Pair<Double, Double>>()
-              val leftPts = ArrayList<Pair<Double, Double>>()
-              val rightPts = ArrayList<Pair<Double, Double>>()
-
-              for (x in (sw * 0.12).toInt() until (sw * 0.88).toInt() step 2) {
-                  var ty = -1
-                  for (y in 1 until (sh * 0.65).toInt()) {
-                      if (mask[y * sw + x]) { ty = y; break }
-                  }
-                  var by = -1
-                  for (y in (sh - 2) downTo (sh * 0.35).toInt()) {
-                      if (mask[y * sw + x]) { by = y; break }
-                  }
-                  if (ty >= 0 && by > ty + sh * 0.18) {
-                      topPts.add(Pair(x.toDouble() / sw, ty.toDouble() / sh))
-                      botPts.add(Pair(x.toDouble() / sw, by.toDouble() / sh))
+              var minX = sw
+              var maxX = 0
+              var minY = sh
+              var maxY = 0
+              for (y in 1 until sh - 1) {
+                  for (x in 1 until sw - 1) {
+                      if (mask[y * sw + x]) {
+                          if (x < minX) minX = x
+                          if (x > maxX) maxX = x
+                          if (y < minY) minY = y
+                          if (y > maxY) maxY = y
+                      }
                   }
               }
+              if (maxX - minX < sw * 0.24 || maxY - minY < sh * 0.20) return Pair(fallback, false)
 
-              for (y in (sh * 0.12).toInt() until (sh * 0.88).toInt() step 2) {
-                  var lx = -1
-                  for (x in 1 until (sw * 0.65).toInt()) {
-                      if (mask[y * sw + x]) { lx = x; break }
-                  }
-                  var rx = -1
-                  for (x in (sw - 2) downTo (sw * 0.35).toInt()) {
-                      if (mask[y * sw + x]) { rx = x; break }
-                  }
-                  if (lx >= 0 && rx > lx + sw * 0.18) {
-                      leftPts.add(Pair(lx.toDouble() / sw, y.toDouble() / sh))
-                      rightPts.add(Pair(rx.toDouble() / sw, y.toDouble() / sh))
-                  }
-              }
+              // 4 koseyi kutu sinirlarindan guvenli sekilde cikar (caprazlasma yok)
+              val tlX = (minX.toDouble() / sw).coerceIn(0.04, 0.42)
+              val tlY = (minY.toDouble() / sh).coerceIn(0.04, 0.42)
+              val trX = (maxX.toDouble() / sw).coerceIn(0.58, 0.96)
+              val trY = (minY.toDouble() / sh).coerceIn(0.04, 0.42)
+              val brX = (maxX.toDouble() / sw).coerceIn(0.58, 0.96)
+              val brY = (maxY.toDouble() / sh).coerceIn(0.58, 0.96)
+              val blX = (minX.toDouble() / sw).coerceIn(0.04, 0.42)
+              val blY = (maxY.toDouble() / sh).coerceIn(0.58, 0.96)
 
-              if (topPts.size < 8 || botPts.size < 8 || leftPts.size < 8 || rightPts.size < 8) {
-                  return Pair(fallback, false)
-              }
-
-              fun avgLeft(list: List<Pair<Double, Double>>): Pair<Double, Double> {
-                  val sub = list.take((list.size * 0.25).toInt().coerceAtLeast(1))
-                  return Pair(sub.map { it.first }.average(), sub.map { it.second }.average())
-              }
-              fun avgRight(list: List<Pair<Double, Double>>): Pair<Double, Double> {
-                  val sub = list.takeLast((list.size * 0.25).toInt().coerceAtLeast(1))
-                  return Pair(sub.map { it.first }.average(), sub.map { it.second }.average())
-              }
-
-              val tlA = avgLeft(topPts)
-              val tlB = avgLeft(leftPts)
-              val trA = avgRight(topPts)
-              val trB = avgRight(leftPts)
-              val brA = avgRight(botPts)
-              val brB = avgRight(rightPts)
-              val blA = avgLeft(botPts)
-              val blB = avgLeft(rightPts)
-
-              val tl = listOf(
-                  ((tlA.first + tlB.first) * 0.5).coerceIn(0.02, 0.42),
-                  ((tlA.second + tlB.second) * 0.5).coerceIn(0.02, 0.42)
+              val quad = orderQuadClockwise(
+                  listOf(
+                      Pair(tlX, tlY),
+                      Pair(trX, trY),
+                      Pair(brX, brY),
+                      Pair(blX, blY)
+                  )
               )
-              val tr = listOf(
-                  ((trA.first + trB.first) * 0.5).coerceIn(0.58, 0.98),
-                  ((trA.second + trB.second) * 0.5).coerceIn(0.02, 0.42)
-              )
-              val br = listOf(
-                  ((brA.first + brB.first) * 0.5).coerceIn(0.58, 0.98),
-                  ((brA.second + brB.second) * 0.5).coerceIn(0.58, 0.98)
-              )
-              val bl = listOf(
-                  ((blA.first + blB.first) * 0.5).coerceIn(0.02, 0.42),
-                  ((blA.second + blB.second) * 0.5).coerceIn(0.58, 0.98)
-              )
-
-              val widthSpan = (((tr[0] - tl[0]) + (br[0] - bl[0])) * 0.5)
-              val heightSpan = (((bl[1] - tl[1]) + (br[1] - tr[1])) * 0.5)
-              val valid = widthSpan in 0.24..0.96 && heightSpan in 0.26..0.96
-
-              return Pair(listOf(tl, tr, br, bl), valid)
+              if (!isConvexClockwiseQuad(quad)) return Pair(fallback, false)
+              return Pair(quad, true)
           }
 
           private class CameraXPreviewView(
@@ -381,6 +429,7 @@ jobs:
                   CameraXBridge.lastError = null
                   CameraXBridge.stabilityCount = 0
                   CameraXBridge.documentDetected = false
+                  CameraXBridge.textVerified = false
 
                   val providerFuture = ProcessCameraProvider.getInstance(appContext)
                   providerFuture.addListener({
@@ -400,14 +449,44 @@ jobs:
                                   analyzer.setAnalyzer(analysisExecutor) { proxy: ImageProxy ->
                                       try {
                                           val now = System.currentTimeMillis()
-                                          if (now - CameraXBridge.lastAnalysisMs >= 160L) {
+                                          if (now - CameraXBridge.lastAnalysisMs >= 180L) {
                                               CameraXBridge.lastAnalysisMs = now
-                                              val (corners, detected, lowLight) = analyzeProxyCorners(proxy)
+                                              val (corners, shapeOk, lowLight) = analyzeProxyCorners(proxy)
                                               val delta = cornersDelta(CameraXBridge.lastCorners, corners)
                                               CameraXBridge.lastCorners = corners
-                                              CameraXBridge.documentDetected = detected
                                               CameraXBridge.isLowLight = lowLight
-                                              if (detected && delta < 0.024) {
+
+                                              // Periyodik ML Kit metin dogrulamasi (belge/kagit/zarf icinde metin var mi?)
+                                              if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 650L)) {
+                                                  val bmp = proxyToSmallBitmap(proxy)
+                                                  if (bmp != null) {
+                                                      CameraXBridge.lastOcrCheckMs = now
+                                                      CameraXBridge.ocrBusy = true
+                                                      try {
+                                                          val visionText = Tasks.await(
+                                                              CameraXBridge.liveRecognizer.process(InputImage.fromBitmap(bmp, 0)),
+                                                              900L,
+                                                              TimeUnit.MILLISECONDS
+                                                          )
+                                                          val charCount = visionText?.textBlocks
+                                                              ?.sumOf { it.text.trim().length } ?: 0
+                                                          val lineCount = visionText?.textBlocks
+                                                              ?.sumOf { it.lines.size } ?: 0
+                                                          CameraXBridge.textVerified = charCount >= 8 && lineCount >= 1
+                                                      } catch (_: Throwable) {
+                                                          CameraXBridge.textVerified = false
+                                                      } finally {
+                                                          bmp.recycle()
+                                                          CameraXBridge.ocrBusy = false
+                                                      }
+                                                  }
+                                              } else if (!shapeOk) {
+                                                  CameraXBridge.textVerified = false
+                                              }
+
+                                              val detected = shapeOk && CameraXBridge.textVerified
+                                              CameraXBridge.documentDetected = detected
+                                              if (detected && delta < 0.022) {
                                                   CameraXBridge.stabilityCount = (CameraXBridge.stabilityCount + 1).coerceAtMost(6)
                                               } else {
                                                   CameraXBridge.stabilityCount = 0
@@ -438,7 +517,7 @@ jobs:
                               val factory = previewView.meteringPointFactory
                               val pt = factory.createPoint(0.5f, 0.5f)
                               val action = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                                  .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS)
+                                  .setAutoCancelDuration(3, TimeUnit.SECONDS)
                                   .build()
                               cam.cameraControl.startFocusAndMetering(action)
                           } catch (_: Throwable) {}
@@ -495,6 +574,9 @@ jobs:
                       CameraXBridge.activePreviewView = null
                       CameraXBridge.activeImageCapture = null
                       CameraXBridge.activeCamera = null
+                      CameraXBridge.documentDetected = false
+                      CameraXBridge.textVerified = false
+                      CameraXBridge.stabilityCount = 0
                       try {
                           ProcessCameraProvider.getInstance(appContext).get().unbindAll()
                       } catch (_: Exception) {}
@@ -565,26 +647,33 @@ jobs:
                                   result.success(true)
                               }
                               "setAutoCaptureEnabled" -> {
-                                  CameraXBridge.autoCaptureEnabled = call.argument<Boolean>("enabled") ?: true
+                                  val enabled = call.argument<Boolean>("enabled") ?: true
+                                  CameraXBridge.autoCaptureEnabled = enabled
                                   CameraXBridge.stabilityCount = 0
+                                  if (!enabled) {
+                                      CameraXBridge.documentDetected = false
+                                  }
                                   result.success(true)
                               }
                               "getLiveScanState" -> {
                                   val detected = CameraXBridge.documentDetected
-                                  val stable = CameraXBridge.stabilityCount >= 4
+                                  val stable = detected && CameraXBridge.stabilityCount >= 5
+                                  val autoOk = CameraXBridge.autoCaptureEnabled && detected && stable
                                   val statusText = when {
-                                      !detected -> "Belge aranıyor..."
-                                      !stable -> "Belge bulundu. Lütfen sabit tutun."
+                                      !CameraXBridge.textVerified -> "Metinli belge aranıyor..."
+                                      !detected -> "Belge çerçevesi hizalanıyor..."
+                                      !stable -> "Belge onaylandı. Sabit tutun..."
                                       else -> "Belge sabitlendi. Çekiliyor..."
                                   }
                                   result.success(
                                       mapOf(
                                           "detected" to detected,
+                                          "textVerified" to CameraXBridge.textVerified,
                                           "stable" to stable,
                                           "stabilityCount" to CameraXBridge.stabilityCount,
                                           "lowLight" to CameraXBridge.isLowLight,
                                           "autoCaptureEnabled" to CameraXBridge.autoCaptureEnabled,
-                                          "shouldAutoCapture" to (CameraXBridge.autoCaptureEnabled && detected && stable),
+                                          "shouldAutoCapture" to autoOk,
                                           "statusText" to statusText,
                                           "corners" to CameraXBridge.lastCorners
                                       )
@@ -755,6 +844,8 @@ jobs:
                                       object : ImageCapture.OnImageSavedCallback {
                                           override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                                               CameraXBridge.stabilityCount = 0
+                                              CameraXBridge.documentDetected = false
+                                              CameraXBridge.textVerified = false
                                               ioExecutor.execute {
                                                   normalizeExifInPlace(outFile)
                                                   runOnUiThread { result.success(outFile.absolutePath) }
@@ -1132,7 +1223,7 @@ jobs:
 
               private fun detectCornersFromPath(path: String): List<List<Double>> {
                   val fallback = listOf(
-                      listOf(0.08, 0.08), listOf(0.92, 0.08), listOf(0.92, 0.92), listOf(0.08, 0.92)
+                      listOf(0.10, 0.14), listOf(0.90, 0.14), listOf(0.90, 0.86), listOf(0.10, 0.86)
                   )
                   if (path.isEmpty()) return fallback
                   val src = BitmapFactory.decodeFile(path) ?: return fallback
@@ -1216,13 +1307,13 @@ jobs:
                       corners[3][0] <= 0.01 && corners[3][1] >= 0.99
                   )
 
-                  val quadBmp = if (!isFullFrame) {
+                  val quadBmp = if (!isFullFrame && isConvexClockwiseQuad(corners)) {
                       val sx = corners.map { (it[0].coerceIn(0.0, 1.0) * w).toFloat() }
                       val sy = corners.map { (it[1].coerceIn(0.0, 1.0) * h).toFloat() }
                       val topW = hypot((sx[1] - sx[0]).toDouble(), (sy[1] - sy[0]).toDouble())
                       val botW = hypot((sx[2] - sx[3]).toDouble(), (sy[2] - sy[3]).toDouble())
-                      val leftH = hypot((sx[3] - sx[0]).toDouble(), (sy[3] - sy[0]).toDouble())
-                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sy[1]).toDouble())
+                      val leftH = hypot((sx[3] - sx[0]).toDouble(), (sy[3] - sx[0]).toDouble())
+                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sx[1]).toDouble())
                       val outW = maxOf(topW, botW).toInt().coerceIn(64, 4096)
                       val outH = maxOf(leftH, rightH).toInt().coerceIn(64, 4096)
 
