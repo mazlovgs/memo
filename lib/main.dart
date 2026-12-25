@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +50,22 @@ class ProcessedItem {
   }
 }
 
+class _ConfettiParticle {
+  final double angle;
+  final double speed;
+  final double size;
+  final Color color;
+  final double spin;
+
+  const _ConfettiParticle({
+    required this.angle,
+    required this.speed,
+    required this.size,
+    required this.color,
+    required this.spin,
+  });
+}
+
 class ConverterHomePage extends StatefulWidget {
   const ConverterHomePage({super.key});
 
@@ -56,7 +73,8 @@ class ConverterHomePage extends StatefulWidget {
   State<ConverterHomePage> createState() => _ConverterHomePageState();
 }
 
-class _ConverterHomePageState extends State<ConverterHomePage> {
+class _ConverterHomePageState extends State<ConverterHomePage>
+    with SingleTickerProviderStateMixin {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
 
   int currentTab = 0; // 0: Araçlar, 1: Dosyalar
@@ -78,6 +96,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
   String statusMessage = 'Bir araç seç ve dönüştürme akışını test et.';
   Timer? _progressTimer;
 
+  late final AnimationController _confettiController;
+  late final List<_ConfettiParticle> _particles;
+
   final List<String> tools = [
     'PDF -> Word',
     'Word -> PDF',
@@ -87,8 +108,35 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _confettiController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    const palette = [
+      Color(0xFF34C759),
+      Color(0xFFE53935),
+      Color(0xFF1E88E5),
+      Color(0xFFFFB300),
+      Color(0xFF8E24AA),
+    ];
+    final rng = math.Random(42);
+    _particles = List.generate(28, (i) {
+      return _ConfettiParticle(
+        angle: (i / 28) * math.pi * 2 + (rng.nextDouble() - 0.5) * 0.25,
+        speed: 85 + rng.nextDouble() * 115,
+        size: 6 + rng.nextDouble() * 6,
+        color: palette[i % palette.length],
+        spin: (rng.nextDouble() - 0.5) * 8,
+      );
+    });
+  }
+
+  @override
   void dispose() {
     _progressTimer?.cancel();
+    _confettiController.dispose();
     super.dispose();
   }
 
@@ -130,6 +178,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       showCompleted = success;
       isBusy = false;
     });
+    if (success) {
+      _confettiController.forward(from: 0);
+    }
   }
 
   String _mimeForTool(String tool) {
@@ -194,6 +245,25 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
       outputPaths = paths;
       processedItems = [...added, ...processedItems];
     });
+  }
+
+  Future<void> openItem(ProcessedItem item) async {
+    if (isBusy) return;
+    try {
+      await _channel.invokeMethod<void>(
+        'openFile',
+        {
+          'sourcePath': item.path,
+          'mimeType': item.mimeType,
+        },
+      );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        statusMessage =
+            'Dosya açılamadı (${e.message ?? e.code}). İndir veya Paylaş kullanabilirsin.';
+      });
+    }
   }
 
   Future<void> pickFileNative() async {
@@ -493,85 +563,107 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
   Widget _buildCompletedView() {
     final count = outputPaths.length;
     final firstName = count > 0 ? _fileNameFromPath(outputPaths.first) : 'dosya';
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF34C759), width: 7),
-              ),
-              child: const Icon(
-                Icons.check_rounded,
-                size: 64,
-                color: Color(0xFF34C759),
-              ),
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _confettiController,
+              builder: (context, _) {
+                return CustomPaint(
+                  painter: _ConfettiPainter(
+                    progress: _confettiController.value,
+                    particles: _particles,
+                  ),
+                );
+              },
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'İşlem tamamlandı',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              count > 1 ? '$count dosya hazır' : firstName,
-              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFE53935),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: () {
-                  setState(() {
-                    showCompleted = false;
-                    currentTab = 1;
-                  });
-                },
-                child: const Text(
-                  'Dosyaya git',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
+          ),
+        ),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: isBusy ? null : () => savePaths(outputPaths),
-                    icon: const Icon(Icons.download),
-                    label: const Text('İndir'),
+                Container(
+                  width: 120,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border:
+                        Border.all(color: const Color(0xFF34C759), width: 7),
+                  ),
+                  child: const Icon(
+                    Icons.check_rounded,
+                    size: 64,
+                    color: Color(0xFF34C759),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: isBusy ? null : () => sharePaths(outputPaths),
-                    icon: const Icon(Icons.share),
-                    label: const Text('Paylaş'),
+                const SizedBox(height: 24),
+                const Text(
+                  'İşlem tamamlandı',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  count > 1 ? '$count dosya hazır' : firstName,
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE53935),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        showCompleted = false;
+                        currentTab = 1;
+                      });
+                    },
+                    child: const Text(
+                      'Dosyaya git',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: isBusy ? null : () => savePaths(outputPaths),
+                        icon: const Icon(Icons.download),
+                        label: const Text('İndir'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: isBusy ? null : () => sharePaths(outputPaths),
+                        icon: const Icon(Icons.share),
+                        label: const Text('Paylaş'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => setState(() => showCompleted = false),
+                  child: const Text('Yeni işlem yap'),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => setState(() => showCompleted = false),
-              child: const Text('Yeni işlem yap'),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -627,8 +719,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed:
-                      (!isBusy && hasOutput) ? () => savePaths(outputPaths) : null,
+                  onPressed: (!isBusy && hasOutput)
+                      ? () => savePaths(outputPaths)
+                      : null,
                   icon: const Icon(Icons.download),
                   label: Text(
                     outputPaths.length > 1
@@ -640,8 +733,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
               const SizedBox(width: 12),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed:
-                      (!isBusy && hasOutput) ? () => sharePaths(outputPaths) : null,
+                  onPressed: (!isBusy && hasOutput)
+                      ? () => sharePaths(outputPaths)
+                      : null,
                   icon: const Icon(Icons.share),
                   label: const Text('Paylaş'),
                 ),
@@ -735,6 +829,7 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                         side: BorderSide(color: Colors.grey.shade200),
                       ),
                       child: ListTile(
+                        onTap: () => openItem(item),
                         leading: Container(
                           width: 44,
                           height: 44,
@@ -792,7 +887,9 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                         ),
                         trailing: PopupMenuButton<String>(
                           onSelected: (value) {
-                            if (value == 'save') {
+                            if (value == 'open') {
+                              openItem(item);
+                            } else if (value == 'save') {
                               savePaths([item.path]);
                             } else if (value == 'share') {
                               sharePaths([item.path]);
@@ -804,6 +901,10 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
                             }
                           },
                           itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'open',
+                              child: Text('Aç'),
+                            ),
                             PopupMenuItem(
                               value: 'save',
                               child: Text('İndir'),
@@ -874,5 +975,49 @@ class _ConverterHomePageState extends State<ConverterHomePage> {
               ],
             ),
     );
+  }
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final double progress;
+  final List<_ConfettiParticle> particles;
+
+  const _ConfettiPainter({
+    required this.progress,
+    required this.particles,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+    final center = Offset(size.width / 2, size.height * 0.34);
+    final opacity = (1.0 - progress).clamp(0.0, 1.0);
+    final gravity = progress * progress * 140;
+
+    for (final p in particles) {
+      final dist = p.speed * Curves.easeOut.transform(progress);
+      final dx = center.dx + math.cos(p.angle) * dist;
+      final dy = center.dy + math.sin(p.angle) * dist + gravity;
+      final paint = Paint()
+        ..color = p.color.withValues(alpha: opacity)
+        ..style = PaintingStyle.fill;
+
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(progress * p.spin);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6),
+          const Radius.circular(2),
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) {
+    return oldDelegate.progress != progress;
   }
 }
