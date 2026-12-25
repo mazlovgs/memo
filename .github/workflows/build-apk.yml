@@ -258,7 +258,7 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              return area in 0.06..0.86
+              return area in 0.06..0.88
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
@@ -281,7 +281,7 @@ jobs:
               }
               return (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.04, 0.96), p.second.coerceIn(0.04, 0.96))
+                  listOf(p.first.coerceIn(0.05, 0.95), p.second.coerceIn(0.05, 0.95))
               }
           }
 
@@ -350,7 +350,6 @@ jobs:
           ): Pair<List<List<Double>>, Boolean> {
               if (sw < 16 || sh < 16) return Pair(fallback, false)
 
-              // Kenar seridinden arka plan parlakligini (medyan/ortalama) bul
               val borderSamples = ArrayList<Float>(sw * 8 + sh * 8)
               for (x in 0 until sw) {
                   for (y in 0 until 4) {
@@ -378,8 +377,8 @@ jobs:
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
                       if (gx + gy > 36f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 16f) && v > 118f
-                      val darkCard = borderMed > 160f && v < (borderMed - 36f)
+                      val brightPaper = v > (borderMed + 20f) && v > 124f
+                      val darkCard = borderMed > 160f && v < (borderMed - 38f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -389,10 +388,9 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.09f || maskRatio > 0.94f) return Pair(fallback, false)
+              if (maskRatio < 0.09f || maskRatio > 0.92f) return Pair(fallback, false)
               if (edgeRatio < 0.02f) return Pair(fallback, false)
 
-              // Satir ve sutun doluluk projeksiyonu ile masa/arka plan gurultusunu kirp
               val rowFill = FloatArray(sh)
               val colFill = FloatArray(sw)
               for (y in 0 until sh) {
@@ -406,15 +404,16 @@ jobs:
                   colFill[x] = c.toFloat() / sh
               }
 
+              val fillThreshold = 0.46f
               var minY = 0
-              while (minY < sh - 1 && rowFill[minY] < 0.34f) minY++
+              while (minY < sh - 1 && rowFill[minY] < fillThreshold) minY++
               var maxY = sh - 1
-              while (maxY > minY && rowFill[maxY] < 0.34f) maxY--
+              while (maxY > minY && rowFill[maxY] < fillThreshold) maxY--
 
               var minX = 0
-              while (minX < sw - 1 && colFill[minX] < 0.34f) minX++
+              while (minX < sw - 1 && colFill[minX] < fillThreshold) minX++
               var maxX = sw - 1
-              while (maxX > minX && colFill[maxX] < 0.34f) maxX--
+              while (maxX > minX && colFill[maxX] < fillThreshold) maxX--
 
               if (maxX - minX < sw * 0.22 || maxY - minY < sh * 0.22) return Pair(fallback, false)
 
@@ -423,8 +422,7 @@ jobs:
               var nx1 = (maxX + 1).toDouble() / sw
               var ny1 = (maxY + 1).toDouble() / sh
 
-              // Tam cerceveye yapismayi onle: zarf disindaki masa kenarini iceri al
-              if (nx1 - nx0 > 0.93 && ny1 - ny0 > 0.93) {
+              if (nx1 - nx0 > 0.90 && ny1 - ny0 > 0.90) {
                   nx0 = (nx0 + 0.06).coerceAtMost(0.25)
                   ny0 = (ny0 + 0.06).coerceAtMost(0.25)
                   nx1 = (nx1 - 0.06).coerceAtLeast(0.75)
@@ -433,10 +431,10 @@ jobs:
 
               val quad = orderQuadClockwise(
                   listOf(
-                      Pair(nx0.coerceIn(0.04, 0.45), ny0.coerceIn(0.04, 0.45)),
-                      Pair(nx1.coerceIn(0.55, 0.96), ny0.coerceIn(0.04, 0.45)),
-                      Pair(nx1.coerceIn(0.55, 0.96), ny1.coerceIn(0.55, 0.96)),
-                      Pair(nx0.coerceIn(0.04, 0.45), ny1.coerceIn(0.55, 0.96))
+                      Pair(nx0.coerceIn(0.06, 0.46), ny0.coerceIn(0.06, 0.46)),
+                      Pair(nx1.coerceIn(0.54, 0.94), ny0.coerceIn(0.06, 0.46)),
+                      Pair(nx1.coerceIn(0.54, 0.94), ny1.coerceIn(0.54, 0.94)),
+                      Pair(nx0.coerceIn(0.06, 0.46), ny1.coerceIn(0.54, 0.94))
                   )
               )
               if (!isConvexClockwiseQuad(quad)) return Pair(fallback, false)
