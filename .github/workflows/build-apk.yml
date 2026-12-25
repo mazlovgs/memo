@@ -258,7 +258,7 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              return area in 0.08..0.90
+              return area in 0.08..0.92
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
@@ -270,7 +270,6 @@ jobs:
               val cx = raw.map { it.first }.average()
               val cy = raw.map { it.second }.average()
               val sorted = raw.sortedBy { atan2(it.second - cy, it.first - cx) }
-              // En ust-sol koseyi ilk eleman yap
               var startIdx = 0
               var bestScore = Double.MAX_VALUE
               for (i in sorted.indices) {
@@ -288,20 +287,42 @@ jobs:
 
           private fun proxyToSmallBitmap(proxy: ImageProxy): Bitmap? {
               return try {
-                  if (proxy.format != ImageFormat.YUV_420_888) return null
+                  if (proxy.format != ImageFormat.YUV_420_888 || proxy.planes.size < 3) return null
+                  val w = proxy.width
+                  val h = proxy.height
                   val yPlane = proxy.planes[0]
                   val uPlane = proxy.planes[1]
                   val vPlane = proxy.planes[2]
-                  val ySize = yPlane.buffer.remaining()
-                  val uSize = uPlane.buffer.remaining()
-                  val vSize = vPlane.buffer.remaining()
-                  val nv21 = ByteArray(ySize + uSize + vSize)
-                  yPlane.buffer.get(nv21, 0, ySize)
-                  vPlane.buffer.get(nv21, ySize, vSize)
-                  uPlane.buffer.get(nv21, ySize + vSize, uSize)
-                  val yuv = YuvImage(nv21, ImageFormat.NV21, proxy.width, proxy.height, null)
+
+                  val nv21 = ByteArray(w * h * 3 / 2)
+                  val yBuf = yPlane.buffer
+                  var pos = 0
+                  for (row in 0 until h) {
+                      val rowStart = row * yPlane.rowStride
+                      for (col in 0 until w) {
+                          val idx = rowStart + col * yPlane.pixelStride
+                          nv21[pos++] = if (idx in 0 until yBuf.limit()) yBuf.get(idx) else 0
+                      }
+                  }
+
+                  val uBuf = uPlane.buffer
+                  val vBuf = vPlane.buffer
+                  val uvH = h / 2
+                  val uvW = w / 2
+                  for (row in 0 until uvH) {
+                      val uRow = row * uPlane.rowStride
+                      val vRow = row * vPlane.rowStride
+                      for (col in 0 until uvW) {
+                          val vIdx = vRow + col * vPlane.pixelStride
+                          val uIdx = uRow + col * uPlane.pixelStride
+                          nv21[pos++] = if (vIdx in 0 until vBuf.limit()) vBuf.get(vIdx) else 128.toByte()
+                          nv21[pos++] = if (uIdx in 0 until uBuf.limit()) uBuf.get(uIdx) else 128.toByte()
+                      }
+                  }
+
+                  val yuv = YuvImage(nv21, ImageFormat.NV21, w, h, null)
                   val baos = ByteArrayOutputStream()
-                  yuv.compressToJpeg(Rect(0, 0, proxy.width, proxy.height), 55, baos)
+                  yuv.compressToJpeg(Rect(0, 0, w, h), 65, baos)
                   val bytes = baos.toByteArray()
                   val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
                   val rot = proxy.imageInfo.rotationDegrees
@@ -310,10 +331,10 @@ jobs:
                           full.recycle()
                       }
                   } else full
-                  val scale = 640f / maxOf(rotated.width, rotated.height).coerceAtLeast(1)
-                  val w = (rotated.width * scale).toInt().coerceAtLeast(64)
-                  val h = (rotated.height * scale).toInt().coerceAtLeast(64)
-                  Bitmap.createScaledBitmap(rotated, w, h, true).also {
+                  val scale = 720f / maxOf(rotated.width, rotated.height).coerceAtLeast(1)
+                  val rw = (rotated.width * scale).toInt().coerceAtLeast(64)
+                  val rh = (rotated.height * scale).toInt().coerceAtLeast(64)
+                  Bitmap.createScaledBitmap(rotated, rw, rh, true).also {
                       if (it !== rotated) rotated.recycle()
                   }
               } catch (_: Throwable) {
@@ -357,11 +378,12 @@ jobs:
                       val v = luma[y * sw + x]
                       val gx = abs(luma[y * sw + x + 1] - luma[y * sw + x - 1])
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
-                      if (gx + gy > 46f) edgeEnergy++
-                      if (gx > 58f) textEnergy++
+                      if (gx + gy > 34f) edgeEnergy++
+                      if (gx > 38f || gy > 38f) textEnergy++
 
-                      val brightPaper = v > (borderMean + 24.0) && v > 132f
-                      val darkCard = borderMean > 165f && v < (borderMean - 48.0)
+                      // A4 kağıt / zarf: arka plandan belirgin parlak veya koyu dikdörtgen yüzey
+                      val brightPaper = v > (borderMean + 14.0) && v > 112f
+                      val darkCard = borderMean > 155f && v < (borderMean - 34.0)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -373,8 +395,9 @@ jobs:
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
               val textRatio = textEnergy.toFloat() / (sw * sh)
 
-              if (maskRatio < 0.14f || maskRatio > 0.92f) return Pair(fallback, false)
-              if (edgeRatio < 0.05f || textRatio < 0.025f) return Pair(fallback, false)
+              // Boş oda / tek renk yüzey elemesi, ancak zarf ve A4 kağıtları geçir
+              if (maskRatio < 0.10f || maskRatio > 0.95f) return Pair(fallback, false)
+              if (edgeRatio < 0.025f && textRatio < 0.012f) return Pair(fallback, false)
 
               var minX = sw
               var maxX = 0
@@ -390,17 +413,16 @@ jobs:
                       }
                   }
               }
-              if (maxX - minX < sw * 0.24 || maxY - minY < sh * 0.20) return Pair(fallback, false)
+              if (maxX - minX < sw * 0.20 || maxY - minY < sh * 0.18) return Pair(fallback, false)
 
-              // 4 koseyi kutu sinirlarindan guvenli sekilde cikar (caprazlasma yok)
-              val tlX = (minX.toDouble() / sw).coerceIn(0.04, 0.42)
-              val tlY = (minY.toDouble() / sh).coerceIn(0.04, 0.42)
-              val trX = (maxX.toDouble() / sw).coerceIn(0.58, 0.96)
-              val trY = (minY.toDouble() / sh).coerceIn(0.04, 0.42)
-              val brX = (maxX.toDouble() / sw).coerceIn(0.58, 0.96)
-              val brY = (maxY.toDouble() / sh).coerceIn(0.58, 0.96)
-              val blX = (minX.toDouble() / sw).coerceIn(0.04, 0.42)
-              val blY = (maxY.toDouble() / sh).coerceIn(0.58, 0.96)
+              val tlX = (minX.toDouble() / sw).coerceIn(0.03, 0.45)
+              val tlY = (minY.toDouble() / sh).coerceIn(0.03, 0.45)
+              val trX = (maxX.toDouble() / sw).coerceIn(0.55, 0.97)
+              val trY = (minY.toDouble() / sh).coerceIn(0.03, 0.45)
+              val brX = (maxX.toDouble() / sw).coerceIn(0.55, 0.97)
+              val brY = (maxY.toDouble() / sh).coerceIn(0.55, 0.97)
+              val blX = (minX.toDouble() / sw).coerceIn(0.03, 0.45)
+              val blY = (maxY.toDouble() / sh).coerceIn(0.55, 0.97)
 
               val quad = orderQuadClockwise(
                   listOf(
@@ -449,15 +471,14 @@ jobs:
                                   analyzer.setAnalyzer(analysisExecutor) { proxy: ImageProxy ->
                                       try {
                                           val now = System.currentTimeMillis()
-                                          if (now - CameraXBridge.lastAnalysisMs >= 180L) {
+                                          if (now - CameraXBridge.lastAnalysisMs >= 160L) {
                                               CameraXBridge.lastAnalysisMs = now
                                               val (corners, shapeOk, lowLight) = analyzeProxyCorners(proxy)
                                               val delta = cornersDelta(CameraXBridge.lastCorners, corners)
                                               CameraXBridge.lastCorners = corners
                                               CameraXBridge.isLowLight = lowLight
 
-                                              // Periyodik ML Kit metin dogrulamasi (belge/kagit/zarf icinde metin var mi?)
-                                              if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 650L)) {
+                                              if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 500L)) {
                                                   val bmp = proxyToSmallBitmap(proxy)
                                                   if (bmp != null) {
                                                       CameraXBridge.lastOcrCheckMs = now
@@ -465,20 +486,21 @@ jobs:
                                                       try {
                                                           val visionText = Tasks.await(
                                                               CameraXBridge.liveRecognizer.process(InputImage.fromBitmap(bmp, 0)),
-                                                              900L,
+                                                              1000L,
                                                               TimeUnit.MILLISECONDS
                                                           )
                                                           val charCount = visionText?.textBlocks
-                                                              ?.sumOf { it.text.trim().length } ?: 0
-                                                          val lineCount = visionText?.textBlocks
-                                                              ?.sumOf { it.lines.size } ?: 0
-                                                          CameraXBridge.textVerified = charCount >= 8 && lineCount >= 1
+                                                              ?.sumOf { b -> b.text.replace("\\s".toRegex(), "").length } ?: 0
+                                                          CameraXBridge.textVerified = charCount >= 3
                                                       } catch (_: Throwable) {
-                                                          CameraXBridge.textVerified = false
+                                                          // OCR zaman aşımında şekil onaylıysa düşürme
+                                                          CameraXBridge.textVerified = shapeOk
                                                       } finally {
                                                           bmp.recycle()
                                                           CameraXBridge.ocrBusy = false
                                                       }
+                                                  } else {
+                                                      CameraXBridge.textVerified = shapeOk
                                                   }
                                               } else if (!shapeOk) {
                                                   CameraXBridge.textVerified = false
@@ -486,7 +508,7 @@ jobs:
 
                                               val detected = shapeOk && CameraXBridge.textVerified
                                               CameraXBridge.documentDetected = detected
-                                              if (detected && delta < 0.022) {
+                                              if (detected && delta < 0.032) {
                                                   CameraXBridge.stabilityCount = (CameraXBridge.stabilityCount + 1).coerceAtMost(6)
                                               } else {
                                                   CameraXBridge.stabilityCount = 0
@@ -657,11 +679,10 @@ jobs:
                               }
                               "getLiveScanState" -> {
                                   val detected = CameraXBridge.documentDetected
-                                  val stable = detected && CameraXBridge.stabilityCount >= 5
+                                  val stable = detected && CameraXBridge.stabilityCount >= 4
                                   val autoOk = CameraXBridge.autoCaptureEnabled && detected && stable
                                   val statusText = when {
-                                      !CameraXBridge.textVerified -> "Metinli belge aranıyor..."
-                                      !detected -> "Belge çerçevesi hizalanıyor..."
+                                      !detected -> "Kağıt / belge aranıyor..."
                                       !stable -> "Belge onaylandı. Sabit tutun..."
                                       else -> "Belge sabitlendi. Çekiliyor..."
                                   }
@@ -1313,7 +1334,7 @@ jobs:
                       val topW = hypot((sx[1] - sx[0]).toDouble(), (sy[1] - sy[0]).toDouble())
                       val botW = hypot((sx[2] - sx[3]).toDouble(), (sy[2] - sy[3]).toDouble())
                       val leftH = hypot((sx[3] - sx[0]).toDouble(), (sy[3] - sx[0]).toDouble())
-                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sx[1]).toDouble())
+                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sy[1]).toDouble())
                       val outW = maxOf(topW, botW).toInt().coerceIn(64, 4096)
                       val outH = maxOf(leftH, rightH).toInt().coerceIn(64, 4096)
 
