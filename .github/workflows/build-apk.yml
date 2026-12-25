@@ -53,17 +53,30 @@ jobs:
           java -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
 
-      - name: Build clean APK
+      - name: Prepare Android project
         run: |
           set -euo pipefail
 
+          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java; do
+            if [ ! -f "$source" ]; then
+              echo "::error::Repo içinde gerekli dosya eksik: $source"
+              exit 1
+            fi
+          done
+
+          rm -rf /tmp/src
           mkdir -p /tmp/src
           cp pubspec.yaml /tmp/src/pubspec.yaml
           cp -r lib /tmp/src/lib
 
           rm -rf /tmp/app
-          flutter create --platforms=android --org com.tospik /tmp/app
+          flutter create --no-pub --platforms=android --org com.tospik /tmp/app
           cp /tmp/src/pubspec.yaml /tmp/app/pubspec.yaml
+          # flutter create generates a counter example test referring to the
+          # original package name and MyApp. They are NOT Tospik tests.
+          # The Tospik Java regression tests already run above.
+          rm -rf /tmp/app/test
+          rm -f /tmp/app/analysis_options.yaml
           rm -rf /tmp/app/lib
           cp -r /tmp/src/lib /tmp/app/lib
 
@@ -72,6 +85,7 @@ jobs:
           from pathlib import Path
           import re
           import os
+          import base64
           import xml.etree.ElementTree as ET
 
           app_dir = Path("/tmp/app/android/app")
@@ -172,29 +186,114 @@ jobs:
                   (main_kt.parent / kotlin.name).write_text(pkg + "\n\n" + kotlin.read_text(encoding="utf-8"), encoding="utf-8")
           assets = app_main / "assets"
           assets.mkdir(parents=True, exist_ok=True)
-          (assets / "tospik_srgb.icc").write_bytes((native_dir / "srgb.icc").read_bytes())
+          profile = native_dir / "srgb.icc"
+          # Some GitHub web uploads omit a binary asset. Keep the exact same
+          # generated sRGB profile available as a fallback.
+          if profile.is_file():
+              icc = profile.read_bytes()
+          else:
+              icc = base64.b64decode("AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+oADAAZABUAOwAIYWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c")
+          (assets / "tospik_srgb.icc").write_bytes(icc)
           PY
 
-          cd /tmp/app
-          flutter pub get
-          flutter analyze --no-fatal-warnings --no-fatal-infos
+          cat > /tmp/app/tospik-report-build-errors.py <<'PY'
+          """Publish real compiler diagnostics in public GitHub job annotations.
 
+          Only the original compiler output is used, never a speculative error message.
+          Avoid copying credentials or multiline workflow commands into annotations.
+          """
+          import re
+          import sys
+          from pathlib import Path
+
+          if len(sys.argv) != 2:
+              raise SystemExit("usage: report_build_errors.py <build.log>")
+
+          lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+          ansi = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+          primary = re.compile(r"^\s*(?:e:\s|error\s*[•:]|Error:\s|ERROR:\s|\S+\.(?:dart|kt|java):\d+:\d+:\s*(?:Error|error):)", re.I)
+          secondary = re.compile(r"^\s*(?:FAILURE:|\* What went wrong:|Execution failed for task|Could not (?:resolve|find|download)|Missing class\s|No matching variant)", re.I)
+
+          def clean(line):
+              return ansi.sub("", line).replace("\x00", "").strip()
+
+          def escape(message):
+              return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          candidates = []
+          for pattern in (primary, secondary):
+              for line in lines:
+                  msg = clean(line)
+                  if pattern.search(msg) and msg not in candidates:
+                      # Skip obviously credential-like log lines.
+                      if re.search(r"(?i)(authorization:|bearer\s+|(?:token|secret|password|api[_-]?key)\s*=)", msg):
+                          continue
+                      candidates.append(msg)
+                      if len(candidates) >= 8:
+                          break
+              if len(candidates) >= 8:
+                  break
+          if not candidates:
+              # Keep an honest summary; the full raw build output remains in Actions.
+              candidates = ["Derleme başarısız oldu; tam ayrıntılar build logunda ve tospik-build-errors artifact'ında."]
+          for msg in candidates:
+              print("::error::" + escape(msg[:1200]))
+          PY
+
+      - name: Resolve Flutter dependencies
+        run: |
+          set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cd /tmp/app
+          log="$GITHUB_WORKSPACE/out/pub-get.log"
+          if ! flutter pub get 2>&1 | tee "$log"; then
+            python3 /tmp/app/tospik-report-build-errors.py "$log"
+            exit 1
+          fi
+
+      - name: Analyze Tospik Dart source
+        run: |
+          set -o pipefail
+          cd /tmp/app
+          log="$GITHUB_WORKSPACE/out/dart-analyze.log"
+          if ! flutter analyze --no-fatal-warnings --no-fatal-infos lib 2>&1 | tee "$log"; then
+            python3 /tmp/app/tospik-report-build-errors.py "$log"
+            exit 1
+          fi
+
+      - name: Build release APK
+        run: |
+          set -euo pipefail
+          cd /tmp/app
+          log="$GITHUB_WORKSPACE/out/android-build.log"
           attempt=1
           max_attempts=3
-          until flutter build apk --release --no-pub; do
-            if [ "$attempt" -ge "$max_attempts" ]; then
-              echo "APK derlemesi $max_attempts denemede de basarisiz oldu."
+          while true; do
+            echo "APK build attempt $attempt" | tee -a "$log"
+            if flutter build apk --release --no-pub 2>&1 | tee -a "$log"; then
+              break
+            fi
+            # Only retry temporary download/rate-limit failures. Code errors
+            # cannot be fixed by retrying the same compiler invocation.
+            if [ "$attempt" -ge "$max_attempts" ] || ! grep -Eiq '429|Too Many Requests|Connection reset|Read timed out|Connection timed out|temporary failure in name resolution' "$log"; then
+              python3 /tmp/app/tospik-report-build-errors.py "$log"
               exit 1
             fi
-            sleep_sec=$((attempt * 20))
-            echo "Gradle ag/429 hatasi, ${sleep_sec}s sonra tekrar deneniyor ($attempt/$max_attempts)..."
+            sleep "$((attempt * 20))"
             attempt=$((attempt + 1))
-            sleep "$sleep_sec"
           done
 
-          mkdir -p "$GITHUB_WORKSPACE/out"
           cp /tmp/app/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/app-release.apk"
           ls -lh "$GITHUB_WORKSPACE/out/app-release.apk"
+
+      - name: Upload build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tospik-build-errors
+          path: out/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
