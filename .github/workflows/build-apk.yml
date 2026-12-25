@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v12-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v13-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v12-
+            ${{ runner.os }}-gradle-pub-v13-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -555,7 +555,7 @@ jobs:
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
                       if (gx + gy > 34f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 38f) && v > 145f
+                      val brightPaper = v > (borderMed + 55f) && v > 185f
                       val darkCard = borderMed > 160f && v < (borderMed - 38f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
@@ -566,7 +566,7 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.10f || maskRatio > 0.98f) return Pair(fallback, false)
+              if (maskRatio < 0.10f || maskRatio > 0.85f) return Pair(fallback, false)
               if (edgeRatio < 0.02f) return Pair(fallback, false)
 
               val solid = fillDocumentHoles(mask, sw, sh)
@@ -626,7 +626,7 @@ jobs:
                                                   }
                                               }
                                               val medianTarget = medianQuad(CameraXBridge.recentQuads) ?: rawCorners
-                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, medianTarget, 0.30) else CameraXBridge.lastCorners
+                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, medianTarget, 0.65) else CameraXBridge.lastCorners
                                               val delta = cornersDelta(CameraXBridge.lastCorners, smoothed)
                                               CameraXBridge.lastCorners = smoothed
                                               CameraXBridge.isLowLight = lowLight
