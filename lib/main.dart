@@ -2546,4 +2546,1560 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
       ImageStreamListener((info, _) {
         if (!mounted) return;
         setState(() {
-          _ima
+          _imageSize = Size(info.image.width.toDouble(), info.image.height.toDouble());
+        });
+      }),
+    );
+  }
+
+  Future<bool> _confirmDiscard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.description_outlined, size: 44, color: Colors.grey),
+        title: const Text('Resmi sil'),
+        content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL', style: TextStyle(color: Color(0xFFE53935)))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  double _distanceToSegment(Offset p, Offset a, Offset b) {
+    final ab = b - a;
+    final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (lenSq <= 0.0001) return (p - a).distance;
+    final t = (((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / lenSq).clamp(0.0, 1.0);
+    final proj = Offset(a.dx + t * ab.dx, a.dy + t * ab.dy);
+    return (p - proj).distance;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final discard = await _confirmDiscard();
+        if (discard && context.mounted) Navigator.pop(context, null);
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF232428),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final container = Size(constraints.maxWidth, constraints.maxHeight);
+                      final imgRect = _containRect(container, _imageSize);
+
+                      List<Offset> screenPts() => _corners
+                          .map((c) => Offset(
+                                imgRect.left + c.dx * imgRect.width,
+                                imgRect.top + c.dy * imgRect.height,
+                              ))
+                          .toList();
+
+                      return GestureDetector(
+                        onPanStart: (d) {
+                          final pts = screenPts();
+                          _lastPanLocal = d.localPosition;
+                          _draggingCornerIndex = null;
+                          _draggingEdgeIndex = null;
+
+                          var bestCorner = 0;
+                          var bestCornerDist = double.infinity;
+                          for (var i = 0; i < pts.length; i++) {
+                            final dist = (pts[i] - d.localPosition).distance;
+                            if (dist < bestCornerDist) {
+                              bestCornerDist = dist;
+                              bestCorner = i;
+                            }
+                          }
+                          if (bestCornerDist < 42) {
+                            _draggingCornerIndex = bestCorner;
+                            return;
+                          }
+
+                          var bestEdge = 0;
+                          var bestEdgeDist = double.infinity;
+                          for (var i = 0; i < 4; i++) {
+                            final dist = _distanceToSegment(
+                              d.localPosition,
+                              pts[i],
+                              pts[(i + 1) % 4],
+                            );
+                            if (dist < bestEdgeDist) {
+                              bestEdgeDist = dist;
+                              bestEdge = i;
+                            }
+                          }
+                          if (bestEdgeDist < 44) {
+                            _draggingEdgeIndex = bestEdge;
+                          }
+                        },
+                        onPanUpdate: (d) {
+                          final cIdx = _draggingCornerIndex;
+                          if (cIdx != null) {
+                            final nx = ((d.localPosition.dx - imgRect.left) / imgRect.width).clamp(0.0, 1.0);
+                            final ny = ((d.localPosition.dy - imgRect.top) / imgRect.height).clamp(0.0, 1.0);
+                            setState(() => _corners[cIdx] = Offset(nx, ny));
+                            _lastPanLocal = d.localPosition;
+                            return;
+                          }
+
+                          final eIdx = _draggingEdgeIndex;
+                          final prev = _lastPanLocal;
+                          if (eIdx != null && prev != null) {
+                            final dx = (d.localPosition.dx - prev.dx) / imgRect.width;
+                            final dy = (d.localPosition.dy - prev.dy) / imgRect.height;
+                            final i1 = eIdx;
+                            final i2 = (eIdx + 1) % 4;
+                            setState(() {
+                              _corners[i1] = Offset(
+                                (_corners[i1].dx + dx).clamp(0.0, 1.0),
+                                (_corners[i1].dy + dy).clamp(0.0, 1.0),
+                              );
+                              _corners[i2] = Offset(
+                                (_corners[i2].dx + dx).clamp(0.0, 1.0),
+                                (_corners[i2].dy + dy).clamp(0.0, 1.0),
+                              );
+                            });
+                            _lastPanLocal = d.localPosition;
+                          }
+                        },
+                        onPanEnd: (_) {
+                          _draggingCornerIndex = null;
+                          _draggingEdgeIndex = null;
+                          _lastPanLocal = null;
+                        },
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),
+                            CustomPaint(painter: _QuadOverlayPainter(_corners, imageRect: imgRect)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _BottomBarBtn(
+                        icon: Icons.open_in_full,
+                        label: 'Tam kenarlık',
+                        onTap: () => setState(() {
+                          _corners = const [Offset(0.02, 0.02), Offset(0.98, 0.02), Offset(0.98, 0.98), Offset(0.02, 0.98)];
+                        }),
+                      ),
+                    ),
+                    Expanded(
+                      child: _BottomBarBtn(
+                        icon: Icons.grid_view_rounded,
+                        label: 'Kenarlık algıla',
+                        onTap: () async {
+                          final pts = await widget.onAutoDetect();
+                          if (mounted) setState(() => _corners = pts);
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 60,
+                      height: 60,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                        onPressed: () => Navigator.pop(context, _corners),
+                        child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanPageEditorScreen extends StatefulWidget {
+  final ScanPageDraft page;
+  final Future<List<Offset>> Function() onDetectCorners;
+  final Future<String?> Function(ScanPageDraft draft) onRenderCroppedPreview;
+
+  const _ScanPageEditorScreen({
+    required this.page,
+    required this.onDetectCorners,
+    required this.onRenderCroppedPreview,
+  });
+
+  @override
+  State<_ScanPageEditorScreen> createState() => _ScanPageEditorScreenState();
+}
+
+class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
+  late ScanPageDraft _draft;
+  bool _rendering = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.page;
+    _refreshPreview();
+  }
+
+  Future<void> _refreshPreview() async {
+    if (_rendering) return;
+    setState(() => _rendering = true);
+    final out = await widget.onRenderCroppedPreview(_draft);
+    if (!mounted) return;
+    setState(() {
+      if (out != null && out.isNotEmpty) {
+        _draft.processedPreviewPath = out;
+      }
+      _rendering = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adj = _matrixForFilter(_draft.filter);
+    final previewPath = _draft.processedPreviewPath;
+    final hasCroppedPreview = previewPath != null && previewPath.isNotEmpty && File(previewPath).existsSync();
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF232428),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, _draft),
+                    child: const Text('SAYFA EKLE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    hasCroppedPreview
+                        ? ColorFiltered(
+                            colorFilter: ColorFilter.matrix(adj),
+                            child: Image.file(
+                              File(previewPath),
+                              key: ValueKey('${previewPath}_${_draft.filter}_${_draft.rotateDeg}'),
+                              fit: BoxFit.contain,
+                            ),
+                          )
+                        : RotatedBox(
+                            quarterTurns: (((_draft.rotateDeg ~/ 90) % 4) + 4) % 4,
+                            child: ColorFiltered(
+                              colorFilter: ColorFilter.matrix(adj),
+                              child: Image.file(File(_draft.sourcePath), fit: BoxFit.contain),
+                            ),
+                          ),
+                    if (_rendering)
+                      const Positioned(
+                        top: 8,
+                        right: 8,
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                scrollDirection: Axis.horizontal,
+                itemCount: ScanColorFilter.values.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final f = ScanColorFilter.values[i];
+                  final active = _draft.colorFilterEnum == f;
+                  final thumbPath = hasCroppedPreview ? previewPath : _draft.sourcePath;
+                  return GestureDetector(
+                    onTap: () async {
+                      setState(() => _draft.filter = f.nativeKey);
+                      await _refreshPreview();
+                    },
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: active ? Colors.white : Colors.white24, width: active ? 2.5 : 1),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColorFiltered(
+                                colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey)),
+                                child: Image.file(File(thumbPath), key: ValueKey('${thumbPath}_${f.nativeKey}'), fit: BoxFit.cover),
+                              ),
+                              if (active)
+                                Container(color: Colors.black38, child: const Icon(Icons.check_circle, color: Colors.white, size: 24)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(f.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11)),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 18),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.crop_free,
+                      label: 'Kenar\nalgılama',
+                      onTap: () async {
+                        final res = await Navigator.push<List<Offset>>(
+                          context,
+                          MaterialPageRoute(builder: (_) => _CornerCropStepPage(page: _draft, onAutoDetect: widget.onDetectCorners)),
+                        );
+                        if (res != null && res.length == 4 && mounted) {
+                          setState(() => _draft.corners = res);
+                          await _refreshPreview();
+                        }
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.rotate_right,
+                      label: 'Döndür',
+                      onTap: () async {
+                        setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360);
+                        await _refreshPreview();
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomBarBtn(
+                      icon: Icons.grid_on,
+                      label: _draft.distortionEnabled ? 'Distorsiyon\naçık' : 'Distorsiyon\nkapalı',
+                      onTap: () => setState(() => _draft.distortionEnabled = !_draft.distortionEnabled),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      onPressed: () => Navigator.pop(context, _draft),
+                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomBarBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  const _BottomBarBtn({required this.icon, required this.label, required this.onTap, this.enabled = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = enabled ? Colors.white : Colors.white30;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: enabled ? onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 2),
+            Text(label, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 10.5, height: 1.1)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuadOverlayPainter extends CustomPainter {
+  final List<Offset> corners;
+  final Rect? imageRect;
+  const _QuadOverlayPainter(this.corners, {this.imageRect});
+
+  void _drawDashedLine(Canvas canvas, Offset start, Offset end, Paint paint, {double dash = 8, double gap = 6}) {
+    final diff = end - start;
+    final len = diff.distance;
+    if (len <= 0) return;
+    final dir = diff / len;
+    double dist = 0;
+    while (dist < len) {
+      final dEnd = math.min(dist + dash, len);
+      canvas.drawLine(start + dir * dist, start + dir * dEnd, paint);
+      dist += dash + gap;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (corners.length != 4) return;
+    final rect = imageRect ?? (Offset.zero & size);
+    final pts = corners.map((c) => Offset(rect.left + c.dx * rect.width, rect.top + c.dy * rect.height)).toList();
+    final path = Path()
+      ..moveTo(pts[0].dx, pts[0].dy)
+      ..lineTo(pts[1].dx, pts[1].dy)
+      ..lineTo(pts[2].dx, pts[2].dy)
+      ..lineTo(pts[3].dx, pts[3].dy)
+      ..close();
+
+    final outer = Path()..addRect(Offset.zero & size);
+    final mask = Path.combine(PathOperation.difference, outer, path);
+    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.32));
+
+    final borderPaint = Paint()
+      ..color = const Color(0xFF7E57C2)
+      ..strokeWidth = 2.8
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(path, borderPaint);
+
+    final gridPaint = Paint()
+      ..color = const Color(0xFF9575CD).withValues(alpha: 0.85)
+      ..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke;
+    for (final t in [1 / 3, 2 / 3]) {
+      _drawDashedLine(canvas, Offset.lerp(pts[0], pts[1], t)!, Offset.lerp(pts[3], pts[2], t)!, gridPaint);
+      _drawDashedLine(canvas, Offset.lerp(pts[0], pts[3], t)!, Offset.lerp(pts[1], pts[2], t)!, gridPaint);
+    }
+
+    final midFill = Paint()..color = const Color(0xFF7E57C2);
+    final midInner = Paint()..color = Colors.white;
+    for (var i = 0; i < 4; i++) {
+      final mid = Offset.lerp(pts[i], pts[(i + 1) % 4], 0.5)!;
+      canvas.drawCircle(mid, 6.5, midFill);
+      canvas.drawCircle(mid, 2.5, midInner);
+    }
+
+    for (final p in pts) {
+      canvas.drawCircle(p, 11, Paint()..color = const Color(0xFF7E57C2));
+      canvas.drawCircle(p, 4.5, Paint()..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QuadOverlayPainter oldDelegate) => true;
+}
+
+class _AutoScanFramePainter extends CustomPainter {
+  final List<Offset> corners;
+  final bool docFound;
+  final bool autoScan;
+
+  const _AutoScanFramePainter({
+    required this.corners,
+    required this.docFound,
+    required this.autoScan,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!docFound || corners.length != 4) {
+      const inset = 28.0;
+      const len = 34.0;
+      final guidePaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.45)
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+
+      const l = inset;
+      const t = inset;
+      final r = size.width - inset;
+      final b = size.height - inset;
+
+      canvas.drawLine(Offset(l, t), Offset(l + len, t), guidePaint);
+      canvas.drawLine(Offset(l, t), Offset(l, t + len), guidePaint);
+      canvas.drawLine(Offset(r, t), Offset(r - len, t), guidePaint);
+      canvas.drawLine(Offset(r, t), Offset(r, t + len), guidePaint);
+      canvas.drawLine(Offset(r, b), Offset(r - len, b), guidePaint);
+      canvas.drawLine(Offset(r, b), Offset(r, b - len), guidePaint);
+      canvas.drawLine(Offset(l, b), Offset(l + len, b), guidePaint);
+      canvas.drawLine(Offset(l, b), Offset(l, b - len), guidePaint);
+      return;
+    }
+
+    final pts = corners
+        .map((c) => Offset(c.dx.clamp(0.0, 1.0) * size.width, c.dy.clamp(0.0, 1.0) * size.height))
+        .toList();
+    final quadPath = Path()
+      ..moveTo(pts[0].dx, pts[0].dy)
+      ..lineTo(pts[1].dx, pts[1].dy)
+      ..lineTo(pts[2].dx, pts[2].dy)
+      ..lineTo(pts[3].dx, pts[3].dy)
+      ..close();
+
+    final outer = Path()..addRect(Offset.zero & size);
+    final mask = Path.combine(PathOperation.difference, outer, quadPath);
+    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.35));
+    canvas.drawPath(quadPath, Paint()..color = Colors.white.withValues(alpha: 0.10));
+    canvas.drawPath(
+      quadPath,
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = 3.2
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AutoScanFramePainter oldDelegate) => true;
+}
+
+class _LiveCameraScannerPage extends StatefulWidget {
+  final MethodChannel channel;
+  final Future<List<Offset>> Function(String path) detectCorners;
+
+  const _LiveCameraScannerPage({required this.channel, required this.detectCorners});
+
+  @override
+  State<_LiveCameraScannerPage> createState() => _LiveCameraScannerPageState();
+}
+
+class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
+  bool _capturing = false;
+  bool _autoScan = true;
+  bool _flashOff = false;
+  bool _docFound = false;
+  bool _stable = false;
+  bool _polling = false;
+  String? _error;
+  String _hintText = 'Belge aranıyor...';
+  List<Offset> _liveCorners = const [];
+  Timer? _livePollTimer;
+
+  String get _flashModeName => _flashOff ? 'off' : 'auto';
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFlashMode();
+    _syncAutoCaptureFlag();
+    _startLiveStatePolling();
+  }
+
+  @override
+  void dispose() {
+    _livePollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _syncFlashMode() async {
+    try {
+      await widget.channel.invokeMethod<void>('setFlashMode', {'mode': _flashModeName});
+    } catch (_) {}
+  }
+
+  Future<void> _syncAutoCaptureFlag() async {
+    try {
+      await widget.channel.invokeMethod<void>('setAutoCaptureEnabled', {'enabled': _autoScan});
+    } catch (_) {}
+  }
+
+  void _startLiveStatePolling() {
+    _livePollTimer?.cancel();
+    _livePollTimer = Timer.periodic(const Duration(milliseconds: 220), (_) async {
+      if (!mounted || _capturing || _polling) return;
+      _polling = true;
+      try {
+        final state = await widget.channel.invokeMapMethod<String, dynamic>('getLiveScanState');
+        if (!mounted || state == null) return;
+
+        final detected = state['detected'] == true;
+        final stable = state['stable'] == true;
+        final shouldAuto = state['shouldAutoCapture'] == true;
+        final statusText = (state['statusText'] as String?) ?? 'Belge aranıyor...';
+
+        final rawCorners = state['corners'];
+        final parsed = <Offset>[];
+        if (rawCorners is List && rawCorners.length == 4) {
+          for (final item in rawCorners) {
+            if (item is List && item.length >= 2) {
+              parsed.add(Offset(
+                (item[0] as num).toDouble().clamp(0.0, 1.0),
+                (item[1] as num).toDouble().clamp(0.0, 1.0),
+              ));
+            }
+          }
+        }
+
+        setState(() {
+          _docFound = detected && parsed.length == 4;
+          _stable = stable;
+          _liveCorners = _docFound ? _reorderCorners(parsed) : const [];
+          _hintText = _autoScan ? statusText : 'Belgeyi çerçeveye hizalayın ve çekin.';
+        });
+
+        if (_autoScan && shouldAuto && _docFound && !_capturing) {
+          await _capture();
+        }
+      } catch (_) {
+      } finally {
+        _polling = false;
+      }
+    });
+  }
+
+  Future<void> _capture() async {
+    if (_capturing) return;
+    _livePollTimer?.cancel();
+    setState(() {
+      _capturing = true;
+      _error = null;
+    });
+    try {
+      final path = await widget.channel.invokeMethod<String>(
+        'captureLiveCameraFrame',
+        {'flashMode': _flashModeName},
+      );
+      if (!mounted) return;
+      if (path != null && path.isNotEmpty) {
+        Navigator.pop(context, path);
+      } else {
+        setState(() {
+          _capturing = false;
+          _error = 'Kare yakalanamadı.';
+        });
+        _startLiveStatePolling();
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _capturing = false;
+        _error = e.message ?? e.code;
+      });
+      _startLiveStatePolling();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF1E1F24),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(10)),
+                    child: const Icon(Icons.qr_code_scanner, color: Colors.white, size: 22),
+                  ),
+                ],
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Material(color: Colors.red.shade700, borderRadius: BorderRadius.circular(10), child: Padding(padding: const EdgeInsets.all(10), child: Text(_error!, style: const TextStyle(color: Colors.white)))),
+              ),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 3 / 4,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const AndroidView(viewType: 'tospik/camerax_preview'),
+                        IgnorePointer(
+                          child: CustomPaint(
+                            painter: _AutoScanFramePainter(
+                              corners: _liveCorners,
+                              docFound: _docFound,
+                              autoScan: _autoScan,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _hintText,
+              style: TextStyle(
+                color: _docFound ? Colors.white : Colors.white70,
+                fontSize: 13.5,
+                fontWeight: _docFound ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 0, 28, 22),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    children: [
+                      IconButton(
+                        icon: Icon(_flashOff ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
+                        onPressed: () {
+                          setState(() => _flashOff = !_flashOff);
+                          _syncFlashMode();
+                        },
+                      ),
+                      Text(_flashOff ? 'Flaş kapalı' : 'Otomatik', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                    ],
+                  ),
+                  GestureDetector(
+                    onTap: _capturing ? null : _capture,
+                    child: Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _stable && _docFound ? const Color(0xFF34C759) : Colors.white,
+                          width: 5,
+                        ),
+                        color: _capturing ? Colors.grey : Colors.white,
+                      ),
+                      child: _capturing ? const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()) : null,
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      IconButton(
+                        icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
+                        onPressed: () {
+                          setState(() {
+                            _autoScan = !_autoScan;
+                            _hintText = _autoScan ? 'Belge aranıyor...' : 'Belgeyi çerçeveye hizalayın ve çekin.';
+                          });
+                          _syncAutoCaptureFlag();
+                        },
+                      ),
+                      Text(_autoScan ? 'Otomatik tarama' : 'Manuel çekim', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanSaveConfig {
+  final String docName;
+  final bool saveAsPdf;
+  const _ScanSaveConfig(this.docName, this.saveAsPdf);
+}
+
+class _ScanSaveDialog extends StatefulWidget {
+  final String defaultName;
+  const _ScanSaveDialog({required this.defaultName});
+
+  @override
+  State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
+}
+
+class _ScanSaveDialogState extends State<_ScanSaveDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
+  bool _saveAsPdf = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tarama tamamlandı'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(controller: _ctrl, decoration: const InputDecoration(labelText: 'Belge adı', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _saveAsPdf,
+            onChanged: (v) => setState(() => _saveAsPdf = v ?? false),
+            title: const Row(
+              children: [
+                Text('PDF olarak kaydet'),
+                SizedBox(width: 6),
+                Icon(Icons.workspace_premium, color: Color(0xFFFFB300), size: 20),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal', style: TextStyle(color: Color(0xFFE53935)))),
+        TextButton(
+          onPressed: () {
+            final name = _ctrl.text.trim();
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _saveAsPdf));
+          },
+          child: const Text('Devam', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScanDocumentDetailPage extends StatefulWidget {
+  final ProcessedItem item;
+  final MethodChannel channel;
+  final VoidCallback onOpenFile;
+  final VoidCallback onShareFile;
+  final VoidCallback onSaveFile;
+  final VoidCallback onAddPageFromCamera;
+  final void Function(String newPath, String newName)? onRenamed;
+
+  const _ScanDocumentDetailPage({
+    required this.item,
+    required this.channel,
+    required this.onOpenFile,
+    required this.onShareFile,
+    required this.onSaveFile,
+    required this.onAddPageFromCamera,
+    this.onRenamed,
+  });
+
+  @override
+  State<_ScanDocumentDetailPage> createState() => _ScanDocumentDetailPageState();
+}
+
+class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
+  late String _docName;
+  late String _docPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _docName = widget.item.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
+    _docPath = widget.item.path;
+  }
+
+  Future<void> _rename() async {
+    final ctrl = TextEditingController(text: _docName);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yeniden adlandır'),
+        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Belge adı')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Tamam')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next == null || next.isEmpty) return;
+    final file = File(_docPath);
+    if (!await file.exists()) return;
+    final cleanPdf = '$next.pdf';
+    final renamed = await file.rename('${file.parent.path}/$cleanPdf');
+    setState(() {
+      _docPath = renamed.path;
+      _docName = next;
+    });
+    widget.onRenamed?.call(renamed.path, cleanPdf);
+  }
+
+  Future<void> _ocr() async {
+    final res = await widget.channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {'cachedPath': _docPath, 'sourceName': '$_docName.pdf'});
+    if (!mounted) return;
+    final text = (res?['text'] as String?) ?? '';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Image to Text (OCR)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: SingleChildScrollView(child: SelectableText(text.isEmpty ? 'Metin bulunamadı.' : text))),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () { Clipboard.setData(ClipboardData(text: text)); Navigator.pop(ctx); }, child: const Text('Metni Kopyala')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final previews = widget.item.pagePreviewPaths;
+    return Scaffold(
+      appBar: AppBar(title: Text(_docName)),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: const Color(0xFFE53935),
+        foregroundColor: Colors.white,
+        onPressed: () {
+          Navigator.pop(context);
+          widget.onAddPageFromCamera();
+        },
+        child: const Icon(Icons.document_scanner),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (var i = 0; i < (previews.isEmpty ? 1 : previews.length); i++)
+                SizedBox(
+                  width: 128,
+                  child: Column(
+                    children: [
+                      InkWell(
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _FullScreenPageViewer(path: previews.isNotEmpty ? previews[i] : null, pdfPath: _docPath))),
+                        child: Container(
+                          height: 170,
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300), color: Colors.white),
+                          clipBehavior: Clip.antiAlias,
+                          child: previews.isNotEmpty
+                              ? Image.file(File(previews[i]), fit: BoxFit.cover)
+                              : const Center(child: Icon(Icons.picture_as_pdf, size: 44, color: Color(0xFFE53935))),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w500)),
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (v) {
+                          if (v == 'open') widget.onOpenFile();
+                          if (v == 'share') widget.onShareFile();
+                          if (v == 'save') widget.onSaveFile();
+                          if (v == 'ocr') _ocr();
+                          if (v == 'rename') _rename();
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'open', child: Text('PDF aç')),
+                          PopupMenuItem(value: 'share', child: Text('Paylaş')),
+                          PopupMenuItem(value: 'save', child: Text('Kaydet')),
+                          PopupMenuItem(value: 'ocr', child: Text('Image to Text')),
+                          PopupMenuItem(value: 'rename', child: Text('Yeniden adla')),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FullScreenPageViewer extends StatelessWidget {
+  final String? path;
+  final String pdfPath;
+
+  const _FullScreenPageViewer({this.path, required this.pdfPath});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF8E8E93),
+      appBar: AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, elevation: 0),
+      body: Center(
+        child: path != null
+            ? InteractiveViewer(child: Image.file(File(path!), fit: BoxFit.contain))
+            : const Icon(Icons.picture_as_pdf, size: 96, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _SignaturePadDialog extends StatefulWidget {
+  const _SignaturePadDialog();
+
+  @override
+  State<_SignaturePadDialog> createState() => _SignaturePadDialogState();
+}
+
+class _SignaturePadDialogState extends State<_SignaturePadDialog> {
+  final List<List<Offset>> _strokes = [];
+  final GlobalKey _padKey = GlobalKey();
+
+  Future<void> _exportPng() async {
+    if (_strokes.isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    const w = 600.0;
+    const h = 260.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 5.0..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+
+    final box = _padKey.currentContext?.findRenderObject() as RenderBox?;
+    final sx = box != null && box.size.width > 0 ? w / box.size.width : 1.0;
+    final sy = box != null && box.size.height > 0 ? h / box.size.height : 1.0;
+
+    for (final stroke in _strokes) {
+      if (stroke.length == 1) {
+        canvas.drawCircle(Offset(stroke.first.dx * sx, stroke.first.dy * sy), 2.5, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+        continue;
+      }
+      final path = Path()..moveTo(stroke.first.dx * sx, stroke.first.dy * sy);
+      for (var i = 1; i < stroke.length; i++) {
+        path.lineTo(stroke[i].dx * sx, stroke[i].dy * sy);
+      }
+      canvas.drawPath(path, paint);
+    }
+
+    final picture = recorder.endRecording();
+    final img = await picture.toImage(w.toInt(), h.toInt());
+    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    if (!mounted) return;
+    Navigator.pop(context, byteData?.buffer.asUint8List());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('İmza Çiz'),
+      content: SizedBox(
+        width: 340,
+        height: 180,
+        child: Container(
+          key: _padKey,
+          decoration: BoxDecoration(color: const Color(0xFFFDFEFE), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade400)),
+          child: GestureDetector(
+            onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
+            onPanUpdate: (d) => setState(() => _strokes.last.add(d.localPosition)),
+            child: CustomPaint(painter: _SignaturePainter(_strokes), size: Size.infinite),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => setState(() => _strokes.clear()), child: const Text('Temizle')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')),
+        FilledButton(onPressed: _exportPng, child: const Text('Kaydet')),
+      ],
+    );
+  }
+}
+
+class _SignaturePainter extends CustomPainter {
+  final List<List<Offset>> strokes;
+  const _SignaturePainter(this.strokes);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 3.5..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    for (final s in strokes) {
+      if (s.isEmpty) continue;
+      if (s.length == 1) {
+        canvas.drawCircle(s.first, 2.0, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+        continue;
+      }
+      final p = Path()..moveTo(s.first.dx, s.first.dy);
+      for (var i = 1; i < s.length; i++) {
+        p.lineTo(s[i].dx, s[i].dy);
+      }
+      canvas.drawPath(p, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final double progress;
+  final List<_ConfettiParticle> particles;
+
+  const _ConfettiPainter({required this.progress, required this.particles});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+    final center = Offset(size.width / 2, size.height * 0.34);
+    final opacity = (1.0 - progress).clamp(0.0, 1.0);
+    final gravity = progress * progress * 140;
+
+    for (final p in particles) {
+      final dist = p.speed * Curves.easeOut.transform(progress);
+      final dx = center.dx + math.cos(p.angle) * dist;
+      final dy = center.dy + math.sin(p.angle) * dist + gravity;
+      final paint = Paint()..color = p.color.withValues(alpha: opacity)..style = PaintingStyle.fill;
+
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(progress * p.spin);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6), const Radius.circular(2)), paint);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) => oldDelegate.progress != progress;
+}
+
+class _LoginPage extends StatelessWidget {
+  final MethodChannel channel;
+  final String currentName;
+  final String currentEmail;
+
+  const _LoginPage({required this.channel, required this.currentName, required this.currentEmail});
+
+  Future<void> _signInWithGoogle(BuildContext context) async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
+      final email = (res?['email'] as String?)?.trim();
+      final name = (res?['name'] as String?)?.trim();
+      if (email != null && email.isNotEmpty && context.mounted) {
+        Navigator.pop<_AuthResult>(context, (name: (name == null || name.isEmpty) ? email.split('@').first : name, email: email, provider: 'google'));
+        return;
+      }
+    } on PlatformException catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Google hesabı alınamadı: ${e.message ?? e.code}')));
+      return;
+    }
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Google hesabı seçilmedi.')));
+  }
+
+  Future<void> _signInWithFacebook(BuildContext context) async {
+    final approved = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(children: [Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32), SizedBox(width: 8), Icon(Icons.sync_alt, size: 20), SizedBox(width: 8), Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 32)]),
+              const SizedBox(height: 14),
+              const Text('Tospik PDF şunlara erişim istiyor:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 8),
+              const Text('• Adın ve profil resmin'),
+              const Text('• E-posta adresine'),
+              const SizedBox(height: 18),
+              SizedBox(width: double.infinity, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1877F2), padding: const EdgeInsets.symmetric(vertical: 13)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Facebook Hesabıyla Devam Et'))),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal'))),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (approved == true && context.mounted) {
+      Navigator.pop<_AuthResult>(context, (name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName, email: currentEmail == 'cihaz-ici@tospik.app' ? 'facebook@tospik.app' : currentEmail, provider: 'facebook'));
+    }
+  }
+
+  Future<void> _signInWithSso(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final domain = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kurumsal SSO Girişi'),
+        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Kurum e-postası veya alan adı', border: OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)), onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Devam Et')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (domain != null && domain.isNotEmpty && context.mounted) {
+      Navigator.pop<_AuthResult>(context, (name: domain.contains('@') ? domain.split('@').first : domain, email: domain.contains('@') ? domain : 'sso@$domain', provider: 'sso'));
+    }
+  }
+
+  Future<void> _showRegisterPage(BuildContext context, {String initialEmail = ''}) async {
+    final result = await Navigator.push<_AuthResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _RegisterAccountPage(
+          currentName: currentName == 'Yerel Kullanıcı' ? '' : currentName,
+          currentEmail: initialEmail.isNotEmpty ? initialEmail : (currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail),
+        ),
+      ),
+    );
+    if (result != null && context.mounted) Navigator.pop<_AuthResult>(context, result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(automaticallyImplyLeading: false, actions: [IconButton(icon: const Icon(Icons.close, size: 28), onPressed: () => Navigator.pop(context))]),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              const Spacer(),
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.grey.shade300), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 12, offset: const Offset(0, 4))]),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 38),
+                    SizedBox(height: 2),
+                    Text('TOSPIK\nPDF', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11, height: 1.05, color: Colors.black87)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 28),
+              const Text('Belge yönetimini basitleştir', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 28),
+              _AuthProviderButton(label: 'Google', icon: Icons.g_mobiledata_rounded, iconColor: const Color(0xFF4285F4), onTap: () => _signInWithGoogle(context)),
+              const SizedBox(height: 12),
+              _AuthProviderButton(label: 'Facebook', icon: Icons.facebook, iconColor: const Color(0xFF1877F2), onTap: () => _signInWithFacebook(context)),
+              const SizedBox(height: 12),
+              _AuthProviderButton(label: 'SSO', icon: Icons.vpn_key_outlined, iconColor: Colors.black87, onTap: () => _signInWithSso(context)),
+              const SizedBox(height: 26),
+              TextButton(
+                onPressed: () => _showRegisterPage(context),
+                child: RichText(
+                  text: TextSpan(
+                    style: TextStyle(fontSize: 14.5, color: Theme.of(context).textTheme.bodyMedium?.color),
+                    children: const [TextSpan(text: 'Oturum aç', style: TextStyle(fontWeight: FontWeight.bold)), TextSpan(text: ' veya '), TextSpan(text: 'Kaydol', style: TextStyle(fontWeight: FontWeight.bold))],
+                  ),
+                ),
+              ),
+              const Spacer(flex: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RegisterAccountPage extends StatefulWidget {
+  final String currentName;
+  final String currentEmail;
+
+  const _RegisterAccountPage({required this.currentName, required this.currentEmail});
+
+  @override
+  State<_RegisterAccountPage> createState() => _RegisterAccountPageState();
+}
+
+class _RegisterAccountPageState extends State<_RegisterAccountPage> {
+  late final TextEditingController _nameCtrl = TextEditingController(text: widget.currentName);
+  late final TextEditingController _emailCtrl = TextEditingController(text: widget.currentEmail);
+  final TextEditingController _passCtrl = TextEditingController();
+  final TextEditingController _pass2Ctrl = TextEditingController();
+  bool _obscure1 = true;
+  bool _obscure2 = true;
+  bool _loginMode = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _pass2Ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen e-posta adresini girin.')));
+      return;
+    }
+    if (!_loginMode && _passCtrl.text.isNotEmpty && _pass2Ctrl.text.isNotEmpty && _passCtrl.text != _pass2Ctrl.text) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Şifreler eşleşmiyor.')));
+      return;
+    }
+    final name = _nameCtrl.text.trim();
+    Navigator.pop<_AuthResult>(context, (name: name.isEmpty ? email.split('@').first : name, email: email, provider: 'email'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        children: [
+          Text(_loginMode ? 'Giriş yap' : 'Hesabını oluştur', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 28),
+          if (!_loginMode) ...[
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
+            const SizedBox(height: 14),
+          ],
+          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
+          const SizedBox(height: 14),
+          TextField(controller: _passCtrl, obscureText: _obscure1, decoration: InputDecoration(labelText: 'Şifre', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_obscure1 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure1 = !_obscure1)))),
+          if (!_loginMode) ...[
+            const SizedBox(height: 14),
+            TextField(controller: _pass2Ctrl, obscureText: _obscure2, decoration: InputDecoration(labelText: 'Şifreyi tekrar', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_obscure2 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure2 = !_obscure2)))),
+          ],
+          const SizedBox(height: 24),
+          SizedBox(height: 50, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))), onPressed: _submit, child: Text(_loginMode ? 'Giriş yap' : 'Kaydol', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+          const SizedBox(height: 20),
+          Text('Devam ettiğinde Kullanım Şart ve Koşullarımızı kabul etmiş olursun. Ayrıca, Gizlilik Politikamıza bakabilirsin.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
+          const SizedBox(height: 22),
+          TextButton(onPressed: () => setState(() => _loginMode = !_loginMode), child: Text(_loginMode ? 'Hesabın yok mu? Kaydol' : 'Zaten hesabın var mı? Giriş yap', style: const TextStyle(fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuthProviderButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  const _AuthProviderButton({required this.label, required this.icon, required this.iconColor, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)), side: BorderSide(color: Colors.grey.shade300)),
+        onPressed: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: iconColor, size: 22),
+            const SizedBox(width: 10),
+            Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Theme.of(context).textTheme.bodyLarge?.color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SupportFormPage extends StatefulWidget {
+  final MethodChannel channel;
+  final String defaultName;
+  final String defaultEmail;
+
+  const _SupportFormPage({required this.channel, required this.defaultName, required this.defaultEmail});
+
+  @override
+  State<_SupportFormPage> createState() => _SupportFormPageState();
+}
+
+class _SupportFormPageState extends State<_SupportFormPage> {
+  late final TextEditingController _nameCtrl = TextEditingController(text: widget.defaultName);
+  late final TextEditingController _emailCtrl = TextEditingController(text: widget.defaultEmail);
+  final TextEditingController _msgCtrl = TextEditingController();
+  String _topic = 'Genel bilgi / İletişim';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _msgCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendSupportMail() async {
+    final name = _nameCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final msg = _msgCtrl.text.trim();
+    if (msg.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen mesaj alanını doldurun.')));
+      return;
+    }
+
+    final subject = 'Tospik PDF - $_topic';
+    final body = 'İsim: $name\nE-posta: $email\nKonu: $_topic\n\n$msg';
+
+    try {
+      await widget.channel.invokeMethod<void>('openMailTo', {'to': 'mazlovgs@gmail.com', 'subject': subject, 'body': body});
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: 'Alıcı: mazlovgs@gmail.com\nKonu: $subject\n\n$body'));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final topics = const ['Genel bilgi / İletişim', 'Bize özellik tavsiye et', 'Problem bildir'];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Yardım / İletişim')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
+          const SizedBox(height: 14),
+          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
+          const SizedBox(height: 20),
+          const Text('BİR KONU SEÇ...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const SizedBox(height: 6),
+          for (final t in topics)
+            RadioListTile<String>(contentPadding: EdgeInsets.zero, activeColor: const Color(0xFFE53935), title: Text(t), value: t, groupValue: _topic, onChanged: (v) { if (v != null) setState(() => _topic = v); }),
+          const SizedBox(height: 10),
+          TextField(controller: _msgCtrl, maxLines: 5, decoration: const InputDecoration(labelText: 'Mesaj', alignLabelWithHint: true, border: OutlineInputBorder())),
+          const SizedBox(height: 20),
+          SizedBox(width: double.infinity, height: 50, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))), onPressed: _sendSupportMail, child: const Text('Gönder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSectionTitle extends StatelessWidget {
+  final String text;
+  const _SettingsSectionTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: const Color(0xFFE53935))));
+  }
+}
+
+class _ProFeatureItem extends StatelessWidget {
+  final String text;
+  const _ProFeatureItem({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [const Icon(Icons.check_circle, size: 18, color: Color(0xFF2E7D32)), const SizedBox(width: 10), Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5)))]));
+  }
+}
+
+class _PlanOptionCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String priceText;
+  final String? badge;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _PlanOptionCard({required this.title, required this.subtitle, required this.priceText, this.badge, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: selected ? const Color(0xFFFFB300) : Colors.grey.shade300, width: selected ? 2 : 1)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      if (badge != null) ...[
+                        const SizedBox(width: 8),
+                        Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF2E7D32), borderRadius: BorderRadius.circular(6)), child: Text(badge!, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+            ),
+            Text(priceText, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 10),
+            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? const Color(0xFFFFB300) : Colors.grey),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const String _tospikPrivacyText = '''
+Kanunlar ve Gizlilik — Tospik PDF Gizlilik Politikası
+Son revizyon: 25 Aralık 2026 Cuma
+
+1. Bu gizlilik politikasının amacı
+Tospik PDF, kullanıcıların gizliliğine saygı duyar ve hizmetlerimizi kullanırken bilgilerinizin güvende olduğundan emin olur. Gizliliğiniz ve kişisel verilerinizin güvenliği bizim önceliğimizdir.
+
+2. Veri sorumlusu ve iletişim
+E-posta: mazlovgs@gmail.com
+''';
+
+const String _tospikTermsText = '''
+Kanunlar ve Gizlilik — Tospik PDF Şartlar ve Koşullar
+Son revizyon: 25 Aralık 2026
+
+1. Verilerimiz ve İletişim
+Tospik PDF uygulaması, belge tarama, PDF dönüştürme, düzenleme ve OCR araçlarını sunar.
+İletişim: mazlovgs@gmail.com
+''';
