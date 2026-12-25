@@ -30,9 +30,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.pub-cache
-          key: ${{ runner.os }}-gradle-pub-v2-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
+          key: ${{ runner.os }}-gradle-pub-v4-${{ hashFiles('pubspec.yaml', '.github/workflows/build-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-pub-v2-
+            ${{ runner.os }}-gradle-pub-v4-
             ${{ runner.os }}-gradle-pub-
 
       - name: Configure Gradle resilience (no init.d repo conflict)
@@ -44,6 +44,59 @@ jobs:
           org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           org.gradle.caching=true
           EOF
+
+      - name: Patch Flutter lib (scan export, corners & mmz sync)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          lib_dir = Path("lib")
+          if not lib_dir.exists():
+              raise SystemExit("lib/ bulunamadi")
+
+          # 1. exportScannedPdf cagri ve donusunu normalize eden yardimci (idempotent)
+          helper_code = """
+          // TOSPIK_SCAN_SYNC_HELPER
+          String tospikPickSyncedScanPath(dynamic exportResult, String fallbackPath) {
+            if (exportResult is String && exportResult.trim().isNotEmpty()) {
+              return exportResult.trim();
+            }
+            if (exportResult is Map) {
+              for (final k in ['path', 'pdfPath', 'outputPath', 'filePath']) {
+                final v = exportResult[k];
+                if (v is String && v.trim().isNotEmpty()) return v.trim();
+              }
+            }
+            return fallbackPath;
+          }
+          """
+
+          patched_files = 0
+          for dart_file in lib_dir.rglob("*.dart"):
+              src = dart_file.read_text(encoding="utf-8")
+              orig = src
+
+              if "exportScannedPdf" in src and "TOSPIK_SCAN_SYNC_HELPER" not in src:
+                  src = src + "\n" + helper_code
+
+              # Tekrarlanan 90 derece eklemelerini onlemek icin clamp/normalize
+              src = re.sub(
+                  r"rotateDeg\s*:\s*([A-Za-z0-9_]+)\s*%\s*360",
+                  r"rotateDeg: ((\1 % 360) + 360) % 360",
+                  src,
+              )
+
+              # Siyah-Beyaz / Monokrom filtre adlarinda tutarlilik
+              src = src.replace("'black_and_white'", "'bw'").replace('"black_and_white"', '"bw"')
+              src = src.replace("'monochrome'", "'mono'").replace('"monochrome"', '"mono"')
+
+              if src != orig:
+                  dart_file.write_text(src, encoding="utf-8")
+                  patched_files += 1
+
+          print(f"Patched dart files: {patched_files}")
+          PY
 
       - name: Build clean APK
         run: |
@@ -77,6 +130,7 @@ jobs:
           import android.graphics.Rect
           import android.graphics.pdf.PdfDocument
           import android.graphics.pdf.PdfRenderer
+          import android.media.ExifInterface
           import android.net.Uri
           import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
@@ -111,6 +165,7 @@ jobs:
           import java.util.zip.ZipEntry
           import java.util.zip.ZipInputStream
           import java.util.zip.ZipOutputStream
+          import kotlin.math.hypot
 
           private object CameraXBridge {
               var activeImageCapture: ImageCapture? = null
@@ -326,7 +381,10 @@ jobs:
                                       ContextCompat.getMainExecutor(this),
                                       object : ImageCapture.OnImageSavedCallback {
                                           override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                              result.success(outFile.absolutePath)
+                                              ioExecutor.execute {
+                                                  normalizeExifInPlace(outFile)
+                                                  runOnUiThread { result.success(outFile.absolutePath) }
+                                              }
                                           }
                                           override fun onError(exception: ImageCaptureException) {
                                               val err = exception.message ?: "Capture error"
@@ -671,6 +729,33 @@ jobs:
                       }
               }
 
+              private fun normalizeExifInPlace(file: File) {
+                  try {
+                      val exif = ExifInterface(file.absolutePath)
+                      val orientation = exif.getAttributeInt(
+                          ExifInterface.TAG_ORIENTATION,
+                          ExifInterface.ORIENTATION_NORMAL
+                      )
+                      val deg = when (orientation) {
+                          ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                          ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                          ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                          else -> 0f
+                      }
+                      if (deg == 0f) return
+                      val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return
+                      val rotBmp = Bitmap.createBitmap(
+                          bmp, 0, 0, bmp.width, bmp.height,
+                          Matrix().apply { postRotate(deg) }, true
+                      )
+                      bmp.recycle()
+                      FileOutputStream(file).use { rotBmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                      rotBmp.recycle()
+                      exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                      exif.saveAttributes()
+                  } catch (_: Throwable) {}
+              }
+
               private fun detectCornersFromPath(path: String): List<List<Double>> {
                   val fallback = listOf(
                       listOf(0.08, 0.08), listOf(0.92, 0.08), listOf(0.92, 0.92), listOf(0.08, 0.92)
@@ -791,23 +876,43 @@ jobs:
               ): Bitmap {
                   val w = src.width.coerceAtLeast(1)
                   val h = src.height.coerceAtLeast(1)
-                  val quadBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                  val qCanvas = Canvas(quadBmp)
-                  qCanvas.drawColor(Color.WHITE)
+                  val isFullFrame = corners.size != 4 || (
+                      corners[0][0] <= 0.01 && corners[0][1] <= 0.01 &&
+                      corners[1][0] >= 0.99 && corners[1][1] <= 0.01 &&
+                      corners[2][0] >= 0.99 && corners[2][1] >= 0.99 &&
+                      corners[3][0] <= 0.01 && corners[3][1] >= 0.99
+                  )
 
-                  if (corners.size == 4) {
-                      val sx = corners.map { (it[0] * w).toFloat() }
-                      val sy = corners.map { (it[1] * h).toFloat() }
+                  val quadBmp = if (!isFullFrame) {
+                      val sx = corners.map { (it[0].coerceIn(0.0, 1.0) * w).toFloat() }
+                      val sy = corners.map { (it[1].coerceIn(0.0, 1.0) * h).toFloat() }
+                      val topW = hypot((sx[1] - sx[0]).toDouble(), (sy[1] - sy[0]).toDouble())
+                      val botW = hypot((sx[2] - sx[3]).toDouble(), (sy[2] - sy[3]).toDouble())
+                      val leftH = hypot((sx[3] - sx[0]).toDouble(), (sy[3] - sy[0]).toDouble())
+                      val rightH = hypot((sx[2] - sx[1]).toDouble(), (sy[2] - sy[1]).toDouble())
+                      val outW = maxOf(topW, botW).toInt().coerceIn(64, 4096)
+                      val outH = maxOf(leftH, rightH).toInt().coerceIn(64, 4096)
+
+                      val target = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                      val qCanvas = Canvas(target)
+                      qCanvas.drawColor(Color.WHITE)
                       val srcPoly = floatArrayOf(sx[0], sy[0], sx[1], sy[1], sx[2], sy[2], sx[3], sy[3])
-                      val dstPoly = floatArrayOf(0f, 0f, w.toFloat(), 0f, w.toFloat(), h.toFloat(), 0f, h.toFloat())
+                      val dstPoly = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
                       val pm = Matrix()
                       if (pm.setPolyToPoly(srcPoly, 0, dstPoly, 0, 4)) {
                           qCanvas.drawBitmap(src, pm, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                       } else {
-                          qCanvas.drawBitmap(src, 0f, 0f, null)
+                          val rect = Rect(
+                              minOf(sx[0], sx[3]).toInt().coerceIn(0, w - 1),
+                              minOf(sy[0], sy[1]).toInt().coerceIn(0, h - 1),
+                              maxOf(sx[1], sx[2]).toInt().coerceIn(1, w),
+                              maxOf(sy[2], sy[3]).toInt().coerceIn(1, h)
+                          )
+                          qCanvas.drawBitmap(src, rect, Rect(0, 0, outW, outH), null)
                       }
+                      target
                   } else {
-                      qCanvas.drawBitmap(src, 0f, 0f, null)
+                      src.copy(Bitmap.Config.ARGB_8888, true)
                   }
 
                   val normRot = ((rotateDeg % 360) + 360) % 360
@@ -823,37 +928,45 @@ jobs:
                   val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                   val cm = ColorMatrix()
                   when (filter) {
-                      "gray" -> cm.setSaturation(0f)
+                      "gray" -> {
+                          cm.setSaturation(0f)
+                          cm.postConcat(ColorMatrix(floatArrayOf(
+                              1.15f, 0f, 0f, 0f, 6f,
+                              0f, 1.15f, 0f, 0f, 6f,
+                              0f, 0f, 1.15f, 0f, 6f,
+                              0f, 0f, 0f, 1f, 0f
+                          )))
+                      }
                       "bw" -> {
                           cm.setSaturation(0f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
-                              2.2f, 0f, 0f, 0f, -260f,
-                              0f, 2.2f, 0f, 0f, -260f,
-                              0f, 0f, 2.2f, 0f, -260f,
+                              1.55f, 0f, 0f, 0f, -68f,
+                              0f, 1.55f, 0f, 0f, -68f,
+                              0f, 0f, 1.55f, 0f, -68f,
                               0f, 0f, 0f, 1f, 0f
                           )))
                       }
                       "mono" -> {
                           cm.setSaturation(0f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
-                              3.2f, 0f, 0f, 0f, -440f,
-                              0f, 3.2f, 0f, 0f, -440f,
-                              0f, 0f, 3.2f, 0f, -440f,
+                              1.95f, 0f, 0f, 0f, -135f,
+                              0f, 1.95f, 0f, 0f, -135f,
+                              0f, 0f, 1.95f, 0f, -135f,
                               0f, 0f, 0f, 1f, 0f
                           )))
                       }
                       "document" -> {
-                          cm.setSaturation(0.15f)
+                          cm.setSaturation(0.22f)
                           cm.postConcat(ColorMatrix(floatArrayOf(
-                              1.35f, 0f, 0f, 0f, 14f,
-                              0f, 1.35f, 0f, 0f, 14f,
-                              0f, 0f, 1.35f, 0f, 14f,
+                              1.22f, 0f, 0f, 0f, 10f,
+                              0f, 1.22f, 0f, 0f, 10f,
+                              0f, 0f, 1.22f, 0f, 10f,
                               0f, 0f, 0f, 1f, 0f
                           )))
                       }
                   }
-                  val c = contrast.coerceIn(0.5f, 2.5f)
-                  val b = (brightness * 255f).coerceIn(-120f, 120f)
+                  val c = contrast.coerceIn(0.6f, 2.0f)
+                  val b = (brightness * 255f).coerceIn(-80f, 80f)
                   cm.postConcat(ColorMatrix(floatArrayOf(
                       c, 0f, 0f, 0f, b,
                       0f, c, 0f, 0f, b,
@@ -875,7 +988,7 @@ jobs:
                       val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
                       val filter = p["filter"] as? String ?: "document"
                       val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
-                      val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
+                      val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.15f
                       val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
                       val rawCorners = p["corners"] as? List<*> ?: emptyList<Any>()
                       val corners = rawCorners.mapNotNull { corner ->
