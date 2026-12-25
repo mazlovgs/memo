@@ -237,6 +237,15 @@ jobs:
               return sum / 4.0
           }
 
+          private fun blendCorners(prev: List<List<Double>>, next: List<List<Double>>, alpha: Double = 0.35): List<List<Double>> {
+              if (prev.size != 4 || next.size != 4) return next
+              return (0 until 4).map { i ->
+                  val x = prev[i][0] * (1.0 - alpha) + next[i][0] * alpha
+                  val y = prev[i][1] * (1.0 - alpha) + next[i][1] * alpha
+                  listOf(x.coerceIn(0.04, 0.96), y.coerceIn(0.04, 0.96))
+              }
+          }
+
           private fun isConvexClockwiseQuad(pts: List<List<Double>>): Boolean {
               if (pts.size != 4) return false
               var crossSum = 0.0
@@ -258,7 +267,15 @@ jobs:
                   (pts[2][0] * pts[3][1] - pts[3][0] * pts[2][1]) +
                   (pts[3][0] * pts[0][1] - pts[0][0] * pts[3][1])
               ) * 0.5
-              return area in 0.06..0.90
+              if (area !in 0.08..0.85) return false
+
+              // Herhangi bir kenar asiri kisa veya ekran disina yapismis mi kontrol et
+              val wTop = hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+              val wBot = hypot(pts[2][0] - pts[3][0], pts[2][1] - pts[3][1])
+              val hLeft = hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1])
+              val hRight = hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+              if (minOf(wTop, wBot) < 0.22 || minOf(hLeft, hRight) < 0.22) return false
+              return true
           }
 
           private fun orderQuadClockwise(raw: List<Pair<Double, Double>>): List<List<Double>> {
@@ -281,7 +298,7 @@ jobs:
               }
               return (0 until 4).map { offset ->
                   val p = sorted[(startIdx + offset) % 4]
-                  listOf(p.first.coerceIn(0.03, 0.97), p.second.coerceIn(0.03, 0.97))
+                  listOf(p.first.coerceIn(0.05, 0.95), p.second.coerceIn(0.05, 0.95))
               }
           }
 
@@ -342,60 +359,68 @@ jobs:
               }
           }
 
-          private fun quadFromMaskExtremePoints(
+          private fun erodeMask3x3(mask: BooleanArray, sw: Int, sh: Int): BooleanArray {
+              val out = BooleanArray(sw * sh)
+              for (y in 1 until sh - 1) {
+                  for (x in 1 until sw - 1) {
+                      var n = 0
+                      for (dy in -1..1) {
+                          for (dx in -1..1) {
+                              if (mask[(y + dy) * sw + (x + dx)]) n++
+                          }
+                      }
+                      out[y * sw + x] = n >= 6
+                  }
+              }
+              return out
+          }
+
+          private fun quadFromQuadrantCorners(
               mask: BooleanArray,
+              luma: FloatArray,
               sw: Int,
               sh: Int
           ): List<Pair<Double, Double>>? {
-              // Satir/sutun yogunlugu ile tekil parazitleri ele, ama eksene hizali kutuya zorlama
-              val rowFill = FloatArray(sh)
-              val colFill = FloatArray(sw)
-              for (y in 0 until sh) {
-                  var c = 0
-                  for (x in 0 until sw) if (mask[y * sw + x]) c++
-                  rowFill[y] = c.toFloat() / sw
-              }
-              for (x in 0 until sw) {
-                  var c = 0
-                  for (y in 0 until sh) if (mask[y * sw + x]) c++
-                  colFill[x] = c.toFloat() / sh
-              }
+              val clean = erodeMask3x3(mask, sw, sh)
+              var count = 0
+              for (v in clean) if (v) count++
+              if (count < (sw * sh * 0.08).toInt()) return null
 
-              var minSum = Int.MAX_VALUE
-              var tl = Pair(0, 0)
-              var maxSum = Int.MIN_VALUE
-              var br = Pair(sw - 1, sh - 1)
-              var minDiff = Int.MAX_VALUE
-              var tr = Pair(sw - 1, 0)
-              var maxDiff = Int.MIN_VALUE
-              var bl = Pair(0, sh - 1)
+              val midX = sw / 2
+              val midY = sh / 2
 
-              var found = 0
-              for (y in 1 until sh - 1) {
-                  if (rowFill[y] < 0.14f) continue
-                  for (x in 1 until sw - 1) {
-                      if (!mask[y * sw + x] || colFill[x] < 0.14f) continue
-                      found++
-                      val sum = x + y
-                      val diff = y - x
-                      if (sum < minSum) { minSum = sum; tl = Pair(x, y) }
-                      if (sum > maxSum) { maxSum = sum; br = Pair(x, y) }
-                      if (diff < minDiff) { minDiff = diff; tr = Pair(x, y) }
-                      if (diff > maxDiff) { maxDiff = diff; bl = Pair(x, y) }
+              fun bestInQuadrant(x0: Int, x1: Int, y0: Int, y1: Int, mode: Int): Pair<Double, Double>? {
+                  var bestScore = Double.NEGATIVE_INFINITY
+                  var bestPt: Pair<Double, Double>? = null
+                  for (y in y0 until y1) {
+                      for (x in x0 until x1) {
+                          if (!clean[y * sw + x]) continue
+                          val gx = abs(luma[y * sw + (x + 1).coerceAtMost(sw - 1)] - luma[y * sw + (x - 1).coerceAtLeast(0)])
+                          val gy = abs(luma[(y + 1).coerceAtMost(sh - 1) * sw + x] - luma[(y - 1).coerceAtLeast(0) * sw + x])
+                          val grad = (gx + gy).toDouble()
+                          val nx = x.toDouble() / (sw - 1).coerceAtLeast(1)
+                          val ny = y.toDouble() / (sh - 1).coerceAtLeast(1)
+                          val cornerBias = when (mode) {
+                              0 -> (1.0 - nx) + (1.0 - ny) // TL
+                              1 -> nx + (1.0 - ny)         // TR
+                              2 -> nx + ny                 // BR
+                              else -> (1.0 - nx) + ny      // BL
+                          }
+                          val score = cornerBias * 2.2 + (grad / 90.0)
+                          if (score > bestScore) {
+                              bestScore = score
+                              bestPt = Pair(nx, ny)
+                          }
+                      }
                   }
+                  return bestPt
               }
-              if (found < (sw * sh * 0.06).toInt()) return null
 
-              val pts = listOf(tl, tr, br, bl).map { (px, py) ->
-                  Pair(
-                      (px.toDouble() / (sw - 1).coerceAtLeast(1)).coerceIn(0.03, 0.97),
-                      (py.toDouble() / (sh - 1).coerceAtLeast(1)).coerceIn(0.03, 0.97)
-                  )
-              }
-              val wSpan = maxOf(hypot(pts[1].first - pts[0].first, pts[1].second - pts[0].second), hypot(pts[2].first - pts[3].first, pts[2].second - pts[3].second))
-              val hSpan = maxOf(hypot(pts[3].first - pts[0].first, pts[3].second - pts[0].second), hypot(pts[2].first - pts[1].first, pts[2].second - pts[1].second))
-              if (wSpan < 0.24 || hSpan < 0.24) return null
-              return pts
+              val tl = bestInQuadrant(1, midX + sw / 8, 1, midY + sh / 8, 0) ?: return null
+              val tr = bestInQuadrant(midX - sw / 8, sw - 2, 1, midY + sh / 8, 1) ?: return null
+              val br = bestInQuadrant(midX - sw / 8, sw - 2, midY - sh / 8, sh - 2, 2) ?: return null
+              val bl = bestInQuadrant(1, midX + sw / 8, midY - sh / 8, sh - 2, 3) ?: return null
+              return listOf(tl, tr, br, bl)
           }
 
           private fun estimateDocumentQuadFromLuma(
@@ -408,13 +433,13 @@ jobs:
 
               val borderSamples = ArrayList<Float>(sw * 8 + sh * 8)
               for (x in 0 until sw) {
-                  for (y in 0 until 4) {
+                  for (y in 0 until 5) {
                       borderSamples.add(luma[y * sw + x])
                       borderSamples.add(luma[(sh - 1 - y) * sw + x])
                   }
               }
               for (y in 0 until sh) {
-                  for (x in 0 until 4) {
+                  for (x in 0 until 5) {
                       borderSamples.add(luma[y * sw + x])
                       borderSamples.add(luma[y * sw + (sw - 1 - x)])
                   }
@@ -433,8 +458,8 @@ jobs:
                       val gy = abs(luma[(y + 1) * sw + x] - luma[(y - 1) * sw + x])
                       if (gx + gy > 34f) edgeEnergy++
 
-                      val brightPaper = v > (borderMed + 18f) && v > 120f
-                      val darkCard = borderMed > 158f && v < (borderMed - 36f)
+                      val brightPaper = v > (borderMed + 22f) && v > 125f
+                      val darkCard = borderMed > 160f && v < (borderMed - 38f)
                       if (brightPaper || darkCard) {
                           mask[y * sw + x] = true
                           maskCount++
@@ -444,10 +469,10 @@ jobs:
 
               val maskRatio = maskCount.toFloat() / (sw * sh)
               val edgeRatio = edgeEnergy.toFloat() / (sw * sh)
-              if (maskRatio < 0.08f || maskRatio > 0.94f) return Pair(fallback, false)
-              if (edgeRatio < 0.018f) return Pair(fallback, false)
+              if (maskRatio < 0.09f || maskRatio > 0.90f) return Pair(fallback, false)
+              if (edgeRatio < 0.02f) return Pair(fallback, false)
 
-              val rawQuad = quadFromMaskExtremePoints(mask, sw, sh) ?: return Pair(fallback, false)
+              val rawQuad = quadFromQuadrantCorners(mask, luma, sw, sh) ?: return Pair(fallback, false)
               val quad = orderQuadClockwise(rawQuad)
               if (!isConvexClockwiseQuad(quad)) return Pair(fallback, false)
               return Pair(quad, true)
@@ -490,9 +515,10 @@ jobs:
                                           val now = System.currentTimeMillis()
                                           if (now - CameraXBridge.lastAnalysisMs >= 160L) {
                                               CameraXBridge.lastAnalysisMs = now
-                                              val (corners, shapeOk, lowLight) = analyzeProxyCorners(proxy)
-                                              val delta = cornersDelta(CameraXBridge.lastCorners, corners)
-                                              CameraXBridge.lastCorners = corners
+                                              val (rawCorners, shapeOk, lowLight) = analyzeProxyCorners(proxy)
+                                              val smoothed = if (shapeOk) blendCorners(CameraXBridge.lastCorners, rawCorners, 0.35) else CameraXBridge.lastCorners
+                                              val delta = cornersDelta(CameraXBridge.lastCorners, smoothed)
+                                              CameraXBridge.lastCorners = smoothed
                                               CameraXBridge.isLowLight = lowLight
 
                                               if (shapeOk && !CameraXBridge.ocrBusy && (now - CameraXBridge.lastOcrCheckMs >= 500L)) {
