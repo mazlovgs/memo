@@ -340,6 +340,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   int scannerSubTab = 0;
   bool fabMenuOpen = false;
 
+  final Map<String, List<ScannedPageEdit>> _undoStacks = {};
+  final Map<String, List<List<Offset>>> _cornerUndoStacks = {};
+
   String? selectedName;
   int? selectedSize;
   String? cachedPath;
@@ -358,127 +361,87 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final List<_ConfettiParticle> _particles;
 
   final List<ToolSpec> tools = const [
-    ToolSpec(
-      id: 'PDF Birleştir',
-      label: 'PDF Birleştir',
-      shortLabel: 'PDF\nBirleştir',
-      icon: Icons.merge_rounded,
-      color: Color(0xFFE53935),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'PDF Ayır',
-      label: 'PDF Ayır',
-      shortLabel: 'PDF\nAyır',
-      icon: Icons.call_split_rounded,
-      color: Color(0xFFD81B60),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'PDF Sıkıştır',
-      label: 'PDF Sıkıştır',
-      shortLabel: 'PDF\nSıkıştır',
-      icon: Icons.compress_rounded,
-      color: Color(0xFF7CB342),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'PDF -> Word',
-      label: 'PDF -> Word',
-      shortLabel: 'PDF\'den\nWord\'e',
-      icon: Icons.description_rounded,
-      color: Color(0xFF1E88E5),
-      category: 'Dönüştür',
-    ),
-    ToolSpec(
-      id: 'Word -> PDF',
-      label: 'Word -> PDF',
-      shortLabel: 'Word\'den\nPDF\'ye',
-      icon: Icons.picture_as_pdf_rounded,
-      color: Color(0xFF1565C0),
-      category: 'Dönüştür',
-    ),
-    ToolSpec(
-      id: 'PDF -> JPG',
-      label: 'PDF -> JPG',
-      shortLabel: 'PDF\'den\nJPG\'ye',
-      icon: Icons.photo_library_rounded,
-      color: Color(0xFFF9A825),
-      category: 'Görsel',
-    ),
-    ToolSpec(
-      id: 'JPG -> PDF',
-      label: 'JPG -> PDF',
-      shortLabel: 'JPG\'den\nPDF\'ye',
-      icon: Icons.image_rounded,
-      color: Color(0xFFFB8C00),
-      category: 'Görsel',
-    ),
-    ToolSpec(
-      id: 'PDF Döndür',
-      label: 'PDF Döndür',
-      shortLabel: 'PDF\'yi\nDöndür',
-      icon: Icons.rotate_right_rounded,
-      color: Color(0xFF8E24AA),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'Sayfa Numaraları',
-      label: 'Sayfa Numaraları',
-      shortLabel: 'Sayfa\nNumaraları',
-      icon: Icons.format_list_numbered_rounded,
-      color: Color(0xFF5E35B1),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'Filigran',
-      label: 'Filigran',
-      shortLabel: 'Filigran\nEkle',
-      icon: Icons.branding_watermark_rounded,
-      color: Color(0xFFC2185B),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'PDF İmzala',
-      label: 'PDF İmzala',
-      shortLabel: 'PDF\nİmzala',
-      icon: Icons.draw_rounded,
-      color: Color(0xFF283593),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'OCR PDF',
-      label: 'OCR PDF',
-      shortLabel: 'OCR\nPDF',
-      icon: Icons.document_scanner_rounded,
-      color: Color(0xFF2E7D32),
-      category: 'Dönüştür',
-    ),
-    ToolSpec(
-      id: 'PDF Oluştur',
-      label: 'PDF Oluştur',
-      shortLabel: 'PDF\nOluştur',
-      icon: Icons.note_add_rounded,
-      color: Color(0xFFEF6C00),
-      category: 'PDF',
-    ),
-    ToolSpec(
-      id: 'TXT Dışa Aktar',
-      label: 'TXT Dışa Aktar',
-      shortLabel: 'TXT\nAktar',
-      icon: Icons.text_snippet_rounded,
-      color: Color(0xFF00897B),
-      category: 'Dönüştür',
-    ),
-    ToolSpec(
-      id: 'Resim Sıkıştır',
-      label: 'Resim Sıkıştır',
-      shortLabel: 'Resim\nSıkıştır',
-      icon: Icons.photo_size_select_small_rounded,
-      color: Color(0xFF43A047),
-      category: 'Görsel',
-    ),
+    ToolSpec(id: 'PDF Birleştir', label: 'PDF Birleştir', shortLabel: 'PDF\nBirleştir', icon: Icons.merge_rounded, color: Color(0xFFE53935), category: 'PDF'),
+    ToolSpec(id: 'PDF Ayır', label: 'PDF Ayır', shortLabel: 'PDF\nAyır', icon: Icons.call_split_rounded, color: Color(0xFFD81B60), category: 'PDF'),
+    ToolSpec(id: 'PDF Sıkıştır', label: 'PDF Sıkıştır', shortLabel: 'PDF\nSıkıştır', icon: Icons.compress_rounded, color: Color(0xFF7CB342), category: 'PDF'),
+    ToolSpec(id: 'PDF -> Word', label: 'PDF -> Word', shortLabel: 'PDF\'den\nWord\'e', icon: Icons.description_rounded, color: Color(0xFF1E88E5), category: 'Dönüştür'),
+    ToolSpec(id: 'Word -> PDF', label: 'Word -> PDF', shortLabel: 'Word\'den\nPDF\'ye', icon: Icons.picture_as_pdf_rounded, color: Color(0xFF1565C0), category: 'Dönüştür'),
+    ToolSpec(id: 'PDF -> JPG', label: 'PDF -> JPG', shortLabel: 'PDF\'den\nJPG\'ye', icon: Icons.photo_library_rounded, color: Color(0xFFF9A825), category: 'Görsel'),
+    ToolSpec(id: 'JPG -> PDF', label: 'JPG -> PDF', shortLabel: 'JPG\'den\nPDF\'ye', icon: Icons.image_rounded, color: Color(0xFFFB8C00), category: 'Görsel'),
+    ToolSpec(id: 'PDF Döndür', label: 'PDF Döndür', shortLabel: 'PDF\'yi\nDöndür', icon: Icons.rotate_right_rounded, color: Color(0xFF8E24AA), category: 'PDF'),
+    ToolSpec(id: 'Sayfa Numaraları', label: 'Sayfa Numaraları', shortLabel: 'Sayfa\nNumaraları', icon: Icons.format_list_numbered_rounded, color: Color(0xFF5E35B1), category: 'PDF'),
+    ToolSpec(id: 'Filigran', label: 'Filigran', shortLabel: 'Filigran\nEkle', icon: Icons.branding_watermark_rounded, color: Color(0xFFC2185B), category: 'PDF'),
+    ToolSpec(id: 'PDF İmzala', label: 'PDF İmzala', shortLabel: 'PDF\nİmzala', icon: Icons.draw_rounded, color: Color(0xFF283593), category: 'PDF'),
+    ToolSpec(id: 'OCR PDF', label: 'OCR PDF', shortLabel: 'OCR\nPDF', icon: Icons.document_scanner_rounded, color: Color(0xFF2E7D32), category: 'Dönüştür'),
+    ToolSpec(id: 'PDF Oluştur', label: 'PDF Oluştur', shortLabel: 'PDF\nOluştur', icon: Icons.note_add_rounded, color: Color(0xFFEF6C00), category: 'PDF'),
+    ToolSpec(id: 'TXT Dışa Aktar', label: 'TXT Dışa Aktar', shortLabel: 'TXT\nAktar', icon: Icons.text_snippet_rounded, color: Color(0xFF00897B), category: 'Dönüştür'),
+    ToolSpec(id: 'Resim Sıkıştır', label: 'Resim Sıkıştır', shortLabel: 'Resim\nSıkıştır', icon: Icons.photo_size_select_small_rounded, color: Color(0xFF43A047), category: 'Görsel'),
   ];
+
+  void _pushUndo(ScanPageDraft page) {
+    final stack = _undoStacks.putIfAbsent(page.id, () => []);
+    stack.add(page.toEditModel());
+    final cStack = _cornerUndoStacks.putIfAbsent(page.id, () => []);
+    cStack.add(List<Offset>.from(page.corners));
+  }
+
+  bool _canUndo(ScanPageDraft page) {
+    final stack = _undoStacks[page.id];
+    final cStack = _cornerUndoStacks[page.id];
+    return (stack != null && stack.isNotEmpty) || (cStack != null && cStack.isNotEmpty);
+  }
+
+  void _undoPageEdit(ScanPageDraft page) {
+    final stack = _undoStacks[page.id];
+    final cStack = _cornerUndoStacks[page.id];
+    if (!_canUndo(page)) return;
+    setState(() {
+      if (stack != null && stack.isNotEmpty) {
+        page.applyEditModel(stack.removeLast());
+      }
+      if (cStack != null && cStack.isNotEmpty) {
+        page.corners = cStack.removeLast();
+      }
+      statusMessage = 'Son işlem geri alındı.';
+    });
+  }
+
+  Future<void> _autoDetectCorners(ScanPageDraft page) async {
+    _pushUndo(page);
+    try {
+      final res = await _channel.invokeListMethod<dynamic>(
+        'detectDocumentCorners',
+        {'path': page.sourcePath},
+      );
+      if (res != null && res.length == 4 && mounted) {
+        final pts = <Offset>[];
+        for (final item in res) {
+          if (item is List && item.length >= 2) {
+            final x = (item[0] as num).toDouble().clamp(0.0, 1.0);
+            final y = (item[1] as num).toDouble().clamp(0.0, 1.0);
+            pts.add(Offset(x, y));
+          }
+        }
+        if (pts.length == 4) {
+          setState(() {
+            page.corners = pts;
+            statusMessage = 'Belge kenarları algılandı.';
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      page.corners = const [
+        Offset(0.08, 0.08),
+        Offset(0.92, 0.08),
+        Offset(0.92, 0.92),
+        Offset(0.08, 0.92),
+      ];
+      statusMessage = 'Otomatik kenar bulunamadı, çerçeve merkeze alındı.';
+    });
+  }
 
   String _tr(String key) {
     final lang = selectedAppLang;
@@ -488,72 +451,24 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       'tools': {'tr': 'Araçlar', 'de': 'Werkzeuge', 'en': 'Tools'},
       'scanner': {'tr': 'Tarayıcı', 'de': 'Scanner', 'en': 'Scanner'},
       'settings': {'tr': 'Ayarlar', 'de': 'Einstellungen', 'en': 'Settings'},
-      'sign_in_or_up': {
-        'tr': 'Oturum aç veya kaydol',
-        'de': 'Anmelden oder registrieren',
-        'en': 'Sign in or sign up',
-      },
+      'sign_in_or_up': {'tr': 'Oturum aç veya kaydol', 'de': 'Anmelden oder registrieren', 'en': 'Sign in or sign up'},
       'account': {'tr': 'Hesap', 'de': 'Konto', 'en': 'Account'},
-      'subscription': {
-        'tr': 'Mevcut abonelik',
-        'de': 'Aktuelles Abo',
-        'en': 'Current plan',
-      },
+      'subscription': {'tr': 'Mevcut abonelik', 'de': 'Aktuelles Abo', 'en': 'Current plan'},
       'free': {'tr': 'Ücretsiz', 'de': 'Kostenlos', 'en': 'Free'},
-      'restore_purchases': {
-        'tr': 'Satın alımları geri yükle',
-        'de': 'Käufe wiederherstellen',
-        'en': 'Restore purchases',
-      },
-      'preferences': {
-        'tr': 'Tercihler',
-        'de': 'Einstellungen',
-        'en': 'Preferences',
-      },
-      'mobile_data': {
-        'tr': 'Mobil veri kullanmadan önce sor',
-        'de': 'Vor Mobilfunknutzung fragen',
-        'en': 'Ask before using mobile data',
-      },
+      'restore_purchases': {'tr': 'Satın alımları geri yükle', 'de': 'Käufe wiederherstellen', 'en': 'Restore purchases'},
+      'preferences': {'tr': 'Tercihler', 'de': 'Einstellungen', 'en': 'Preferences'},
+      'mobile_data': {'tr': 'Mobil veri kullanmadan önce sor', 'de': 'Vor Mobilfunknutzung fragen', 'en': 'Ask before using mobile data'},
       'dark_mode': {'tr': 'Gece modu', 'de': 'Dunkelmodus', 'en': 'Dark mode'},
-      'app_lang': {
-        'tr': 'Uygulama dili',
-        'de': 'App-Sprache',
-        'en': 'App language',
-      },
+      'app_lang': {'tr': 'Uygulama dili', 'de': 'App-Sprache', 'en': 'App language'},
       'ocr_lang': {'tr': 'OCR dili', 'de': 'OCR-Sprache', 'en': 'OCR language'},
-      'clear_cache': {
-        'tr': 'Önbelleği Temizle',
-        'de': 'Cache leeren',
-        'en': 'Clear cache',
-      },
-      'clear_cache_sub': {
-        'tr': 'Geçici tarama, imza ve çıktı dosyalarını sil',
-        'de': 'Temporäre Scan-, Signatur- und Ausgabedateien löschen',
-        'en': 'Delete temporary scan, signature, and output files',
-      },
+      'clear_cache': {'tr': 'Önbelleği Temizle', 'de': 'Cache leeren', 'en': 'Clear cache'},
+      'clear_cache_sub': {'tr': 'Geçici tarama, imza ve çıktı dosyalarını sil', 'de': 'Temporäre Scan-, Signatur- und Ausgabedateien löschen', 'en': 'Delete temporary scan, signature, and output files'},
       'more': {'tr': 'Daha Fazlası', 'de': 'Mehr', 'en': 'More'},
-      'terms': {
-        'tr': 'Şartlar ve Koşullar',
-        'de': 'AGB',
-        'en': 'Terms & Conditions',
-      },
-      'privacy': {
-        'tr': 'Gizlilik Politikası',
-        'de': 'Datenschutz',
-        'en': 'Privacy Policy',
-      },
+      'terms': {'tr': 'Şartlar ve Koşullar', 'de': 'AGB', 'en': 'Terms & Conditions'},
+      'privacy': {'tr': 'Gizlilik Politikası', 'de': 'Datenschutz', 'en': 'Privacy Policy'},
       'about': {'tr': 'Hakkımızda', 'de': 'Über uns', 'en': 'About'},
-      'support': {
-        'tr': 'Yardım / İletişim',
-        'de': 'Hilfe / Kontakt',
-        'en': 'Help / Contact',
-      },
-      'share_app': {
-        'tr': 'Uygulamayı Paylaş',
-        'de': 'App teilen',
-        'en': 'Share App',
-      },
+      'support': {'tr': 'Yardım / İletişim', 'de': 'Hilfe / Kontakt', 'en': 'Help / Contact'},
+      'share_app': {'tr': 'Uygulamayı Paylaş', 'de': 'App teilen', 'en': 'Share App'},
       'logout': {'tr': 'Çıkış', 'de': 'Abmelden', 'en': 'Sign out'},
     };
     final entry = dict[key];
@@ -815,14 +730,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final granted = await _channel.invokeMethod<bool>('requestCameraPermission');
       if (granted == true) return true;
       if (mounted) {
-        setState(() => statusMessage = 'Kamera izni verilmedi.');
+        setState(() => statusMessage = 'Kamera izni istendi, izin verip tekrar dene.');
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Canlı tarama için kamera izni gerekli.')),
         );
       }
       return false;
     } on PlatformException {
-      // Native tarafta requestCameraPermission tanımlı değilse önizleme kendi hatasını gösterir.
       return true;
     }
   }
@@ -856,6 +770,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       currentTab = 3;
       statusMessage = '${scanPages.length} taranmış sayfa hazır.';
     });
+    _autoDetectCorners(draft);
   }
 
   Future<void> pickGalleryForScanner() async {
@@ -903,6 +818,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         isBusy = false;
         statusMessage = '${drafts.length} görsel tarayıcıya eklendi.';
       });
+      if (drafts.isNotEmpty) {
+        await _autoDetectCorners(drafts.first);
+      }
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -913,6 +831,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _openDocFilterSheet(ScanPageDraft page) async {
+    _pushUndo(page);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -956,6 +875,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
     ctrl.dispose();
     if (res == null || !mounted) return;
+    _pushUndo(page);
     setState(() => page.watermarkText = res.isEmpty ? null : res);
   }
 
@@ -983,6 +903,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
     ctrl.dispose();
     if (text == null || text.isEmpty || !mounted) return;
+    _pushUndo(page);
     final offsetY = (0.18 + page.textOverlays.length * 0.08).clamp(0.15, 0.82);
     setState(() {
       page.textOverlays = [
@@ -1007,6 +928,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         {'bytes': pngBytes},
       );
       if (!mounted) return;
+      _pushUndo(page);
       setState(() {
         signaturePngPath = path;
         page.signaturePath = path;
@@ -1148,20 +1070,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         title: const Text('Resmi sil'),
         content: const Text('Bu resmi silmek istediğinizden emin misiniz?'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('İPTAL'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('DEVAM'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İPTAL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DEVAM')),
         ],
       ),
     );
     if (ok == true && mounted) {
+      final removed = scanPages.removeAt(index);
+      _undoStacks.remove(removed.id);
+      _cornerUndoStacks.remove(removed.id);
       setState(() {
-        scanPages.removeAt(index);
         if (activeScanIndex >= scanPages.length) {
           activeScanIndex = math.max(0, scanPages.length - 1);
         }
@@ -1201,10 +1119,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       await _channel.invokeMethod<void>(
         'openFile',
-        {
-          'sourcePath': item.path,
-          'mimeType': item.mimeType,
-        },
+        {'sourcePath': item.path, 'mimeType': item.mimeType},
       );
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -1225,15 +1140,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final uris = await _channel.invokeListMethod<String>(
         'pickFiles',
         {
-          'mimeType': selectedTool == 'PDF Oluştur'
-              ? 'image/*'
-              : _mimeForTool(selectedTool),
+          'mimeType': selectedTool == 'PDF Oluştur' ? 'image/*' : _mimeForTool(selectedTool),
           'allowMultiple': allowMultiple,
         },
       );
       if (!mounted) return;
-      final list =
-          (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
+      final list = (uris ?? const <String>[]).where((u) => u.isNotEmpty).toList();
       if (list.isEmpty) {
         setState(() {
           isBusy = false;
@@ -1274,7 +1186,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> startFlow() async {
     if (isBusy) return;
-
     if (selectedTool == 'PDF Oluştur') {
       final hasText = createPdfBody.trim().isNotEmpty;
       final hasImages = selectedUris.isNotEmpty;
@@ -1319,148 +1230,109 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     try {
       if (selectedTool == 'JPG -> PDF') {
-        final outPath = await _channel.invokeMethod<String>(
-          'imagesToPdf',
-          {'uris': selectedUris},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('imagesToPdf', {'uris': selectedUris});
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'PDF oluşturuldu:\n$outPath';
       } else if (selectedTool == 'PDF Oluştur') {
-        final outPath = await _channel.invokeMethod<String>(
-          'createPdfFromContent',
-          {
-            'title': createPdfTitle.trim().isEmpty
-                ? 'Tospik Belge'
-                : createPdfTitle.trim(),
-            'body': createPdfBody,
-            'uris': selectedUris,
-          },
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('createPdfFromContent', {
+          'title': createPdfTitle.trim().isEmpty ? 'Tospik Belge' : createPdfTitle.trim(),
+          'body': createPdfBody,
+          'uris': selectedUris,
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'Yeni PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF -> JPG') {
-        final paths = await _channel.invokeListMethod<String>(
-          'pdfToJpg',
-          {'cachedPath': cachedPath},
-        );
-        final list = paths ?? const <String>[];
-        _registerOutputs(list, selectedTool);
-        statusMessage = '${list.length} sayfa JPG üretildi.';
+        final paths = await _channel.invokeListMethod<String>('pdfToJpg', {'cachedPath': cachedPath});
+        _registerOutputs(paths ?? const <String>[], selectedTool);
+        statusMessage = '${outputPaths.length} sayfa JPG üretildi.';
       } else if (selectedTool == 'PDF Birleştir') {
-        final outPath = await _channel.invokeMethod<String>(
-          'mergePdfs',
-          {'uris': selectedUris},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('mergePdfs', {'uris': selectedUris});
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'Birleşik PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Ayır') {
-        final outPath = await _channel.invokeMethod<String>(
-          'splitPdf',
-          {
-            'cachedPath': cachedPath,
-            'range': splitRange.trim().isEmpty ? '1' : splitRange.trim(),
-          },
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('splitPdf', {
+          'cachedPath': cachedPath,
+          'range': splitRange.trim().isEmpty ? '1' : splitRange.trim(),
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'Ayrılmış PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Sıkıştır') {
-        final res = await _channel.invokeMapMethod<String, dynamic>(
-          'compressPdf',
-          {'cachedPath': cachedPath, 'level': compressLevel},
-        );
+        final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
+          'cachedPath': cachedPath,
+          'level': compressLevel,
+        });
         final outPath = res?['path'] as String?;
         final origBytes = (res?['origBytes'] as num?)?.toInt();
         final newBytes = (res?['newBytes'] as num?)?.toInt();
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
-        statusMessage =
-            'Sıkıştırıldı: ${_formatSize(origBytes)} -> ${_formatSize(newBytes)}';
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        statusMessage = 'Sıkıştırıldı: ${_formatSize(origBytes)} -> ${_formatSize(newBytes)}';
       } else if (selectedTool == 'Sayfa Numaraları') {
-        final outPath = await _channel.invokeMethod<String>(
-          'addPageNumbers',
-          {'cachedPath': cachedPath, 'position': pageNumberPosition},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('addPageNumbers', {
+          'cachedPath': cachedPath,
+          'position': pageNumberPosition,
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'Numaralandırılmış PDF hazır:\n$outPath';
       } else if (selectedTool == 'Filigran') {
-        final outPath = await _channel.invokeMethod<String>(
-          'addWatermark',
-          {
-            'cachedPath': cachedPath,
-            'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
-          },
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('addWatermark', {
+          'cachedPath': cachedPath,
+          'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'Filigranlı PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF İmzala') {
-        final outPath = await _channel.invokeMethod<String>(
-          'signPdf',
-          {'cachedPath': cachedPath, 'signaturePath': signaturePngPath},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('signPdf', {
+          'cachedPath': cachedPath,
+          'signaturePath': signaturePngPath,
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'İmzalı PDF hazır:\n$outPath';
       } else if (selectedTool == 'OCR PDF') {
-        final res = await _channel.invokeMapMethod<String, dynamic>(
-          'ocrPdfExtract',
-          {
-            'cachedPath': cachedPath,
-            'sourceName': selectedName ?? 'belge.pdf',
-            'languages': selectedOcrLangs.toList(),
-          },
-        );
+        final res = await _channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {
+          'cachedPath': cachedPath,
+          'sourceName': selectedName ?? 'belge.pdf',
+          'languages': selectedOcrLangs.toList(),
+        });
         final txtPath = res?['txtPath'] as String?;
         final text = res?['text'] as String? ?? '';
-        final list = txtPath == null || txtPath.isEmpty ? <String>[] : [txtPath];
         lastOcrText = text;
-        _registerOutputs(list, selectedTool);
+        _registerOutputs(txtPath == null || txtPath.isEmpty ? [] : [txtPath], selectedTool);
         statusMessage = 'OCR tamamlandı (${text.length} karakter).';
       } else if (selectedTool == 'PDF -> Word') {
-        final outPath = await _channel.invokeMethod<String>(
-          'pdfToDocx',
-          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.pdf'},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('pdfToDocx', {
+          'cachedPath': cachedPath,
+          'sourceName': selectedName ?? 'belge.pdf',
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'DOCX hazır:\n$outPath';
       } else if (selectedTool == 'Word -> PDF') {
-        final outPath = await _channel.invokeMethod<String>(
-          'docxToPdf',
-          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.docx'},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('docxToPdf', {
+          'cachedPath': cachedPath,
+          'sourceName': selectedName ?? 'belge.docx',
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Döndür') {
-        final outPath = await _channel.invokeMethod<String>(
-          'rotatePdf',
-          {'cachedPath': cachedPath, 'degrees': rotateDegrees},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('rotatePdf', {
+          'cachedPath': cachedPath,
+          'degrees': rotateDegrees,
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = '$rotateDegrees° döndürülmüş PDF hazır:\n$outPath';
       } else if (selectedTool == 'TXT Dışa Aktar') {
-        final outPath = await _channel.invokeMethod<String>(
-          'exportPdfToTxt',
-          {'cachedPath': cachedPath, 'sourceName': selectedName ?? 'belge.pdf'},
-        );
-        final list = outPath == null || outPath.isEmpty ? <String>[] : [outPath];
-        _registerOutputs(list, selectedTool);
+        final outPath = await _channel.invokeMethod<String>('exportPdfToTxt', {
+          'cachedPath': cachedPath,
+          'sourceName': selectedName ?? 'belge.pdf',
+        });
+        _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         statusMessage = 'TXT hazır:\n$outPath';
       } else if (selectedTool == 'Resim Sıkıştır') {
-        final paths = await _channel.invokeListMethod<String>(
-          'compressImages',
-          {'uris': selectedUris, 'quality': imageQuality},
-        );
-        final list = paths ?? const <String>[];
-        _registerOutputs(list, selectedTool);
-        statusMessage = '${list.length} görsel sıkıştırıldı (%$imageQuality).';
+        final paths = await _channel.invokeListMethod<String>('compressImages', {
+          'uris': selectedUris,
+          'quality': imageQuality,
+        });
+        _registerOutputs(paths ?? const <String>[], selectedTool);
+        statusMessage = '${outputPaths.length} görsel sıkıştırıldı (%$imageQuality).';
       }
       _finishProgress(success: outputPaths.isNotEmpty);
     } on PlatformException catch (e) {
@@ -1480,22 +1352,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       var savedCount = 0;
       for (final path in paths) {
-        final saved = await _channel.invokeMethod<bool>(
-          'saveFile',
-          {
-            'sourcePath': path,
-            'fileName': _fileNameFromPath(path),
-            'mimeType': _mimeForPath(path),
-          },
-        );
+        final saved = await _channel.invokeMethod<bool>('saveFile', {
+          'sourcePath': path,
+          'fileName': _fileNameFromPath(path),
+          'mimeType': _mimeForPath(path),
+        });
         if (saved == true) savedCount += 1;
       }
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = savedCount == 0
-            ? 'İndirme iptal edildi.'
-            : '$savedCount dosya indirildi.';
+        statusMessage = savedCount == 0 ? 'İndirme iptal edildi.' : '$savedCount dosya indirildi.';
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -1512,15 +1379,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       if (paths.length == 1) {
         final path = paths.first;
-        await _channel.invokeMethod<void>(
-          'shareFile',
-          {'sourcePath': path, 'mimeType': _mimeForPath(path)},
-        );
+        await _channel.invokeMethod<void>('shareFile', {
+          'sourcePath': path,
+          'mimeType': _mimeForPath(path),
+        });
       } else {
-        await _channel.invokeMethod<void>(
-          'shareFiles',
-          {'sourcePaths': paths, 'mimeType': _mimeForPaths(paths)},
-        );
+        await _channel.invokeMethod<void>('shareFiles', {
+          'sourcePaths': paths,
+          'mimeType': _mimeForPaths(paths),
+        });
       }
       if (!mounted) return;
       setState(() => isBusy = false);
@@ -1544,6 +1411,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       setState(() {
         selectedUris = [];
         scanPages = [];
+        _undoStacks.clear();
+        _cornerUndoStacks.clear();
         activeScanIndex = 0;
         selectedName = null;
         selectedSize = null;
@@ -1581,99 +1450,83 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFB300).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.workspace_premium, size: 16, color: Color(0xFFE65100)),
-                              SizedBox(width: 4),
-                              Text('Tospik Pro', style: TextStyle(fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Tarama ve PDF iş akışını hızlandır',
-                      style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    const SizedBox(height: 12),
-                    const _ProFeatureItem(text: 'Sınırsız yerel PDF birleştirme, bölme ve sıkıştırma'),
-                    const _ProFeatureItem(text: '4 köşeden perspektif düzeltme ve belge filtreleri'),
-                    const _ProFeatureItem(text: 'Çoklu dil OCR ve TXT/DOCX dışa aktarım'),
-                    const _ProFeatureItem(text: 'Özel imza ve filigran profilleri'),
-                    const SizedBox(height: 16),
-                    _PlanOptionCard(
-                      title: 'Yıllık plan',
-                      subtitle: 'Esnek uzun dönem kullanımı',
-                      priceText: 'Önizleme',
-                      badge: 'AVANTAJLI',
-                      selected: selectedPlan == 'annual',
-                      onTap: () => setSheetState(() => selectedPlan = 'annual'),
-                    ),
-                    const SizedBox(height: 8),
-                    _PlanOptionCard(
-                      title: 'Aylık plan',
-                      subtitle: 'İstediğin zaman yönet',
-                      priceText: 'Önizleme',
-                      selected: selectedPlan == 'monthly',
-                      onTap: () => setSheetState(() => selectedPlan = 'monthly'),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFB300),
-                          foregroundColor: Colors.black87,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Tospik Pro plan seçimi kaydedildi.'),
-                            ),
-                          );
-                        },
-                        child: const Text(
-                          'Plan Seçimini Onayla',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFB300).withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.workspace_premium, size: 16, color: Color(0xFFE65100)),
+                          SizedBox(width: 4),
+                          Text('Tospik Pro', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ],
                       ),
                     ),
+                    const Spacer(),
+                    IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
                   ],
                 ),
-              ),
-            );
-          },
-        );
-      },
+                const SizedBox(height: 8),
+                Text('Tarama ve PDF iş akışını hızlandır',
+                    style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                const _ProFeatureItem(text: 'Sınırsız yerel PDF birleştirme, bölme ve sıkıştırma'),
+                const _ProFeatureItem(text: '4 köşeden perspektif düzeltme ve belge filtreleri'),
+                const _ProFeatureItem(text: 'Çoklu dil OCR ve TXT/DOCX dışa aktarım'),
+                const _ProFeatureItem(text: 'Özel imza ve filigran profilleri'),
+                const SizedBox(height: 16),
+                _PlanOptionCard(
+                  title: 'Yıllık plan',
+                  subtitle: 'Esnek uzun dönem kullanımı',
+                  priceText: 'Önizleme',
+                  badge: 'AVANTAJLI',
+                  selected: selectedPlan == 'annual',
+                  onTap: () => setSheetState(() => selectedPlan = 'annual'),
+                ),
+                const SizedBox(height: 8),
+                _PlanOptionCard(
+                  title: 'Aylık plan',
+                  subtitle: 'İstediğin zaman yönet',
+                  priceText: 'Önizleme',
+                  selected: selectedPlan == 'monthly',
+                  onTap: () => setSheetState(() => selectedPlan = 'monthly'),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFB300),
+                      foregroundColor: Colors.black87,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Tospik Pro plan seçimi kaydedildi.')),
+                      );
+                    },
+                    child: const Text('Plan Seçimini Onayla', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1683,56 +1536,49 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return SafeArea(
-              child: SizedBox(
-                height: MediaQuery.of(ctx).size.height * 0.74,
-                child: Column(
-                  children: [
-                    ListTile(
-                      title: Text(_tr('app_lang'),
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: const Text('OCR dilleriyle aynı dil listesi'),
-                      trailing: TextButton(
-                        onPressed: () async {
-                          setState(() => selectedAppLang = tempLang);
-                          await _saveSettingsPrefs();
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
-                        child: const Text('Kaydet'),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _ocrLanguages.length,
-                        itemBuilder: (_, i) {
-                          final item = _ocrLanguages[i];
-                          final checked = tempLang == item.code;
-                          return RadioListTile<String>(
-                            activeColor: const Color(0xFFE53935),
-                            title: Text(item.name),
-                            value: item.code,
-                            groupValue: tempLang,
-                            onChanged: (v) {
-                              if (v != null) setModalState(() => tempLang = v);
-                            },
-                            secondary: checked
-                                ? const Icon(Icons.check, color: Color(0xFFE53935))
-                                : null,
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.74,
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(_tr('app_lang'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('OCR dilleriyle aynı dil listesi'),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      setState(() => selectedAppLang = tempLang);
+                      await _saveSettingsPrefs();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Kaydet'),
+                  ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: _ocrLanguages.length,
+                    itemBuilder: (_, i) {
+                      final item = _ocrLanguages[i];
+                      final checked = tempLang == item.code;
+                      return RadioListTile<String>(
+                        activeColor: const Color(0xFFE53935),
+                        title: Text(item.name),
+                        value: item.code,
+                        groupValue: tempLang,
+                        onChanged: (v) {
+                          if (v != null) setModalState(() => tempLang = v);
+                        },
+                        secondary: checked ? const Icon(Icons.check, color: Color(0xFFE53935)) : null,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1744,88 +1590,83 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return SafeArea(
-              child: SizedBox(
-                height: MediaQuery.of(ctx).size.height * 0.74,
-                child: Column(
-                  children: [
-                    ListTile(
-                      title: Text(_tr('ocr_lang'),
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${tempSelected.length} dil seçili'),
-                      trailing: TextButton(
-                        onPressed: () async {
-                          if (tempSelected.isEmpty) tempSelected.add('tr');
-                          setState(() {
-                            selectedOcrLangs = Set<String>.from(tempSelected);
-                            downloadedOcrLangs = Set<String>.from(tempDownloaded);
-                          });
-                          await _saveSettingsPrefs();
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
-                        child: const Text('Kaydet'),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _ocrLanguages.length,
-                        itemBuilder: (_, i) {
-                          final item = _ocrLanguages[i];
-                          final downloaded = tempDownloaded.contains(item.code);
-                          final checked = tempSelected.contains(item.code);
-                          return ListTile(
-                            onTap: () {
-                              setModalState(() {
-                                if (!downloaded) {
-                                  tempDownloaded.add(item.code);
-                                  tempSelected.add(item.code);
-                                } else if (checked) {
-                                  tempSelected.remove(item.code);
-                                } else {
-                                  tempSelected.add(item.code);
-                                }
-                              });
-                            },
-                            title: Text(item.name),
-                            trailing: downloaded
-                                ? Checkbox(
-                                    value: checked,
-                                    activeColor: const Color(0xFFE53935),
-                                    onChanged: (v) {
-                                      setModalState(() {
-                                        if (v == true) {
-                                          tempSelected.add(item.code);
-                                        } else {
-                                          tempSelected.remove(item.code);
-                                        }
-                                      });
-                                    },
-                                  )
-                                : IconButton(
-                                    tooltip: 'Dil paketini indir',
-                                    icon: const Icon(Icons.download_outlined),
-                                    onPressed: () {
-                                      setModalState(() {
-                                        tempDownloaded.add(item.code);
-                                        tempSelected.add(item.code);
-                                      });
-                                    },
-                                  ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.74,
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(_tr('ocr_lang'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${tempSelected.length} dil seçili'),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      if (tempSelected.isEmpty) tempSelected.add('tr');
+                      setState(() {
+                        selectedOcrLangs = Set<String>.from(tempSelected);
+                        downloadedOcrLangs = Set<String>.from(tempDownloaded);
+                      });
+                      await _saveSettingsPrefs();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Kaydet'),
+                  ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: _ocrLanguages.length,
+                    itemBuilder: (_, i) {
+                      final item = _ocrLanguages[i];
+                      final downloaded = tempDownloaded.contains(item.code);
+                      final checked = tempSelected.contains(item.code);
+                      return ListTile(
+                        onTap: () {
+                          setModalState(() {
+                            if (!downloaded) {
+                              tempDownloaded.add(item.code);
+                              tempSelected.add(item.code);
+                            } else if (checked) {
+                              tempSelected.remove(item.code);
+                            } else {
+                              tempSelected.add(item.code);
+                            }
+                          });
+                        },
+                        title: Text(item.name),
+                        trailing: downloaded
+                            ? Checkbox(
+                                value: checked,
+                                activeColor: const Color(0xFFE53935),
+                                onChanged: (v) {
+                                  setModalState(() {
+                                    if (v == true) {
+                                      tempSelected.add(item.code);
+                                    } else {
+                                      tempSelected.remove(item.code);
+                                    }
+                                  });
+                                },
+                              )
+                            : IconButton(
+                                tooltip: 'Dil paketini indir',
+                                icon: const Icon(Icons.download_outlined),
+                                onPressed: () {
+                                  setModalState(() {
+                                    tempDownloaded.add(item.code);
+                                    tempSelected.add(item.code);
+                                  });
+                                },
+                              ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1841,19 +1682,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             children: [
               ListTile(
                 title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
+                trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
               ),
               const Divider(height: 1),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-                  child: SelectableText(
-                    content,
-                    style: const TextStyle(height: 1.5, fontSize: 13.5),
-                  ),
+                  child: SelectableText(content, style: const TextStyle(height: 1.5, fontSize: 13.5)),
                 ),
               ),
             ],
@@ -1884,24 +1719,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                       value: progress,
                       strokeWidth: 10,
                       backgroundColor: Colors.grey.shade200,
-                      valueColor:
-                          const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
+                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
                     ),
                   ),
-                  Text(
-                    '$pct%',
-                    style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                  ),
+                  Text('$pct%', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
             const SizedBox(height: 28),
-            const Text('İşleniyor...',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const Text('İşleniyor...', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text(processingStage,
-                style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                textAlign: TextAlign.center),
+            Text(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -1919,10 +1747,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             child: AnimatedBuilder(
               animation: _confettiController,
               builder: (context, _) => CustomPaint(
-                painter: _ConfettiPainter(
-                  progress: _confettiController.value,
-                  particles: _particles,
-                ),
+                painter: _ConfettiPainter(progress: _confettiController.value, particles: _particles),
               ),
             ),
           ),
@@ -1936,20 +1761,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 Container(
                   width: 120,
                   height: 120,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xFF34C759), width: 7),
-                  ),
-                  child: const Icon(Icons.check_rounded,
-                      size: 64, color: Color(0xFF34C759)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF34C759), width: 7)),
+                  child: const Icon(Icons.check_rounded, size: 64, color: Color(0xFF34C759)),
                 ),
                 const SizedBox(height: 24),
-                const Text('İşlem tamamlandı',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                const Text('İşlem tamamlandı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                Text(count > 1 ? '$count dosya hazır' : firstName,
-                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                    textAlign: TextAlign.center),
+                Text(count > 1 ? '$count dosya hazır' : firstName, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
                 if (lastOcrText != null && lastOcrText!.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Container(
@@ -1961,27 +1779,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.grey.shade300),
                     ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(lastOcrText!,
-                          style: const TextStyle(fontSize: 12.5)),
-                    ),
+                    child: SingleChildScrollView(child: SelectableText(lastOcrText!, style: const TextStyle(fontSize: 12.5))),
                   ),
                 ],
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFE53935),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
                     onPressed: () => setState(() {
                       showCompleted = false;
                       currentTab = 1;
                     }),
-                    child: const Text('Dosyaya git',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    child: const Text('Dosyaya git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2005,10 +1815,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => setState(() => showCompleted = false),
-                  child: const Text('Yeni işlem yap'),
-                ),
+                TextButton(onPressed: () => setState(() => showCompleted = false), child: const Text('Yeni işlem yap')),
               ],
             ),
           ),
@@ -2030,30 +1837,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Tospik Tarayıcı & PDF',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold)),
+                const Text('Tospik Tarayıcı & PDF', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text(
-                  'Canlı kamera ile belge tara, 4 köşeden hizala ve PDF olarak kaydet.',
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
+                const Text('Canlı kamera ile belge tara, 4 köşeden hizala ve PDF olarak kaydet.', style: TextStyle(color: Colors.white70, fontSize: 13)),
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    FilledButton.tonalIcon(
-                      onPressed: openLiveCameraScanner,
-                      icon: const Icon(Icons.photo_camera),
-                      label: const Text('Canlı Tara'),
-                    ),
+                    FilledButton.tonalIcon(onPressed: openLiveCameraScanner, icon: const Icon(Icons.photo_camera), label: const Text('Canlı Tara')),
                     const SizedBox(width: 10),
                     OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white54),
-                      ),
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
                       onPressed: () => setState(() => currentTab = 2),
                       child: Text(_tr('tools')),
                     ),
@@ -2064,17 +1857,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ),
         ),
         const SizedBox(height: 16),
-        const Text('Son İşlemler',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const Text('Son İşlemler', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         if (recent.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                'Henüz işlem yok. Tarayıcı sekmesinden canlı çekim başlatabilirsin.',
-                style: TextStyle(color: Colors.grey.shade600),
-              ),
+              child: Text('Henüz işlem yok. Tarayıcı sekmesinden canlı çekim başlatabilirsin.', style: TextStyle(color: Colors.grey.shade600)),
             ),
           )
         else
@@ -2095,9 +1884,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _buildScannerTab() {
-    final pdfItems =
-        processedItems.where((e) => e.ext == 'PDF').toList(growable: false);
-
+    final pdfItems = processedItems.where((e) => e.ext == 'PDF').toList(growable: false);
     return Column(
       children: [
         Padding(
@@ -2126,11 +1913,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ],
           ),
         ),
-        Expanded(
-          child: scannerSubTab == 1
-              ? _buildScannedPdfList(pdfItems)
-              : _buildScanEditorBody(),
-        ),
+        Expanded(child: scannerSubTab == 1 ? _buildScannedPdfList(pdfItems) : _buildScanEditorBody()),
       ],
     );
   }
@@ -2141,14 +1924,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.document_scanner_outlined,
-                size: 64, color: Colors.grey.shade400),
+            Icon(Icons.document_scanner_outlined, size: 64, color: Colors.grey.shade400),
             const SizedBox(height: 12),
-            const Text('Dosya bulunamadı',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const Text('Dosya bulunamadı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            Text('Başlamak için sağ alttaki + tuşuna dokun.',
-                style: TextStyle(color: Colors.grey.shade600)),
+            Text('Başlamak için sağ alttaki + tuşuna dokun.', style: TextStyle(color: Colors.grey.shade600)),
           ],
         ),
       );
@@ -2168,16 +1948,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'PDF aç',
-                  icon: const Icon(Icons.open_in_new),
-                  onPressed: () => openItem(item),
-                ),
-                IconButton(
-                  tooltip: 'Daha fazla',
-                  icon: const Icon(Icons.more_vert),
-                  onPressed: () => _openScanResultSheet(item),
-                ),
+                IconButton(tooltip: 'PDF aç', icon: const Icon(Icons.open_in_new), onPressed: () => openItem(item)),
+                IconButton(tooltip: 'Daha fazla', icon: const Icon(Icons.more_vert), onPressed: () => _openScanResultSheet(item)),
               ],
             ),
           ),
@@ -2196,19 +1968,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             children: [
               Icon(Icons.crop_free_rounded, size: 72, color: Colors.grey.shade400),
               const SizedBox(height: 12),
-              const Text('Dosya bulunamadı',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              const Text('Dosya bulunamadı', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              Text(
-                'Canlı kamera ile sayfa çek veya galeriden görsel ekle.',
-                style: TextStyle(color: Colors.grey.shade600),
-                textAlign: TextAlign.center,
-              ),
+              Text('Canlı kamera ile sayfa çek veya galeriden görsel ekle.', style: TextStyle(color: Colors.grey.shade600), textAlign: TextAlign.center),
               const SizedBox(height: 18),
               FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFE53935),
-                ),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
                 onPressed: openLiveCameraScanner,
                 icon: const Icon(Icons.photo_camera),
                 label: const Text('Canlı Kamera ile Tara'),
@@ -2220,24 +1985,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
 
     final page = scanPages[activeScanIndex.clamp(0, scanPages.length - 1)];
-    final filterOptions = const [
-      ('original', 'Orijinal'),
-      ('document', 'Belge'),
-      ('bw', 'Siyah-Beyaz'),
-      ('mono', 'Monokrom'),
-      ('gray', 'Gri'),
-    ];
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
       children: [
         Row(
           children: [
-            Text(
-              'Sayfa ${activeScanIndex + 1} / ${scanPages.length}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
+            Text('Sayfa ${activeScanIndex + 1} / ${scanPages.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
             const Spacer(),
+            IconButton(
+              tooltip: 'Geri al',
+              onPressed: _canUndo(page) ? () => _undoPageEdit(page) : null,
+              icon: const Icon(Icons.undo_rounded),
+            ),
             TextButton.icon(
               onPressed: openLiveCameraScanner,
               icon: const Icon(Icons.add_a_photo_outlined, size: 18),
@@ -2281,10 +2041,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         AspectRatio(
           aspectRatio: 0.85,
           child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E1E1E),
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(16)),
             clipBehavior: Clip.antiAlias,
             child: _QuadCropPreview(
               page: page,
@@ -2297,14 +2054,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => setState(() {
-                  page.corners = const [
-                    Offset(0.0, 0.0),
-                    Offset(1.0, 0.0),
-                    Offset(1.0, 1.0),
-                    Offset(0.0, 1.0),
-                  ];
-                }),
+                onPressed: () {
+                  _pushUndo(page);
+                  setState(() {
+                    page.corners = const [
+                      Offset(0.0, 0.0),
+                      Offset(1.0, 0.0),
+                      Offset(1.0, 1.0),
+                      Offset(0.0, 1.0),
+                    ];
+                  });
+                },
                 icon: const Icon(Icons.crop_free, size: 18),
                 label: const Text('Tam kenarlık'),
               ),
@@ -2312,14 +2072,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => setState(() {
-                  page.corners = const [
-                    Offset(0.07, 0.07),
-                    Offset(0.93, 0.07),
-                    Offset(0.93, 0.93),
-                    Offset(0.07, 0.93),
-                  ];
-                }),
+                onPressed: () => _autoDetectCorners(page),
                 icon: const Icon(Icons.auto_awesome, size: 18),
                 label: const Text('Kenarlık algıla'),
               ),
@@ -2327,13 +2080,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const SizedBox(width: 8),
             IconButton.filledTonal(
               tooltip: 'Döndür',
-              onPressed: () =>
-                  setState(() => page.rotateDeg = (page.rotateDeg + 90) % 360),
+              onPressed: () {
+                _pushUndo(page);
+                setState(() => page.rotateDeg = (page.rotateDeg + 90) % 360);
+              },
               icon: const Icon(Icons.rotate_right),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -2360,65 +2115,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 40,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: filterOptions.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, idx) {
-              final opt = filterOptions[idx];
-              return ChoiceChip(
-                label: Text(opt.$2),
-                selected: page.filter == opt.$1,
-                onSelected: (_) => setState(() => page.filter = opt.$1),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Text('Kontrast', style: TextStyle(fontSize: 12)),
-                    Expanded(
-                      child: Slider(
-                        min: 0.7,
-                        max: 2.0,
-                        value: page.contrast,
-                        onChanged: (v) => setState(() => page.contrast = v),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Text('Parlaklık', style: TextStyle(fontSize: 12)),
-                    Expanded(
-                      child: Slider(
-                        min: -0.4,
-                        max: 0.4,
-                        value: page.brightness,
-                        onChanged: (v) => setState(() => page.brightness = v),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFE53935),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), padding: const EdgeInsets.symmetric(vertical: 14)),
           onPressed: isBusy ? null : exportScannedPagesToPdf,
           icon: const Icon(Icons.picture_as_pdf),
           label: Text('PDF Olarak Kaydet (${scanPages.length} sayfa)'),
@@ -2446,8 +2145,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       child: isSignedIn
           ? ListTile(
               onTap: _openLoginPage,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               leading: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -2469,58 +2167,34 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ),
               title: Row(
                 children: [
-                  Flexible(
-                    child: Text(
-                      profileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
+                  Flexible(child: Text(profileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold))),
                   const SizedBox(width: 6),
                   Icon(Icons.verified, size: 16, color: providerColor),
                 ],
               ),
               subtitle: Text(profileEmail),
               trailing: IconButton.filled(
-                style: IconButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935)),
+                style: IconButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
                 icon: const Icon(Icons.edit, color: Colors.white, size: 18),
                 onPressed: _openLoginPage,
               ),
             )
           : ListTile(
               onTap: _openLoginPage,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               leading: CircleAvatar(
                 radius: 24,
                 backgroundColor: Colors.grey.shade200,
                 child: const Icon(Icons.person, color: Colors.grey, size: 28),
               ),
-              title: Text(
-                _tr('sign_in_or_up'),
-                style: const TextStyle(
-                  color: Color(0xFFE53935),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
-              ),
+              title: Text(_tr('sign_in_or_up'), style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600, fontSize: 16)),
             ),
     );
   }
 
   Widget _buildSettingsTab() {
-    final activeAppLangName = _ocrLanguages
-        .firstWhere(
-          (l) => l.code == selectedAppLang,
-          orElse: () => (code: 'tr', name: 'Türkçe'),
-        )
-        .name;
-    final activeOcrNames = _ocrLanguages
-        .where((l) => selectedOcrLangs.contains(l.code))
-        .map((l) => l.name)
-        .join(', ');
+    final activeAppLangName = _ocrLanguages.firstWhere((l) => l.code == selectedAppLang, orElse: () => (code: 'tr', name: 'Türkçe')).name;
+    final activeOcrNames = _ocrLanguages.where((l) => selectedOcrLangs.contains(l.code)).map((l) => l.name).join(', ');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
@@ -2543,38 +2217,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               Container(
                 margin: const EdgeInsets.all(12),
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF37474F),
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                decoration: BoxDecoration(color: const Color(0xFF37474F), borderRadius: BorderRadius.circular(12)),
                 child: Row(
                   children: [
                     const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Sınırsız kullanım için Tospik Pro\'yu keşfet',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
+                          Text('Sınırsız kullanım için Tospik Pro\'yu keşfet', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
                           SizedBox(height: 4),
-                          Text(
-                            'Gelişmiş tarama, çoklu OCR ve araç seçenekleri',
-                            style: TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
+                          Text('Gelişmiş tarama, çoklu OCR ve araç seçenekleri', style: TextStyle(color: Colors.white70, fontSize: 12)),
                         ],
                       ),
                     ),
                     const SizedBox(width: 10),
                     FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFFFB300),
-                        foregroundColor: Colors.black87,
-                      ),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFFB300), foregroundColor: Colors.black87),
                       onPressed: _openProSheet,
                       child: const Text('İncele'),
                     ),
@@ -2585,12 +2243,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ListTile(
                 leading: const Icon(Icons.restore_outlined),
                 title: Text(_tr('restore_purchases')),
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Geri yüklenecek satın alım bulunamadı.')),
-                  );
-                },
+                onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri yüklenecek satın alım bulunamadı.'))),
               ),
             ],
           ),
@@ -2623,29 +2276,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 },
               ),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.language_outlined),
-                title: Text(_tr('app_lang')),
-                subtitle: Text(activeAppLangName),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openAppLanguageSheet,
-              ),
+              ListTile(leading: const Icon(Icons.language_outlined), title: Text(_tr('app_lang')), subtitle: Text(activeAppLangName), trailing: const Icon(Icons.chevron_right), onTap: _openAppLanguageSheet),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.document_scanner_outlined),
-                title: Text(_tr('ocr_lang')),
-                subtitle:
-                    Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openOcrLanguageSheet,
-              ),
+              ListTile(leading: const Icon(Icons.document_scanner_outlined), title: Text(_tr('ocr_lang')), subtitle: Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames), trailing: const Icon(Icons.chevron_right), onTap: _openOcrLanguageSheet),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.cleaning_services_outlined),
-                title: Text(_tr('clear_cache')),
-                subtitle: Text(_tr('clear_cache_sub')),
-                onTap: isBusy ? null : clearCache,
-              ),
+              ListTile(leading: const Icon(Icons.cleaning_services_outlined), title: Text(_tr('clear_cache')), subtitle: Text(_tr('clear_cache_sub')), onTap: isBusy ? null : clearCache),
             ],
           ),
         ),
@@ -2655,50 +2290,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Column(
             children: [
-              ListTile(
-                leading: const Icon(Icons.description_outlined),
-                title: Text(_tr('terms')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLegalModal(
-                  title: _tr('terms'),
-                  content: _tospikTermsText,
-                ),
-              ),
+              ListTile(leading: const Icon(Icons.description_outlined), title: Text(_tr('terms')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('terms'), content: _tospikTermsText)),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.lock_outline),
-                title: Text(_tr('privacy')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLegalModal(
-                  title: _tr('privacy'),
-                  content: _tospikPrivacyText,
-                ),
-              ),
+              ListTile(leading: const Icon(Icons.lock_outline), title: Text(_tr('privacy')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('privacy'), content: _tospikPrivacyText)),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.favorite_border),
-                title: Text(_tr('about')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLegalModal(
-                  title: _tr('about'),
-                  content:
-                      'Tospik Tarayıcı & PDF, belge tarama, kenar düzeltme, OCR ve PDF araçlarını tek uygulamada sunan bağımsız bir projedir.',
-                ),
-              ),
+              ListTile(leading: const Icon(Icons.favorite_border), title: Text(_tr('about')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('about'), content: 'Tospik Tarayıcı & PDF, belge tarama, kenar düzeltme, OCR ve PDF araçlarını tek uygulamada sunan bağımsız bir projedir.')),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: Text(_tr('support')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openSupportPage,
-              ),
+              ListTile(leading: const Icon(Icons.info_outline), title: Text(_tr('support')), trailing: const Icon(Icons.chevron_right), onTap: _openSupportPage),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.share_outlined),
-                title: Text(_tr('share_app')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _shareApp,
-              ),
+              ListTile(leading: const Icon(Icons.share_outlined), title: Text(_tr('share_app')), trailing: const Icon(Icons.chevron_right), onTap: _shareApp),
             ],
           ),
         ),
@@ -2708,14 +2308,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             child: ListTile(
               leading: const Icon(Icons.logout_rounded, color: Color(0xFFE53935)),
-              title: Text(
-                _tr('logout'),
-                style: const TextStyle(
-                  color: Color(0xFFE53935),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
-              ),
+              title: Text(_tr('logout'), style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600, fontSize: 16)),
               onTap: _signOut,
             ),
           ),
@@ -2724,15 +2317,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         const Center(
           child: Column(
             children: [
-              Text(
-                'TOSPIK PDF',
-                style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2),
-              ),
+              Text('TOSPIK PDF', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
               SizedBox(height: 4),
-              Text(
-                'Sürüm 1.0.0 • Revizyon 2026-12-25',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-              ),
+              Text('Sürüm 1.0.0 • Revizyon 2026-12-25', style: TextStyle(color: Colors.grey, fontSize: 12)),
             ],
           ),
         ),
@@ -2750,9 +2337,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }).toList();
 
     final hasOutput = outputPaths.isNotEmpty;
-    final multiPick = selectedTool == 'PDF Birleştir' ||
-        selectedTool == 'Resim Sıkıştır' ||
-        selectedTool == 'PDF Oluştur';
+    final multiPick = selectedTool == 'PDF Birleştir' || selectedTool == 'Resim Sıkıştır' || selectedTool == 'PDF Oluştur';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -2763,34 +2348,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             prefixIcon: const Icon(Icons.search),
             filled: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 10),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           ),
           onChanged: (v) => setState(() => searchQuery = v),
         ),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
-          children: categories.map((c) {
-            return ChoiceChip(
-              label: Text(c),
-              selected: toolCategory == c,
-              onSelected: (_) => setState(() => toolCategory = c),
-            );
-          }).toList(),
+          children: categories.map((c) => ChoiceChip(label: Text(c), selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList(),
         ),
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: visibleTools.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 0.96,
-          ),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.96),
           itemBuilder: (context, index) {
             final tool = visibleTools[index];
             final isSelected = tool.id == selectedTool;
@@ -2807,14 +2379,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? tool.color.withValues(alpha: 0.08)
-                      : Theme.of(context).cardColor,
+                  color: isSelected ? tool.color.withValues(alpha: 0.08) : Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isSelected ? tool.color : Colors.grey.shade300,
-                    width: isSelected ? 2 : 1,
-                  ),
+                  border: Border.all(color: isSelected ? tool.color : Colors.grey.shade300, width: isSelected ? 2 : 1),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -2822,24 +2389,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     Container(
                       width: 46,
                       height: 46,
-                      decoration: BoxDecoration(
-                        color: tool.color.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
+                      decoration: BoxDecoration(color: tool.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(13)),
                       child: Icon(tool.icon, color: tool.color, size: 25),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      tool.shortLabel,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.2,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w600,
-                      ),
-                    ),
+                    Text(tool.shortLabel, textAlign: TextAlign.center, maxLines: 2, style: TextStyle(fontSize: 12, height: 1.2, fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600)),
                   ],
                 ),
               ),
@@ -2856,21 +2410,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text('Profil:', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ChoiceChip(
-                    label: const Text('Düşük'),
-                    selected: compressLevel == 'low',
-                    onSelected: (_) => setState(() => compressLevel = 'low'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Orta'),
-                    selected: compressLevel == 'medium',
-                    onSelected: (_) => setState(() => compressLevel = 'medium'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Yüksek'),
-                    selected: compressLevel == 'high',
-                    onSelected: (_) => setState(() => compressLevel = 'high'),
-                  ),
+                  ChoiceChip(label: const Text('Düşük'), selected: compressLevel == 'low', onSelected: (_) => setState(() => compressLevel = 'low')),
+                  ChoiceChip(label: const Text('Orta'), selected: compressLevel == 'medium', onSelected: (_) => setState(() => compressLevel = 'medium')),
+                  ChoiceChip(label: const Text('Yüksek'), selected: compressLevel == 'high', onSelected: (_) => setState(() => compressLevel = 'high')),
                 ],
               ),
             ),
@@ -2884,9 +2426,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: OutlinedButton.icon(
                 onPressed: isBusy ? null : openSignaturePad,
                 icon: const Icon(Icons.gesture),
-                label: Text(signaturePngPath == null
-                    ? 'İmza Çiz'
-                    : 'İmzayı Yeniden Çiz (Hazır)'),
+                label: Text(signaturePngPath == null ? 'İmza Çiz' : 'İmzayı Yeniden Çiz (Hazır)'),
               ),
             ),
           ),
@@ -2898,20 +2438,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               padding: const EdgeInsets.all(12),
               child: Column(
                 children: [
-                  TextField(
-                    controller: _createTitleController,
-                    decoration: const InputDecoration(
-                        labelText: 'Belge başlığı', border: OutlineInputBorder()),
-                    onChanged: (v) => createPdfTitle = v,
-                  ),
+                  TextField(controller: _createTitleController, decoration: const InputDecoration(labelText: 'Belge başlığı', border: OutlineInputBorder()), onChanged: (v) => createPdfTitle = v),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: _createBodyController,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                        labelText: 'Metin', border: OutlineInputBorder()),
-                    onChanged: (v) => createPdfBody = v,
-                  ),
+                  TextField(controller: _createBodyController, maxLines: 4, decoration: const InputDecoration(labelText: 'Metin', border: OutlineInputBorder()), onChanged: (v) => createPdfBody = v),
                 ],
               ),
             ),
@@ -2922,13 +2451,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: TextField(
-                controller: _splitController,
-                decoration: const InputDecoration(
-                    labelText: 'Sayfa aralığı (ör. 1-2)',
-                    border: OutlineInputBorder()),
-                onChanged: (v) => splitRange = v,
-              ),
+              child: TextField(controller: _splitController, decoration: const InputDecoration(labelText: 'Sayfa aralığı (ör. 1-2)', border: OutlineInputBorder()), onChanged: (v) => splitRange = v),
             ),
           ),
         ],
@@ -2940,24 +2463,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Wrap(
                 spacing: 8,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Alt Orta'),
-                    selected: pageNumberPosition == 'bottom_center',
-                    onSelected: (_) =>
-                        setState(() => pageNumberPosition = 'bottom_center'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Alt Sağ'),
-                    selected: pageNumberPosition == 'bottom_right',
-                    onSelected: (_) =>
-                        setState(() => pageNumberPosition = 'bottom_right'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Üst Orta'),
-                    selected: pageNumberPosition == 'top_center',
-                    onSelected: (_) =>
-                        setState(() => pageNumberPosition = 'top_center'),
-                  ),
+                  ChoiceChip(label: const Text('Alt Orta'), selected: pageNumberPosition == 'bottom_center', onSelected: (_) => setState(() => pageNumberPosition = 'bottom_center')),
+                  ChoiceChip(label: const Text('Alt Sağ'), selected: pageNumberPosition == 'bottom_right', onSelected: (_) => setState(() => pageNumberPosition = 'bottom_right')),
+                  ChoiceChip(label: const Text('Üst Orta'), selected: pageNumberPosition == 'top_center', onSelected: (_) => setState(() => pageNumberPosition = 'top_center')),
                 ],
               ),
             ),
@@ -2968,12 +2476,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: TextField(
-                controller: _watermarkController,
-                decoration: const InputDecoration(
-                    labelText: 'Filigran metni', border: OutlineInputBorder()),
-                onChanged: (v) => watermarkText = v,
-              ),
+              child: TextField(controller: _watermarkController, decoration: const InputDecoration(labelText: 'Filigran metni', border: OutlineInputBorder()), onChanged: (v) => watermarkText = v),
             ),
           ),
         ],
@@ -2985,12 +2488,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Wrap(
                 spacing: 8,
                 children: [
-                  for (final deg in [90, 180, 270])
-                    ChoiceChip(
-                      label: Text('$deg°'),
-                      selected: rotateDegrees == deg,
-                      onSelected: (_) => setState(() => rotateDegrees = deg),
-                    ),
+                  for (final deg in [90, 180, 270]) ChoiceChip(label: Text('$deg°'), selected: rotateDegrees == deg, onSelected: (_) => setState(() => rotateDegrees = deg)),
                 ],
               ),
             ),
@@ -3005,66 +2503,33 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('JPEG Kalitesi: %$imageQuality'),
-                  Slider(
-                    min: 30,
-                    max: 95,
-                    divisions: 13,
-                    value: imageQuality.toDouble(),
-                    onChanged: (v) => setState(() => imageQuality = v.round()),
-                  ),
+                  Slider(min: 30, max: 95, divisions: 13, value: imageQuality.toDouble(), onChanged: (v) => setState(() => imageQuality = v.round())),
                 ],
               ),
             ),
           ),
         ],
         const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: isBusy ? null : pickFileNative,
-          icon: const Icon(Icons.folder_open),
-          label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç'),
-        ),
+        OutlinedButton.icon(onPressed: isBusy ? null : pickFileNative, icon: const Icon(Icons.folder_open), label: Text(multiPick ? 'Dosyaları Seç' : 'Dosya Seç')),
         const SizedBox(height: 10),
-        FilledButton.icon(
-          onPressed: isBusy ? null : startFlow,
-          icon: const Icon(Icons.auto_fix_high),
-          label: Text('Başlat: $selectedTool'),
-        ),
+        FilledButton.icon(onPressed: isBusy ? null : startFlow, icon: const Icon(Icons.auto_fix_high), label: Text('Başlat: $selectedTool')),
         const SizedBox(height: 10),
         Row(
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: (!isBusy && hasOutput) ? () => savePaths(outputPaths) : null,
-                icon: const Icon(Icons.download),
-                label: const Text('İndir'),
-              ),
-            ),
+            Expanded(child: OutlinedButton.icon(onPressed: (!isBusy && hasOutput) ? () => savePaths(outputPaths) : null, icon: const Icon(Icons.download), label: const Text('İndir'))),
             const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: (!isBusy && hasOutput) ? () => sharePaths(outputPaths) : null,
-                icon: const Icon(Icons.share),
-                label: const Text('Paylaş'),
-              ),
-            ),
+            Expanded(child: OutlinedButton.icon(onPressed: (!isBusy && hasOutput) ? () => sharePaths(outputPaths) : null, icon: const Icon(Icons.share), label: const Text('Paylaş'))),
           ],
         ),
         const SizedBox(height: 14),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(statusMessage, style: const TextStyle(fontSize: 14)),
-          ),
-        ),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(statusMessage, style: const TextStyle(fontSize: 14)))),
       ],
     );
   }
 
   Widget _buildFilesTab() {
     final filters = ['Tümü', 'DOCX', 'PDF', 'JPG', 'TXT'];
-    final filtered = filesFilter == 'Tümü'
-        ? processedItems
-        : processedItems.where((e) => e.ext == filesFilter).toList();
+    final filtered = filesFilter == 'Tümü' ? processedItems : processedItems.where((e) => e.ext == filesFilter).toList();
 
     return Column(
       children: [
@@ -3075,59 +2540,34 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               Expanded(
                 child: Wrap(
                   spacing: 8,
-                  children: filters
-                      .map((f) => ChoiceChip(
-                            label: Text(f),
-                            selected: filesFilter == f,
-                            onSelected: (_) => setState(() => filesFilter = f),
-                          ))
-                      .toList(),
+                  children: filters.map((f) => ChoiceChip(label: Text(f), selected: filesFilter == f, onSelected: (_) => setState(() => filesFilter = f))).toList(),
                 ),
               ),
-              IconButton(
-                tooltip: gridViewFiles ? 'Liste görünümü' : 'Izgara görünümü',
-                icon: Icon(gridViewFiles ? Icons.view_list : Icons.grid_view),
-                onPressed: () => setState(() => gridViewFiles = !gridViewFiles),
-              ),
+              IconButton(tooltip: gridViewFiles ? 'Liste görünümü' : 'Izgara görünümü', icon: Icon(gridViewFiles ? Icons.view_list : Icons.grid_view), onPressed: () => setState(() => gridViewFiles = !gridViewFiles)),
             ],
           ),
         ),
         Expanded(
           child: filtered.isEmpty
-              ? Center(
-                  child: Text('Henüz dönüştürülmüş dosya yok.',
-                      style: TextStyle(color: Colors.grey.shade600)),
-                )
+              ? Center(child: Text('Henüz dönüştürülmüş dosya yok.', style: TextStyle(color: Colors.grey.shade600)))
               : gridViewFiles
                   ? GridView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: filtered.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        childAspectRatio: 1.15,
-                      ),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.15),
                       itemBuilder: (context, i) {
                         final item = filtered[i];
                         return Card(
                           child: InkWell(
-                            onTap: () => item.ext == 'PDF'
-                                ? _openScanResultSheet(item)
-                                : openItem(item),
+                            onTap: () => item.ext == 'PDF' ? _openScanResultSheet(item) : openItem(item),
                             child: Padding(
                               padding: const EdgeInsets.all(12),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.insert_drive_file,
-                                      size: 36, color: Color(0xFFE53935)),
+                                  const Icon(Icons.insert_drive_file, size: 36, color: Color(0xFFE53935)),
                                   const SizedBox(height: 8),
-                                  Text(item.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center),
+                                  Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                                 ],
                               ),
                             ),
@@ -3143,41 +2583,27 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         final item = filtered[index];
                         return Card(
                           child: ListTile(
-                            onTap: () => item.ext == 'PDF'
-                                ? _openScanResultSheet(item)
-                                : openItem(item),
+                            onTap: () => item.ext == 'PDF' ? _openScanResultSheet(item) : openItem(item),
                             leading: CircleAvatar(
-                              backgroundColor:
-                                  const Color(0xFFE53935).withValues(alpha: 0.12),
-                              child: Text(item.ext,
-                                  style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFFE53935))),
+                              backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.12),
+                              child: Text(item.ext, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
                             ),
-                            title: Text(item.name,
-                                maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle:
-                                Text('${item.tool} • ${_formatDate(item.createdAt)}'),
+                            title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text('${item.tool} • ${_formatDate(item.createdAt)}'),
                             trailing: PopupMenuButton<String>(
                               onSelected: (v) {
                                 if (v == 'open') openItem(item);
                                 if (v == 'sheet') _openScanResultSheet(item);
                                 if (v == 'save') savePaths([item.path]);
                                 if (v == 'share') sharePaths([item.path]);
-                                if (v == 'remove') {
-                                  setState(() => processedItems.remove(item));
-                                }
+                                if (v == 'remove') setState(() => processedItems.remove(item));
                               },
                               itemBuilder: (_) => const [
                                 PopupMenuItem(value: 'open', child: Text('Aç')),
-                                PopupMenuItem(
-                                    value: 'sheet',
-                                    child: Text('Sonuç Menüsü / OCR')),
+                                PopupMenuItem(value: 'sheet', child: Text('Sonuç Menüsü / OCR')),
                                 PopupMenuItem(value: 'save', child: Text('İndir')),
                                 PopupMenuItem(value: 'share', child: Text('Paylaş')),
-                                PopupMenuItem(
-                                    value: 'remove', child: Text('Listeden kaldır')),
+                                PopupMenuItem(value: 'remove', child: Text('Listeden kaldır')),
                               ],
                             ),
                           ),
@@ -3224,19 +2650,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _ => _tr('settings'),
     };
 
-    final showFab =
-        !showProcessing && !showCompleted && (currentTab == 3 || currentTab == 1);
+    final showFab = !showProcessing && !showCompleted && (currentTab == 3 || currentTab == 1);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(showProcessing || showCompleted ? 'Tospik PDF' : appTitle),
         centerTitle: true,
         actions: [
-          IconButton(
-            tooltip: _tr('clear_cache'),
-            onPressed: isBusy ? null : clearCache,
-            icon: const Icon(Icons.cleaning_services_outlined),
-          ),
+          IconButton(tooltip: _tr('clear_cache'), onPressed: isBusy ? null : clearCache, icon: const Icon(Icons.cleaning_services_outlined)),
         ],
       ),
       body: Stack(
@@ -3249,23 +2670,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  FloatingActionButton.extended(
-                    heroTag: 'cam_fab',
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black87,
-                    onPressed: openLiveCameraScanner,
-                    icon: const Icon(Icons.photo_camera),
-                    label: const Text('Kamera'),
-                  ),
+                  FloatingActionButton.extended(heroTag: 'cam_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: openLiveCameraScanner, icon: const Icon(Icons.photo_camera), label: const Text('Kamera')),
                   const SizedBox(height: 10),
-                  FloatingActionButton.extended(
-                    heroTag: 'gal_fab',
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black87,
-                    onPressed: pickGalleryForScanner,
-                    icon: const Icon(Icons.photo_library),
-                    label: const Text('Galeri'),
-                  ),
+                  FloatingActionButton.extended(heroTag: 'gal_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: pickGalleryForScanner, icon: const Icon(Icons.photo_library), label: const Text('Galeri')),
                 ],
               ),
             ),
@@ -3289,31 +2696,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 fabMenuOpen = false;
               }),
               destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.home_outlined),
-                  selectedIcon: const Icon(Icons.home),
-                  label: _tr('home'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.folder_outlined),
-                  selectedIcon: const Icon(Icons.folder),
-                  label: _tr('files'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.build_outlined),
-                  selectedIcon: const Icon(Icons.build),
-                  label: _tr('tools'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.crop_free),
-                  selectedIcon: const Icon(Icons.document_scanner),
-                  label: _tr('scanner'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.settings_outlined),
-                  selectedIcon: const Icon(Icons.settings),
-                  label: _tr('settings'),
-                ),
+                NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: _tr('home')),
+                NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: _tr('files')),
+                NavigationDestination(icon: const Icon(Icons.build_outlined), selectedIcon: const Icon(Icons.build), label: _tr('tools')),
+                NavigationDestination(icon: const Icon(Icons.crop_free), selectedIcon: const Icon(Icons.document_scanner), label: _tr('scanner')),
+                NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: _tr('settings')),
               ],
             ),
     );
@@ -3324,10 +2711,7 @@ class _DocFilterSheet extends StatefulWidget {
   final ScannedPageEdit initial;
   final ValueChanged<ScannedPageEdit> onApply;
 
-  const _DocFilterSheet({
-    required this.initial,
-    required this.onApply,
-  });
+  const _DocFilterSheet({required this.initial, required this.onApply});
 
   @override
   State<_DocFilterSheet> createState() => _DocFilterSheetState();
@@ -3354,33 +2738,18 @@ class _DocFilterSheetState extends State<_DocFilterSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Renk filtresi',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            const Text('Renk filtresi', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
             const SizedBox(height: 12),
             Row(
               children: [
                 const SizedBox(width: 78, child: Text('Kontrast')),
-                Expanded(
-                  child: Slider(
-                    min: 0.5,
-                    max: 2.2,
-                    value: _contrast,
-                    onChanged: (v) => setState(() => _contrast = v),
-                  ),
-                ),
+                Expanded(child: Slider(min: 0.5, max: 2.2, value: _contrast, onChanged: (v) => setState(() => _contrast = v))),
               ],
             ),
             Row(
               children: [
                 const SizedBox(width: 78, child: Text('Parlaklık')),
-                Expanded(
-                  child: Slider(
-                    min: -0.4,
-                    max: 0.4,
-                    value: _brightness,
-                    onChanged: (v) => setState(() => _brightness = v),
-                  ),
-                ),
+                Expanded(child: Slider(min: -0.4, max: 0.4, value: _brightness, onChanged: (v) => setState(() => _brightness = v))),
               ],
             ),
             const SizedBox(height: 8),
@@ -3400,25 +2769,14 @@ class _DocFilterSheetState extends State<_DocFilterSheet> {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: selected
-                              ? const Color(0xFFE53935)
-                              : Colors.grey.shade300,
-                          width: selected ? 2 : 1,
-                        ),
+                        border: Border.all(color: selected ? const Color(0xFFE53935) : Colors.grey.shade300, width: selected ? 2 : 1),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.auto_awesome,
-                              color: selected
-                                  ? const Color(0xFFE53935)
-                                  : Colors.grey),
+                          Icon(Icons.auto_awesome, color: selected ? const Color(0xFFE53935) : Colors.grey),
                           const SizedBox(height: 4),
-                          Text(f.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12)),
+                          Text(f.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                         ],
                       ),
                     ),
@@ -3430,20 +2788,11 @@ class _DocFilterSheetState extends State<_DocFilterSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
+                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
                 IconButton(
                   icon: const Icon(Icons.check, color: Color(0xFFE53935)),
                   onPressed: () {
-                    widget.onApply(
-                      widget.initial.copyWith(
-                        filter: _filter,
-                        contrast: _contrast,
-                        brightness: _brightness,
-                      ),
-                    );
+                    widget.onApply(widget.initial.copyWith(filter: _filter, contrast: _contrast, brightness: _brightness));
                     Navigator.pop(context);
                   },
                 ),
@@ -3462,12 +2811,7 @@ class _ScanResultSheet extends StatefulWidget {
   final MethodChannel channel;
   final void Function(String newPath, String newName)? onRenamed;
 
-  const _ScanResultSheet({
-    required this.initialPdfPath,
-    required this.initialName,
-    required this.channel,
-    this.onRenamed,
-  });
+  const _ScanResultSheet({required this.initialPdfPath, required this.initialName, required this.channel, this.onRenamed});
 
   @override
   State<_ScanResultSheet> createState() => _ScanResultSheetState();
@@ -3491,16 +2835,10 @@ class _ScanResultSheetState extends State<_ScanResultSheet> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Yeniden adlandır'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(labelText: 'Belge adı'),
-        ),
+        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Belge adı')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Tamam'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Tamam')),
         ],
       ),
     );
@@ -3522,10 +2860,7 @@ class _ScanResultSheetState extends State<_ScanResultSheet> {
   Future<void> _ocrToText() async {
     setState(() => _busy = true);
     try {
-      final res = await widget.channel.invokeMapMethod<String, dynamic>(
-        'ocrPdfExtract',
-        {'cachedPath': _pdfPath, 'sourceName': _docName},
-      );
+      final res = await widget.channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {'cachedPath': _pdfPath, 'sourceName': _docName});
       if (!mounted) return;
       final text = (res?['text'] as String?) ?? '';
       await showModalBottomSheet<void>(
@@ -3538,15 +2873,9 @@ class _ScanResultSheetState extends State<_ScanResultSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Image to Text (OCR)',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const Text('Image to Text (OCR)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 360),
-                  child: SingleChildScrollView(
-                    child: SelectableText(text.isEmpty ? 'Metin bulunamadı.' : text),
-                  ),
-                ),
+                ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: SingleChildScrollView(child: SelectableText(text.isEmpty ? 'Metin bulunamadı.' : text))),
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: () {
@@ -3562,9 +2891,7 @@ class _ScanResultSheetState extends State<_ScanResultSheet> {
       );
     } on PlatformException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('OCR hatası: ${e.message ?? e.code}')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('OCR hatası: ${e.message ?? e.code}')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -3578,54 +2905,19 @@ class _ScanResultSheetState extends State<_ScanResultSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_docName,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-            if (_busy)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: LinearProgressIndicator(),
-              ),
+            Text(_docName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            if (_busy) const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
             const SizedBox(height: 8),
             Wrap(
               alignment: WrapAlignment.spaceEvenly,
               spacing: 12,
               runSpacing: 12,
               children: [
-                _ResultActionBtn(
-                  icon: Icons.picture_as_pdf,
-                  label: 'PDF aç',
-                  onTap: () => widget.channel.invokeMethod('openFile', {
-                    'sourcePath': _pdfPath,
-                    'mimeType': 'application/pdf',
-                  }),
-                ),
-                _ResultActionBtn(
-                  icon: Icons.share,
-                  label: 'Paylaş',
-                  onTap: () => widget.channel.invokeMethod('shareFile', {
-                    'sourcePath': _pdfPath,
-                    'mimeType': 'application/pdf',
-                  }),
-                ),
-                _ResultActionBtn(
-                  icon: Icons.save,
-                  label: 'Kaydet',
-                  onTap: () => widget.channel.invokeMethod('saveFile', {
-                    'sourcePath': _pdfPath,
-                    'fileName': _docName,
-                    'mimeType': 'application/pdf',
-                  }),
-                ),
-                _ResultActionBtn(
-                  icon: Icons.text_snippet,
-                  label: 'Image to Text',
-                  onTap: _ocrToText,
-                ),
-                _ResultActionBtn(
-                  icon: Icons.edit,
-                  label: 'Yeniden adla',
-                  onTap: _rename,
-                ),
+                _ResultActionBtn(icon: Icons.picture_as_pdf, label: 'PDF aç', onTap: () => widget.channel.invokeMethod('openFile', {'sourcePath': _pdfPath, 'mimeType': 'application/pdf'})),
+                _ResultActionBtn(icon: Icons.share, label: 'Paylaş', onTap: () => widget.channel.invokeMethod('shareFile', {'sourcePath': _pdfPath, 'mimeType': 'application/pdf'})),
+                _ResultActionBtn(icon: Icons.save, label: 'Kaydet', onTap: () => widget.channel.invokeMethod('saveFile', {'sourcePath': _pdfPath, 'fileName': _docName, 'mimeType': 'application/pdf'})),
+                _ResultActionBtn(icon: Icons.text_snippet, label: 'Image to Text', onTap: _ocrToText),
+                _ResultActionBtn(icon: Icons.edit, label: 'Yeniden adla', onTap: _rename),
               ],
             ),
           ],
@@ -3640,11 +2932,7 @@ class _ResultActionBtn extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  const _ResultActionBtn({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+  const _ResultActionBtn({required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -3657,9 +2945,7 @@ class _ResultActionBtn extends StatelessWidget {
           children: [
             CircleAvatar(child: Icon(icon)),
             const SizedBox(height: 4),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12)),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
           ],
         ),
       ),
@@ -3672,40 +2958,22 @@ class _LoginPage extends StatelessWidget {
   final String currentName;
   final String currentEmail;
 
-  const _LoginPage({
-    required this.channel,
-    required this.currentName,
-    required this.currentEmail,
-  });
+  const _LoginPage({required this.channel, required this.currentName, required this.currentEmail});
 
   Future<void> _signInWithGoogle(BuildContext context) async {
     try {
-      final res =
-          await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
+      final res = await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
       final email = (res?['email'] as String?)?.trim();
       final name = (res?['name'] as String?)?.trim();
       if (email != null && email.isNotEmpty && context.mounted) {
-        Navigator.pop<_AuthResult>(context, (
-          name: (name == null || name.isEmpty) ? email.split('@').first : name,
-          email: email,
-          provider: 'google',
-        ));
+        Navigator.pop<_AuthResult>(context, (name: (name == null || name.isEmpty) ? email.split('@').first : name, email: email, provider: 'google'));
         return;
       }
     } on PlatformException catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Google hesabı alınamadı: ${e.message ?? e.code}')),
-        );
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Google hesabı alınamadı: ${e.message ?? e.code}')));
       return;
     }
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Google hesabı seçilmedi.')),
-      );
-    }
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Google hesabı seçilmedi.')));
   }
 
   Future<void> _signInWithFacebook(BuildContext context) async {
@@ -3719,57 +2987,23 @@ class _LoginPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32),
-                  SizedBox(width: 8),
-                  Icon(Icons.sync_alt, size: 20),
-                  SizedBox(width: 8),
-                  Icon(Icons.picture_as_pdf_rounded,
-                      color: Color(0xFFE53935), size: 32),
-                ],
-              ),
+              const Row(children: [Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32), SizedBox(width: 8), Icon(Icons.sync_alt, size: 20), SizedBox(width: 8), Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 32)]),
               const SizedBox(height: 14),
-              const Text(
-                'Tospik PDF şunlara erişim istiyor:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
+              const Text('Tospik PDF şunlara erişim istiyor:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
               const Text('• Adın ve profil resmin'),
               const Text('• E-posta adresine'),
               const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF1877F2),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Facebook Hesabıyla Devam Et'),
-                ),
-              ),
+              SizedBox(width: double.infinity, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1877F2), padding: const EdgeInsets.symmetric(vertical: 13)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Facebook Hesabıyla Devam Et'))),
               const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('İptal'),
-                ),
-              ),
+              SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal'))),
             ],
           ),
         ),
       ),
     );
     if (approved == true && context.mounted) {
-      Navigator.pop<_AuthResult>(context, (
-        name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName,
-        email: currentEmail == 'cihaz-ici@tospik.app'
-            ? 'facebook@tospik.app'
-            : currentEmail,
-        provider: 'facebook',
-      ));
+      Navigator.pop<_AuthResult>(context, (name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName, email: currentEmail == 'cihaz-ici@tospik.app' ? 'facebook@tospik.app' : currentEmail, provider: 'facebook'));
     }
   }
 
@@ -3779,68 +3013,36 @@ class _LoginPage extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Kurumsal SSO Girişi'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Kurum e-postası veya alan adı',
-            border: OutlineInputBorder(),
-          ),
-        ),
+        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Kurum e-postası veya alan adı', border: OutlineInputBorder())),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Devam Et'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)), onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Devam Et')),
         ],
       ),
     );
     ctrl.dispose();
     if (domain != null && domain.isNotEmpty && context.mounted) {
-      Navigator.pop<_AuthResult>(context, (
-        name: domain.contains('@') ? domain.split('@').first : domain,
-        email: domain.contains('@') ? domain : 'sso@$domain',
-        provider: 'sso',
-      ));
+      Navigator.pop<_AuthResult>(context, (name: domain.contains('@') ? domain.split('@').first : domain, email: domain.contains('@') ? domain : 'sso@$domain', provider: 'sso'));
     }
   }
 
-  Future<void> _showRegisterPage(
-    BuildContext context, {
-    String initialEmail = '',
-  }) async {
+  Future<void> _showRegisterPage(BuildContext context, {String initialEmail = ''}) async {
     final result = await Navigator.push<_AuthResult>(
       context,
       MaterialPageRoute(
         builder: (_) => _RegisterAccountPage(
           currentName: currentName == 'Yerel Kullanıcı' ? '' : currentName,
-          currentEmail: initialEmail.isNotEmpty
-              ? initialEmail
-              : (currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail),
+          currentEmail: initialEmail.isNotEmpty ? initialEmail : (currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail),
         ),
       ),
     );
-    if (result != null && context.mounted) {
-      Navigator.pop<_AuthResult>(context, result);
-    }
+    if (result != null && context.mounted) Navigator.pop<_AuthResult>(context, result);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.close, size: 28),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
-      ),
+      appBar: AppBar(automaticallyImplyLeading: false, actions: [IconButton(icon: const Icon(Icons.close, size: 28), onPressed: () => Navigator.pop(context))]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -3854,80 +3056,32 @@ class _LoginPage extends StatelessWidget {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(22),
                   border: Border.all(color: Colors.grey.shade300),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 12, offset: const Offset(0, 4))],
                 ),
                 child: const Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.picture_as_pdf_rounded,
-                        color: Color(0xFFE53935), size: 38),
+                    Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 38),
                     SizedBox(height: 2),
-                    Text(
-                      'TOSPIK\nPDF',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 11,
-                        height: 1.05,
-                        color: Colors.black87,
-                      ),
-                    ),
+                    Text('TOSPIK\nPDF', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11, height: 1.05, color: Colors.black87)),
                   ],
                 ),
               ),
               const SizedBox(height: 28),
-              const Text(
-                'Belge yönetimini basitleştir',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-              ),
+              const Text('Belge yönetimini basitleştir', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
               const SizedBox(height: 28),
-              _AuthProviderButton(
-                label: 'Google',
-                icon: Icons.g_mobiledata_rounded,
-                iconColor: const Color(0xFF4285F4),
-                onTap: () => _signInWithGoogle(context),
-              ),
+              _AuthProviderButton(label: 'Google', icon: Icons.g_mobiledata_rounded, iconColor: const Color(0xFF4285F4), onTap: () => _signInWithGoogle(context)),
               const SizedBox(height: 12),
-              _AuthProviderButton(
-                label: 'Facebook',
-                icon: Icons.facebook,
-                iconColor: const Color(0xFF1877F2),
-                onTap: () => _signInWithFacebook(context),
-              ),
+              _AuthProviderButton(label: 'Facebook', icon: Icons.facebook, iconColor: const Color(0xFF1877F2), onTap: () => _signInWithFacebook(context)),
               const SizedBox(height: 12),
-              _AuthProviderButton(
-                label: 'SSO',
-                icon: Icons.vpn_key_outlined,
-                iconColor: Colors.black87,
-                onTap: () => _signInWithSso(context),
-              ),
+              _AuthProviderButton(label: 'SSO', icon: Icons.vpn_key_outlined, iconColor: Colors.black87, onTap: () => _signInWithSso(context)),
               const SizedBox(height: 26),
               TextButton(
                 onPressed: () => _showRegisterPage(context),
                 child: RichText(
                   text: TextSpan(
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      color: Theme.of(context).textTheme.bodyMedium?.color,
-                    ),
-                    children: const [
-                      TextSpan(
-                        text: 'Oturum aç',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      TextSpan(text: ' veya '),
-                      TextSpan(
-                        text: 'Kaydol',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                    style: TextStyle(fontSize: 14.5, color: Theme.of(context).textTheme.bodyMedium?.color),
+                    children: const [TextSpan(text: 'Oturum aç', style: TextStyle(fontWeight: FontWeight.bold)), TextSpan(text: ' veya '), TextSpan(text: 'Kaydol', style: TextStyle(fontWeight: FontWeight.bold))],
                   ),
                 ),
               ),
@@ -3944,20 +3098,15 @@ class _RegisterAccountPage extends StatefulWidget {
   final String currentName;
   final String currentEmail;
 
-  const _RegisterAccountPage({
-    required this.currentName,
-    required this.currentEmail,
-  });
+  const _RegisterAccountPage({required this.currentName, required this.currentEmail});
 
   @override
   State<_RegisterAccountPage> createState() => _RegisterAccountPageState();
 }
 
 class _RegisterAccountPageState extends State<_RegisterAccountPage> {
-  late final TextEditingController _nameCtrl =
-      TextEditingController(text: widget.currentName);
-  late final TextEditingController _emailCtrl =
-      TextEditingController(text: widget.currentEmail);
+  late final TextEditingController _nameCtrl = TextEditingController(text: widget.currentName);
+  late final TextEditingController _emailCtrl = TextEditingController(text: widget.currentEmail);
   final TextEditingController _passCtrl = TextEditingController();
   final TextEditingController _pass2Ctrl = TextEditingController();
   bool _obscure1 = true;
@@ -3976,26 +3125,15 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
   void _submit() {
     final email = _emailCtrl.text.trim();
     if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lütfen e-posta adresini girin.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen e-posta adresini girin.')));
       return;
     }
-    if (!_loginMode &&
-        _passCtrl.text.isNotEmpty &&
-        _pass2Ctrl.text.isNotEmpty &&
-        _passCtrl.text != _pass2Ctrl.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Şifreler eşleşmiyor.')),
-      );
+    if (!_loginMode && _passCtrl.text.isNotEmpty && _pass2Ctrl.text.isNotEmpty && _passCtrl.text != _pass2Ctrl.text) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Şifreler eşleşmiyor.')));
       return;
     }
     final name = _nameCtrl.text.trim();
-    Navigator.pop<_AuthResult>(context, (
-      name: name.isEmpty ? email.split('@').first : name,
-      email: email,
-      provider: 'email',
-    ));
+    Navigator.pop<_AuthResult>(context, (name: name.isEmpty ? email.split('@').first : name, email: email, provider: 'email'));
   }
 
   @override
@@ -4005,30 +3143,13 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         children: [
-          Text(
-            _loginMode ? 'Giriş yap' : 'Hesabını oluştur',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-          ),
+          Text(_loginMode ? 'Giriş yap' : 'Hesabını oluştur', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
           const SizedBox(height: 28),
           if (!_loginMode) ...[
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'İsim',
-                border: OutlineInputBorder(),
-              ),
-            ),
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
             const SizedBox(height: 14),
           ],
-          TextField(
-            controller: _emailCtrl,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'E-posta',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
           const SizedBox(height: 14),
           TextField(
             controller: _passCtrl,
@@ -4036,10 +3157,7 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
             decoration: InputDecoration(
               labelText: 'Şifre',
               border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                icon: Icon(_obscure1 ? Icons.visibility : Icons.visibility_off),
-                onPressed: () => setState(() => _obscure1 = !_obscure1),
-              ),
+              suffixIcon: IconButton(icon: Icon(_obscure1 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure1 = !_obscure1)),
             ),
           ),
           if (!_loginMode) ...[
@@ -4050,10 +3168,7 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
               decoration: InputDecoration(
                 labelText: 'Şifreyi tekrar',
                 border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  icon: Icon(_obscure2 ? Icons.visibility : Icons.visibility_off),
-                  onPressed: () => setState(() => _obscure2 = !_obscure2),
-                ),
+                suffixIcon: IconButton(icon: Icon(_obscure2 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure2 = !_obscure2)),
               ),
             ),
           ],
@@ -4061,34 +3176,15 @@ class _RegisterAccountPageState extends State<_RegisterAccountPage> {
           SizedBox(
             height: 50,
             child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28)),
-              ),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
               onPressed: _submit,
-              child: Text(
-                _loginMode ? 'Giriş yap' : 'Kaydol',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
+              child: Text(_loginMode ? 'Giriş yap' : 'Kaydol', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ),
           const SizedBox(height: 20),
-          Text(
-            'Devam ettiğinde Kullanım Şart ve Koşullarımızı kabul etmiş olursun. Ayrıca, Gizlilik Politikamıza bakabilirsin.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
-          ),
+          Text('Devam ettiğinde Kullanım Şart ve Koşullarımızı kabul etmiş olursun. Ayrıca, Gizlilik Politikamıza bakabilirsin.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
           const SizedBox(height: 22),
-          TextButton(
-            onPressed: () => setState(() => _loginMode = !_loginMode),
-            child: Text(
-              _loginMode
-                  ? 'Hesabın yok mu? Kaydol'
-                  : 'Zaten hesabın var mı? Giriş yap',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
+          TextButton(onPressed: () => setState(() => _loginMode = !_loginMode), child: Text(_loginMode ? 'Hesabın yok mu? Kaydol' : 'Zaten hesabın var mı? Giriş yap', style: const TextStyle(fontWeight: FontWeight.w600))),
         ],
       ),
     );
@@ -4101,12 +3197,7 @@ class _AuthProviderButton extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
 
-  const _AuthProviderButton({
-    required this.label,
-    required this.icon,
-    required this.iconColor,
-    required this.onTap,
-  });
+  const _AuthProviderButton({required this.label, required this.icon, required this.iconColor, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -4114,24 +3205,14 @@ class _AuthProviderButton extends StatelessWidget {
       width: double.infinity,
       height: 52,
       child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          side: BorderSide(color: Colors.grey.shade300),
-        ),
+        style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)), side: BorderSide(color: Colors.grey.shade300)),
         onPressed: onTap,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, color: iconColor, size: 22),
             const SizedBox(width: 10),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: Theme.of(context).textTheme.bodyLarge?.color,
-              ),
-            ),
+            Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Theme.of(context).textTheme.bodyLarge?.color)),
           ],
         ),
       ),
@@ -4144,21 +3225,15 @@ class _SupportFormPage extends StatefulWidget {
   final String defaultName;
   final String defaultEmail;
 
-  const _SupportFormPage({
-    required this.channel,
-    required this.defaultName,
-    required this.defaultEmail,
-  });
+  const _SupportFormPage({required this.channel, required this.defaultName, required this.defaultEmail});
 
   @override
   State<_SupportFormPage> createState() => _SupportFormPageState();
 }
 
 class _SupportFormPageState extends State<_SupportFormPage> {
-  late final TextEditingController _nameCtrl =
-      TextEditingController(text: widget.defaultName);
-  late final TextEditingController _emailCtrl =
-      TextEditingController(text: widget.defaultEmail);
+  late final TextEditingController _nameCtrl = TextEditingController(text: widget.defaultName);
+  late final TextEditingController _emailCtrl = TextEditingController(text: widget.defaultEmail);
   final TextEditingController _msgCtrl = TextEditingController();
   String _topic = 'Genel bilgi / İletişim';
 
@@ -4175,9 +3250,7 @@ class _SupportFormPageState extends State<_SupportFormPage> {
     final email = _emailCtrl.text.trim();
     final msg = _msgCtrl.text.trim();
     if (msg.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lütfen mesaj alanını doldurun.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen mesaj alanını doldurun.')));
       return;
     }
 
@@ -4185,58 +3258,27 @@ class _SupportFormPageState extends State<_SupportFormPage> {
     final body = 'İsim: $name\nE-posta: $email\nKonu: $_topic\n\n$msg';
 
     try {
-      await widget.channel.invokeMethod<void>('openMailTo', {
-        'to': 'mazlovgs@gmail.com',
-        'subject': subject,
-        'body': body,
-      });
+      await widget.channel.invokeMethod<void>('openMailTo', {'to': 'mazlovgs@gmail.com', 'subject': subject, 'body': body});
     } catch (_) {
-      await Clipboard.setData(
-        ClipboardData(text: 'Alıcı: mazlovgs@gmail.com\nKonu: $subject\n\n$body'),
-      );
+      await Clipboard.setData(ClipboardData(text: 'Alıcı: mazlovgs@gmail.com\nKonu: $subject\n\n$body'));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.'),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final topics = const [
-      'Genel bilgi / İletişim',
-      'Bize özellik tavsiye et',
-      'Problem bildir',
-    ];
-
+    final topics = const ['Genel bilgi / İletişim', 'Bize özellik tavsiye et', 'Problem bildir'];
     return Scaffold(
       appBar: AppBar(title: const Text('Yardım / İletişim')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(
-              labelText: 'İsim',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
           const SizedBox(height: 14),
-          TextField(
-            controller: _emailCtrl,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'E-posta',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
           const SizedBox(height: 20),
-          const Text(
-            'BİR KONU SEÇ...',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          ),
+          const Text('BİR KONU SEÇ...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
           const SizedBox(height: 6),
           for (final t in topics)
             RadioListTile<String>(
@@ -4250,31 +3292,15 @@ class _SupportFormPageState extends State<_SupportFormPage> {
               },
             ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _msgCtrl,
-            maxLines: 5,
-            decoration: const InputDecoration(
-              labelText: 'Mesaj',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
+          TextField(controller: _msgCtrl, maxLines: 5, decoration: const InputDecoration(labelText: 'Mesaj', alignLabelWithHint: true, border: OutlineInputBorder())),
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             height: 50,
             child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
               onPressed: _sendSupportMail,
-              child: const Text(
-                'Gönder',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
+              child: const Text('Gönder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ),
         ],
@@ -4291,13 +3317,7 @@ class _SettingsSectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: const Color(0xFFE53935),
-            ),
-      ),
+      child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: const Color(0xFFE53935))),
     );
   }
 }
@@ -4329,14 +3349,7 @@ class _PlanOptionCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _PlanOptionCard({
-    required this.title,
-    required this.subtitle,
-    required this.priceText,
-    this.badge,
-    required this.selected,
-    required this.onTap,
-  });
+  const _PlanOptionCard({required this.title, required this.subtitle, required this.priceText, this.badge, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -4345,13 +3358,7 @@ class _PlanOptionCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? const Color(0xFFFFB300) : Colors.grey.shade300,
-            width: selected ? 2 : 1,
-          ),
-        ),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: selected ? const Color(0xFFFFB300) : Colors.grey.shade300, width: selected ? 2 : 1)),
         child: Row(
           children: [
             Expanded(
@@ -4365,18 +3372,8 @@ class _PlanOptionCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2E7D32),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            badge!,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          decoration: BoxDecoration(color: const Color(0xFF2E7D32), borderRadius: BorderRadius.circular(6)),
+                          child: Text(badge!, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
                         ),
                       ],
                     ],
@@ -4388,10 +3385,7 @@ class _PlanOptionCard extends StatelessWidget {
             ),
             Text(priceText, style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(width: 10),
-            Icon(
-              selected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: selected ? const Color(0xFFFFB300) : Colors.grey,
-            ),
+            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? const Color(0xFFFFB300) : Colors.grey),
           ],
         ),
       ),
@@ -4407,30 +3401,7 @@ Son revizyon: 25 Aralık 2026 Cuma
 Tospik PDF, kullanıcıların gizliliğine saygı duyar ve hizmetlerimizi kullanırken bilgilerinizin güvende olduğundan emin olur. Gizliliğiniz ve kişisel verilerinizin güvenliği bizim önceliğimizdir.
 
 2. Veri sorumlusu ve iletişim
-"Kişisel veri", tanımlanmış veya tanımlanabilir bir bireyle ilgili adınız, soyadınız, e-posta adresiniz veya imzanız gibi her türlü bilgi anlamına gelir.
-Bu gizlilik politikası hakkında sorularınız veya talepleriniz için bizimle iletişime geçebilirsiniz:
 E-posta: mazlovgs@gmail.com
-
-3. İşlediğimiz veriler ve içerik güvenliği
-Doğrudan sağladığınız bilgiler (ör. iletişim formu, profil bilgileri) ve hizmet kullanımı sırasında oluşan geçici veriler işlenir. Dosyalarınızın içeriğine yalnızca istediğiniz işlemi gerçekleştirmek amacıyla erişilir.
-Tospik PDF, içeriğinizi kendi veya üçüncü taraf yapay zeka modellerini eğitmek ya da geliştirmek için kullanmaz.
-
-4. İşleme amaçları
-• Tarama, dönüştürme, birleştirme, bölme, imzalama ve OCR hizmetlerini sunmak
-• Soru, öneri ve teknik destek taleplerinizi yanıtlamak
-• Yasal yükümlülüklere uymak
-
-5. Saklama ve önbellek
-Geçici tarama, imza ve çıktı dosyaları cihazınızda tutulur ve istediğiniz zaman Ayarlar > Önbelleği Temizle üzerinden silinebilir.
-
-6. Haklarınız
-Verilerinize erişim, düzeltme, silme ve itiraz haklarınızı kullanmak için mazlovgs@gmail.com adresine e-posta gönderebilirsiniz.
-
-7. Reşit olmayanların gizliliği
-Hizmetlerimiz ebeveyn, vasi veya eğitim kurumu gözetimi olmadan reşit olmayanlar tarafından kullanılmamalıdır.
-
-8. Değişiklikler
-Yasalar veya uygulama özelliklerindeki güncellemeler doğrultusunda bu politika revize edilebilir.
 ''';
 
 const String _tospikTermsText = '''
@@ -4438,26 +3409,8 @@ Kanunlar ve Gizlilik — Tospik PDF Şartlar ve Koşullar
 Son revizyon: 25 Aralık 2026
 
 1. Verilerimiz ve İletişim
-Tospik PDF uygulaması ("Tospik PDF" veya "biz"), belge tarama, PDF dönüştürme, düzenleme ve OCR araçlarını sunar.
+Tospik PDF uygulaması, belge tarama, PDF dönüştürme, düzenleme ve OCR araçlarını sunar.
 İletişim: mazlovgs@gmail.com
-
-2. Kapsam
-Uygulamayı ve sunulan araçları kullanarak işbu Şartlar ve Koşulları ve Gizlilik Politikasını kabul etmiş olursunuz. Hizmetler yalnızca yasal amaçlarla ve üçüncü kişilerin haklarını ihlal etmeyecek şekilde kullanılabilir.
-
-3. Kısıtlı Kullanım Lisansı
-Tospik PDF, size münhasır olmayan, devredilemez ve geri alınabilir bir kullanım lisansı verir. Uygulamanın kaynak kodunu değiştirme, tersine mühendislik yapma veya izinsiz dağıtma yasaktır.
-
-4. Kullanıcı Hesapları ve İçerik
-Hesabınızın güvenliğinden ve işlediğiniz belgelerin yedeklenmesinden siz sorumlusunuz. İşlenen içerik üzerindeki tüm fikri mülkiyet hakları size aittir.
-
-5. Yerel İşleme ve Sorumluluk
-Tospik PDF araçları öncelikli olarak cihazınızda yerel çalışır; hizmetler "olduğu gibi" sunulur. Cihazınızda yerel olarak saklanan dosyaların kaybından veya üçüncü taraf paylaşım platformlarının politikalarından Tospik PDF sorumlu değildir.
-
-6. Ücretler ve Abonelikler
-Varsa uygulama mağazası (Google Play / App Store) üzerinden yapılan abonelikler ve iade süreçleri ilgili platformun şartlarına tabidir.
-
-7. Değişiklikler
-Bu Şartlar ve Koşullar gerektiğinde güncellenebilir. Güncellemeden sonra uygulamayı kullanmaya devam etmeniz değişiklikleri kabul ettiğiniz anlamına gelir.
 ''';
 
 class _ScannerModeCard extends StatelessWidget {
@@ -4467,13 +3420,7 @@ class _ScannerModeCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _ScannerModeCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
+  const _ScannerModeCard({required this.title, required this.subtitle, required this.icon, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -4485,10 +3432,7 @@ class _ScannerModeCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? const Color(0xFFE53935) : Colors.grey.shade300,
-            width: selected ? 2 : 1,
-          ),
+          border: Border.all(color: selected ? const Color(0xFFE53935) : Colors.grey.shade300, width: selected ? 2 : 1),
         ),
         child: Row(
           children: [
@@ -4498,13 +3442,8 @@ class _ScannerModeCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 12.5)),
-                  Text(subtitle,
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+                  Text(subtitle, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                 ],
               ),
             ),
@@ -4519,10 +3458,7 @@ class _QuadCropPreview extends StatefulWidget {
   final ScanPageDraft page;
   final ValueChanged<List<Offset>> onCornersChanged;
 
-  const _QuadCropPreview({
-    required this.page,
-    required this.onCornersChanged,
-  });
+  const _QuadCropPreview({required this.page, required this.onCornersChanged});
 
   @override
   State<_QuadCropPreview> createState() => _QuadCropPreviewState();
@@ -4534,40 +3470,15 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
   List<double> _matrixForFilter(String filter) {
     switch (filter) {
       case 'gray':
-        return const <double>[
-          0.299, 0.587, 0.114, 0.0, 0.0,
-          0.299, 0.587, 0.114, 0.0, 0.0,
-          0.299, 0.587, 0.114, 0.0, 0.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
-        ];
+        return const <double>[0.299, 0.587, 0.114, 0.0, 0.0, 0.299, 0.587, 0.114, 0.0, 0.0, 0.299, 0.587, 0.114, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
       case 'bw':
-        return const <double>[
-          1.8, 1.8, 1.8, 0.0, -340.0,
-          1.8, 1.8, 1.8, 0.0, -340.0,
-          1.8, 1.8, 1.8, 0.0, -340.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
-        ];
+        return const <double>[1.8, 1.8, 1.8, 0.0, -340.0, 1.8, 1.8, 1.8, 0.0, -340.0, 1.8, 1.8, 1.8, 0.0, -340.0, 0.0, 0.0, 0.0, 1.0, 0.0];
       case 'mono':
-        return const <double>[
-          2.6, 2.6, 2.6, 0.0, -520.0,
-          2.6, 2.6, 2.6, 0.0, -520.0,
-          2.6, 2.6, 2.6, 0.0, -520.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
-        ];
+        return const <double>[2.6, 2.6, 2.6, 0.0, -520.0, 2.6, 2.6, 2.6, 0.0, -520.0, 2.6, 2.6, 2.6, 0.0, -520.0, 0.0, 0.0, 0.0, 1.0, 0.0];
       case 'document':
-        return const <double>[
-          1.35, 0.0, 0.0, 0.0, 14.0,
-          0.0, 1.35, 0.0, 0.0, 14.0,
-          0.0, 0.0, 1.35, 0.0, 14.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
-        ];
+        return const <double>[1.35, 0.0, 0.0, 0.0, 14.0, 0.0, 1.35, 0.0, 0.0, 14.0, 0.0, 0.0, 1.35, 0.0, 14.0, 0.0, 0.0, 0.0, 1.0, 0.0];
       default:
-        return const <double>[
-          1.0, 0.0, 0.0, 0.0, 0.0,
-          0.0, 1.0, 0.0, 0.0, 0.0,
-          0.0, 0.0, 1.0, 0.0, 0.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
-        ];
+        return const <double>[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     }
   }
 
@@ -4608,10 +3519,7 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
             final idx = _draggingIndex;
             if (idx == null) return;
             final next = List<Offset>.from(pts);
-            next[idx] = Offset(
-              (d.localPosition.dx / w).clamp(0.0, 1.0),
-              (d.localPosition.dy / h).clamp(0.0, 1.0),
-            );
+            next[idx] = Offset((d.localPosition.dx / w).clamp(0.0, 1.0), (d.localPosition.dy / h).clamp(0.0, 1.0));
             widget.onCornersChanged(next);
           },
           onPanEnd: (_) => _draggingIndex = null,
@@ -4622,27 +3530,15 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
                 quarterTurns: (widget.page.rotateDeg ~/ 90) % 4,
                 child: ColorFiltered(
                   colorFilter: ColorFilter.matrix(adj),
-                  child: Image.file(
-                    File(widget.page.sourcePath),
-                    fit: BoxFit.contain,
-                  ),
+                  child: Image.file(File(widget.page.sourcePath), fit: BoxFit.contain),
                 ),
               ),
-              if (widget.page.watermarkText != null &&
-                  widget.page.watermarkText!.isNotEmpty)
+              if (widget.page.watermarkText != null && widget.page.watermarkText!.isNotEmpty)
                 IgnorePointer(
                   child: Center(
                     child: Transform.rotate(
                       angle: -0.35,
-                      child: Text(
-                        widget.page.watermarkText!,
-                        style: TextStyle(
-                          color: Colors.red.withValues(alpha: 0.25),
-                          fontSize: 34,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 4,
-                        ),
-                      ),
+                      child: Text(widget.page.watermarkText!, style: TextStyle(color: Colors.red.withValues(alpha: 0.25), fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 4)),
                     ),
                   ),
                 ),
@@ -4651,35 +3547,14 @@ class _QuadCropPreviewState extends State<_QuadCropPreview> {
                   left: t.normalizedPos.dx * w,
                   top: t.normalizedPos.dy * h,
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      t.text,
-                      style: TextStyle(
-                        color: t.color,
-                        fontSize: t.fontSize,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(4)),
+                    child: Text(t.text, style: TextStyle(color: t.color, fontSize: t.fontSize, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ),
-              if (widget.page.signaturePath != null &&
-                  widget.page.signaturePath!.isNotEmpty)
-                Positioned(
-                  right: 14,
-                  bottom: 14,
-                  child: Image.file(
-                    File(widget.page.signaturePath!),
-                    width: 110,
-                    height: 52,
-                    fit: BoxFit.contain,
-                  ),
-                ),
+              if (widget.page.signaturePath != null && widget.page.signaturePath!.isNotEmpty)
+                Positioned(right: 14, bottom: 14, child: Image.file(File(widget.page.signaturePath!), width: 110, height: 52, fit: BoxFit.contain)),
               CustomPaint(painter: _QuadOverlayPainter(pts)),
             ],
           ),
@@ -4696,23 +3571,9 @@ class _QuadOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (corners.length != 4) return;
-    final pts =
-        corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
-    final path = Path()
-      ..moveTo(pts[0].dx, pts[0].dy)
-      ..lineTo(pts[1].dx, pts[1].dy)
-      ..lineTo(pts[2].dx, pts[2].dy)
-      ..lineTo(pts[3].dx, pts[3].dy)
-      ..close();
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFF2196F3)
-        ..strokeWidth = 2.5
-        ..style = PaintingStyle.stroke,
-    );
-
+    final pts = corners.map((c) => Offset(c.dx * size.width, c.dy * size.height)).toList();
+    final path = Path()..moveTo(pts[0].dx, pts[0].dy)..lineTo(pts[1].dx, pts[1].dy)..lineTo(pts[2].dx, pts[2].dy)..lineTo(pts[3].dx, pts[3].dy)..close();
+    canvas.drawPath(path, Paint()..color = const Color(0xFF2196F3)..strokeWidth = 2.5..style = PaintingStyle.stroke);
     for (final p in pts) {
       canvas.drawCircle(p, 11, Paint()..color = const Color(0xFF2196F3));
       canvas.drawCircle(p, 5, Paint()..color = Colors.white);
@@ -4742,8 +3603,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       _error = null;
     });
     try {
-      final path =
-          await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
+      final path = await widget.channel.invokeMethod<String>('captureLiveCameraFrame');
       if (!mounted) return;
       if (path != null && path.isNotEmpty) {
         Navigator.pop(context, path);
@@ -4766,11 +3626,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('Canlı Kamera Tarayıcı'),
-      ),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Canlı Kamera Tarayıcı')),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -4778,12 +3634,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           IgnorePointer(
             child: Padding(
               padding: const EdgeInsets.all(28),
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.white70, width: 2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
+              child: Container(decoration: BoxDecoration(border: Border.all(color: Colors.white70, width: 2), borderRadius: BorderRadius.circular(14))),
             ),
           ),
           if (_error != null)
@@ -4791,14 +3642,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               top: 16,
               left: 16,
               right: 16,
-              child: Material(
-                color: Colors.red.shade700,
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Text(_error!, style: const TextStyle(color: Colors.white)),
-                ),
-              ),
+              child: Material(color: Colors.red.shade700, borderRadius: BorderRadius.circular(10), child: Padding(padding: const EdgeInsets.all(10), child: Text(_error!, style: const TextStyle(color: Colors.white)))),
             ),
           Positioned(
             bottom: 32,
@@ -4810,17 +3654,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                 child: Container(
                   width: 78,
                   height: 78,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 5),
-                    color: _capturing ? Colors.grey : const Color(0xFFE53935),
-                  ),
-                  child: _capturing
-                      ? const Padding(
-                          padding: EdgeInsets.all(20),
-                          child: CircularProgressIndicator(color: Colors.white),
-                        )
-                      : const Icon(Icons.camera_alt, color: Colors.white, size: 34),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 5), color: _capturing ? Colors.grey : const Color(0xFFE53935)),
+                  child: _capturing ? const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator(color: Colors.white)) : const Icon(Icons.camera_alt, color: Colors.white, size: 34),
                 ),
               ),
             ),
@@ -4845,8 +3680,7 @@ class _ScanSaveDialog extends StatefulWidget {
 }
 
 class _ScanSaveDialogState extends State<_ScanSaveDialog> {
-  late final TextEditingController _ctrl =
-      TextEditingController(text: widget.defaultName);
+  late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
 
   @override
   void dispose() {
@@ -4858,25 +3692,13 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Tarama tamamlandı'),
-      content: TextField(
-        controller: _ctrl,
-        decoration: const InputDecoration(
-          labelText: 'Belge adı',
-          border: OutlineInputBorder(),
-        ),
-      ),
+      content: TextField(controller: _ctrl, decoration: const InputDecoration(labelText: 'Belge adı', border: OutlineInputBorder())),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('İptal'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')),
         FilledButton(
           onPressed: () {
             final name = _ctrl.text.trim();
-            Navigator.pop(
-              context,
-              _ScanSaveConfig(name.isEmpty ? widget.defaultName : name),
-            );
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name));
           },
           child: const Text('PDF olarak kaydet'),
         ),
@@ -4905,11 +3727,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
     const h = 260.0;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    final paint = Paint()
-      ..color = const Color(0xFF102A43)
-      ..strokeWidth = 5.0
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
+    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 5.0..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
 
     final box = _padKey.currentContext?.findRenderObject() as RenderBox?;
     final sx = box != null && box.size.width > 0 ? w / box.size.width : 1.0;
@@ -4917,11 +3735,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
 
     for (final stroke in _strokes) {
       if (stroke.length == 1) {
-        canvas.drawCircle(
-          Offset(stroke.first.dx * sx, stroke.first.dy * sy),
-          2.5,
-          paint..style = PaintingStyle.fill,
-        );
+        canvas.drawCircle(Offset(stroke.first.dx * sx, stroke.first.dy * sy), 2.5, paint..style = PaintingStyle.fill);
         paint.style = PaintingStyle.stroke;
         continue;
       }
@@ -4948,30 +3762,17 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
         height: 180,
         child: Container(
           key: _padKey,
-          decoration: BoxDecoration(
-            color: const Color(0xFFFDFEFE),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade400),
-          ),
+          decoration: BoxDecoration(color: const Color(0xFFFDFEFE), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade400)),
           child: GestureDetector(
             onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
             onPanUpdate: (d) => setState(() => _strokes.last.add(d.localPosition)),
-            child: CustomPaint(
-              painter: _SignaturePainter(_strokes),
-              size: Size.infinite,
-            ),
+            child: CustomPaint(painter: _SignaturePainter(_strokes), size: Size.infinite),
           ),
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => setState(() => _strokes.clear()),
-          child: const Text('Temizle'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('İptal'),
-        ),
+        TextButton(onPressed: () => setState(() => _strokes.clear()), child: const Text('Temizle')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')),
         FilledButton(onPressed: _exportPng, child: const Text('Kaydet')),
       ],
     );
@@ -4984,12 +3785,7 @@ class _SignaturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF102A43)
-      ..strokeWidth = 3.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
+    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 3.5..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
     for (final s in strokes) {
       if (s.isEmpty) continue;
       if (s.length == 1) {
@@ -5026,25 +3822,16 @@ class _ConfettiPainter extends CustomPainter {
       final dist = p.speed * Curves.easeOut.transform(progress);
       final dx = center.dx + math.cos(p.angle) * dist;
       final dy = center.dy + math.sin(p.angle) * dist + gravity;
-      final paint = Paint()
-        ..color = p.color.withValues(alpha: opacity)
-        ..style = PaintingStyle.fill;
+      final paint = Paint()..color = p.color.withValues(alpha: opacity)..style = PaintingStyle.fill;
 
       canvas.save();
       canvas.translate(dx, dy);
       canvas.rotate(progress * p.spin);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6),
-          const Radius.circular(2),
-        ),
-        paint,
-      );
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6), const Radius.circular(2)), paint);
       canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) => oldDelegate.progress != progress;
 }
