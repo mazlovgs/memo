@@ -67,6 +67,7 @@ jobs:
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
+          import java.io.ByteArrayOutputStream
           import java.io.File
           import java.io.FileInputStream
           import java.io.FileOutputStream
@@ -396,28 +397,35 @@ jobs:
               private fun xmlEsc(s: String): String =
                   s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+              private data class DocxPageAsset(
+                  val pageNum: Int,
+                  val relId: String,
+                  val mediaName: String,
+                  val jpegBytes: ByteArray,
+                  val emuWidth: Long,
+                  val emuHeight: Long,
+                  val lines: List<String>
+              )
+
               private fun extractPdfTextToDocx(cachedPath: String, sourceName: String): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-                  val lines = mutableListOf<String>()
 
                   val recognizer = try {
                       TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                  } catch (e: Throwable) {
+                  } catch (_: Throwable) {
                       null
-                  }
+                  } ?: throw IllegalStateException("ML Kit OCR baslatilamadi.")
 
-                  if (recognizer == null) {
-                      throw IllegalStateException("ML Kit OCR baslatilamadi (cihaz/servis uyumsuzlugu).")
-                  }
-
+                  val pages = mutableListOf<DocxPageAsset>()
                   try {
                       ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                           PdfRenderer(pfd).use { renderer ->
-                              for (i in 0 until renderer.pageCount) {
+                              val maxPages = renderer.pageCount.coerceAtMost(12)
+                              for (i in 0 until maxPages) {
                                   renderer.openPage(i).use { page ->
-                                      val width = (page.width * 2).coerceIn(1, 2480)
-                                      val height = (page.height * 2).coerceIn(1, 3508)
+                                      val width = (page.width * 2).coerceIn(1, 1800)
+                                      val height = (page.height * 2).coerceIn(1, 2546)
                                       val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                       bitmap.eraseColor(Color.WHITE)
                                       val matrix = Matrix().apply {
@@ -425,24 +433,50 @@ jobs:
                                       }
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
-                                      val pageText = try {
+                                      val baos = ByteArrayOutputStream()
+                                      bitmap.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                                      val jpgBytes = baos.toByteArray()
+
+                                      val orderedLines = mutableListOf<String>()
+                                      try {
                                           val image = InputImage.fromBitmap(bitmap, 0)
-                                          val task = recognizer.process(image)
-                                          val visionText = Tasks.await(task)
-                                          visionText?.text?.trim().orEmpty()
+                                          val visionText = Tasks.await(recognizer.process(image))
+                                          val blocks = visionText?.textBlocks.orEmpty()
+                                              .sortedWith(
+                                                  compareBy<com.google.mlkit.vision.text.Text.TextBlock> { it.boundingBox?.top ?: Int.MAX_VALUE }
+                                                      .thenBy { it.boundingBox?.left ?: Int.MAX_VALUE }
+                                              )
+                                          for (b in blocks) {
+                                              val t = b.text.trim()
+                                              if (t.isNotEmpty()) {
+                                                  t.lines().forEach { l ->
+                                                      val clean = l.trim()
+                                                      if (clean.isNotEmpty()) orderedLines.add(clean)
+                                                  }
+                                              }
+                                          }
                                       } catch (e: Throwable) {
-                                          "[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]"
+                                          orderedLines.add("[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]")
                                       } finally {
                                           bitmap.recycle()
                                       }
 
-                                      if (pageText.isNotEmpty()) {
-                                          lines.add("--- Sayfa ${i + 1} ---")
-                                          pageText.lines().forEach { l ->
-                                              val clean = l.trim()
-                                              if (clean.isNotEmpty()) lines.add(clean)
-                                          }
-                                      }
+                                      val pageNum = i + 1
+                                      val targetEmuW = 5943600L // ~6.5 inç genişlik
+                                      val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
+                                      val targetEmuH = (targetEmuW * ratio).toLong().coerceIn(1000000L, 8200000L)
+
+                                      pages.add(
+                                          DocxPageAsset(
+                                              pageNum = pageNum,
+                                              relId = "rId${pageNum + 1}",
+                                              mediaName = "page_$pageNum.jpg",
+                                              jpegBytes = jpgBytes,
+                                              emuWidth = targetEmuW,
+                                              emuHeight = targetEmuH,
+                                              lines = orderedLines
+                                          )
+                                      )
                                   }
                               }
                           }
@@ -451,21 +485,62 @@ jobs:
                       try { recognizer.close() } catch (_: Throwable) {}
                   }
 
-                  if (lines.isEmpty()) {
-                      lines.add("Kaynak: $sourceName")
-                      lines.add("OCR ile okunabilir metin bulunamadi.")
+                  val bodySb = StringBuilder()
+                  for (p in pages) {
+                      bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">--- Sayfa ${p.pageNum} ---</w:t></w:r></w:p>")
+                      val drawingXml =
+                          "<w:p><w:r><w:drawing>" +
+                          "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">" +
+                          "<wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/>" +
+                          "<wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/>" +
+                          "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+                          "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+                          "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+                          "<pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+                          "<pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+                          "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+                          "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+                      bodySb.append(drawingXml)
+
+                      for (line in p.lines) {
+                          bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
+                      }
+                      if (p.pageNum < pages.size) {
+                          bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
+                      }
+                  }
+                  if (pages.isEmpty()) {
+                      bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">Kaynak: ${xmlEsc(sourceName)}</w:t></w:r></w:p>")
                   }
 
-                  val pXml = lines.joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(it)}</w:t></w:r></w:p>" }
-                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>$pXml</w:body></w:document>"
-                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
-                  val relsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}</w:body></w:document>"
+                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                      "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                      "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                      "<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
+                      "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+                      "</Types>"
+                  val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                      "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
+                      "</Relationships>"
+                  val docRelsEntries = pages.joinToString("") {
+                      "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>"
+                  }
+                  val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">$docRelsEntries</Relationships>"
+
                   val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.currentTimeMillis()}.docx")
                   ZipOutputStream(FileOutputStream(outFile)).use { zos ->
-                      listOf("[Content_Types].xml" to ctXml, "_rels/.rels" to relsXml, "word/document.xml" to docXml).forEach { (n, c) ->
-                          zos.putNextEntry(ZipEntry(n))
-                          zos.write(c.toByteArray(Charsets.UTF_8))
+                      fun putBytes(name: String, data: ByteArray) {
+                          zos.putNextEntry(ZipEntry(name))
+                          zos.write(data)
                           zos.closeEntry()
+                      }
+                      putBytes("[Content_Types].xml", ctXml.toByteArray(Charsets.UTF_8))
+                      putBytes("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
+                      putBytes("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
+                      putBytes("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
+                      for (p in pages) {
+                          putBytes("word/media/${p.mediaName}", p.jpegBytes)
                       }
                   }
                   return outFile.absolutePath
