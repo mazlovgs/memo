@@ -833,7 +833,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final allowed = await _ensureCameraPermission();
     if (!allowed || !mounted) return;
 
-    // İzin diyaloğu kapandıktan hemen sonra kameranın sorunsuz açılması için kısa bekleme
     await Future<void>.delayed(const Duration(milliseconds: 120));
     if (!mounted) return;
 
@@ -2496,7 +2495,9 @@ class _CornerCropStepPage extends StatefulWidget {
 
 class _CornerCropStepPageState extends State<_CornerCropStepPage> {
   late List<Offset> _corners;
-  int? _draggingIndex;
+  int? _draggingCornerIndex;
+  int? _draggingEdgeIndex; // 0: üst, 1: sağ, 2: alt, 3: sol
+  Offset? _lastPanLocal;
   Size _imageSize = const Size(3, 4);
 
   @override
@@ -2537,6 +2538,15 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
     return ok == true;
   }
 
+  double _distanceToSegment(Offset p, Offset a, Offset b) {
+    final ab = b - a;
+    final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (lenSq <= 0.0001) return (p - a).distance;
+    final t = (((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / lenSq).clamp(0.0, 1.0);
+    final proj = Offset(a.dx + t * ab.dx, a.dy + t * ab.dy);
+    return (p - proj).distance;
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -2559,31 +2569,86 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                       final container = Size(constraints.maxWidth, constraints.maxHeight);
                       final imgRect = _containRect(container, _imageSize);
 
+                      List<Offset> screenPts() => _corners
+                          .map((c) => Offset(
+                                imgRect.left + c.dx * imgRect.width,
+                                imgRect.top + c.dy * imgRect.height,
+                              ))
+                          .toList();
+
                       return GestureDetector(
                         onPanStart: (d) {
-                          var best = 0;
-                          var bestDist = double.infinity;
-                          for (var i = 0; i < _corners.length; i++) {
-                            final p = Offset(
-                              imgRect.left + _corners[i].dx * imgRect.width,
-                              imgRect.top + _corners[i].dy * imgRect.height,
-                            );
-                            final dist = (p - d.localPosition).distance;
-                            if (dist < bestDist) {
-                              bestDist = dist;
-                              best = i;
+                          final pts = screenPts();
+                          _lastPanLocal = d.localPosition;
+                          _draggingCornerIndex = null;
+                          _draggingEdgeIndex = null;
+
+                          var bestCorner = 0;
+                          var bestCornerDist = double.infinity;
+                          for (var i = 0; i < pts.length; i++) {
+                            final dist = (pts[i] - d.localPosition).distance;
+                            if (dist < bestCornerDist) {
+                              bestCornerDist = dist;
+                              bestCorner = i;
                             }
                           }
-                          if (bestDist < 72) _draggingIndex = best;
+                          if (bestCornerDist < 42) {
+                            _draggingCornerIndex = bestCorner;
+                            return;
+                          }
+
+                          var bestEdge = 0;
+                          var bestEdgeDist = double.infinity;
+                          for (var i = 0; i < 4; i++) {
+                            final dist = _distanceToSegment(
+                              d.localPosition,
+                              pts[i],
+                              pts[(i + 1) % 4],
+                            );
+                            if (dist < bestEdgeDist) {
+                              bestEdgeDist = dist;
+                              bestEdge = i;
+                            }
+                          }
+                          if (bestEdgeDist < 44) {
+                            _draggingEdgeIndex = bestEdge;
+                          }
                         },
                         onPanUpdate: (d) {
-                          final idx = _draggingIndex;
-                          if (idx == null) return;
-                          final nx = ((d.localPosition.dx - imgRect.left) / imgRect.width).clamp(0.0, 1.0);
-                          final ny = ((d.localPosition.dy - imgRect.top) / imgRect.height).clamp(0.0, 1.0);
-                          setState(() => _corners[idx] = Offset(nx, ny));
+                          final cIdx = _draggingCornerIndex;
+                          if (cIdx != null) {
+                            final nx = ((d.localPosition.dx - imgRect.left) / imgRect.width).clamp(0.0, 1.0);
+                            final ny = ((d.localPosition.dy - imgRect.top) / imgRect.height).clamp(0.0, 1.0);
+                            setState(() => _corners[cIdx] = Offset(nx, ny));
+                            _lastPanLocal = d.localPosition;
+                            return;
+                          }
+
+                          final eIdx = _draggingEdgeIndex;
+                          final prev = _lastPanLocal;
+                          if (eIdx != null && prev != null) {
+                            final dx = (d.localPosition.dx - prev.dx) / imgRect.width;
+                            final dy = (d.localPosition.dy - prev.dy) / imgRect.height;
+                            final i1 = eIdx;
+                            final i2 = (eIdx + 1) % 4;
+                            setState(() {
+                              _corners[i1] = Offset(
+                                (_corners[i1].dx + dx).clamp(0.0, 1.0),
+                                (_corners[i1].dy + dy).clamp(0.0, 1.0),
+                              );
+                              _corners[i2] = Offset(
+                                (_corners[i2].dx + dx).clamp(0.0, 1.0),
+                                (_corners[i2].dy + dy).clamp(0.0, 1.0),
+                              );
+                            });
+                            _lastPanLocal = d.localPosition;
+                          }
                         },
-                        onPanEnd: (_) => _draggingIndex = null,
+                        onPanEnd: (_) {
+                          _draggingCornerIndex = null;
+                          _draggingEdgeIndex = null;
+                          _lastPanLocal = null;
+                        },
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -2874,6 +2939,19 @@ class _QuadOverlayPainter extends CustomPainter {
   final Rect? imageRect;
   const _QuadOverlayPainter(this.corners, {this.imageRect});
 
+  void _drawDashedLine(Canvas canvas, Offset start, Offset end, Paint paint, {double dash = 8, double gap = 6}) {
+    final diff = end - start;
+    final len = diff.distance;
+    if (len <= 0) return;
+    final dir = diff / len;
+    double dist = 0;
+    while (dist < len) {
+      final dEnd = math.min(dist + dash, len);
+      canvas.drawLine(start + dir * dist, start + dir * dEnd, paint);
+      dist += dash + gap;
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (corners.length != 4) return;
@@ -2885,12 +2963,32 @@ class _QuadOverlayPainter extends CustomPainter {
       ..lineTo(pts[2].dx, pts[2].dy)
       ..lineTo(pts[3].dx, pts[3].dy)
       ..close();
-    canvas.drawPath(path, Paint()..color = const Color(0xFF7E57C2)..strokeWidth = 2.6..style = PaintingStyle.stroke);
 
-    final gridPaint = Paint()..color = const Color(0xFF9575CD).withValues(alpha: 0.75)..strokeWidth = 1.2..style = PaintingStyle.stroke;
+    final outer = Path()..addRect(Offset.zero & size);
+    final mask = Path.combine(PathOperation.difference, outer, path);
+    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.32));
+
+    final borderPaint = Paint()
+      ..color = const Color(0xFF7E57C2)
+      ..strokeWidth = 2.8
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(path, borderPaint);
+
+    final gridPaint = Paint()
+      ..color = const Color(0xFF9575CD).withValues(alpha: 0.85)
+      ..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke;
     for (final t in [1 / 3, 2 / 3]) {
-      canvas.drawLine(Offset.lerp(pts[0], pts[1], t)!, Offset.lerp(pts[3], pts[2], t)!, gridPaint);
-      canvas.drawLine(Offset.lerp(pts[0], pts[3], t)!, Offset.lerp(pts[1], pts[2], t)!, gridPaint);
+      _drawDashedLine(canvas, Offset.lerp(pts[0], pts[1], t)!, Offset.lerp(pts[3], pts[2], t)!, gridPaint);
+      _drawDashedLine(canvas, Offset.lerp(pts[0], pts[3], t)!, Offset.lerp(pts[1], pts[2], t)!, gridPaint);
+    }
+
+    final midFill = Paint()..color = const Color(0xFF7E57C2);
+    final midInner = Paint()..color = Colors.white;
+    for (var i = 0; i < 4; i++) {
+      final mid = Offset.lerp(pts[i], pts[(i + 1) % 4], 0.5)!;
+      canvas.drawCircle(mid, 6.5, midFill);
+      canvas.drawCircle(mid, 2.5, midInner);
     }
 
     for (final p in pts) {
@@ -2917,17 +3015,16 @@ class _AutoScanFramePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!docFound || corners.length != 4) {
-      // Belge henüz algılanmadı: sade köşe rehberi göster (rastgele dikdörtgen kilidi yok)
-      final inset = 28.0;
-      final len = 34.0;
+      const inset = 28.0;
+      const len = 34.0;
       final guidePaint = Paint()
         ..color = Colors.white.withValues(alpha: 0.45)
         ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
 
-      final l = inset;
-      final t = inset;
+      const l = inset;
+      const t = inset;
       final r = size.width - inset;
       final b = size.height - inset;
 
@@ -2942,7 +3039,6 @@ class _AutoScanFramePainter extends CustomPainter {
       return;
     }
 
-    // Belge algılandı: 4 köşe noktasına göre gerçek asimetrik/simetrik beyaz çerçeve
     final pts = corners
         .map((c) => Offset(c.dx.clamp(0.0, 1.0) * size.width, c.dy.clamp(0.0, 1.0) * size.height))
         .toList();
@@ -2953,15 +3049,10 @@ class _AutoScanFramePainter extends CustomPainter {
       ..lineTo(pts[3].dx, pts[3].dy)
       ..close();
 
-    // Dış alanı hafif karart, belgeyi öne çıkar (iLovePDF tarzı)
     final outer = Path()..addRect(Offset.zero & size);
     final mask = Path.combine(PathOperation.difference, outer, quadPath);
     canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.35));
-
-    // Belge içine çok hafif beyaz vurgulu dolgu
     canvas.drawPath(quadPath, Paint()..color = Colors.white.withValues(alpha: 0.10));
-
-    // Keskin beyaz çerçeve
     canvas.drawPath(
       quadPath,
       Paint()
@@ -3057,9 +3148,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           _docFound = detected && parsed.length == 4;
           _stable = stable;
           _liveCorners = _docFound ? parsed : const [];
-          _hintText = _autoScan
-              ? statusText
-              : 'Belgeyi çerçeveye hizalayın ve çekin.';
+          _hintText = _autoScan ? statusText : 'Belgeyi çerçeveye hizalayın ve çekin.';
         });
 
         if (_autoScan && shouldAuto && _docFound && !_capturing) {
@@ -3205,9 +3294,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                         onPressed: () {
                           setState(() {
                             _autoScan = !_autoScan;
-                            _hintText = _autoScan
-                                ? 'Belge aranıyor...'
-                                : 'Belgeyi çerçeveye hizalayın ve çekin.';
+                            _hintText = _autoScan ? 'Belge aranıyor...' : 'Belgeyi çerçeveye hizalayın ve çekin.';
                           });
                           _syncAutoCaptureFlag();
                         },
