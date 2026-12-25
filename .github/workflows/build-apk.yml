@@ -47,8 +47,11 @@ jobs:
           cp -r /tmp/src/lib /tmp/app/lib
 
           cat <<'EOF' > /tmp/MainActivity.kt
+          import android.Manifest
           import android.app.Activity
+          import android.content.Context
           import android.content.Intent
+          import android.content.pm.PackageManager
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.Color
@@ -61,17 +64,29 @@ jobs:
           import android.graphics.pdf.PdfRenderer
           import android.net.Uri
           import android.os.ParcelFileDescriptor
-          import android.provider.MediaStore
           import android.provider.OpenableColumns
+          import android.view.View
+          import androidx.camera.core.CameraSelector
+          import androidx.camera.core.ImageCapture
+          import androidx.camera.core.ImageCaptureException
+          import androidx.camera.core.Preview
+          import androidx.camera.lifecycle.ProcessCameraProvider
+          import androidx.camera.view.PreviewView
+          import androidx.core.app.ActivityCompat
+          import androidx.core.content.ContextCompat
           import androidx.core.content.FileProvider
+          import androidx.lifecycle.LifecycleOwner
           import com.google.android.gms.tasks.Tasks
           import com.google.mlkit.vision.common.InputImage
           import com.google.mlkit.vision.text.Text
           import com.google.mlkit.vision.text.TextRecognition
           import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.android.FlutterFragmentActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
+          import io.flutter.plugin.common.StandardMessageCodec
+          import io.flutter.plugin.platform.PlatformView
+          import io.flutter.plugin.platform.PlatformViewFactory
           import java.io.ByteArrayOutputStream
           import java.io.File
           import java.io.FileInputStream
@@ -81,18 +96,68 @@ jobs:
           import java.util.zip.ZipInputStream
           import java.util.zip.ZipOutputStream
 
-          class MainActivity : FlutterActivity() {
+          private object CameraXBridge {
+              var activeImageCapture: ImageCapture? = null
+              var activePreviewView: PreviewView? = null
+          }
+
+          private class CameraXPreviewView(
+              context: Context,
+              owner: LifecycleOwner
+          ) : PlatformView {
+              private val previewView = PreviewView(context).apply {
+                  implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+              }
+
+              init {
+                  CameraXBridge.activePreviewView = previewView
+                  val providerFuture = ProcessCameraProvider.getInstance(context)
+                  providerFuture.addListener({
+                      try {
+                          val provider = providerFuture.get()
+                          val preview = Preview.Builder().build().also {
+                              it.setSurfaceProvider(previewView.surfaceProvider)
+                          }
+                          val capture = ImageCapture.Builder()
+                              .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                              .build()
+                          CameraXBridge.activeImageCapture = capture
+                          provider.unbindAll()
+                          provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                      } catch (_: Exception) {}
+                  }, ContextCompat.getMainExecutor(context))
+              }
+
+              override fun getView(): View = previewView
+              override fun dispose() {
+                  if (CameraXBridge.activePreviewView === previewView) {
+                      CameraXBridge.activePreviewView = null
+                      CameraXBridge.activeImageCapture = null
+                  }
+              }
+          }
+
+          private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
+              PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
+                  CameraXPreviewView(context, owner)
+          }
+
+          class MainActivity : FlutterFragmentActivity() {
               private val channelName = "tospik/saf_picker"
               private val reqPickFiles = 4091
               private val reqSaveFile = 4092
-              private val reqCaptureScan = 4093
+              private val reqCamPerm = 4094
               private val ioExecutor = Executors.newSingleThreadExecutor()
               private var pendingResult: MethodChannel.Result? = null
               private var pendingSaveSourcePath: String? = null
-              private var pendingScanPhotoFile: File? = null
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
+                  flutterEngine.platformViewsController.registry.registerViewFactory(
+                      "tospik/camerax_preview",
+                      CameraXPreviewFactory(this)
+                  )
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
                       .setMethodCallHandler { call, result ->
                           when (call.method) {
@@ -111,36 +176,45 @@ jobs:
                                   }
                                   startActivityForResult(intent, reqPickFiles)
                               }
-                              "captureScanPhoto" -> {
-                                  if (pendingResult != null) {
-                                      result.error("BUSY", "Camera already active", null)
+                              "captureLiveCameraFrame" -> {
+                                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                      != PackageManager.PERMISSION_GRANTED
+                                  ) {
+                                      ActivityCompat.requestPermissions(
+                                          this,
+                                          arrayOf(Manifest.permission.CAMERA),
+                                          reqCamPerm
+                                      )
+                                      result.error("CAM_PERM", "Kamera izni istendi, tekrar dene.", null)
                                       return@setMethodCallHandler
                                   }
-                                  try {
-                                      val dir = File(cacheDir, "scans").apply { mkdirs() }
-                                      val photoFile = File(dir, "scan_${System.currentTimeMillis()}.jpg")
-                                      val uri = uriForCacheFile(photoFile)
-                                      pendingScanPhotoFile = photoFile
-                                      pendingResult = result
-                                      val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                                          putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                                          addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                      }
-                                      startActivityForResult(intent, reqCaptureScan)
-                                  } catch (e: Exception) {
-                                      pendingResult = null
-                                      pendingScanPhotoFile = null
-                                      result.error("CAM_ERR", e.message, null)
+                                  val capture = CameraXBridge.activeImageCapture
+                                  if (capture == null) {
+                                      result.error("CAM_NOT_READY", "Kamera hazir degil.", null)
+                                      return@setMethodCallHandler
                                   }
+                                  val dir = File(cacheDir, "scans").apply { mkdirs() }
+                                  val outFile = File(dir, "live_${System.currentTimeMillis()}.jpg")
+                                  val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
+                                  capture.takePicture(
+                                      opts,
+                                      ContextCompat.getMainExecutor(this),
+                                      object : ImageCapture.OnImageSavedCallback {
+                                          override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                              result.success(outFile.absolutePath)
+                                          }
+                                          override fun onError(exception: ImageCaptureException) {
+                                              result.error("CAM_CAPTURE", exception.message, null)
+                                          }
+                                      }
+                                  )
                               }
-                              "scanToPdf" -> {
-                                  val paths = call.argument<List<String>>("paths") ?: emptyList()
-                                  val uris = call.argument<List<String>>("uris") ?: emptyList()
-                                  val filter = call.argument<String>("filter") ?: "document"
+                              "exportScannedPdf" -> {
+                                  val pages = call.argument<List>>("pages") ?: emptyList()
+                                  val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                                   ioExecutor.execute {
                                       try {
-                                          val out = buildScannedPdf(paths, uris, filter)
+                                          val out = buildPerspectiveScannedPdf(pages, docName)
                                           runOnUiThread { result.success(out) }
                                       } catch (e: Exception) {
                                           runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
@@ -511,65 +585,124 @@ jobs:
                   return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
               }
 
-              private fun applyScanFilter(src: Bitmap, filter: String): Bitmap {
-                  if (filter == "color") return src
-                  val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+              private fun applyPerspectiveAndFilter(
+                  src: Bitmap,
+                  corners: List<List<Double>>,
+                  filter: String,
+                  rotateDeg: Int,
+                  contrast: Float,
+                  brightness: Float
+              ): Bitmap {
+                  val w = src.width.coerceAtLeast(1)
+                  val h = src.height.coerceAtLeast(1)
+                  val quadBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                  val qCanvas = android.graphics.Canvas(quadBmp)
+                  qCanvas.drawColor(Color.WHITE)
+
+                  if (corners.size == 4) {
+                      val sx = corners.map { (it[0] * w).toFloat() }
+                      val sy = corners.map { (it[1] * h).toFloat() }
+                      val srcPoly = floatArrayOf(sx[0], sy[0], sx[1], sy[1], sx[2], sy[2], sx[3], sy[3])
+                      val dstPoly = floatArrayOf(0f, 0f, w.toFloat(), 0f, w.toFloat(), h.toFloat(), 0f, h.toFloat())
+                      val pm = Matrix()
+                      if (pm.setPolyToPoly(srcPoly, 0, dstPoly, 0, 4)) {
+                          qCanvas.drawBitmap(src, pm, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                      } else {
+                          qCanvas.drawBitmap(src, 0f, 0f, null)
+                      }
+                  } else {
+                      qCanvas.drawBitmap(src, 0f, 0f, null)
+                  }
+
+                  val normRot = ((rotateDeg % 360) + 360) % 360
+                  val rotated = if (normRot != 0) {
+                      val m = Matrix().apply { postRotate(normRot.toFloat()) }
+                      Bitmap.createBitmap(quadBmp, 0, 0, quadBmp.width, quadBmp.height, m, true).also {
+                          quadBmp.recycle()
+                      }
+                  } else quadBmp
+
+                  val out = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
                   val canvas = android.graphics.Canvas(out)
                   val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                   val cm = ColorMatrix()
-                  if (filter == "grayscale") {
-                      cm.setSaturation(0f)
-                  } else {
-                      cm.setSaturation(0.15f)
-                      val contrast = 1.38f
-                      val translate = (-0.5f * contrast + 0.5f) * 255f + 16f
-                      val cMat = ColorMatrix(
-                          floatArrayOf(
-                              contrast, 0f, 0f, 0f, translate,
-                              0f, contrast, 0f, 0f, translate,
-                              0f, 0f, contrast, 0f, translate,
+                  when (filter) {
+                      "gray" -> cm.setSaturation(0f)
+                      "bw" -> {
+                          cm.setSaturation(0f)
+                          val m = ColorMatrix(floatArrayOf(
+                              2.2f, 0f, 0f, 0f, -260f,
+                              0f, 2.2f, 0f, 0f, -260f,
+                              0f, 0f, 2.2f, 0f, -260f,
                               0f, 0f, 0f, 1f, 0f
-                          )
-                      )
-                      cm.postConcat(cMat)
+                          ))
+                          cm.postConcat(m)
+                      }
+                      "mono" -> {
+                          cm.setSaturation(0f)
+                          val m = ColorMatrix(floatArrayOf(
+                              3.2f, 0f, 0f, 0f, -440f,
+                              0f, 3.2f, 0f, 0f, -440f,
+                              0f, 0f, 3.2f, 0f, -440f,
+                              0f, 0f, 0f, 1f, 0f
+                          ))
+                          cm.postConcat(m)
+                      }
+                      "document" -> {
+                          cm.setSaturation(0.15f)
+                          val m = ColorMatrix(floatArrayOf(
+                              1.35f, 0f, 0f, 0f, 14f,
+                              0f, 1.35f, 0f, 0f, 14f,
+                              0f, 0f, 1.35f, 0f, 14f,
+                              0f, 0f, 0f, 1f, 0f
+                          ))
+                          cm.postConcat(m)
+                      }
                   }
+                  val c = contrast.coerceIn(0.5f, 2.5f)
+                  val b = (brightness * 255f).coerceIn(-120f, 120f)
+                  val adj = ColorMatrix(floatArrayOf(
+                      c, 0f, 0f, 0f, b,
+                      0f, c, 0f, 0f, b,
+                      0f, 0f, c, 0f, b,
+                      0f, 0f, 0f, 1f, 0f
+                  ))
+                  cm.postConcat(adj)
                   paint.colorFilter = ColorMatrixColorFilter(cm)
-                  canvas.drawBitmap(src, 0f, 0f, paint)
+                  canvas.drawBitmap(rotated, 0f, 0f, paint)
+                  rotated.recycle()
                   return out
               }
 
-              private fun buildScannedPdf(paths: List<String>, uris: List<String>, filter: String): String {
-                  val bitmaps = mutableListOf<Bitmap>()
-                  for (p in paths) {
-                      val f = File(p)
-                      if (f.exists()) {
-                          BitmapFactory.decodeFile(f.absolutePath)?.let { bitmaps.add(it) }
-                      }
-                  }
-                  for (raw in uris) {
-                      contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
-                          BitmapFactory.decodeStream(input)?.let { bitmaps.add(it) }
-                      }
-                  }
-                  require(bitmaps.isNotEmpty()) { "Taranacak gorsel bulunamadi." }
+              private fun buildPerspectiveScannedPdf(pages: List>, docName: String): String {
+                  require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
                   val doc = PdfDocument()
-                  bitmaps.forEachIndexed { index, rawBmp ->
-                      val filtered = applyScanFilter(rawBmp, filter)
-                      if (filtered !== rawBmp) rawBmp.recycle()
+                  pages.forEachIndexed { idx, p ->
+                      val path = p["path"] as? String ?: return@forEachIndexed
+                      val src = BitmapFactory.decodeFile(path) ?: return@forEachIndexed
+                      val filter = p["filter"] as? String ?: "document"
+                      val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
+                      val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.25f
+                      val brightness = (p["brightness"] as? Number)?.toFloat() ?: 0f
+                      @Suppress("UNCHECKED_CAST")
+                      val corners = p["corners"] as? List<List<Double>> ?: emptyList()
+
+                      val processed = applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness)
+                      src.recycle()
+
                       val maxSide = 1654f
-                      val scale = minOf(1f, maxSide / maxOf(filtered.width, filtered.height).coerceAtLeast(1))
-                      val pageW = (filtered.width * scale).toInt().coerceAtLeast(1)
-                      val pageH = (filtered.height * scale).toInt().coerceAtLeast(1)
-                      val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create())
+                      val scale = minOf(1f, maxSide / maxOf(processed.width, processed.height).coerceAtLeast(1))
+                      val pw = (processed.width * scale).toInt().coerceAtLeast(1)
+                      val ph = (processed.height * scale).toInt().coerceAtLeast(1)
+                      val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, idx + 1).create())
                       val matrix = Matrix().apply { setScale(scale, scale) }
-                      page.canvas.drawBitmap(filtered, matrix, null)
+                      page.canvas.drawBitmap(processed, matrix, null)
                       doc.finishPage(page)
-                      filtered.recycle()
+                      processed.recycle()
                   }
-                  val outFile = File(
-                      File(cacheDir, "exports").apply { mkdirs() },
-                      "tospik_scan_${System.currentTimeMillis()}.pdf"
-                  )
+                  val safeName = docName.replace(Regex("[^A-Za-z0-9._\\- ]"), "_").trim().ifBlank { "Tospik_Tarama" }
+                  val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
                   FileOutputStream(outFile).use { doc.writeTo(it) }
                   doc.close()
                   return outFile.absolutePath
@@ -615,17 +748,10 @@ jobs:
                           }
                       }
                   }
-                  val outFile = File(
-                      File(cacheDir, "exports").apply { mkdirs() },
-                      "tospik_compressed_${System.currentTimeMillis()}.pdf"
-                  )
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_compressed_${System.currentTimeMillis()}.pdf")
                   FileOutputStream(outFile).use { outDoc.writeTo(it) }
                   outDoc.close()
-                  return mapOf(
-                      "path" to outFile.absolutePath,
-                      "origBytes" to origBytes,
-                      "newBytes" to outFile.length()
-                  )
+                  return mapOf("path" to outFile.absolutePath, "origBytes" to origBytes, "newBytes" to outFile.length())
               }
 
               private fun signPdfWithImage(cachedPath: String, signaturePath: String): String {
@@ -633,8 +759,7 @@ jobs:
                   val sigFile = File(signaturePath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
                   require(sigFile.exists()) { "Imza bulunamadi: $signaturePath" }
-                  val sigBmp = BitmapFactory.decodeFile(sigFile.absolutePath)
-                      ?: throw IllegalStateException("Imza okunamadi")
+                  val sigBmp = BitmapFactory.decodeFile(sigFile.absolutePath) ?: throw IllegalStateException("Imza okunamadi")
                   val outDoc = PdfDocument()
                   ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                       PdfRenderer(pfd).use { renderer ->
@@ -1018,10 +1143,7 @@ jobs:
                           }
                       }
                   }
-                  val outFile = File(
-                      File(cacheDir, "exports").apply { mkdirs() },
-                      "tospik_rot_${normDeg}_${System.currentTimeMillis()}.pdf"
-                  )
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_rot_${normDeg}_${System.currentTimeMillis()}.pdf")
                   FileOutputStream(outFile).use { outDoc.writeTo(it) }
                   outDoc.close()
                   return outFile.absolutePath
@@ -1057,12 +1179,10 @@ jobs:
                   } finally {
                       try { recognizer.close() } catch (_: Throwable) {}
                   }
+                  val fullText = sb.toString().trim()
                   val base = sourceName.substringBeforeLast('.').ifBlank { "belge" }
-                  val outFile = File(
-                      File(cacheDir, "exports").apply { mkdirs() },
-                      "${base}_${System.currentTimeMillis()}.txt"
-                  )
-                  outFile.writeText(sb.toString(), Charsets.UTF_8)
+                  val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "${base}_${System.currentTimeMillis()}.txt")
+                  outFile.writeText(fullText, Charsets.UTF_8)
                   return outFile.absolutePath
               }
 
@@ -1070,8 +1190,7 @@ jobs:
                   val outDir = File(cacheDir, "exports_jpg_${System.currentTimeMillis()}").apply { mkdirs() }
                   val outPaths = mutableListOf<String>()
                   uris.forEachIndexed { idx, raw ->
-                      val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) }
-                          ?: return@forEachIndexed
+                      val bmp = contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } ?: return@forEachIndexed
                       val outFile = File(outDir, "compressed_${idx + 1}.jpg")
                       FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
                       bmp.recycle()
@@ -1091,12 +1210,7 @@ jobs:
                   return r.equals("erreichte Punktezahl", ignoreCase = true)
               }
 
-              private data class OcrLineBox(
-                  val text: String,
-                  val left: Int,
-                  val top: Int
-              )
-
+              private data class OcrLineBox(val text: String, val left: Int, val top: Int)
               private data class DocxPageAsset(
                   val pageNum: Int,
                   val relId: String,
@@ -1111,16 +1225,10 @@ jobs:
               private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
                   val src = File(cachedPath)
                   require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-
                   val isEditableOnly = mode == "editable"
                   val recognizer = if (isEditableOnly) {
-                      try {
-                          TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                      } catch (_: Throwable) {
-                          null
-                      } ?: throw IllegalStateException("ML Kit OCR baslatilamadi.")
+                      TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                   } else null
-
                   val pages = mutableListOf<DocxPageAsset>()
                   try {
                       ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -1136,44 +1244,29 @@ jobs:
                                           setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
                                       }
                                       page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
                                       val baos = ByteArrayOutputStream()
                                       bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
                                       val jpgBytes = baos.toByteArray()
-
                                       val tableRows = mutableListOf<Pair<String, String>>()
                                       val plainLines = mutableListOf<String>()
-
                                       if (recognizer != null) {
                                           val lineBoxes = mutableListOf<OcrLineBox>()
                                           try {
-                                              val image = InputImage.fromBitmap(bitmap, 0)
-                                              val visionText = Tasks.await(recognizer.process(image))
+                                              val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
                                               val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
                                               for (b in blocks) {
                                                   for (ln in b.lines) {
                                                       val t = ln.text.trim()
                                                       if (t.isNotEmpty()) {
-                                                          lineBoxes.add(
-                                                              OcrLineBox(
-                                                                  text = t,
-                                                                  left = ln.boundingBox?.left ?: 0,
-                                                                  top = ln.boundingBox?.top ?: Int.MAX_VALUE
-                                                              )
-                                                          )
+                                                          lineBoxes.add(OcrLineBox(t, ln.boundingBox?.left ?: 0, ln.boundingBox?.top ?: Int.MAX_VALUE))
                                                       }
                                                   }
                                               }
-                                          } catch (e: Throwable) {
-                                              plainLines.add("[Sayfa ${i + 1} OCR hatasi: ${e.message ?: e.javaClass.simpleName}]")
-                                          }
-
+                                          } catch (_: Throwable) {}
                                           val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
                                           val rows = mutableListOf<MutableList<OcrLineBox>>()
                                           for (item in sorted) {
-                                              val targetRow = rows.lastOrNull { r ->
-                                                  kotlin.math.abs(item.top - r.first().top) <= 28
-                                              }
+                                              val targetRow = rows.lastOrNull { r -> kotlin.math.abs(item.top - r.first().top) <= 28 }
                                               if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
                                           }
                                           val midX = (width * 0.52).toInt()
@@ -1190,29 +1283,9 @@ jobs:
                                           }
                                       }
                                       bitmap.recycle()
-
-                                      val maxEmuW = 6675120L
-                                      val maxEmuH = 9418320L
-                                      val ratio = height.toDouble() / width.coerceAtLeast(1).toDouble()
-                                      var targetEmuW = maxEmuW
-                                      var targetEmuH = (targetEmuW * ratio).toLong()
-                                      if (targetEmuH > maxEmuH) {
-                                          targetEmuH = maxEmuH
-                                          targetEmuW = (targetEmuH / ratio.coerceAtLeast(0.1)).toLong()
-                                      }
-
                                       val pageNum = i + 1
                                       pages.add(
-                                          DocxPageAsset(
-                                              pageNum = pageNum,
-                                              relId = "rId${pageNum + 1}",
-                                              mediaName = "page_$pageNum.jpg",
-                                              jpegBytes = jpgBytes,
-                                              emuWidth = targetEmuW,
-                                              emuHeight = targetEmuH,
-                                              tableRows = tableRows,
-                                              plainLines = plainLines
-                                          )
+                                          DocxPageAsset(pageNum, "rId${pageNum + 1}", "page_$pageNum.jpg", jpgBytes, 6675120L, 9418320L, tableRows, plainLines)
                                       )
                                   }
                               }
@@ -1221,87 +1294,30 @@ jobs:
                   } finally {
                       try { recognizer?.close() } catch (_: Throwable) {}
                   }
-
                   val bodySb = StringBuilder()
                   val embeddedPages = if (!isEditableOnly) pages else emptyList()
                   for (p in pages) {
                       if (!isEditableOnly) {
-                          val drawingXml =
-                              "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/></w:pPr><w:r><w:drawing>" +
-                              "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">" +
-                              "<wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/>" +
-                              "<wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/>" +
-                              "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
-                              "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-                              "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-                              "<pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr>" +
-                              "<pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
-                              "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
-                              "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
-                          bodySb.append(drawingXml)
+                          bodySb.append("<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/><wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>")
                       } else {
-                          if (p.tableRows.isNotEmpty()) {
-                              val tblBorders = "<w:tblBorders>" +
-                                  "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                                  "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                                  "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                                  "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CCCCCC\"/>" +
-                                  "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
-                                  "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DDDDDD\"/>" +
-                                  "</w:tblBorders>"
-                              val rowsXml = p.tableRows.joinToString("") { (left, right) ->
-                                  "<w:tr>" +
-                                  "<w:tc><w:tcPr><w:tcW w:w=\"5400\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(left)}</w:t></w:r></w:p></w:tc>" +
-                                  "<w:tc><w:tcPr><w:tcW w:w=\"3600\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(right)}</w:t></w:r></w:p></w:tc>" +
-                                  "</w:tr>"
-                              }
-                              bodySb.append("<w:tbl><w:tblPr>$tblBorders</w:tblPr>$rowsXml</w:tbl>")
-                          }
                           for (line in p.plainLines) {
                               bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
                           }
                       }
-                      if (p.pageNum < pages.size) {
-                          bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
-                      }
+                      if (p.pageNum < pages.size) bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
                   }
-                  if (pages.isEmpty()) {
-                      bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">Kaynak: ${xmlEsc(sourceName)}</w:t></w:r></w:p>")
-                  }
-
-                  val sectPr = "<w:sectPr>" +
-                      "<w:pgSz w:w=\"11906\" w:h=\"16838\"/>" +
-                      "<w:pgMar w:top=\"420\" w:right=\"420\" w:bottom=\"420\" w:left=\"420\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/>" +
-                      "</w:sectPr>"
-                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}${sectPr}</w:body></w:document>"
-                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
-                      "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
-                      "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
-                      "<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
-                      "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
-                      "</Types>"
-                  val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                      "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
-                      "</Relationships>"
-                  val docRelsEntries = embeddedPages.joinToString("") {
-                      "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>"
-                  }
-                  val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">$docRelsEntries</Relationships>"
-
+                  val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}</w:body></w:document>"
+                  val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
+                  val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+                  val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">${embeddedPages.joinToString("") { "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>" }}</Relationships>"
                   val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.currentTimeMillis()}.docx")
                   ZipOutputStream(FileOutputStream(outFile)).use { zos ->
-                      fun putBytes(name: String, data: ByteArray) {
-                          zos.putNextEntry(ZipEntry(name))
-                          zos.write(data)
-                          zos.closeEntry()
-                      }
-                      putBytes("[Content_Types].xml", ctXml.toByteArray(Charsets.UTF_8))
-                      putBytes("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
-                      putBytes("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
-                      putBytes("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
-                      for (p in embeddedPages) {
-                          putBytes("word/media/${p.mediaName}", p.jpegBytes)
-                      }
+                      fun put(name: String, data: ByteArray) { zos.putNextEntry(ZipEntry(name)); zos.write(data); zos.closeEntry() }
+                      put("[Content_Types].xml", ctXml.toByteArray(Charsets.UTF_8))
+                      put("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
+                      put("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
+                      put("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
+                      for (p in embeddedPages) put("word/media/${p.mediaName}", p.jpegBytes)
                   }
                   return outFile.absolutePath
               }
@@ -1363,18 +1379,6 @@ jobs:
                               cb?.success(uris)
                           } else cb?.success(emptyList<String>())
                       }
-                      reqCaptureScan -> {
-                          val cb = pendingResult
-                          val photoFile = pendingScanPhotoFile
-                          pendingResult = null
-                          pendingScanPhotoFile = null
-                          if (resultCode == Activity.RESULT_OK && photoFile != null && photoFile.exists() && photoFile.length() > 0L) {
-                              cb?.success(photoFile.absolutePath)
-                          } else {
-                              photoFile?.delete()
-                              cb?.success(null)
-                          }
-                      }
                       reqSaveFile -> {
                           val cb = pendingResult
                           val srcPath = pendingSaveSourcePath
@@ -1419,16 +1423,23 @@ jobs:
 
           gradle_kts = app_dir / "build.gradle.kts"
           gradle_groovy = app_dir / "build.gradle"
-          dep_line_kts = '    implementation("com.google.mlkit:text-recognition:16.0.1")'
-          dep_line_groovy = "    implementation 'com.google.mlkit:text-recognition:16.0.1'"
+          camerax_ver = "1.3.4"
+          deps_kts = f"""    implementation("com.google.mlkit:text-recognition:16.0.1")
+          implementation("androidx.camera:camera-camera2:{camerax_ver}")
+          implementation("androidx.camera:camera-lifecycle:{camerax_ver}")
+          implementation("androidx.camera:camera-view:{camerax_ver}")"""
+          deps_groovy = f"""    implementation 'com.google.mlkit:text-recognition:16.0.1'
+          implementation 'androidx.camera:camera-camera2:{camerax_ver}'
+          implementation 'androidx.camera:camera-lifecycle:{camerax_ver}'
+          implementation 'androidx.camera:camera-view:{camerax_ver}'"""
 
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
-              if "text-recognition" not in g:
+              if "camera-camera2" not in g:
                   if "dependencies {" in g:
-                      g = g.replace("dependencies {", "dependencies {\n" + dep_line_kts, 1)
+                      g = g.replace("dependencies {", "dependencies {\n" + deps_kts, 1)
                   else:
-                      g += "\ndependencies {\n" + dep_line_kts + "\n}\n"
+                      g += "\ndependencies {\n" + deps_kts + "\n}\n"
               if "proguard-rules.pro" not in g:
                   g = re.sub(
                       r"(release\s*\{)",
@@ -1439,11 +1450,11 @@ jobs:
               gradle_kts.write_text(g, encoding="utf-8")
           elif gradle_groovy.exists():
               g = gradle_groovy.read_text(encoding="utf-8")
-              if "text-recognition" not in g:
+              if "camera-camera2" not in g:
                   if "dependencies {" in g:
-                      g = g.replace("dependencies {", "dependencies {\n" + dep_line_groovy, 1)
+                      g = g.replace("dependencies {", "dependencies {\n" + deps_groovy, 1)
                   else:
-                      g += "\ndependencies {\n" + dep_line_groovy + "\n}\n"
+                      g += "\ndependencies {\n" + deps_groovy + "\n}\n"
               if "proguard-rules.pro" not in g:
                   g = re.sub(
                       r"(release\s*\{)",
@@ -1456,15 +1467,19 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
+              "<paths xmlns:android=\"http://schemas.android.com/res/android\"><cache-path name=\"tospik_cache\" path=\".\"/></paths>\n",
               encoding="utf-8",
           )
 
           manifest = app_main / "AndroidManifest.xml"
           m_txt = manifest.read_text(encoding="utf-8")
+          if "android.permission.CAMERA" not in m_txt:
+              m_txt = m_txt.replace("<manifest", '<manifest xmlns:tools="http://schemas.android.com/tools"', 1) if 'xmlns:tools=' not in m_txt else m_txt
+              m_txt = '<uses-permission android:name="android.permission.CAMERA"/>\n' + m_txt
           prov = "<provider android:name=\"androidx.core.content.FileProvider\" android:authorities=\"${applicationId}.fileprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\"><meta-data android:name=\"android.support.FILE_PROVIDER_PATHS\" android:resource=\"@xml/tospik_paths\"/></provider>"
           if "FileProvider" not in m_txt:
-              manifest.write_text(m_txt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+              m_txt = m_txt.replace("</application>", prov + "\n    </application>", 1)
+          manifest.write_text(m_txt, encoding="utf-8")
 
           main_kt = next(app_main.rglob("MainActivity.kt"))
           pkg = re.search(r"(?m)^package\s+\S+", main_kt.read_text(encoding="utf-8")).group(0)
