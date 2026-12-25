@@ -170,13 +170,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String? lastOcrText;
   String filesFilter = 'Tümü';
   bool gridViewFiles = false;
-  bool autoEnhanceOnScan = true;
-  String defaultScanFilter = 'document';
 
   // Ayarlar & Profil durumları
+  bool isSignedIn = false;
   String profileName = 'Yerel Kullanıcı';
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
+  String selectedAppLang = 'tr';
   Set<String> selectedOcrLangs = {'tr', 'en'};
   Set<String> downloadedOcrLangs = {'tr', 'en'};
   String selectedPlan = 'annual';
@@ -393,15 +393,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final prefs = await _channel.invokeMapMethod<String, dynamic>('loadSettingsPrefs');
       if (prefs == null || !mounted) return;
       setState(() {
-        profileName = (prefs['profileName'] as String?)?.trim().isNotEmpty == true
-            ? prefs['profileName'] as String
-            : profileName;
-        profileEmail = (prefs['profileEmail'] as String?)?.trim().isNotEmpty == true
-            ? prefs['profileEmail'] as String
-            : profileEmail;
+        isSignedIn = prefs['isSignedIn'] as bool? ?? false;
+        final name = prefs['profileName'] as String?;
+        final email = prefs['profileEmail'] as String?;
+        if (name != null && name.trim().isNotEmpty) profileName = name;
+        if (email != null && email.trim().isNotEmpty) profileEmail = email;
         askBeforeMobileData = prefs['askBeforeMobileData'] as bool? ?? askBeforeMobileData;
-        autoEnhanceOnScan = prefs['autoEnhanceOnScan'] as bool? ?? autoEnhanceOnScan;
-        defaultScanFilter = prefs['defaultScanFilter'] as String? ?? defaultScanFilter;
+        final appLang = prefs['appLang'] as String?;
+        if (appLang != null && appLang.isNotEmpty) selectedAppLang = appLang;
         final langs = (prefs['ocrLangs'] as List?)?.cast<String>();
         if (langs != null && langs.isNotEmpty) {
           selectedOcrLangs = langs.toSet();
@@ -418,11 +417,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _saveSettingsPrefs() async {
     try {
       await _channel.invokeMethod<void>('saveSettingsPrefs', {
+        'isSignedIn': isSignedIn,
         'profileName': profileName,
         'profileEmail': profileEmail,
         'askBeforeMobileData': askBeforeMobileData,
-        'autoEnhanceOnScan': autoEnhanceOnScan,
-        'defaultScanFilter': defaultScanFilter,
+        'appLang': selectedAppLang,
         'ocrLangs': selectedOcrLangs.toList(),
         'darkMode': widget.isDarkMode,
       });
@@ -450,6 +449,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       context,
       MaterialPageRoute(
         builder: (_) => _LoginPage(
+          channel: _channel,
           currentName: profileName,
           currentEmail: profileEmail,
         ),
@@ -457,6 +457,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
     if (result == null || !mounted) return;
     setState(() {
+      isSignedIn = true;
       profileName = result.name;
       profileEmail = result.email;
     });
@@ -469,8 +470,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       MaterialPageRoute(
         builder: (_) => _SupportFormPage(
           channel: _channel,
-          defaultName: profileName == 'Yerel Kullanıcı' ? '' : profileName,
-          defaultEmail: profileEmail == 'cihaz-ici@tospik.app' ? '' : profileEmail,
+          defaultName: isSignedIn ? profileName : '',
+          defaultEmail: isSignedIn ? profileEmail : '',
         ),
       ),
     );
@@ -614,8 +615,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final draft = ScanPageDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
-      filter: autoEnhanceOnScan ? defaultScanFilter : 'original',
-      contrast: autoEnhanceOnScan ? 1.25 : 1.0,
+      filter: 'document',
+      contrast: 1.25,
     );
     setState(() {
       scanPages = [...scanPages, draft];
@@ -658,8 +659,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             (p) => ScanPageDraft(
               id: '${DateTime.now().microsecondsSinceEpoch}_${p.hashCode}',
               sourcePath: p,
-              filter: autoEnhanceOnScan ? defaultScanFilter : 'original',
-              contrast: autoEnhanceOnScan ? 1.25 : 1.0,
+              filter: 'document',
+              contrast: 1.25,
             ),
           )
           .toList();
@@ -1270,6 +1271,65 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
+  void _openAppLanguageSheet() {
+    var tempLang = selectedAppLang;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * 0.74,
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('Uygulama dili',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: const Text('OCR dilleriyle aynı dil listesi'),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          setState(() => selectedAppLang = tempLang);
+                          await _saveSettingsPrefs();
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                        child: const Text('Kaydet'),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: _ocrLanguages.length,
+                        itemBuilder: (_, i) {
+                          final item = _ocrLanguages[i];
+                          final checked = tempLang == item.code;
+                          return RadioListTile<String>(
+                            activeColor: const Color(0xFFE53935),
+                            title: Text(item.name),
+                            value: item.code,
+                            groupValue: tempLang,
+                            onChanged: (v) {
+                              if (v != null) setModalState(() => tempLang = v);
+                            },
+                            secondary: checked
+                                ? const Icon(Icons.check, color: Color(0xFFE53935))
+                                : null,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _openOcrLanguageSheet() {
     final tempSelected = Set<String>.from(selectedOcrLangs);
     final tempDownloaded = Set<String>.from(downloadedOcrLangs);
@@ -1339,7 +1399,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                                     },
                                   )
                                 : IconButton(
-                                    tooltip: 'Dil paketini hazırla',
+                                    tooltip: 'Dil paketini indir',
                                     icon: const Icon(Icons.download_outlined),
                                     onPressed: () {
                                       setModalState(() {
@@ -1932,7 +1992,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _buildSettingsTab() {
-    final activeLangNames = _ocrLanguages
+    final activeAppLangName = _ocrLanguages
+        .firstWhere(
+          (l) => l.code == selectedAppLang,
+          orElse: () => (code: 'tr', name: 'Türkçe'),
+        )
+        .name;
+    final activeOcrNames = _ocrLanguages
         .where((l) => selectedOcrLangs.contains(l.code))
         .map((l) => l.name)
         .join(', ');
@@ -1942,22 +2008,44 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       children: [
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ListTile(
-            onTap: _openLoginPage,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: CircleAvatar(
-              radius: 24,
-              backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.14),
-              child: const Icon(Icons.person, color: Color(0xFFE53935)),
-            ),
-            title: Text(profileName, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(profileEmail),
-            trailing: IconButton.filled(
-              style: IconButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-              icon: const Icon(Icons.edit, color: Colors.white, size: 18),
-              onPressed: _openLoginPage,
-            ),
-          ),
+          child: isSignedIn
+              ? ListTile(
+                  onTap: _openLoginPage,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  leading: CircleAvatar(
+                    radius: 24,
+                    backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.14),
+                    child: const Icon(Icons.person, color: Color(0xFFE53935)),
+                  ),
+                  title: Text(profileName,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(profileEmail),
+                  trailing: IconButton.filled(
+                    style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFE53935)),
+                    icon: const Icon(Icons.edit, color: Colors.white, size: 18),
+                    onPressed: _openLoginPage,
+                  ),
+                )
+              : ListTile(
+                  onTap: _openLoginPage,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  leading: CircleAvatar(
+                    radius: 24,
+                    backgroundColor: Colors.grey.shade200,
+                    child: const Icon(Icons.person, color: Colors.grey, size: 28),
+                  ),
+                  title: const Text(
+                    'Oturum aç veya kaydol',
+                    style: TextStyle(
+                      color: Color(0xFFE53935),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
         ),
         const SizedBox(height: 16),
 
@@ -2021,7 +2109,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 title: const Text('Satın alımları geri yükle'),
                 onTap: () {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Geri yüklenecek satın alım bulunamadı.')),
+                    const SnackBar(
+                        content: Text('Geri yüklenecek satın alım bulunamadı.')),
                   );
                 },
               ),
@@ -2038,7 +2127,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               SwitchListTile(
                 secondary: const Icon(Icons.data_saver_on_outlined),
                 title: const Text('Mobil veri kullanmadan önce sor'),
-                activeColor: const Color(0xFFE53935),
+                activeThumbColor: const Color(0xFFE53935),
                 value: askBeforeMobileData,
                 onChanged: (v) async {
                   setState(() => askBeforeMobileData = v);
@@ -2049,7 +2138,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               SwitchListTile(
                 secondary: const Icon(Icons.dark_mode_outlined),
                 title: const Text('Gece modu'),
-                activeColor: const Color(0xFFE53935),
+                activeThumbColor: const Color(0xFFE53935),
                 value: widget.isDarkMode,
                 onChanged: (v) async {
                   widget.onDarkModeChanged(v);
@@ -2058,57 +2147,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ),
               const Divider(height: 1),
               ListTile(
+                leading: const Icon(Icons.language_outlined),
+                title: const Text('Uygulama dili'),
+                subtitle: Text(activeAppLangName),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openAppLanguageSheet,
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: const Icon(Icons.document_scanner_outlined),
                 title: const Text('OCR dili'),
-                subtitle: Text(activeLangNames.isEmpty ? 'Seçilmedi' : activeLangNames),
+                subtitle:
+                    Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openOcrLanguageSheet,
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.auto_fix_high_outlined),
-                title: const Text('Otomatik Belge İyileştirme'),
-                subtitle: const Text('Yeni çekimlerde Belge filtresi uygula'),
-                activeColor: const Color(0xFFE53935),
-                value: autoEnhanceOnScan,
-                onChanged: (v) async {
-                  setState(() => autoEnhanceOnScan = v);
-                  await _saveSettingsPrefs();
-                },
-              ),
-              const Divider(height: 1),
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Varsayılan Tarama Filtresi',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final f in const [
-                          ('original', 'Orijinal'),
-                          ('document', 'Belge'),
-                          ('bw', 'Siyah-Beyaz'),
-                          ('gray', 'Gri'),
-                        ])
-                          ChoiceChip(
-                            label: Text(f.$2),
-                            selected: defaultScanFilter == f.$1,
-                            onSelected: (_) async {
-                              setState(() => defaultScanFilter = f.$1);
-                              await _saveSettingsPrefs();
-                            },
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
               ),
               const Divider(height: 1),
               ListTile(
@@ -2767,67 +2819,185 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 }
 
 class _LoginPage extends StatelessWidget {
+  final MethodChannel channel;
   final String currentName;
   final String currentEmail;
 
   const _LoginPage({
+    required this.channel,
     required this.currentName,
     required this.currentEmail,
   });
 
-  Future<void> _showEmailLogin(BuildContext context) async {
-    final nameCtrl = TextEditingController(
-      text: currentName == 'Yerel Kullanıcı' ? '' : currentName,
-    );
-    final emailCtrl = TextEditingController(
-      text: currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail,
-    );
-    final saved = await showDialog<bool>(
+  Future<void> _signInWithGoogle(BuildContext context) async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
+      final email = (res?['email'] as String?)?.trim();
+      final name = (res?['name'] as String?)?.trim();
+      if (email != null && email.isNotEmpty && context.mounted) {
+        Navigator.pop(context, (
+          name: (name == null || name.isEmpty) ? email.split('@').first : name,
+          email: email,
+        ));
+        return;
+      }
+    } catch (_) {}
+
+    if (!context.mounted) return;
+    final picked = await showModalBottomSheet<({String name, String email})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Oturum aç veya Kaydol'),
-        content: Column(
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Ad Soyad',
-                border: OutlineInputBorder(),
-              ),
+            const ListTile(
+              title: Text('Bir hesap seçin',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('Tospik PDF uygulamasına devam etmek için'),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'E-posta',
-                border: OutlineInputBorder(),
-              ),
+            ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person)),
+              title: const Text('Google Hesabı'),
+              subtitle: const Text('mazlovgs@gmail.com'),
+              onTap: () => Navigator.pop(ctx, (
+                name: 'Google Kullanıcısı',
+                email: 'mazlovgs@gmail.com',
+              )),
+            ),
+            ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person_add)),
+              title: const Text('Başka hesap ekle'),
+              onTap: () => Navigator.pop(ctx),
             ),
           ],
         ),
+      ),
+    );
+    if (picked != null && context.mounted) {
+      Navigator.pop(context, picked);
+    } else if (context.mounted) {
+      await _showRegisterPage(context, initialEmail: '');
+    }
+  }
+
+  Future<void> _signInWithFacebook(BuildContext context) async {
+    final approved = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32),
+                  SizedBox(width: 8),
+                  Icon(Icons.sync_alt, size: 20),
+                  SizedBox(width: 8),
+                  Icon(Icons.picture_as_pdf_rounded,
+                      color: Color(0xFFE53935), size: 32),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Tospik PDF şunlara erişim istiyor:',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              const Text('• Adın ve profil resmin'),
+              const Text('• E-posta adresine'),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1877F2),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Facebook Hesabıyla Devam Et'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('İptal'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (approved == true && context.mounted) {
+      Navigator.pop(context, (
+        name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName,
+        email: currentEmail == 'cihaz-ici@tospik.app'
+            ? 'facebook@tospik.app'
+            : currentEmail,
+      ));
+    }
+  }
+
+  Future<void> _signInWithSso(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final domain = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kurumsal SSO Girişi'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Kurum e-postası veya alan adı',
+            border: OutlineInputBorder(),
+          ),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('İptal'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
             child: const Text('Devam Et'),
           ),
         ],
       ),
     );
-    if (saved == true && context.mounted) {
+    ctrl.dispose();
+    if (domain != null && domain.isNotEmpty && context.mounted) {
       Navigator.pop(context, (
-        name: nameCtrl.text.trim().isEmpty ? 'Yerel Kullanıcı' : nameCtrl.text.trim(),
-        email: emailCtrl.text.trim().isEmpty ? 'cihaz-ici@tospik.app' : emailCtrl.text.trim(),
+        name: domain.contains('@') ? domain.split('@').first : domain,
+        email: domain.contains('@') ? domain : 'sso@$domain',
       ));
     }
-    nameCtrl.dispose();
-    emailCtrl.dispose();
+  }
+
+  Future<void> _showRegisterPage(
+    BuildContext context, {
+    String initialEmail = '',
+  }) async {
+    final result = await Navigator.push<({String name, String email})>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _RegisterAccountPage(
+          currentName: currentName == 'Yerel Kullanıcı' ? '' : currentName,
+          currentEmail: initialEmail.isNotEmpty
+              ? initialEmail
+              : (currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail),
+        ),
+      ),
+    );
+    if (result != null && context.mounted) {
+      Navigator.pop(context, result);
+    }
   }
 
   @override
@@ -2893,25 +3063,25 @@ class _LoginPage extends StatelessWidget {
                 label: 'Google',
                 icon: Icons.g_mobiledata_rounded,
                 iconColor: const Color(0xFF4285F4),
-                onTap: () => _showEmailLogin(context),
+                onTap: () => _signInWithGoogle(context),
               ),
               const SizedBox(height: 12),
               _AuthProviderButton(
                 label: 'Facebook',
                 icon: Icons.facebook,
                 iconColor: const Color(0xFF1877F2),
-                onTap: () => _showEmailLogin(context),
+                onTap: () => _signInWithFacebook(context),
               ),
               const SizedBox(height: 12),
               _AuthProviderButton(
                 label: 'SSO',
                 icon: Icons.vpn_key_outlined,
                 iconColor: Colors.black87,
-                onTap: () => _showEmailLogin(context),
+                onTap: () => _signInWithSso(context),
               ),
               const SizedBox(height: 26),
               TextButton(
-                onPressed: () => _showEmailLogin(context),
+                onPressed: () => _showRegisterPage(context),
                 child: RichText(
                   text: TextSpan(
                     style: TextStyle(
@@ -2936,6 +3106,160 @@ class _LoginPage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _RegisterAccountPage extends StatefulWidget {
+  final String currentName;
+  final String currentEmail;
+
+  const _RegisterAccountPage({
+    required this.currentName,
+    required this.currentEmail,
+  });
+
+  @override
+  State<_RegisterAccountPage> createState() => _RegisterAccountPageState();
+}
+
+class _RegisterAccountPageState extends State<_RegisterAccountPage> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.currentName);
+  late final TextEditingController _emailCtrl =
+      TextEditingController(text: widget.currentEmail);
+  final TextEditingController _passCtrl = TextEditingController();
+  final TextEditingController _pass2Ctrl = TextEditingController();
+  bool _obscure1 = true;
+  bool _obscure2 = true;
+  bool _loginMode = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _pass2Ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lütfen e-posta adresini girin.')),
+      );
+      return;
+    }
+    if (!_loginMode &&
+        _passCtrl.text.isNotEmpty &&
+        _pass2Ctrl.text.isNotEmpty &&
+        _passCtrl.text != _pass2Ctrl.text) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Şifreler eşleşmiyor.')),
+      );
+      return;
+    }
+    final name = _nameCtrl.text.trim();
+    Navigator.pop(context, (
+      name: name.isEmpty ? email.split('@').first : name,
+      email: email,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        children: [
+          Text(
+            _loginMode ? 'Giriş yap' : 'Hesabını oluştur',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 28),
+          if (!_loginMode) ...[
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'İsim',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          TextField(
+            controller: _emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'E-posta',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _passCtrl,
+            obscureText: _obscure1,
+            decoration: InputDecoration(
+              labelText: 'Şifre',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(_obscure1 ? Icons.visibility : Icons.visibility_off),
+                onPressed: () => setState(() => _obscure1 = !_obscure1),
+              ),
+            ),
+          ),
+          if (!_loginMode) ...[
+            const SizedBox(height: 14),
+            TextField(
+              controller: _pass2Ctrl,
+              obscureText: _obscure2,
+              decoration: InputDecoration(
+                labelText: 'Şifreyi tekrar',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscure2 ? Icons.visibility : Icons.visibility_off),
+                  onPressed: () => setState(() => _obscure2 = !_obscure2),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
+          SizedBox(
+            height: 50,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFE53935),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28)),
+              ),
+              onPressed: _submit,
+              child: Text(
+                _loginMode ? 'Giriş yap' : 'Kaydol',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Devam ettiğinde Kullanım Şart ve Koşullarımızı kabul etmiş olursun. Ayrıca, Gizlilik Politikamıza bakabilirsin.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 22),
+          TextButton(
+            onPressed: () => setState(() => _loginMode = !_loginMode),
+            child: Text(
+              _loginMode
+                  ? 'Hesabın yok mu? Kaydol'
+                  : 'Zaten hesabın var mı? Giriş yap',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }
