@@ -707,7 +707,7 @@ jobs:
                       doc.finishPage(page)
                       processed.recycle()
                   }
-                  val safeName = docName.replace(Regex("[^A-Za-z0-9._\\- ]"), "_").trim().ifBlank { "Tospik_Tarama" }
+                  val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
                   val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
                   val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
                   FileOutputStream(outFile).use { doc.writeTo(it) }
@@ -1457,7 +1457,7 @@ jobs:
                                 doc.finishPage(page)
                                 processed.recycle()
                             }
-                            val safeName = docName.replace(Regex("[^A-Za-z0-9._\\\\- ]"), "_").trim().ifBlank { "Tospik_Tarama" }
+                            val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
                             val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
                             val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, finalName)
                             FileOutputStream(outFile).use { doc.writeTo(it) }
@@ -1469,8 +1469,14 @@ jobs:
 
           new_txt, n = pattern.subn(replacement, txt, count=1)
           assert n == 1, f"buildPerspectiveScannedPdf blok eslesmedi: {n}"
+          new_txt = re.sub(
+              r'val safeName = docName\.replace\(Regex\([^\)]*\), "_"\)\.trim\(\)\.ifBlank \{ "Tospik_Tarama" \}',
+              'val safeName = docName.filter { it.isLetterOrDigit() || it in setOf(\'.\', \'_\', \'-\', \' \') }.trim().ifBlank { "Tospik_Tarama" }',
+              new_txt,
+              count=1,
+          )
           p.write_text(new_txt, encoding="utf-8")
-          print("OK: buildPerspectiveScannedPdf duzeltildi")
+          print("OK: buildPerspectiveScannedPdf ve escape sequence duzeltildi")
           PY
 
           python3 - <<'PY'
