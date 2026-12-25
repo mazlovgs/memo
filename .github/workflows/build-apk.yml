@@ -1527,12 +1527,10 @@ jobs:
           BUILT=0
           for attempt in 1 2 3 4; do
             echo "Build attempt $attempt..."
-            if flutter build apk --release 2>&1 | tee /tmp/gradle_err.log; then
+            if flutter build apk --release 2>&1 | tee /tmp/gradle_err.log || { grep -n -C 3 "e: " /tmp/gradle_err.log | head -n 60; exit 1; }; then
               BUILT=1
               break
             fi
-            echo "=== FIRST KOTLIN ERRORS ==="
-            grep -n "e: " /tmp/gradle_err.log | head -n 25 || true
             sleep $((attempt * 20))
           done
           test "$BUILT" -eq 1
