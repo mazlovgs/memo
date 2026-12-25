@@ -107,32 +107,20 @@ jobs:
               )
               src = src.replace(".isNotEmpty()", ".isNotEmpty")
 
-              # Manuel çekim metnini Otomatik tarama ile senkronla
-              src = re.sub(
-                  r"(['\"])Manuel çekim\1",
-                  r"\1Otomatik tarama\1",
-                  src,
-              )
-              src = re.sub(
-                  r"(['\"])Manuel\1",
-                  r"\1Otomatik\1",
-                  src,
-              )
+              src = re.sub(r"(['\"])Manuel çekim\1", r"\1Otomatik tarama\1", src)
+              src = re.sub(r"(['\"])Manuel\1", r"\1Otomatik\1", src)
 
-              # Filtre anahtarlarını native taraf ile birebir eşle
               src = src.replace("'black_and_white'", "'bw'").replace('"black_and_white"', '"bw"')
               src = src.replace("'monochrome'", "'mono'").replace('"monochrome"', '"mono"')
               src = src.replace("Tarayıcıya git", "Dosyalara git")
 
-              # rotateDeg negatif modulo koruması
               src = re.sub(
                   r"rotateDeg\s*:\s*([A-Za-z0-9_]+)\s*%\s*360",
                   r"rotateDeg: ((\1 % 360) + 360) % 360",
                   src,
               )
 
-              # exportScannedPdf ve cropPreviewPage sonuçlarını senkron yardımcılara bağla
-              if ("exportScannedPdf" in src || "cropPreviewPage" in src) and "TOSPIK_SCAN_SYNC_HELPER" not in src:
+              if ("exportScannedPdf" in src or "cropPreviewPage" in src) and "TOSPIK_SCAN_SYNC_HELPER" not in src:
                   src = src + "\n" + helper_code
 
               if src != orig:
@@ -349,7 +337,6 @@ jobs:
                           val px = sx * stepX * yPlane.pixelStride
                           val idx = rowOffset + px
                           val v = if (idx >= 0 && idx < buf.limit()) (buf.get(idx).toInt() and 0xFF).toFloat() else 0f
-                          // Flaş patlamasını bastır
                           val clamped = if (v > 244f) 215f else v
                           luma[sy * sw + sx] = clamped
                           sumLuma += v
