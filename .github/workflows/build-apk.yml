@@ -66,13 +66,14 @@ jobs:
           java -cp /tmp/tospik-detector-test V49RegressionTest
           java -cp /tmp/tospik-detector-test V50RegressionTest
           python3 tests/check_v50_source.py
+          python3 tests/check_v51_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
         run: |
           set -euo pipefail
 
-          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart; do
+          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart lib/commerce_v51.dart tests/check_v51_source.py tests/flutter/v51_commerce_test.dart; do
             if [ ! -f "$source" ]; then
               echo "::error::Repo içinde gerekli dosya eksik: $source"
               exit 1
@@ -184,8 +185,14 @@ jobs:
           if "android.permission.CAMERA" not in existing_perms:
               root.insert(0, ET.Element("uses-permission", {uses_perm_tag: "android.permission.CAMERA"}))
 
+          for permission in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"):
+              if permission not in existing_perms:
+                  root.insert(0, ET.Element("uses-permission", {uses_perm_tag: permission}))
+
           app_el = root.find("application")
           if app_el is not None:
+              # Google sample application ID: test APK only.
+              ET.SubElement(app_el, "meta-data", {uses_perm_tag: "com.google.android.gms.ads.APPLICATION_ID", f"{{{ANDROID_NS}}}value": "ca-app-pub-3940256099942544~3347511713"})
               has_provider = any("FileProvider" in (p.attrib.get(uses_perm_tag) or "") for p in app_el.findall("provider"))
               if not has_provider:
                   prov_el = ET.Element("provider", {
