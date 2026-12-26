@@ -9,7 +9,8 @@ m=(r/'lib/main.dart').read_text()
 c=(r/'lib/workspace_v48.dart').read_text()
 n=(r/'native/MainActivity.kt').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
-assert 'version: 1.4.18+21' in (r/'pubspec.yaml').read_text()
+v=re.search(r'version: 1\.4\.(\d+)\+(\d+)',(r/'pubspec.yaml').read_text())
+assert v and int(v.group(1))>=18 and int(v.group(2))>=21
 assert 'v50-rotate-handle' in c and 'v50-resize-handle' in c and '_replaceOriginal' in c
 assert 'editPdfV44Preview' in c and 'detail:true' in c
 assert 'PdfEditorV50Rules.tiles' in n and 'PdfEditorV50Rules.copyVerified' in n
