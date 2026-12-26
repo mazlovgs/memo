@@ -1063,12 +1063,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         {
           'pages': payload,
           'docName': saveCfg.docName,
+          'saveAsPdf': saveCfg.saveAsPdf,
         },
       );
       final normalized = _normalizeExportResult(rawOut);
       final pdfPath = normalized['pdfPath'] as String;
       final previews = normalized['previewPaths'] as List<String>;
-      if (pdfPath.isEmpty || previews.length != drafts.length) {
+      if ((saveCfg.saveAsPdf && pdfPath.isEmpty) || previews.length != drafts.length) {
         throw PlatformException(code: 'SCAN_PDF_ERR', message: 'Tarama çıktısı oluşturulamadı.');
       }
       final bestPreview = previews.first;
@@ -1091,11 +1092,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         });
       } else {
         _registerOutputs(
-          [bestPreview],
+          previews,
           'Taranan Görsel',
-          pagePreviewPaths: [bestPreview],
           isImageScan: true,
-          customName: saveCfg.docName,
         );
         setState(() {
           scannerSubTab = 0;
@@ -2974,7 +2973,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Image.file(File(widget.page.sourcePath), fit: BoxFit.contain, cacheWidth: 1600, gaplessPlayback: true),
+                            ColorFiltered(colorFilter: ColorFilter.matrix(_matrixForFilter(widget.page.filter, widget.page.contrast, widget.page.brightness)), child: Image.file(File(widget.page.sourcePath), fit: BoxFit.contain, cacheWidth: 1600, gaplessPlayback: true)),
                             CustomPaint(painter: _QuadOverlayPainter(_corners, imageRect: imgRect)),
                           ],
                         ),
@@ -3984,7 +3983,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: _saveAsPdf,
-            onChanged: widget.pageCount > 1 ? null : (v) => setState(() => _saveAsPdf = v ?? true),
+            onChanged: (v) => setState(() => _saveAsPdf = v ?? true),
             title: const Row(
               children: [
                 Text('PDF olarak kaydet'),
