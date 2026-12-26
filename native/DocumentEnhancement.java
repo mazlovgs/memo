@@ -33,7 +33,7 @@ public final class DocumentEnhancement {
         public static PaperModel fromSample(int[] pixels, int width, int height) {
             if (width<1 || height<1 || pixels.length != width*height)
                 throw new IllegalArgumentException("Invalid paper sample");
-            int nx=Math.min(16,width), ny=Math.min(24,height);
+            int nx=Math.min(12,width), ny=height;
             int[][] global=new int[3][256];
             for(int p:pixels) {
                 global[0][(p>>>16)&255]++;
@@ -43,7 +43,7 @@ public final class DocumentEnhancement {
             float[][] white=new float[3][nx*ny];
             for(int gy=0;gy<ny;gy++) for(int gx=0;gx<nx;gx++) {
                 int x0=gx*width/nx, x1=(gx+1)*width/nx;
-                int y0=gy*height/ny, y1=(gy+1)*height/ny;
+                int y0=Math.max(0,gy-1), y1=Math.min(height,gy+2);
                 int[][] hist=new int[3][256];
                 for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++) {
                     int p=pixels[y*width+x];
@@ -54,7 +54,7 @@ public final class DocumentEnhancement {
                 int count=(x1-x0)*(y1-y0);
                 for(int c=0;c<3;c++) {
                     int globalWhite=percentile(global[c],pixels.length,.9);
-                    int localWhite=percentile(hist[c],count,.84);
+                    int localWhite=percentile(hist[c],count,.90);
                     // Bound the contrast boost when a tile contains a photo,
                     // large letters, or no visible paper.
                     white[c][gy*nx+gx]=Math.max(Math.max(80,globalWhite*.45f),localWhite);

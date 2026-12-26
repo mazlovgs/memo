@@ -148,6 +148,31 @@ public final class DocumentDetector {
      * Returns four normalized clockwise points starting at the upper-left,
      * or zero points when the outline is unconvincing.
      */
+    // Gallery-only fallback for a page extending beyond the image boundaries.
+    // Find a transition from textured background to a broad smooth surface.
+    public static double[][] partialPage(float[] l, int w, int h) {
+        if(w<40||h<80||l.length!=w*h)return new double[0][];
+        double[] rough=new double[h];
+        for(int y=1;y<h-1;y++) {
+            int n=0;
+            for(int x=2;x<w-2;x++) {
+                if(Math.abs(l[y*w+x+1]-l[y*w+x-1])>13) n++;
+            }
+            rough[y]=(double)n/(w-4);
+        }
+        int band=Math.max(5,h/35), best=-1; double score=0;
+        for(int y=h/10;y<h*45/100;y++) {
+            double a=0,b=0,c=0;
+            for(int j=0;j<band;j++){a+=rough[y-1-j];b+=rough[y+j];c+=rough[y+band+j];}
+            a/=band;b/=band;c/=band;
+            double v=a-Math.max(b,c);
+            if(a>.12 && b<.065 && c<.085 && v>score){score=v;best=y;}
+        }
+        if(best<0||score<.085)return new double[0][];
+        double top=(double)(best+Math.max(1,h/100))/h;
+        return new double[][]{{0,top},{1,top},{1,1},{0,1}};
+    }
+
     public static double[][] detect(float[] luma,int w,int h) {
         if(w<32||h<32||luma.length!=w*h) return new double[0][];
         int n=w*h;

@@ -433,7 +433,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val seed = parseCaptureQuad(call.argument<List<*>>("seed"))
                         ioExecutor.execute {
                             try {
-                                val pts = detectCornersFromPath(path, seed)
+                                val pts = detectCornersFromPath(path, seed, partialGallery = call.argument<Boolean>("partialGallery") ?: false)
                                 runOnUiThread { result.success(pts) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("EDGE_ERR", e.message, null) }
@@ -1151,7 +1151,7 @@ class MainActivity : FlutterFragmentActivity() {
             else valid.minByOrNull { CaptureGeometry.maxDelta(seed,it) } ?: emptyArray()
     }
 
-    private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true): List<List<Double>> {
+    private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true, partialGallery: Boolean = false): List<List<Double>> {
         val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
             if (CaptureGeometry.valid(it)) it else emptyArray()
         }
@@ -1182,6 +1182,10 @@ class MainActivity : FlutterFragmentActivity() {
             val candidates = listOf(large,small).filter { CaptureGeometry.valid(it) }
             val photo = if (seedArray.isNotEmpty()) candidates.minByOrNull { CaptureGeometry.maxDelta(seedArray,it) } ?: emptyArray()
                 else candidates.firstOrNull() ?: emptyArray()
+            if (partialGallery && seedArray.isEmpty() && !CaptureGeometry.valid(photo)) {
+                val partial = DocumentDetector.partialPage(image.neutral,image.width,image.height)
+                if (CaptureGeometry.valid(partial)) return partial.map { it.toList() }
+            }
             return CaptureGeometry.choose(seedArray,emptyArray(),photo,allowFallback).map { it.toList() }
         } finally { bitmap.recycle() }
     }
@@ -1250,7 +1254,18 @@ class MainActivity : FlutterFragmentActivity() {
             val top = (corners.minOf { it[1] } * h).toInt().coerceIn(0, h-1)
             val right = kotlin.math.ceil(corners.maxOf { it[0] } * w).toInt().coerceIn(left+1, w)
             val bottom = kotlin.math.ceil(corners.maxOf { it[1] } * h).toInt().coerceIn(top+1, h)
-            Bitmap.createBitmap(src, left, top, right-left, bottom-top)
+            Bitmap.createBitmap(right-left, bottom-top, Bitmap.Config.ARGB_8888).also { target ->
+                val c = Canvas(target)
+                c.drawColor(Color.WHITE)
+                val clip = android.graphics.Path()
+                corners.forEachIndexed { index, p ->
+                    val x = (p[0]*w-left).toFloat(); val y = (p[1]*h-top).toFloat()
+                    if (index == 0) clip.moveTo(x,y) else clip.lineTo(x,y)
+                }
+                clip.close()
+                c.clipPath(clip)
+                c.drawBitmap(src, -left.toFloat(), -top.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
         } else {
             val sx = corners.map { (it[0].coerceIn(0.0, 1.0) * w).toFloat() }
             val sy = corners.map { (it[1].coerceIn(0.0, 1.0) * h).toFloat() }
