@@ -23,7 +23,38 @@ public class DocumentDetectorTest {
         if(max>9) throw new AssertionError(name+": corner error "+max);
         System.out.printf("%s: max corner error %.1f px%n",name,max);
     }
+    static void expectPaperCorrection() {
+        int w=128,h=112;
+        int[] sample=new int[w*h];
+        // White paper under a gradual warm shadow, with colored print and dark text.
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+            int v=145+90*x/(w-1);
+            int r=Math.min(255,v+14),g=v,b=v-12;
+            if(y>=50 && y<53 && x>=14 && x<114) r=g=b=32;
+            if(y>=65 && y<69 && x>=45 && x<55) { r=145;g=42;b=37; }
+            sample[y*w+x]=0xff000000|(r<<16)|(g<<8)|b;
+        }
+        DocumentEnhancement.PaperModel model=DocumentEnhancement.PaperModel.fromSample(sample,w,h);
+        int[] left=java.util.Arrays.copyOfRange(sample,20*w,21*w);
+        model.enhanceRow(left,20,w,h,false,1f,0f);
+        int darkSide=(left[12]>>8)&255, brightSide=(left[115]>>8)&255;
+        if(darkSide<225 || brightSide<225 || Math.abs(darkSide-brightSide)>20)
+            throw new AssertionError("Uneven paper correction: "+darkSide+" / "+brightSide);
+        int[] text=java.util.Arrays.copyOfRange(sample,51*w,52*w);
+        model.enhanceRow(text,51,w,h,false,1f,0f);
+        if(((text[34]>>8)&255)>75) throw new AssertionError("Dark print was washed out.");
+        int[] color=java.util.Arrays.copyOfRange(sample,66*w,67*w);
+        model.enhanceRow(color,66,w,h,false,1f,0f);
+        int red=(color[48]>>>16)&255, green=(color[48]>>>8)&255;
+        if(red-green<65) throw new AssertionError("Colored print lost its color.");
+        model.enhanceRow(color,66,w,h,true,1f,0f);
+        int p=color[48];
+        if(((p>>>16)&255)!=((p>>>8)&255) || ((p>>>8)&255)!=(p&255))
+            throw new AssertionError("Gray mode is not gray.");
+        System.out.printf("Paper correction: shadow=%d, light=%d; dark text and color retained.%n",darkSide,brightSide);
+    }
     public static void main(String[] args) {
+        expectPaperCorrection();
         double[][] q={{36,44},{201,57},{187,279},{45,264}};
         expect("white paper / dark surface",q,60,225,true);
         expect("blank paper / pale surface",q,205,232,false);
