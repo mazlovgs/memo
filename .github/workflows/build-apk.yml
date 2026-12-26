@@ -48,7 +48,7 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java
+          javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
           java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
@@ -57,12 +57,14 @@ jobs:
           java -cp /tmp/tospik-detector-test PdfEditRulesTest
           java -cp /tmp/tospik-detector-test TextDocumentV45Test
           java -cp /tmp/tospik-detector-test ConversionRulesV46Test
+          java -cp /tmp/tospik-detector-test PreferencesV47Test
+          for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
         run: |
           set -euo pipefail
 
-          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java; do
+          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart tests/flutter/v47_settings_test.dart; do
             if [ ! -f "$source" ]; then
               echo "::error::Repo içinde gerekli dosya eksik: $source"
               exit 1
@@ -81,6 +83,8 @@ jobs:
           # original package name and MyApp. They are NOT Tospik tests.
           # The Tospik Java regression tests already run above.
           rm -rf /tmp/app/test
+          mkdir -p /tmp/app/test
+          cp "$GITHUB_WORKSPACE/tests/flutter/v47_settings_test.dart" /tmp/app/test/
           rm -f /tmp/app/analysis_options.yaml
           rm -rf /tmp/app/lib
           cp -r /tmp/src/lib /tmp/app/lib
@@ -276,6 +280,16 @@ jobs:
           cd /tmp/app
           log="$GITHUB_WORKSPACE/out/dart-analyze.log"
           if ! flutter analyze --no-fatal-warnings --no-fatal-infos lib 2>&1 | tee "$log"; then
+            python3 /tmp/app/tospik-report-build-errors.py "$log"
+            exit 1
+          fi
+
+      - name: Test V4.7 Flutter settings and localization
+        run: |
+          set -o pipefail
+          cd /tmp/app
+          log="$GITHUB_WORKSPACE/out/flutter-test.log"
+          if ! flutter test --no-pub 2>&1 | tee "$log"; then
             python3 /tmp/app/tospik-report-build-errors.py "$log"
             exit 1
           fi
