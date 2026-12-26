@@ -525,7 +525,10 @@ class MainActivity : FlutterFragmentActivity() {
                                 "profileName" to (sp.getString("profileName", "") ?: ""),
                                 "profileEmail" to (sp.getString("profileEmail", "") ?: ""),
                                 "askBeforeMobileData" to sp.getBoolean("askBeforeMobileData", true),
-                                "appLang" to (sp.getString("appLang", "tr") ?: "tr"),
+                                "appLang" to (sp.getString("appLang", "") ?: ""),
+                                "theme" to PreferencesV47.theme(sp.getString("theme", null), sp.getBoolean("darkMode", false), sp.contains("darkMode")),
+                                "scanQuality" to PreferencesV47.quality(sp.getString("scanQuality", "high")),
+                                "scanFormat" to PreferencesV47.format(sp.getString("scanFormat", "PDF")),
                                 "ocrLangs" to langs,
                                 "darkMode" to sp.getBoolean("darkMode", false)
                             )
@@ -542,10 +545,29 @@ class MainActivity : FlutterFragmentActivity() {
                             .putString("profileEmail", call.argument<String>("profileEmail") ?: "")
                             .putBoolean("askBeforeMobileData", call.argument<Boolean>("askBeforeMobileData") ?: true)
                             .putString("appLang", call.argument<String>("appLang") ?: "tr")
+                            .putString("theme", PreferencesV47.theme(call.argument<String>("theme"), false, false))
+                            .putString("scanQuality", PreferencesV47.quality(call.argument<String>("scanQuality")))
+                            .putString("scanFormat", PreferencesV47.format(call.argument<String>("scanFormat")))
                             .putString("ocrLangs", langs)
                             .putBoolean("darkMode", call.argument<Boolean>("darkMode") ?: false)
                             .apply()
                         result.success(null)
+                    }
+                    "appInfoV47" -> {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        result.success(mapOf("version" to (info.versionName ?: ""), "build" to
+                            (if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong())))
+                    }
+                    "storageInfoV47" -> {
+                        ioExecutor.execute {
+                            try {
+                                fun bytes(dir: File): Long = if(!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                                val storage = mapOf("documents" to bytes(File(filesDir, "documents")),
+                                    "temporary" to tospikCacheTargets().sumOf { bytes(it) },
+                                    "available" to filesDir.usableSpace)
+                                runOnUiThread { result.success(storage) }
+                            } catch(e: Exception) { runOnUiThread { result.error("STORAGE_ERR",e.message,null) } }
+                        }
                     }
                     "pickFiles" -> {
                         if (pendingResult != null) {
@@ -750,7 +772,8 @@ class MainActivity : FlutterFragmentActivity() {
                         val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                         ioExecutor.execute {
                             try {
-                                val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true)
+                                val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true,
+                                    PreferencesV47.quality(call.argument<String>("scanQuality")), PreferencesV47.format(call.argument<String>("imageFormat")))
                                 runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
@@ -1299,8 +1322,7 @@ class MainActivity : FlutterFragmentActivity() {
         } finally { bitmap.recycle() }
     }
 
-    private fun clearTospikCache(): Int {
-        var deleted = 0
+    private fun tospikCacheTargets(): List<File> {
         val targets = mutableListOf(
             File(cacheDir, "saf_imports"),
             File(cacheDir, "exports"),
@@ -1309,7 +1331,12 @@ class MainActivity : FlutterFragmentActivity() {
             File(cacheDir, "signatures"),
             File(cacheDir, "scans")
         )
-        cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") }?.let { targets.addAll(it) }
+        cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") || it.name.startsWith("ppt_") }?.let { targets.addAll(it) }
+        return targets
+    }
+    private fun clearTospikCache(): Int {
+        var deleted = 0
+        val targets = tospikCacheTargets()
         for (dir in targets) {
             if (dir.exists()) {
                 val items = dir.listFiles()?.size ?: 0
@@ -1549,7 +1576,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true): Map<String, Any> {
+    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF"): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
@@ -1560,7 +1587,7 @@ class MainActivity : FlutterFragmentActivity() {
         pages.forEachIndexed { idx, rawPage ->
             val p = rawPage as? Map<*, *> ?: error("Geçersiz sayfa.")
             val path = p["path"] as? String ?: error("Sayfa dosyası yok.")
-            val src = decodeOrientedBitmap(path, 3600)
+            val src = decodeOrientedBitmap(path, PreferencesV47.maxSide(scanQuality))
             val filter = p["filter"] as? String ?: "document"
             val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
             val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.15f
@@ -1577,8 +1604,10 @@ class MainActivity : FlutterFragmentActivity() {
 
             try {
                 val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }
-                val previewFile = File(previewDir, "${imageName}_${idx + 1}.jpg")
-                FileOutputStream(previewFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 97, it)) }
+                val png = !saveAsPdf && imageFormat == "PNG"
+                val ext = if(png) "png" else "jpg"
+                val previewFile = File(previewDir, "${imageName}_${idx + 1}.$ext")
+                FileOutputStream(previewFile).use { check(processed.compress(if(png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, PreferencesV47.jpegQuality(scanQuality), it)) }
                 previewPaths.add(previewFile.absolutePath)
 
                 if (saveAsPdf) {
