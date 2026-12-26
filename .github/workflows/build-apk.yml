@@ -50,7 +50,7 @@ jobs:
           mkdir -p /tmp/tospik-detector-test
           javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
-          java -cp /tmp/tospik-detector-test OfficeDocumentsTest
+          java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
 
       - name: Prepare Android project
@@ -141,7 +141,7 @@ jobs:
           xml_dir = app_main / "res" / "xml"
           xml_dir.mkdir(parents=True, exist_ok=True)
           (xml_dir / "tospik_paths.xml").write_text(
-              '<paths><cache-path name="tospik_cache" path="."/></paths>\n',
+              '<paths><cache-path name="tospik_cache" path="."/><files-path name="tospik_documents" path="documents/"/></paths>\n',
               encoding="utf-8",
           )
 
