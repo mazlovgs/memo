@@ -66,7 +66,29 @@ public class DocumentDetectorTest {
         if(Math.abs((a[100]&255)-(b[100]&255))>12 || (b[100]&255)<230) throw new AssertionError("Hard shadow correction");
         System.out.println("Hard shadow: "+(a[100]&255)+" / "+(b[100]&255));
     }
+    static void expectNaturalMargin() {
+        int w=120,h=100; int[] pixels=new int[w*h];
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+            int v=y<50?190:130;
+            pixels[y*w+x]=x<25-y/5?0:0xff000000|(v<<16)|(v<<8)|v;
+            if(x==70 && y==30) pixels[y*w+x]=0xff202020;
+        }
+        DocumentEnhancement.PaperModel m=DocumentEnhancement.PaperModel.fromSample(pixels,w,h);
+        for(int y:new int[]{20,70}) {
+            int[] row=java.util.Arrays.copyOfRange(pixels,y*w,(y+1)*w);
+            m.fillRow(row,y,w,h);
+            if(Math.abs((row[0]&255)-(row[60]&255))>2 || row[0]>>>24!=255) throw new AssertionError("Raw margin mismatch");
+            row=java.util.Arrays.copyOfRange(pixels,y*w,(y+1)*w);
+            m.enhanceRow(row,y,w,h,false,1,0);
+            if(Math.abs((row[0]&255)-(row[60]&255))>2 || row[0]>>>24!=255) throw new AssertionError("Enhanced margin mismatch");
+        }
+        int[] row=java.util.Arrays.copyOfRange(pixels,30*w,31*w);
+        m.fillRow(row,30,w,h);
+        if(row[70]!=0xff202020) throw new AssertionError("Print changed by fill");
+        System.out.println("Natural margin: raw and enhanced match; print unchanged by fill.");
+    }
     public static void main(String[] args) {
+        expectNaturalMargin();
         expectPaperCorrection();
         expectHardShadow();
         double[][] q={{36,44},{201,57},{187,279},{45,264}};
