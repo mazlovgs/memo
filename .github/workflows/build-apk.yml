@@ -48,7 +48,7 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java
+          javac -d /tmp/tospik-detector-test native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
           java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
@@ -64,13 +64,15 @@ jobs:
           java -cp /tmp/tospik-detector-test PageOutlineV477Test
           java -cp /tmp/tospik-detector-test PdfCanvasRulesV48Test
           java -cp /tmp/tospik-detector-test V49RegressionTest
+          java -cp /tmp/tospik-detector-test V50RegressionTest
+          python3 tests/check_v50_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
         run: |
           set -euo pipefail
 
-          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart; do
+          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart; do
             if [ ! -f "$source" ]; then
               echo "::error::Repo içinde gerekli dosya eksik: $source"
               exit 1
