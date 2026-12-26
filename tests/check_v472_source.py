@@ -10,6 +10,6 @@ assert len(keys) >= 350 and len(keys) == len(set(keys))
 assert 'UiStringsV472.translate(data, Localizations.localeOf(context).languageCode)' in main
 assert 'detectLive(' in native and 'LiveScanRulesV472.stable(' in native
 assert 'LiveScanRulesV472Test' in workflow
-assert 'version: 1.4.9+12' in (r/'pubspec.yaml').read_text()
+assert re.search(r'version: 1\.4\.\d+\+\d+', (r/'pubspec.yaml').read_text())
 assert '_shortOutputName' in main
 print("V4.7.2 source checks passed.")

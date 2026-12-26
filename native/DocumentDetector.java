@@ -82,13 +82,13 @@ public final class DocumentDetector {
                     float in=pixel(l,w,h,x+nx*d,y+ny*d), out=pixel(l,w,h,x-nx*d,y-ny*d);
                     if(!Float.isNaN(in)&&!Float.isNaN(out) && Math.abs(in-out)>Math.abs(best)) best=in-out;
                 }
-                if(Math.abs(best)>=9) {
+                if(Math.abs(best)>=6) {
                     hits++; if(best>0)positive++; else negative++;
                     contrast+=Math.min(60,Math.abs(best));
                 }
             }
             double support=(double)hits/n;
-            if(support<.50 || Math.max(positive,negative)<hits*.62) return -1;
+            if(support<.55 || Math.max(positive,negative)<hits*.62) return -1;
             minSupport=Math.min(minSupport,support); totalSupport+=support; totalContrast+=contrast/n;
         }
         // Prefer an actual page surface over a large, mixed background polygon.
@@ -103,6 +103,26 @@ public final class DocumentDetector {
         java.util.Arrays.sort(interior);
         double spread=interior[36]-interior[12];
         return fraction*.42 + minSupport*.95 + totalSupport*.15 + totalContrast*.002 - spread*.007;
+    }
+    // A long coherent edge inside a candidate can be the exposed edge of
+    // another sheet. In that case do not take the live fast exit.
+    private static boolean interiorSeam(List<P> q,float[] l,int w,int h) {
+        if(q==null) return false;
+        for(int axis=0;axis<2;axis++) for(int step=2;step<38;step++) for(int slope=-10;slope<=10;slope++) {
+            double v=step/40.0; int hits=0, pos=0, neg=0;
+            for(int j=0;j<24;j++) {
+                double u=.12+.76*(j+.5)/24;
+                double vv=v+(u-.5)*slope*.06;
+                double a=axis==0?u:vv,b=axis==0?vv:u;
+                P p=q.get(0),r=q.get(1),s=q.get(2),t=q.get(3);
+                double x=(1-b)*((1-a)*p.x+a*r.x)+b*((1-a)*t.x+a*s.x);
+                double y=(1-b)*((1-a)*p.y+a*r.y)+b*((1-a)*t.y+a*s.y);
+                double d=axis==0?pixel(l,w,h,x,y+3)-pixel(l,w,h,x,y-3):pixel(l,w,h,x+3,y)-pixel(l,w,h,x-3,y);
+                if(Math.abs(d)>=4){hits++;if(d>0)pos++;else neg++;}
+            }
+            if(hits>=13 && Math.max(pos,neg)>=hits*.85) return true;
+        }
+        return false;
     }
     private static final class Candidate {
         double score=-1;
@@ -198,7 +218,7 @@ public final class DocumentDetector {
         Candidate result=new Candidate();
         int[] queue=new int[n];
         // Several gradient thresholds rather than assuming white paper on a dark background.
-        for(int threshold:new int[]{32,18,9}) {
+        for(int threshold:new int[]{32,18,9,5}) {
             boolean[] edge=new boolean[n];
             for(int y=3;y<h-3;y++) for(int x=3;x<w-3;x++) {
                 int k=y*w+x;
@@ -208,7 +228,7 @@ public final class DocumentDetector {
                     ||(grad[k-w]>=threshold&&grad[k+w]>=threshold)) edge[k]=true;
             }
             evaluate(edge, false, smooth, w, h, queue, result);
-            if(live && result.score>=1.55) return normalized(result,w,h);
+            if(live && result.score>=1.55 && !interiorSeam(result.quad,smooth,w,h)) return normalized(result,w,h);
         }
         // Edge contours can join with wood grain or table seams. Independently
         // propose solid bright/dark regions, but still verify all four boundaries.
@@ -227,6 +247,16 @@ public final class DocumentDetector {
         }
         // A small number of adaptively selected thresholds, plus useful
         // middle intensities. 3x3 majority suppresses thin background texture.
+        // Midpoints between nearby histogram modes can separate stacked sheets
+        // whose luminance differs only by a small shadow.
+        for(int i=8;i<248;i++) {
+            if(hist[i]<count*.008 || hist[i]<hist[i-1] || hist[i]<hist[i+1]) continue;
+            for(int j=i+6;j<=Math.min(247,i+30);j++) {
+                if(hist[j]>=count*.008 && hist[j]>=hist[j-1] && hist[j]>=hist[j+1]) {
+                    levels.add((i+j)/2); break;
+                }
+            }
+        }
         levels.add(112); levels.add(160); levels.add(170); levels.add(180); levels.add(190); levels.add(200);
         int lastLevel=-20;
         for(int level:levels) {
@@ -245,7 +275,7 @@ public final class DocumentDetector {
                     mask[k]=votes>=6;
                 }
                 evaluate(mask, true, smooth, w, h, queue, result);
-                if(live && result.score>=1.55) return normalized(result,w,h);
+                if(live && result.score>=1.55 && !interiorSeam(result.quad,smooth,w,h)) return normalized(result,w,h);
             }
         }
         return normalized(result,w,h);

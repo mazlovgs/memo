@@ -28,7 +28,7 @@ void main(){
       switch(call.method){
         case 'loadSettingsPrefs':return {'appLang':'tr','theme':'system','scanQuality':'high','scanFormat':'PDF','ocrLangs':['latin']};
         case 'loadFileIndex':return '';
-        case 'appInfoV47':return {'version':'1.4.9','build':12};
+        case 'appInfoV47':return {'version':'1.4.10','build':13};
         case 'saveSettingsPrefs':saved=Map<dynamic,dynamic>.from(call.arguments as Map);return null;
         default:return null;
       }
@@ -70,7 +70,7 @@ void main(){
       switch(call.method){
         case 'loadSettingsPrefs':return {'appLang':'tr','theme':'light'};
         case 'loadFileIndex':return '';
-        case 'appInfoV47':return {'version':'1.4.9','build':12};
+        case 'appInfoV47':return {'version':'1.4.10','build':13};
         case 'documentV45':
           expect((call.arguments as Map)['operation'], 'docx');
           expect((call.arguments as Map)['body'], 'Arşiv testi için örnek metin.');
@@ -100,7 +100,8 @@ void main(){
     expect(index,contains('/mock/archive/generated.docx'));
     await tester.tap(find.byTooltip('Geri'));await tester.pumpAndSettle();
     expect(find.text('İşlem tamamlandı'),findsNothing);
-    expect(toolTile,findsOneWidget);
+    expect(find.text('İşlem gören dosyalar'),findsOneWidget);
+    expect(toolTile,findsNothing);
     expect(index,contains('/mock/archive/generated.docx'));
     expect(tester.takeException(),isNull);
   });

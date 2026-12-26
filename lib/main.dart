@@ -1376,7 +1376,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     setState((){
       showCompleted=false;_operationSummary=null;
       // The completed output was archived before this screen; do not delete it.
-      if(currentTab==2) _clearToolSession();
+      _clearToolSession();
+      _configureFileSection('processed', keepFilter: true);
     });
   }
 
