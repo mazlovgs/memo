@@ -86,7 +86,8 @@ class CommerceV51 extends ChangeNotifier {
         == PrivacyOptionsRequirementStatus.required;
     if (!await ConsentInformation.instance.canRequestAds()) { _adsReady = false; return; }
     if (!_sdkInitialized) {
-      await MobileAds.instance.initialize();
+      final status = await MobileAds.instance.initialize();
+      debugPrint('TospikAds: SDK initialized: ${status.adapterStatuses}');
       _sdkInitialized = true;
     }
     if (!_closed) _adsReady = true;
@@ -205,23 +206,52 @@ class _BannerSlotV51 extends StatefulWidget {
 class _BannerSlotV51State extends State<_BannerSlotV51> {
   BannerAd? _ad;
   bool _loaded = false;
+  Timer? _retry;
+  int _failures = 0;
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+  void _scheduleRetry() {
+    if (!mounted) return;
+    _retry?.cancel();
+    final seconds = _failures == 0 ? 30 : _failures == 1 ? 60 : 120;
+    _failures++;
+    _retry = Timer(Duration(seconds: seconds), _load);
+  }
+  void _load() {
+    if (!mounted || _ad != null) return;
     final ad = BannerAd(adUnitId: testBannerIdV51, size: AdSize.banner,
       request: const AdRequest(), listener: BannerAdListener(
-        onAdLoaded: (ad) { if (mounted && identical(_ad, ad)) setState(() => _loaded = true); },
+        onAdLoaded: (ad) {
+          if (mounted && identical(_ad, ad)) {
+            _failures = 0;
+            debugPrint('TospikAds: banner loaded');
+            setState(() => _loaded = true);
+          }
+        },
         onAdFailedToLoad: (ad, error) {
-          if (identical(_ad, ad)) { _ad = null; if (mounted) setState(() => _loaded = false); ad.dispose(); }
+          if (!identical(_ad, ad)) return;
+          debugPrint('TospikAds: code=${error.code} domain=${error.domain} message=${error.message} response=${error.responseInfo}');
+          _ad = null;
+          unawaited(ad.dispose());
+          if (mounted) { setState(() => _loaded = false); _scheduleRetry(); }
         },
       ));
     _ad = ad;
-    unawaited(ad.load().catchError((Object _) {
-      if (identical(_ad, ad)) { _ad = null; ad.dispose(); }
+    debugPrint('TospikAds: requesting sample banner');
+    unawaited(ad.load().catchError((Object error) {
+      if (identical(_ad, ad)) {
+        debugPrint('TospikAds: load exception: $error');
+        _ad = null;
+        unawaited(ad.dispose());
+        if (mounted) { setState(() => _loaded = false); _scheduleRetry(); }
+      }
     }));
   }
   @override
-  void dispose() { _ad?.dispose(); _ad = null; super.dispose(); }
+  void dispose() { _retry?.cancel(); _ad?.dispose(); _ad = null; super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final ad = _ad;

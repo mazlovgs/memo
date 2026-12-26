@@ -2269,6 +2269,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ]),
         ]),
       ),
+      if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
       const SizedBox(height: 22),
       Row(children: [
         Expanded(child: _UiText(_tr('shortcuts'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
@@ -2288,7 +2289,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (recent.isEmpty)
         const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
       else for (final item in recent) _fileRow(item, selectable: false),
-      if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
     ]);
   }
 
