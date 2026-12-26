@@ -35,30 +35,52 @@ public final class DocumentEnhancement {
                 throw new IllegalArgumentException("Invalid paper sample");
             int nx=Math.min(12,width), ny=height;
             int[][] global=new int[3][256];
+            int valid=0;
             for(int p:pixels) {
+                if ((p>>>24)<250) continue;
+                valid++;
                 global[0][(p>>>16)&255]++;
                 global[1][(p>>>8)&255]++;
                 global[2][p&255]++;
             }
             float[][] white=new float[3][nx*ny];
+            int[] counts=new int[nx*ny];
+            int[] globalWhite=new int[3];
+            for(int c=0;c<3;c++) globalWhite[c]=percentile(global[c],valid,.9);
             for(int gy=0;gy<ny;gy++) for(int gx=0;gx<nx;gx++) {
                 int x0=gx*width/nx, x1=(gx+1)*width/nx;
                 int y0=Math.max(0,gy-1), y1=Math.min(height,gy+2);
                 int[][] hist=new int[3][256];
                 for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++) {
                     int p=pixels[y*width+x];
+                    if ((p>>>24)<250) continue;
+                    counts[gy*nx+gx]++;
                     hist[0][(p>>>16)&255]++;
                     hist[1][(p>>>8)&255]++;
                     hist[2][p&255]++;
                 }
-                int count=(x1-x0)*(y1-y0);
+                int count=counts[gy*nx+gx];
                 for(int c=0;c<3;c++) {
-                    int globalWhite=percentile(global[c],pixels.length,.9);
+                    
                     int localWhite=percentile(hist[c],count,.90);
                     // Bound the contrast boost when a tile contains a photo,
                     // large letters, or no visible paper.
-                    white[c][gy*nx+gx]=Math.max(Math.max(80,globalWhite*.45f),localWhite);
+                    white[c][gy*nx+gx]=Math.max(Math.max(80,globalWhite[c]*.45f),localWhite);
                 }
+            }
+            // Extend only estimated blank paper, never copy printed content.
+            // Empty tiles use the closest reliable tile in the same row first.
+            for(int gy=0;gy<ny;gy++) for(int gx=0;gx<nx;gx++) {
+                int k=gy*nx+gx;
+                if(counts[k]>=3) continue;
+                int best=-1, distance=Integer.MAX_VALUE;
+                for(int yy=0;yy<ny;yy++) for(int xx=0;xx<nx;xx++) {
+                    int j=yy*nx+xx;
+                    if(counts[j]<3) continue;
+                    int d=4*Math.abs(yy-gy)+Math.abs(xx-gx);
+                    if(d<distance) {distance=d;best=j;}
+                }
+                for(int c=0;c<3;c++) white[c][k]=best<0?globalWhite[c]:white[c][best];
             }
             return new PaperModel(nx,ny,white);
         }
@@ -92,11 +114,30 @@ public final class DocumentEnhancement {
                 int x0=(int)fx, x1=Math.min(nx-1,x0+1);
                 float tx=fx-x0;
                 int p=row[x];
+                if ((p>>>24)<250) {
+                    int r=clip(Math.round(interpolate(0,x0,x1,y0,y1,tx,ty)));
+                    int g=clip(Math.round(interpolate(1,x0,x1,y0,y1,tx,ty)));
+                    int b=clip(Math.round(interpolate(2,x0,x1,y0,y1,tx,ty)));
+                    p=0xff000000|(r<<16)|(g<<8)|b;
+                }
                 int r=adjust((p>>>16)&255, interpolate(0,x0,x1,y0,y1,tx,ty),contrast,brightness);
                 int g=adjust((p>>>8)&255, interpolate(1,x0,x1,y0,y1,tx,ty),contrast,brightness);
                 int b=adjust(p&255, interpolate(2,x0,x1,y0,y1,tx,ty),contrast,brightness);
                 if(gray) r=g=b=(77*r+150*g+29*b)>>8;
                 row[x]=(p&0xff000000)|(r<<16)|(g<<8)|b;
+            }
+        }
+
+        public void fillRow(int[] row,int y,int width,int height) {
+            float fy=Math.max(0,Math.min(ny-1,((y+.5f)*ny/height)-.5f));
+            int y0=(int)fy,y1=Math.min(ny-1,y0+1);
+            for(int x=0;x<width;x++) {
+                if((row[x]>>>24)>=250) continue;
+                float fx=Math.max(0,Math.min(nx-1,((x+.5f)*nx/width)-.5f));
+                int x0=(int)fx,x1=Math.min(nx-1,x0+1);
+                int p=0xff000000;
+                for(int c=0;c<3;c++) p|=clip(Math.round(interpolate(c,x0,x1,y0,y1,fx-x0,fy-y0)))<<(16-8*c);
+                row[x]=p;
             }
         }
 

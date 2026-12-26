@@ -1256,7 +1256,7 @@ class MainActivity : FlutterFragmentActivity() {
             val bottom = kotlin.math.ceil(corners.maxOf { it[1] } * h).toInt().coerceIn(top+1, h)
             Bitmap.createBitmap(right-left, bottom-top, Bitmap.Config.ARGB_8888).also { target ->
                 val c = Canvas(target)
-                c.drawColor(Color.WHITE)
+                c.drawColor(Color.TRANSPARENT)
                 val clip = android.graphics.Path()
                 corners.forEachIndexed { index, p ->
                     val x = (p[0]*w-left).toFloat(); val y = (p[1]*h-top).toFloat()
@@ -1330,6 +1330,7 @@ class MainActivity : FlutterFragmentActivity() {
                 throw e
             }
         }
+        if (!perspective && !isFullFrame) enhancePaper(rotated, false, 1f, 0f, fillOnly = true)
         val cm = ColorMatrix()
         when (filter) {
             "original" -> Unit
@@ -1393,7 +1394,7 @@ class MainActivity : FlutterFragmentActivity() {
         return out
     }
 
-    private fun enhancePaper(bitmap: Bitmap, gray: Boolean, contrast: Float, brightness: Float) {
+    private fun enhancePaper(bitmap: Bitmap, gray: Boolean, contrast: Float, brightness: Float, fillOnly: Boolean = false) {
         val w = bitmap.width; val h = bitmap.height
         val scale = minOf(1.0, 320.0/maxOf(w,h))
         val sw = (w*scale).toInt().coerceAtLeast(1)
@@ -1408,7 +1409,7 @@ class MainActivity : FlutterFragmentActivity() {
         val b = brightness.coerceIn(-0.25f,0.25f)
         for (y in 0 until h) {
             bitmap.getPixels(row, 0, w, 0, y, w, 1)
-            model.enhanceRow(row,y,w,h,gray,c,b)
+            if (fillOnly) model.fillRow(row,y,w,h) else model.enhanceRow(row,y,w,h,gray,c,b)
             bitmap.setPixels(row, 0, w, 0, y, w, 1)
         }
     }
