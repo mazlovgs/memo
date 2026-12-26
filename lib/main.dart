@@ -424,12 +424,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String selectedTool = 'PDF -> Word';
   String toolCategory = 'Tümü';
   String searchQuery = '';
-  int rotateDegrees = 90;
   int imageQuality = 75;
   String compressLevel = 'medium';
   String splitRange = '1-2';
-  String pageNumberPosition = 'bottom_center';
-  String watermarkText = 'TOSPİK';
+  String _splitMode = 'ranges';
+  String _splitChunk = '2';
+  String _splitLimitMb = '5';
+  bool _combineSplit = false;
+  List<int> _splitSelectedPages = [];
+  List<_PdfEditEntry>? _organizeEntries;
+  String? _pageToolPath;
+  String? _pageToolType;
+  Future<int?>? _pageToolCount;
+  String? _operationSummary;
+  final Map<String, dynamic> _v43Settings = {};
   String createPdfTitle = 'Tospik Belge';
   String createPdfBody = '';
   String? signaturePngPath;
@@ -475,7 +483,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   ];
 
   final TextEditingController _splitController = TextEditingController(text: '1-2');
-  final TextEditingController _watermarkController = TextEditingController(text: 'TOSPİK');
   final TextEditingController _createTitleController =
       TextEditingController(text: 'Tospik Belge');
   final TextEditingController _createBodyController = TextEditingController();
@@ -519,13 +526,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
-  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF'yi Düzenle","PDF Kilidini Aç","PDF'yi Koru","PDF Organize Et","PDF'yi Onar","PDF -> PDF/A","PDF'yi Kırp","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
+  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF'yi Düzenle","PDF Kilidini Aç","PDF'yi Koru","PDF'yi Onar","PDF -> PDF/A","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
   static const Set<String> _extraImages = {"JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır"};
   final Map<String, String> _extraValues = {};
   bool _keepImageAspect = true;
   int _passwordRevision = 0;
   String _extraFormat = 'PNG';
-  bool get _multiPick => {'PDF Birleştir', 'Resim Sıkıştır', 'PDF Oluştur', 'JPG -> PDF'}.contains(selectedTool) || _extraImages.contains(selectedTool);
+  bool get _multiPick => {'PDF Birleştir', 'PDF Sıkıştır', 'Resim Sıkıştır', 'PDF Oluştur', 'JPG -> PDF'}.contains(selectedTool) || _extraImages.contains(selectedTool);
 
   final List<ToolSpec> tools = const [
     ToolSpec(id: 'PDF Birleştir', label: 'PDF Birleştir', shortLabel: 'PDF\nBirleştir', icon: Icons.merge_rounded, color: Color(0xFFE53935), category: 'PDF'),
@@ -762,7 +769,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _progressTimer?.cancel();
     _confettiController.dispose();
     _splitController.dispose();
-    _watermarkController.dispose();
     _createTitleController.dispose();
     _createBodyController.dispose();
     super.dispose();
@@ -1149,6 +1155,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (saveCfg == null || !mounted) return false;
 
     setState(() => isBusy = true);
+    _operationSummary = null;
     _startProgressSimulation(
       saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
     );
@@ -1309,6 +1316,66 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     selectedName = _toolInputs.isEmpty ? null : _toolInputs.first.name;
     selectedSize = _toolInputs.isEmpty ? null : _toolInputs.first.size;
     cachedPath = _toolInputs.isEmpty ? null : _toolInputs.first.path;
+    if (_pageToolPath != cachedPath || _pageToolType != selectedTool) {
+      _pageToolPath = cachedPath;
+      _pageToolType = selectedTool;
+      _splitSelectedPages = [];
+      _organizeEntries = null;
+      _pageToolCount = cachedPath != null && {'PDF Ayır', 'PDF Organize Et'}.contains(selectedTool)
+        ? _readPageCount(cachedPath!) : null;
+    }
+  }
+
+  Future<int?> _readPageCount(String path) async {
+    try { return await _channel.invokeMethod<int>('pdfReaderInfo', {'path': path}); }
+    catch (_) { return null; }
+  }
+
+  Future<void> _selectSplitPages() async {
+    final path = cachedPath;
+    final count = await _pageToolCount;
+    if (!mounted || path == null || path != cachedPath || count == null || count < 1) {
+      if (mounted) _notify('PDF sayfaları okunamadı.');
+      return;
+    }
+    final result = await Navigator.push<List<int>>(context, MaterialPageRoute(
+      builder: (_) => _SplitPagePicker(channel: _channel, path: path, count: count,
+        initial: _splitSelectedPages, removing: _splitMode == 'remove')));
+    if (result != null && mounted && cachedPath == path) {
+      setState(() { _splitSelectedPages = result; statusMessage = ''; });
+    }
+  }
+
+  Future<List<_PdfEditEntry>> _pickOrganizePages() async {
+    final files = await _pickInputs('application/pdf', true);
+    final entries = <_PdfEditEntry>[];
+    for (final file in files) {
+      final count = await _readPageCount(file.path);
+      if (count == null || count < 1) throw StateError('${file.name} okunamadı.');
+      for (var i = 0; i < count; i++) {
+        entries.add(_PdfEditEntry(id: 0, path: file.path, name: file.name, index: i));
+      }
+    }
+    return entries;
+  }
+
+  Future<void> _openOrganizeEditor() async {
+    if (isBusy || !_toolSession || selectedTool != 'PDF Organize Et') return;
+    final path = cachedPath;
+    final count = await _pageToolCount;
+    if (!mounted || path == null || path != cachedPath || count == null || count < 1) {
+      if (mounted) _notify('PDF sayfaları okunamadı.');
+      return;
+    }
+    final initial = _organizeEntries ?? [
+      for (var i = 0; i < count; i++) _PdfEditEntry(id: i + 1, path: path,
+        name: selectedName ?? 'Belge.pdf', index: i),
+    ];
+    final result = await Navigator.push<List<_PdfEditEntry>>(context, MaterialPageRoute(
+      builder: (_) => _OrganizePdfEditor(channel: _channel, initial: initial, onAddPdf: _pickOrganizePages)));
+    if (result != null && mounted && cachedPath == path) {
+      setState(() { _organizeEntries = result; statusMessage = ''; });
+    }
   }
 
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
@@ -1317,8 +1384,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       currentTab = 2;
       _toolSession = true;
       _extraValues.clear();
+      _v43Settings.clear();
+      if (id == 'Filigran') _v43Settings.addAll({'kind': 'text', 'text': 'TOSPİK', 'position': 'middle_center', 'size': 40, 'opacity': 30, 'angle': 35});
       _passwordRevision++;
       selectedTool = id;
+      _operationSummary = null;
+      _pageToolPath = null;
+      _pageToolType = null;
+      _splitMode = 'ranges';
+      _combineSplit = false;
+      splitRange = '1-2';
+      _splitController.text = splitRange;
+      _splitChunk = '2';
+      _splitLimitMb = '5';
       if (id == 'PDF Oluştur' || id == 'Metinden DOCX') {
         createPdfTitle = 'Tospik Belge'; createPdfBody = '';
         _createTitleController.text = createPdfTitle; _createBodyController.clear();
@@ -1333,6 +1411,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     // These are creation tools, so their text editor opens without a file picker.
     if (fromFiles.isEmpty && id != 'PDF Oluştur' && id != 'Metinden DOCX') {
       await pickFileNative(initial: true);
+    } else if (fromFiles.isNotEmpty && id == 'PDF Organize Et') {
+      await _openOrganizeEditor();
     }
   }
 
@@ -1382,6 +1462,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         outputPaths = [];
         statusMessage = '';
       });
+      if (inputs.isNotEmpty && selectedTool == 'PDF Organize Et') await _openOrganizeEditor();
     } catch (e) {
       if (!mounted) return;
       setState(() { isBusy = false; statusMessage = 'Dosya seçilemedi: $e'; });
@@ -1426,6 +1507,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _syncToolInputs();
       statusMessage = '';
     });
+    if (selectedTool == 'PDF Organize Et') await _openOrganizeEditor();
   }
 
   Future<void> _importFiles({String startLocation = 'default'}) async {
@@ -1491,19 +1573,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       case "PDF'yi Koru":
         children.add(_extraField('password', selectedTool == 'PDF Kilidini Aç' ? 'Belge sahibi parolası' : 'Yeni parola', secret: true));
         children.add(const Text('Parola yalnızca bu işlem için kullanılır.'));
-        break;
-      case 'PDF Organize Et':
-        children.add(_extraField('order', 'Yeni sayfa sırası (ör. 3,1,2)'));
-        children.add(const Text('Sıralamak istediğin sayfa numaralarını yaz. Yazmadığın sayfalar yeni PDF’ye alınmaz.'));
-        break;
-      case "PDF'yi Kırp":
-        children.addAll([
-          const Text('Her kenardan kırpılacak yüzde (0–45).'),
-          _extraField('left','Sol %', initial: '5', number: true),
-          _extraField('top','Üst %', initial: '5', number: true),
-          _extraField('right','Sağ %', initial: '5', number: true),
-          _extraField('bottom','Alt %', initial: '5', number: true),
-        ]);
         break;
       case "PDF'yi Düzenle":
         children.addAll([
@@ -1575,7 +1644,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         args[e.key]=n;
       } else {args[e.key]=e.value;}
     }
-    setState(() {isBusy=true;outputPaths=[];});
+    setState(() {isBusy=true;outputPaths=[];_operationSummary=null;});
     _startProgressSimulation(tool);
     try {
       final paths = await _channel.invokeListMethod<String>('runExtraTool',args);
@@ -1597,9 +1666,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> startFlow() async {
     if (isBusy) return;
+    if (selectedTool == 'PDF Organize Et' && _organizeEntries == null) {
+      await _openOrganizeEditor();
+      return;
+    }
     if (_extraToolIds.contains(selectedTool)) {
       await _runExtraTool();
       return;
+    }
+    if (selectedTool == 'PDF Ayır') {
+      if ((_splitMode == 'extract' || _splitMode == 'remove') && _splitSelectedPages.isEmpty) {
+        setState(() => statusMessage = 'Önce sayfaları seç.'); return;
+      }
+      if (_splitMode == 'ranges' && splitRange.trim().isEmpty) {
+        setState(() => statusMessage = 'Sayfa aralığı gir.'); return;
+      }
+      if (_splitMode == 'fixed' && (int.tryParse(_splitChunk.trim()) ?? 0) <= 0) {
+        setState(() => statusMessage = 'Parça başına geçerli bir sayfa sayısı gir.'); return;
+      }
+      if (_splitMode == 'size') {
+        final mb = double.tryParse(_splitLimitMb.trim().replaceAll(',', '.'));
+        if (mb == null || !mb.isFinite || mb <= 0 || mb > 1000000) {
+          setState(() => statusMessage = 'Geçerli bir MB değeri gir.'); return;
+        }
+      }
     }
     if (selectedTool == 'PDF Oluştur') {
       final hasText = createPdfBody.trim().isNotEmpty;
@@ -1625,9 +1715,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final needsCache = selectedTool == 'PDF -> JPG' ||
           selectedTool == 'PDF -> Word' ||
           selectedTool == 'Word -> PDF' ||
-          selectedTool == 'PDF Döndür' ||
+          selectedTool == 'PDF Döndür' || selectedTool == "PDF'yi Kırp" ||
           selectedTool == 'PDF Ayır' ||
           selectedTool == 'PDF Sıkıştır' ||
+          selectedTool == 'PDF Organize Et' ||
           selectedTool == 'Sayfa Numaraları' ||
           selectedTool == 'Filigran' ||
           selectedTool == 'PDF İmzala' ||
@@ -1640,7 +1731,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }
     }
 
-    setState(() { isBusy = true; outputPaths = []; });
+    setState(() { isBusy = true; outputPaths = []; _operationSummary = null; });
     _startProgressSimulation(selectedTool);
 
     try {
@@ -1672,40 +1763,59 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         filesFilter = 'PDF';
         statusMessage = 'Birleşik PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF Ayır') {
-        final outPath = await _channel.invokeMethod<String>('splitPdf', {
-          'cachedPath': cachedPath,
-          'range': splitRange.trim().isEmpty ? '1' : splitRange.trim(),
+        final mb = double.tryParse(_splitLimitMb.trim().replaceAll(',', '.'));
+        final cap = _splitMode == 'size' && mb != null ? (mb * 1024 * 1024).round() : 0;
+        final paths = await _channel.invokeListMethod<String>('splitPdf', {
+          'cachedPath': cachedPath, 'sourceName': selectedName,
+          'mode': _splitMode, 'range': splitRange.trim(),
+          'chunk': int.tryParse(_splitChunk.trim()) ?? 1,
+          'combine': _combineSplit, 'selected': _splitSelectedPages, 'capBytes': cap,
         });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        await _registerOutputs(paths ?? const <String>[], selectedTool);
         filesFilter = 'PDF';
-        statusMessage = 'Ayrılmış PDF hazır:\n$outPath';
+        _operationSummary = '${outputPaths.length} PDF hazır. Kaynak belge değiştirilmedi.';
+        statusMessage = _operationSummary!;
       } else if (selectedTool == 'PDF Sıkıştır') {
-        final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
-          'cachedPath': cachedPath,
-          'level': compressLevel,
+        final paths = <String>[];
+        var oldTotal = 0;
+        var newTotal = 0;
+        final inputs = List<_ToolInput>.of(_toolInputs);
+        for (var i = 0; i < inputs.length; i++) {
+          final input = inputs[i];
+          if (mounted) setState(() => processingStage = '${i + 1}/${inputs.length} • ${input.name}');
+          final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
+            'cachedPath': input.path, 'sourceName': input.name, 'level': compressLevel,
+          });
+          final outPath = res?['path'] as String?;
+          if (outPath == null || outPath.isEmpty) throw StateError('Sıkıştırma çıktısı oluşmadı.');
+          paths.add(outPath);
+          oldTotal += (res?['origBytes'] as num?)?.toInt() ?? 0;
+          newTotal += (res?['newBytes'] as num?)?.toInt() ?? 0;
+        }
+        await _registerOutputs(paths, selectedTool);
+        filesFilter = 'PDF';
+        final saved = oldTotal > 0 ? ((oldTotal - newTotal) / oldTotal * 100).clamp(0, 100).toStringAsFixed(1) : '0';
+        _operationSummary = '${_formatSize(oldTotal)} → ${_formatSize(newTotal)} (%$saved küçülme)'
+          '${oldTotal == newTotal ? '\nDaha küçük güvenli bir çıktı üretilemedi; kaynak kalite korundu.' : ''}';
+        statusMessage = _operationSummary!;
+      } else if (selectedTool == 'PDF Organize Et') {
+        final entries = _organizeEntries!;
+        final outPath = await _channel.invokeMethod<String>('organizePdf', {
+          'sourceName': selectedName, 'entries': entries.map((e) => e.toMap()).toList(),
         });
-        final outPath = res?['path'] as String?;
-        final origBytes = (res?['origBytes'] as num?)?.toInt();
-        final newBytes = (res?['newBytes'] as num?)?.toInt();
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
-        statusMessage = 'Sıkıştırıldı: ${_formatSize(origBytes)} -> ${_formatSize(newBytes)}';
-      } else if (selectedTool == 'Sayfa Numaraları') {
-        final outPath = await _channel.invokeMethod<String>('addPageNumbers', {
-          'cachedPath': cachedPath,
-          'position': pageNumberPosition,
+        _operationSummary = '${entries.length} sayfa tek PDF olarak düzenlendi.';
+        statusMessage = _operationSummary!;
+      } else if (_v43Operation(selectedTool) != null) {
+        final outPath = await _channel.invokeMethod<String>('decoratePdf', {
+          ..._v43Settings, 'operation': _v43Operation(selectedTool), 'path': cachedPath,
+          'name': selectedName ?? 'Tospik.pdf',
         });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
+        if (outPath == null || outPath.isEmpty) throw StateError('PDF oluşturulamadı.');
+        await _registerOutputs([outPath], selectedTool);
         filesFilter = 'PDF';
-        statusMessage = 'Numaralandırılmış PDF hazır:\n$outPath';
-      } else if (selectedTool == 'Filigran') {
-        final outPath = await _channel.invokeMethod<String>('addWatermark', {
-          'cachedPath': cachedPath,
-          'text': watermarkText.trim().isEmpty ? 'TOSPİK' : watermarkText.trim(),
-        });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
-        filesFilter = 'PDF';
-        statusMessage = 'Filigranlı PDF hazır:\n$outPath';
+        statusMessage = 'PDF hazır. Orijinal dosya korunmuştur.';
       } else if (selectedTool == 'PDF İmzala') {
         final outPath = await _channel.invokeMethod<String>('signPdf', {
           'cachedPath': cachedPath,
@@ -1742,14 +1852,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF hazır:\n$outPath';
-      } else if (selectedTool == 'PDF Döndür') {
-        final outPath = await _channel.invokeMethod<String>('rotatePdf', {
-          'cachedPath': cachedPath,
-          'degrees': rotateDegrees,
-        });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
-        filesFilter = 'PDF';
-        statusMessage = '$rotateDegrees° döndürülmüş PDF hazır:\n$outPath';
       } else if (selectedTool == 'TXT Dışa Aktar') {
         final outPath = await _channel.invokeMethod<String>('exportPdfToTxt', {
           'cachedPath': cachedPath,
@@ -2127,6 +2229,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 const Text('İşlem tamamlandı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(count > 1 ? '$count dosya hazır' : firstName, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
+                if (_operationSummary != null) Padding(padding: const EdgeInsets.only(top: 10),
+                  child: Text(_operationSummary!, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
@@ -2504,6 +2608,113 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ]);
   }
 
+  Widget _pageCountLabel() => FutureBuilder<int?>(
+    future: _pageToolCount,
+    builder: (_, snap) {
+      if (cachedPath == null) return const Text('Bir PDF seç.');
+      if (snap.connectionState != ConnectionState.done) return const Text('Sayfa sayısı okunuyor…');
+      return Text(snap.data == null ? 'Sayfa sayısı okunamadı.' : '${snap.data} sayfa',
+        style: const TextStyle(fontWeight: FontWeight.w600));
+    },
+  );
+
+  Widget _buildSplitOptions() {
+    const modes = <(String, String)>[
+      ('ranges', 'Aralıklar'), ('fixed', 'Sabit sayfa'), ('all', 'Tüm sayfalar'),
+      ('extract', 'Sayfa çıkar'), ('remove', 'Sayfa sil'), ('size', 'Boyuta göre'),
+    ];
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Ayırma yöntemi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+          _pageCountLabel(),
+        ]),
+        const SizedBox(height: 8),
+        Wrap(spacing: 7, runSpacing: 4, children: [
+          for (final mode in modes) ChoiceChip(label: Text(mode.$2), selected: _splitMode == mode.$1,
+            onSelected: isBusy ? null : (_) => setState(() {
+              _splitMode = mode.$1; _combineSplit = mode.$1 == 'extract'; statusMessage = '';
+            })),
+        ]),
+        const SizedBox(height: 14),
+        if (_splitMode == 'ranges') ...[
+          TextField(controller: _splitController, enabled: !isBusy,
+            keyboardType: TextInputType.text,
+            decoration: const InputDecoration(labelText: 'Sayfa aralıkları', hintText: '1-3,5,7-9',
+              helperText: 'Virgülle ayır; ör. 1-3,5-7.', border: OutlineInputBorder()),
+            onChanged: (v) => splitRange = v),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Aralıkları tek PDF yap'),
+            value: _combineSplit, onChanged: isBusy ? null : (v) => setState(() => _combineSplit = v)),
+        ],
+        if (_splitMode == 'fixed') TextFormField(key: const ValueKey('split-chunk'), initialValue: _splitChunk,
+          enabled: !isBusy, keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Her dosyada kaç sayfa?', border: OutlineInputBorder()),
+          onChanged: (v) => _splitChunk = v),
+        if (_splitMode == 'all') const Text('Her sayfa ayrı bir PDF dosyası olur.'),
+        if (_splitMode == 'extract' || _splitMode == 'remove') ...[
+          OutlinedButton.icon(onPressed: isBusy || cachedPath == null ? null : _selectSplitPages,
+            icon: const Icon(Icons.grid_view), label: Text('${_splitSelectedPages.length} sayfa seçili — sayfaları seç')),
+          Text(_splitMode == 'remove' ? 'Seçilen sayfalar yeni PDF’ye alınmaz. Orijinal dosya korunur.' : 'Yalnızca seçtiğin sayfalar dışa aktarılır.'),
+          if (_splitMode == 'extract') SwitchListTile(contentPadding: EdgeInsets.zero,
+            title: const Text('Seçili sayfaları tek PDF yap'), value: _combineSplit,
+            onChanged: isBusy ? null : (v) => setState(() => _combineSplit = v)),
+        ],
+        if (_splitMode == 'size') ...[
+          TextFormField(key: const ValueKey('split-size'), initialValue: _splitLimitMb, enabled: !isBusy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'En fazla boyut (MB)', border: OutlineInputBorder()),
+            onChanged: (v) => _splitLimitMb = v),
+          const SizedBox(height: 7),
+          const Text('Her parçanın gerçek dosya boyutu ölçülür. Tek bir sayfa hedefi aşarsa hedefi büyütmen veya PDF’yi önce sıkıştırman gerekir.'),
+        ],
+      ],
+    )));
+  }
+
+  Widget _buildCompressionOptions() {
+    const levels = <(String, String, String)>[
+      ('low', 'Hafif', 'Kalite öncelikli'),
+      ('medium', 'Dengeli', 'Kalite ve boyut dengesi'),
+      ('high', 'Güçlü', 'Daha küçük dosya'),
+    ];
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Sıkıştırma seviyesi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        for (final item in levels) Padding(padding: const EdgeInsets.only(top: 8),
+          child: InkWell(borderRadius: BorderRadius.circular(12),
+            onTap: isBusy ? null : () => setState(() => compressLevel = item.$1),
+            child: Container(padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12),
+                color: compressLevel == item.$1 ? Theme.of(context).colorScheme.primaryContainer : null,
+                border: Border.all(color: compressLevel == item.$1 ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor)),
+              child: Row(children: [
+                Icon(compressLevel == item.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(item.$2, style: const TextStyle(fontWeight: FontWeight.bold)), Text(item.$3),
+                ])),
+              ]),
+            ),
+          )),
+        const SizedBox(height: 10),
+        const Text('Metin ve vektörler görüntüye çevrilmez. Uygun fotoğraflar sıkıştırılır; zaten küçük olan PDF büyütülmez.'),
+      ],
+    )));
+  }
+
+  Widget _buildOrganizeOptions() => Card(child: Padding(padding: const EdgeInsets.all(14),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Sayfa düzeni', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      if (_organizeEntries != null) Text('${_organizeEntries!.length} sayfa yeni belgeye alınacak.') else _pageCountLabel(),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: isBusy || cachedPath == null ? null : _openOrganizeEditor,
+        icon: const Icon(Icons.view_agenda_outlined), label: const Text('Sayfaları düzenle')),
+      const Text('Sırala, döndür, çoğalt, sil veya başka bir PDF’den sayfa ekle.'),
+    ]),
+  ));
+
   Widget _buildToolSession() {
     final create = selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX';
     final canRun = !isBusy && (selectedTool == 'PDF Birleştir' ? _toolInputs.length >= 2 :
@@ -2568,24 +2779,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if (selectedTool == 'PDF -> Word')
           const Card(child: Padding(padding: EdgeInsets.all(12),
             child: Text('Tüm sayfalar tek Word dosyasına aktarılır. Büyük belgeler daha uzun sürebilir ve yeterli boş alan gerektirir.'))),
-        if (selectedTool == 'PDF Sıkıştır') ...[
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text('Profil:', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ChoiceChip(label: const Text('Düşük'), selected: compressLevel == 'low', onSelected: (_) => setState(() => compressLevel = 'low')),
-                  ChoiceChip(label: const Text('Orta'), selected: compressLevel == 'medium', onSelected: (_) => setState(() => compressLevel = 'medium')),
-                  ChoiceChip(label: const Text('Yüksek'), selected: compressLevel == 'high', onSelected: (_) => setState(() => compressLevel = 'high')),
-                ],
-              ),
-            ),
-          ),
-        ],
+        if (selectedTool == 'PDF Sıkıştır') _buildCompressionOptions(),
+        if (selectedTool == 'PDF Organize Et') _buildOrganizeOptions(),
         if (selectedTool == 'PDF İmzala') ...[
           const SizedBox(height: 14),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: OutlinedButton.icon(onPressed: isBusy ? null : openSignaturePad, icon: const Icon(Icons.gesture), label: Text(signaturePngPath == null ? 'İmza Çiz' : 'İmzayı Yeniden Çiz (Hazır)')))),
@@ -2605,34 +2800,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
           ),
         ],
-        if (selectedTool == 'PDF Ayır') ...[
-          const SizedBox(height: 14),
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: TextField(controller: _splitController, decoration: const InputDecoration(labelText: 'Sayfa aralığı (ör. 1-2)', border: OutlineInputBorder()), onChanged: (v) => splitRange = v))),
-        ],
-        if (selectedTool == 'Sayfa Numaraları') ...[
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  ChoiceChip(label: const Text('Alt Orta'), selected: pageNumberPosition == 'bottom_center', onSelected: (_) => setState(() => pageNumberPosition = 'bottom_center')),
-                  ChoiceChip(label: const Text('Alt Sağ'), selected: pageNumberPosition == 'bottom_right', onSelected: (_) => setState(() => pageNumberPosition = 'bottom_right')),
-                  ChoiceChip(label: const Text('Üst Orta'), selected: pageNumberPosition == 'top_center', onSelected: (_) => setState(() => pageNumberPosition = 'top_center')),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (selectedTool == 'Filigran') ...[
-          const SizedBox(height: 14),
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: TextField(controller: _watermarkController, decoration: const InputDecoration(labelText: 'Filigran metni', border: OutlineInputBorder()), onChanged: (v) => watermarkText = v))),
-        ],
-        if (selectedTool == 'PDF Döndür') ...[
-          const SizedBox(height: 14),
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, children: [for (final deg in [90, 180, 270]) ChoiceChip(label: Text('$deg°'), selected: rotateDegrees == deg, onSelected: (_) => setState(() => rotateDegrees = deg))]))),
-        ],
+        if (selectedTool == 'PDF Ayır') _buildSplitOptions(),
+        if (_v43Operation(selectedTool) != null && cachedPath != null)
+          _PdfV43Options(key: ValueKey('$selectedTool/$cachedPath'), channel: _channel,
+            path: cachedPath!, name: selectedName ?? 'Tospik.pdf',
+            operation: _v43Operation(selectedTool)!, values: _v43Settings, busy: isBusy,
+            onBusy: (v) { if (mounted) setState(() => isBusy = v); },
+            pickImage: () async {
+              final files = await _pickInputs('image/*', false);
+              return files.isEmpty ? null : files.first;
+            }),
         if (selectedTool == 'Resim Sıkıştır') ...[
           const SizedBox(height: 14),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('JPEG Kalitesi: %$imageQuality'), Slider(min: 30, max: 95, divisions: 13, value: imageQuality.toDouble(), onChanged: (v) => setState(() => imageQuality = v.round()))]))),
@@ -2646,7 +2823,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(16), child: SizedBox(
         width: double.infinity,
         child: FilledButton.icon(onPressed: canRun ? startFlow : null, icon: const Icon(Icons.play_arrow),
-          label: Text(selectedTool == 'PDF Birleştir' ? 'Birleştir (${_toolInputs.length})' : 'İşlemi başlat')),
+          label: Text(selectedTool == 'PDF Birleştir' ? 'Birleştir (${_toolInputs.length})' : selectedTool == 'PDF Ayır' ? 'PDF ayır' : selectedTool == 'PDF Sıkıştır' ? 'PDF sıkıştır' : selectedTool == 'PDF Organize Et' ? (_organizeEntries == null ? 'Sayfaları düzenle' : 'Düzenlenmiş PDF oluştur') : 'İşlemi başlat')),
       ))),
     ]);
   }
@@ -5379,4 +5556,403 @@ class _ReaderThumbnailState extends State<_ReaderThumbnail> {
       Text('${widget.index + 1}'),
     ]),
   );
+}
+
+class _PdfEditEntry {
+  final int id, index, rotation;
+  final String? path;
+  final String name;
+  const _PdfEditEntry({required this.id, this.path, required this.name, this.index = 0, this.rotation = 0});
+  bool get blank => path == null;
+  _PdfEditEntry copy({int? id, int? rotation}) => _PdfEditEntry(
+    id: id ?? this.id, path: path, name: name, index: index, rotation: rotation ?? this.rotation);
+  Map<String, dynamic> toMap() => {'blank': blank, if (!blank) 'path': path,
+    'index': index, 'rotation': rotation};
+}
+
+class _PdfPageThumb extends StatefulWidget {
+  final MethodChannel channel;
+  final String? path;
+  final int index, rotation;
+  const _PdfPageThumb({super.key, required this.channel, this.path, required this.index, this.rotation = 0});
+  @override
+  State<_PdfPageThumb> createState() => _PdfPageThumbState();
+}
+
+class _PdfPageThumbState extends State<_PdfPageThumb> {
+  late final Future<Uint8List?> _bytes = widget.path == null
+    ? Future<Uint8List?>.value(null)
+    : widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
+      {'path': widget.path, 'page': widget.index, 'maxSide': 260});
+  @override
+  Widget build(BuildContext context) {
+    if (widget.path == null) return const Center(child: Icon(Icons.note_add_outlined, size: 38));
+    return FutureBuilder<Uint8List?>(future: _bytes, builder: (_, snap) {
+      if (snap.connectionState != ConnectionState.done) {
+        return const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)));
+      }
+      if (!snap.hasData || snap.hasError) return const Center(child: Icon(Icons.picture_as_pdf_outlined));
+      return RotatedBox(quarterTurns: widget.rotation ~/ 90, child: Image.memory(snap.data!, fit: BoxFit.contain));
+    });
+  }
+}
+
+class _SplitPagePicker extends StatefulWidget {
+  final MethodChannel channel;
+  final String path;
+  final int count;
+  final List<int> initial;
+  final bool removing;
+  const _SplitPagePicker({required this.channel, required this.path, required this.count,
+    required this.initial, required this.removing});
+  @override
+  State<_SplitPagePicker> createState() => _SplitPagePickerState();
+}
+
+class _SplitPagePickerState extends State<_SplitPagePicker> {
+  late final Set<int> _selected = widget.initial.where((p) => p >= 0 && p < widget.count).toSet();
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cannotRemoveAll = widget.removing && _selected.length == widget.count;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.removing ? 'Silinecek sayfalar' : 'Çıkarılacak sayfalar'), actions: [
+        IconButton(tooltip: 'Tümünü seç', onPressed: () => setState(() {
+          _selected.addAll(List<int>.generate(widget.count, (i) => i));
+        }), icon: const Icon(Icons.select_all)),
+        IconButton(tooltip: 'Seçimi temizle', onPressed: () => setState(_selected.clear), icon: const Icon(Icons.deselect)),
+      ]),
+      body: GridView.builder(padding: const EdgeInsets.all(14), itemCount: widget.count,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3,
+          childAspectRatio: .70, crossAxisSpacing: 8, mainAxisSpacing: 8),
+        itemBuilder: (_, i) {
+          final selected = _selected.contains(i);
+          return InkWell(borderRadius: BorderRadius.circular(12), onTap: () => setState(() {
+            if (!_selected.remove(i)) _selected.add(i);
+          }), child: Container(padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: selected ? theme.colorScheme.primary : theme.dividerColor, width: selected ? 2 : 1),
+              color: selected ? theme.colorScheme.primaryContainer : theme.colorScheme.surface),
+            child: Column(children: [
+              Expanded(child: _PdfPageThumb(key: ValueKey(i), channel: widget.channel, path: widget.path, index: i)),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text('${i + 1}'), Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: theme.colorScheme.primary, size: 20),
+              ]),
+            ])));
+        }),
+      bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (cannotRemoveAll) const Text('En az bir sayfa kalmalıdır.', textAlign: TextAlign.center),
+          FilledButton(onPressed: cannotRemoveAll ? null : () {
+            final pages = _selected.toList()..sort();
+            Navigator.pop(context, pages);
+          }, child: Text('Uygula (${_selected.length}/${widget.count})')),
+        ],
+      ))),
+    );
+  }
+}
+
+class _OrganizePdfEditor extends StatefulWidget {
+  final MethodChannel channel;
+  final List<_PdfEditEntry> initial;
+  final Future<List<_PdfEditEntry>> Function() onAddPdf;
+  const _OrganizePdfEditor({required this.channel, required this.initial, required this.onAddPdf});
+  @override
+  State<_OrganizePdfEditor> createState() => _OrganizePdfEditorState();
+}
+
+class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
+  late List<_PdfEditEntry> _entries = List.of(widget.initial);
+  late int _nextId = widget.initial.fold<int>(0, (m, e) => e.id > m ? e.id : m) + 1;
+  final List<List<_PdfEditEntry>> _undo = [];
+  bool _adding = false;
+  void _change(void Function() action) {
+    setState(() {
+      _undo.add(List.of(_entries));
+      if (_undo.length > 20) _undo.removeAt(0);
+      action();
+    });
+  }
+  Future<void> _addPdf() async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      final result = await widget.onAddPdf();
+      if (mounted && result.isNotEmpty) {
+        _change(() => _entries.addAll(result.map((e) => e.copy(id: _nextId++))));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sayfaları organize et'), actions: [
+        IconButton(tooltip: 'Geri al', icon: const Icon(Icons.undo),
+          onPressed: _adding || _undo.isEmpty ? null : () => setState(() => _entries = _undo.removeLast())),
+        IconButton(tooltip: 'Başlangıca dön', icon: const Icon(Icons.restart_alt),
+          onPressed: _adding ? null : () => _change(() => _entries = List.of(widget.initial))),
+      ]),
+      body: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: Text(
+          '${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
+          style: Theme.of(context).textTheme.bodyMedium)),
+        Expanded(child: ReorderableListView.builder(
+          buildDefaultDragHandles: false, padding: const EdgeInsets.all(10),
+          itemCount: _entries.length,
+          onReorder: (oldIndex, newIndex) {
+            if (_adding || oldIndex == newIndex) return;
+            _change(() {
+              if (newIndex > oldIndex) newIndex--;
+              _entries.insert(newIndex, _entries.removeAt(oldIndex));
+            });
+          },
+          itemBuilder: (_, i) {
+            final entry = _entries[i];
+            return Card(key: ValueKey(entry.id), child: Padding(padding: const EdgeInsets.all(9),
+              child: Row(children: [
+                SizedBox(width: 58, height: 84, child: _PdfPageThumb(
+                  key: ValueKey(entry.id), channel: widget.channel, path: entry.path,
+                  index: entry.index, rotation: entry.rotation)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(entry.blank ? 'Boş A4 sayfası' : '${entry.name} • ${entry.index + 1}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Wrap(spacing: 2, children: [
+                    IconButton(tooltip: '90° döndür', icon: const Icon(Icons.rotate_right), iconSize: 21,
+                      onPressed: _adding ? null : () => _change(() => _entries[i] = entry.copy(rotation: (entry.rotation + 90) % 360))),
+                    IconButton(tooltip: 'Çoğalt', icon: const Icon(Icons.copy), iconSize: 20,
+                      onPressed: _adding ? null : () => _change(() => _entries.insert(i + 1, entry.copy(id: _nextId++)))),
+                    IconButton(tooltip: 'Sayfayı sil', icon: const Icon(Icons.delete_outline), iconSize: 21,
+                      onPressed: _adding || _entries.length == 1 ? null : () => _change(() => _entries.removeAt(i))),
+                  ]),
+                ])),
+                ReorderableDragStartListener(index: i, enabled: !_adding, child: const Padding(
+                  padding: EdgeInsets.all(8), child: Icon(Icons.drag_handle))),
+              ])));
+          },
+        )),
+      ]),
+      bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_adding) const LinearProgressIndicator(),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: _adding ? null : _addPdf,
+              icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF ekle'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: _adding ? null : () => _change(() {
+              _entries.add(_PdfEditEntry(id: _nextId++, name: 'Boş sayfa'));
+            }), icon: const Icon(Icons.note_add_outlined), label: const Text('Boş sayfa'))),
+          ]),
+          const SizedBox(height: 8),
+          FilledButton(onPressed: _adding ? null : () => Navigator.pop(context, List<_PdfEditEntry>.of(_entries)),
+            child: Text('Uygula (${_entries.length} sayfa)')),
+        ],
+      ))),
+    );
+  }
+}
+
+String? _v43Operation(String tool) {
+  switch (tool) {
+    case 'Sayfa Numaraları': return 'number';
+    case 'Filigran': return 'watermark';
+    case 'PDF Döndür': return 'rotate';
+    case "PDF'yi Kırp": return 'crop';
+    default: return null;
+  }
+}
+
+class _PdfV43Options extends StatefulWidget {
+  final MethodChannel channel;
+  final String path, name, operation;
+  final Map<String, dynamic> values;
+  final bool busy;
+  final ValueChanged<bool> onBusy;
+  final Future<_ToolInput?> Function() pickImage;
+  const _PdfV43Options({super.key, required this.channel, required this.path, required this.name,
+    required this.operation, required this.values, required this.busy, required this.onBusy, required this.pickImage});
+  @override
+  State<_PdfV43Options> createState() => _PdfV43OptionsState();
+}
+
+class _PdfV43OptionsState extends State<_PdfV43Options> {
+  int _index = 0, _count = 0;
+  bool _working = false, _modified = false;
+  String? _error;
+  Uint8List? _image;
+  Map<String, dynamic> get v => widget.values;
+  bool get disabled => widget.busy || _working;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCount();
+  }
+
+  Future<void> _loadCount() async {
+    try {
+      final count = await widget.channel.invokeMethod<int>('pdfReaderInfo', {'path': widget.path});
+      if (!mounted) return;
+      setState(() => _count = count ?? 0);
+      if (_count > 0) await _original();
+    } catch (e) { if (mounted) setState(() => _error = 'Sayfa okunamadı: $e'); }
+  }
+
+  Future<void> _original() async {
+    final page = _index;
+    try {
+      final data = await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
+        {'path':widget.path, 'page':page,'maxSide': 800});
+      if (mounted && page == _index && !_working) setState(() { _image = data; _modified = false; });
+    } catch (e) { if (mounted && page == _index) setState(() => _error = 'Sayfa okunamadı: $e'); }
+  }
+
+  void _set(String key, dynamic value) => setState(() {
+    v[key] = value;
+    _modified = false;
+    _image = null;
+    _error = null;
+  });
+
+  Future<void> _preview() async {
+    if (disabled || _count == 0) return;
+    setState(() { _working = true; _error = null; });
+    widget.onBusy(true);
+    try {
+      final bytes = await widget.channel.invokeMethod<Uint8List>('pdfDecorPreview', {
+        ...v, 'operation': widget.operation, 'path':widget.path, 'name':widget.name, 'previewPage':_index,
+      });
+      if (mounted) setState(() { _image = bytes; _modified = true; });
+    } catch(e) { if (mounted) setState(() { _error = e is PlatformException ? e.message : e.toString(); _modified = false; }); }
+    finally {
+      if (mounted) { setState(() => _working = false); widget.onBusy(false); }
+    }
+  }
+
+  Future<void> _chooseImage() async {
+    if (disabled) return;
+    setState(() => _working = true); widget.onBusy(true);
+    try {
+      final file = await widget.pickImage();
+      if (mounted && file != null) {
+        _set('image', file.path); _set('imageName',file.name);
+      }
+    } catch(e) { if (mounted) setState(() => _error = e.toString()); }
+    finally { if (mounted) { setState(() => _working = false); widget.onBusy(false); } }
+  }
+
+  Widget _slider(String key, String title, int initial, int min, int max, {String unit = ''}) {
+    final value = (v[key] as int? ?? initial).clamp(min,max).toInt();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('$title: $value$unit'),
+      Slider(value: value.toDouble(), min: min.toDouble(), max: max.toDouble(), divisions: max-min,
+        label:'$value$unit', onChanged: disabled ? null : (n) => _set(key,n.round())),
+    ]);
+  }
+
+  Widget _positions(String fallback) {
+    const rows = ['top','middle','bottom'];
+    const cols = ['left','center','right'];
+    const rowLabels = ['Üst','Orta','Alt'];
+    const colLabels = ['sol','orta','sağ'];
+    final chosen = v['position'] ?? fallback;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Konum',style: TextStyle(fontWeight: FontWeight.w600)),
+      for (var y=0;y<3;y++) Row(children: [
+        for(var x=0;x<3;x++) Expanded(child: Padding(padding:const EdgeInsets.all(3),child:
+          ChoiceChip(label:Text('${rowLabels[y]} ${colLabels[x]}',style:const TextStyle(fontSize:11)),
+            selected:chosen=='${rows[y]}_${cols[x]}',
+            onSelected:disabled?null:(_)=>_set('position','${rows[y]}_${cols[x]}')))),
+      ]),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final number = widget.operation == 'number';
+    final watermark = widget.operation == 'watermark';
+    final rotate = widget.operation == 'rotate';
+    final crop = widget.operation == 'crop';
+    final image = v['kind']=='image';
+    return Card(child: Padding(padding:const EdgeInsets.all(14),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('Ayarlar • ${_count>0?'$_count sayfa':'PDF'}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        const SizedBox(height:12),
+        TextFormField(key:const ValueKey('v43-range'), initialValue:v['range'] as String? ?? '',
+          enabled:!disabled, onChanged:(s)=>_set('range',s),
+          decoration:const InputDecoration(labelText:'Sayfa aralıkları',hintText:'1-3,5,7',helperText:'Boş bırakılırsa tüm sayfalar.',border:OutlineInputBorder())),
+        const SizedBox(height:12),
+        if(number)...[
+          TextFormField(initialValue:'${v['start'] ?? 1}',keyboardType:TextInputType.number,
+            enabled:!disabled,decoration:const InputDecoration(labelText:'Başlangıç numarası',border:OutlineInputBorder()),
+            onChanged:(s)=>_set('start',int.tryParse(s)??0)),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Toplam belge sayfasını göster (1 / 8)'),
+            value:v['total']==true,onChanged:disabled?null:(s)=>_set('total',s)),
+          _positions('bottom_center'),
+          _slider('size','Yazı boyutu',14,8,36,unit:' pt'),
+        ],
+        if(watermark)...[
+          SegmentedButton<String>(segments:const [
+            ButtonSegment(value:'text',label:Text('Metin'),icon:Icon(Icons.text_fields)),
+            ButtonSegment(value:'image',label:Text('Resim'),icon:Icon(Icons.image_outlined)),
+          ],selected:{image?'image':'text'},onSelectionChanged:disabled?null:(s)=>_set('kind',s.first)),
+          const SizedBox(height:10),
+          if(image)...[
+            OutlinedButton.icon(onPressed:disabled?null:_chooseImage,icon:const Icon(Icons.image),
+              label:Text(v['imageName'] as String? ?? 'Filigran resmi seç')),
+            _slider('imageSize','Resim boyutu',40,10,95,unit:'%'),
+          ] else ...[
+            TextFormField(initialValue:v['text'] as String? ?? 'TOSPİK',enabled:!disabled,maxLength:180,
+              onChanged:(s)=>_set('text',s),decoration:const InputDecoration(labelText:'Filigran metni',border:OutlineInputBorder())),
+            _slider('size','Yazı boyutu',40,8,120,unit:' pt'),
+          ],
+          _positions('middle_center'),
+          _slider('opacity','Opaklık',30,5,100,unit:'%'),
+          _slider('angle','Açı',35,-90,90,unit:'°'),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('İçeriğin arkasına yerleştir'),
+            value:v['behind']==true,onChanged:disabled?null:(s)=>_set('behind',s)),
+          if(v['behind']==true) const Text('Sayfada opak bir arka plan varsa filigran görünmeyebilir.'),
+        ],
+        if(number || (watermark&&!image)) ...[
+          const Text('Renk'),
+          Wrap(spacing:8,children:[
+            for(final color in [0x333333,0x000000,0x6834B6,0xC62828,0x1565C0,0x2E7D32])
+              ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|color),shape:BoxShape.circle)),
+                selected:(v['color']??0x333333)==color,onSelected:disabled?null:(_)=>_set('color',color)),
+          ]),
+        ],
+        if(rotate) Wrap(spacing:8,children:[
+          for(final degrees in [90,180,270]) ChoiceChip(label:Text('$degrees°'),
+            selected:(v['degrees']??90)==degrees,onSelected:disabled?null:(_)=>_set('degrees',degrees)),
+        ]),
+        if(crop)...[
+          _slider('left','Sol kenar',0,0,45,unit:'%'),
+          _slider('top','Üst kenar',0,0,45,unit:'%'),
+          _slider('right','Sağ kenar',0,0,45,unit:'%'),
+          _slider('bottom','Alt kenar',0,0,45,unit:'%'),
+          const Text('Kırpma sayfanın görünür alanını değiştirir. Gizlenen içerik PDF’de kalabilir; güvenli sansür değildir.'),
+        ],
+        const SizedBox(height:12),
+        Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+          IconButton(tooltip:'Önceki sayfa',onPressed:disabled||_index<=0?null:(){setState((){_index--;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_left)),
+          Text('Sayfa ${_count==0?0:_index+1} / $_count'),
+          IconButton(tooltip:'Sonraki sayfa',onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
+        ]),
+        if(_working) const LinearProgressIndicator(),
+        if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,
+          child:Image.memory(_image!,fit:BoxFit.contain)),
+        if(_image!=null) Text(_modified?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
+        OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),
+          label:const Text('Önizlemeyi oluştur')),
+        if(_error!=null) Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ],
+    )));
+  }
 }
