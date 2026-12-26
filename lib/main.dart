@@ -526,9 +526,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
-  static const Set<String> _extraToolIds = {"PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır"};
+  static const Set<String> _extraToolIds = {"Resim Sıkıştır","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır"};
   static const Set<String> _extraImages = {"JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır"};
   final Map<String, String> _extraValues = {};
+  final Map<String,dynamic> _v46Options = {};
   bool _keepImageAspect = true;
   int _passwordRevision = 0;
   String _extraFormat = 'PNG';
@@ -1361,6 +1362,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       currentTab = 2;
       _toolSession = true;
       _extraValues.clear();
+      _v46Options.clear();
       _v43Settings.clear();
       if (id == 'Filigran') _v43Settings.addAll({'kind': 'text', 'text': 'TOSPİK', 'position': 'middle_center', 'size': 40, 'opacity': 30, 'angle': 35});
       _passwordRevision++;
@@ -1401,6 +1403,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _toolInputs = [];
       _syncToolInputs();
       _extraValues.clear();
+      _v46Options.clear();
       _v44Settings.clear();
       statusMessage = '';
     });
@@ -1546,37 +1549,65 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _buildExtraToolOptions() {
     final children = <Widget>[];
-    switch (selectedTool) {
+    Widget flag(String key,String label,bool initial) => SwitchListTile(
+      contentPadding:EdgeInsets.zero,title:Text(label),value:(_v46Options[key] as bool?)??initial,
+      onChanged:isBusy?null:(v)=>setState(()=>_v46Options[key]=v));
+    Widget choices(String key,String label,List<String> items,List<dynamic> values,dynamic initial) =>
+      Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(label),const SizedBox(height:6),
+        Wrap(spacing:8,runSpacing:4,children:[
+          for(int i=0;i<items.length;i++) ChoiceChip(label:Text(items[i]),
+            selected:(_v46Options[key]??initial)==values[i],
+            onSelected:isBusy?null:(_)=>setState(()=>_v46Options[key]=values[i])),
+        ]),const SizedBox(height:12),
+      ]);
+    Widget quality() {
+      final q=(_v46Options['quality'] as int?)??85;
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Görsel kalitesi: %$q'),
+        Slider(min:10,max:100,divisions:18,value:q.toDouble(),onChanged:isBusy?null:(v)=>setState(()=>_v46Options['quality']=v.round())),
+        const Text('PNG kayıpsızdır; kalite ayarı JPEG ve WebP için geçerlidir.'),
+      ]);
+    }
+    Widget range()=>_extraField('range','Sayfa / slayt aralığı (boş = tümü)',initial:'');
+    switch(selectedTool){
+      case 'Resim Sıkıştır':
+        children.addAll([choices('format','Çıktı biçimi',['Aynı biçim','JPEG','PNG','WebP'],['ORIGINAL','JPG','PNG','WEBP'],'ORIGINAL'),
+          quality(),choices('maxSide','En büyük kenar',['4096 px','2400 px','1600 px','1000 px'],[4096,2400,1600,1000],4096),
+          const Text('Her görsel ayrı kaydedilir. Aynı formatta küçük dosya zaten daha verimliyse orijinali korunur; farklı format veya boyut seçilirse çıktı büyüyebilir.')]);
+        break;
       case 'Resmi Boyutlandır':
-        children.addAll([
-          _extraField('width','Genişlik (px)',initial:'1200',number:true),
+        children.addAll([_extraField('width','Genişlik (px)',initial:'1200',number:true),
           _extraField('height','Yükseklik (px)',initial:'1600',number:true),
-          SwitchListTile(title:const Text('En-boy oranını koru'), value:_keepImageAspect,
-            onChanged:isBusy?null:(v)=>setState(()=>_keepImageAspect=v)),
-          const Text('En fazla 4096 px. Oranı korursan resim belirlenen alana sığdırılır.'),
-        ]);
+          flag('keepAspect','En-boy oranını koru',true),flag('allowUpscale','Küçük görselleri büyüt',false),
+          choices('format','Çıktı biçimi',['Aynı biçim','JPEG','PNG','WebP'],['ORIGINAL','JPG','PNG','WEBP'],'ORIGINAL'),quality(),
+          const Text('Çıktı en fazla 4096 px; oran korunursa seçilen alana sığdırılır.')]);
         break;
       case "JPG'e Dönüştür":
-        children.add(const Text('En büyük kenar 4096 pikseli aşarsa görüntü orantılı küçültülür.'));
-        break;
+        children.addAll([quality(),const Text('Şeffaf alanlar beyaz olur. En büyük kenar 4096 px.')]);break;
       case "JPG'den Dönüştür":
-        children.add(const Text('En büyük kenar en fazla 4096 piksel.'));
-        children.add(Wrap(spacing:8,children:[
-          for(final f in ['PNG','WEBP']) ChoiceChip(label:Text(f),selected:_extraFormat==f,onSelected:isBusy?null:(_)=>setState(()=>_extraFormat=f)),
-        ]));
-        break;
+        children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const Text('En büyük kenar 4096 px.')]);break;
       case 'PDF -> PowerPoint':
-        children.add(const Text('Her PDF sayfası yeni bir görsel slayt olur. Metin düzenlenebilir değildir.'));
+        children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],false),
+          choices('wide','Slayt oranı',['Standart 4:3','Geniş 16:9'],[false,true],false),
+          if(_v46Options['editable']==true) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
+            const Text('Metin kutuları düzenlenebilir; özgün görseller ve düzen aktarılmaz.')]
+          else ...[choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2200,3000],2200),
+            const Text('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
         break;
       case 'PDF -> Excel':
-        children.add(const Text('Okunabilir metinleri hücrelere aktarır; taramalarda OCR kullanılır. Karmaşık tablo düzenini doğrulayın.'));
-        break;
+        children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
+          flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
+          flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
+          const Text('Tablo yapısı tahmini çıkarılır; hücre içeriği ve sayısal değerleri kontrol edin.')]);break;
       case 'PowerPoint -> PDF':
+        children.addAll([range(),const Text('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
       case 'Excel -> PDF':
-        children.add(const Text('Temel Office içeriği dönüştürülür. Karmaşık şekil, grafik ve özgün biçimlendirme korunmayabilir.'));
-        break;
+        children.addAll([choices('landscape','A4 sayfa yönü',['Yatay','Dikey'],[true,false],true),
+          choices('columns','Sayfa başına sütun',['4','6','8','10'],[4,6,8,10],6),
+          choices('fontSize','Yazı boyutu',['8','10','12','14'],[8,10,12,14],10),
+          const Text('XLSX verisi okunabilir tablolara çevrilir; özgün hücre biçimleri, grafikler ve formüllerin yeniden hesaplanması desteklenmez.')]);break;
     }
-    if(children.isEmpty) return const SizedBox.shrink();
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
   }
 
@@ -1589,7 +1620,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final args = <String, dynamic>{
       'tool':tool,'path':cachedPath ?? '', 'name':selectedName ?? 'Tospik',
       'uris':List<String>.of(selectedUris), 'title':createPdfTitle, 'body':createPdfBody,
-      'format':_extraFormat,'keepAspect':_keepImageAspect,
+      'format':tool=="JPG'den Dönüştür"?'PNG':'ORIGINAL','keepAspect':true,
+      ..._v46Options,
+      'inputs':_toolInputs.map((f)=>{'path':f.path,'name':f.name}).toList(),
     };
     for(final e in _extraValues.entries){
       if (['left','top','right','bottom','page','x','y','fontSize','width','height'].contains(e.key)){
@@ -1607,6 +1640,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await _registerOutputs(paths,tool);
       filesFilter=processedItems.first.ext;
       statusMessage='${paths.length} dosya hazır.';
+      if(tool=='Resim Sıkıştır'){
+        final before=_toolInputs.fold<int>(0,(n,f)=>n+(f.size??(File(f.path).existsSync()?File(f.path).lengthSync():0)));
+        final after=outputPaths.fold<int>(0,(n,p)=>n+File(p).lengthSync());
+        if(before>0)_operationSummary='Toplam: ${(before/1024).toStringAsFixed(0)} KB → ${(after/1024).toStringAsFixed(0)} KB • ${((before-after).abs()*100/before).toStringAsFixed(1)}% ${after>before?'artış':'tasarruf'}';
+      }
       _finishProgress(success:true);
     } catch(e) {
       if(!mounted)return;
@@ -2731,10 +2769,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               final files = await _pickInputs('image/*', false);
               return files.isEmpty ? null : files.first;
             }),
-        if (selectedTool == 'Resim Sıkıştır') ...[
-          const SizedBox(height: 14),
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('JPEG Kalitesi: %$imageQuality'), Slider(min: 30, max: 95, divisions: 13, value: imageQuality.toDouble(), onChanged: (v) => setState(() => imageQuality = v.round()))]))),
-        ],
         if (_extraToolIds.contains(selectedTool)) _buildExtraToolOptions(),
 
           if (statusMessage.isNotEmpty)
