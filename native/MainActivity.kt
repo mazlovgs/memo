@@ -903,27 +903,29 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                     "ocrPdfExtract" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
+                        val path = call.argument<String>("cachedPath") ?: ""
+                        val name = call.argument<String>("sourceName") ?: "belge.pdf"
                         ioExecutor.execute {
                             try {
-                                val out = runOcrPdfExtract(cachedPath, sourceName)
-                                runOnUiThread { result.success(out) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("OCR_ERR", e.message, null) }
+                                val out = PdfToolsV45(this, ::decodeOrientedBitmap).run(
+                                    mapOf("operation" to "txt", "path" to path, "name" to name,
+                                        "script" to "latin", "mode" to "auto"))
+                                val txtPath = out["path"] as String
+                                val text = File(txtPath).readText(Charsets.UTF_8)
+                                runOnUiThread { result.success(mapOf("txtPath" to txtPath, "text" to text)) }
+                            } catch(e: Exception) {
+                                runOnUiThread { result.error("OCR_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
                         }
                     }
-                    "createPdfFromContent" -> {
-                        val title = call.argument<String>("title") ?: "Tospik Belge"
-                        val body = call.argument<String>("body") ?: ""
-                        val uris = call.argument<List<String>>("uris") ?: emptyList()
+                    "documentV45" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         ioExecutor.execute {
                             try {
-                                val out = buildPdfFromContent(title, body, uris)
+                                val out = PdfToolsV45(this, ::decodeOrientedBitmap).run(args)
                                 runOnUiThread { result.success(out) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("CREATE_PDF_ERR", e.message, null) }
+                            } catch(e: Exception) {
+                                runOnUiThread { result.error("DOCUMENT_V45", e.message ?: e.javaClass.simpleName, null) }
                             }
                         }
                     }
@@ -1032,18 +1034,6 @@ class MainActivity : FlutterFragmentActivity() {
                                 runOnUiThread { result.error("PDF_DECOR", e.message ?: e.javaClass.simpleName, null) }
                             } finally {
                                 temporary?.let { File(it).delete() }
-                            }
-                        }
-                    }
-                    "exportPdfToTxt" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                        ioExecutor.execute {
-                            try {
-                                val out = exportPdfTextToTxt(cachedPath, sourceName)
-                                runOnUiThread { result.success(out) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("TXT_ERR", e.message, null) }
                             }
                         }
                     }
@@ -1619,90 +1609,6 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (e: Exception) { previewDir.deleteRecursively(); throw e } finally { doc.close() }
     }
 
-    private fun runOcrPdfExtract(cachedPath: String, sourceName: String): Map<String, Any> {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val sb = StringBuilder()
-        try {
-            ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    require(renderer.pageCount <= 200) { "Bu araç en çok 200 sayfa destekler." }
-                    val maxPages = renderer.pageCount
-                    for (i in 0 until maxPages) {
-                        renderer.openPage(i).use { page ->
-                            val bmp = Bitmap.createBitmap(
-                                (page.width * 2).coerceIn(1, 1800),
-                                (page.height * 2).coerceIn(1, 2546),
-                                Bitmap.Config.ARGB_8888
-                            ).apply { eraseColor(Color.WHITE) }
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)))
-                            bmp.recycle()
-                            sb.append("--- Sayfa ${i + 1} ---\n").append(visionText?.text?.trim().orEmpty()).append("\n\n")
-                        }
-                    }
-                }
-            }
-        } finally {
-            try { recognizer.close() } catch (_: Throwable) {}
-        }
-        val fullText = sb.toString().trim()
-        val base = sourceName.substringBeforeLast('.').ifBlank { "belge" }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "${base}_ocr_${System.currentTimeMillis()}.txt")
-        outFile.writeText(fullText, Charsets.UTF_8)
-        return mapOf("txtPath" to outFile.absolutePath, "text" to fullText)
-    }
-
-    private fun buildPdfFromContent(title: String, body: String, uris: List<String>): String {
-        val doc = PdfDocument()
-        var pageNum = 1
-        val textPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.DKGRAY; textSize = 22f }
-        try {
-            if (body.isNotBlank() || uris.isEmpty()) {
-                val text = (if(title.isNotBlank()) title + "\n\n" else "") + body
-                val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, textPaint, 1080)
-                    .setIncludePad(false).build()
-                val height = 1594
-                var start = 0
-                do {
-                    val end = if(layout.lineCount == 0) 0 else {
-                        var e = start + 1
-                        while (e < layout.lineCount && layout.getLineBottom(e) - layout.getLineTop(start) <= height) e++
-                        e
-                    }
-                    val page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum++).create())
-                    try {
-                        page.canvas.drawColor(Color.WHITE)
-                        val top = if (layout.lineCount > 0) layout.getLineTop(start) else 0
-                        val bottom = if (end > 0) layout.getLineBottom(end-1) - top else 1
-                        page.canvas.save()
-                        page.canvas.clipRect(80f, 80f, 1160f, (80+bottom).toFloat())
-                        page.canvas.translate(80f, 80f-top)
-                        layout.draw(page.canvas)
-                        page.canvas.restore()
-                    } finally { doc.finishPage(page) }
-                    start = end
-                } while (start < layout.lineCount)
-            }
-            for (raw in uris) {
-                val path = readMetaAndCache(Uri.parse(raw))["cachedPath"] as String
-                val bmp = decodeOrientedBitmap(path, 3600)
-                try {
-                    val scale=842f/maxOf(bmp.width,bmp.height).coerceAtLeast(1)
-                    val w=(bmp.width*scale).toInt().coerceAtLeast(1)
-                    val h=(bmp.height*scale).toInt().coerceAtLeast(1)
-                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w,h,pageNum++).create())
-                    page.canvas.drawBitmap(bmp,null,android.graphics.RectF(0f,0f,w.toFloat(),h.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
-                    doc.finishPage(page)
-                } finally { bmp.recycle() }
-            }
-            val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_created_${System.nanoTime()}.pdf")
-            FileOutputStream(outFile).use { doc.writeTo(it) }
-            return outFile.absolutePath
-        } finally { doc.close() }
-    }
-
     private fun buildPdfFromImages(uris: List<String>): String {
         val doc = PdfDocument()
         var pageNum = 0
@@ -1815,11 +1721,6 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         return matches
-    }
-
-    private fun exportPdfTextToTxt(cachedPath: String, sourceName: String): String {
-        val out = runOcrPdfExtract(cachedPath, sourceName)
-        return out["txtPath"] as String
     }
 
     private fun compressImageUris(uris: List<String>, quality: Int): List<String> {
