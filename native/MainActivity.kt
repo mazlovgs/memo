@@ -735,7 +735,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                         ioExecutor.execute {
                             try {
-                                val out = buildPerspectiveScannedPdf(rawPages, docName)
+                                val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true)
                                 runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
@@ -1291,11 +1291,23 @@ class MainActivity : FlutterFragmentActivity() {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         // The adaptive paper filters must operate on the oriented crop, not
         // on the full frame or a previously processed preview.
-        if (filter == "paper" || filter == "paper_gray") {
+        if (filter in setOf("paper", "paper_gray", "document", "bw", "mono")) {
             canvas.drawBitmap(rotated, 0f, 0f, paint)
             if (rotated !== src) rotated.recycle()
             try {
-                enhancePaper(out, filter == "paper_gray", contrast, brightness)
+                enhancePaper(out, filter != "paper", contrast, brightness)
+                if (filter == "bw" || filter == "mono") {
+                    val row = IntArray(out.width)
+                    for (y in 0 until out.height) {
+                        out.getPixels(row, 0, out.width, 0, y, out.width, 1)
+                        for (x in row.indices) {
+                            val v = row[x] and 255
+                            val t = if (filter == "bw") (if (v < 165) 0 else 255) else ((v - 100) * 2).coerceIn(0,255)
+                            row[x] = Color.rgb(t,t,t)
+                        }
+                        out.setPixels(row, 0, out.width, 0, y, out.width, 1)
+                    }
+                }
                 sharpenDocument(out)
                 return out
             } catch (e: Exception) {
@@ -1402,11 +1414,11 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String): Map<String, Any> {
+    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
-        val previewDir = File(cacheDir, "scans/previews_${System.currentTimeMillis()}").apply { mkdirs() }
+        val previewDir = File(cacheDir, "scans/previews_${System.nanoTime()}").apply { mkdirs() }
         val previewPaths = mutableListOf<String>()
 
         try {
@@ -1429,10 +1441,12 @@ class MainActivity : FlutterFragmentActivity() {
             val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
 
             try {
-                val previewFile = File(previewDir, "page_${idx + 1}_${System.nanoTime()}.jpg")
+                val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }
+                val previewFile = File(previewDir, "${imageName}_${idx + 1}.jpg")
                 FileOutputStream(previewFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 97, it)) }
                 previewPaths.add(previewFile.absolutePath)
 
+                if (saveAsPdf) {
                 // A standard-sized page with original high-resolution JPEG embedded once.
                 val scale = 842f / maxOf(processed.width, processed.height).coerceAtLeast(1)
                 val pw = (processed.width * scale).coerceAtLeast(1f)
@@ -1443,8 +1457,10 @@ class MainActivity : FlutterFragmentActivity() {
                     com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromStream(doc, it)
                 }
                 com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
+                }
             } finally { processed.recycle() }
         }
+        if (!saveAsPdf) return mapOf("pdfPath" to "", "previewPaths" to previewPaths)
         val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
         val finalName = if (safeName.lowercase().endsWith(".pdf")) safeName else "$safeName.pdf"
         val dir = File(cacheDir, "exports").apply { mkdirs() }

@@ -33,7 +33,7 @@ public final class DocumentEnhancement {
         public static PaperModel fromSample(int[] pixels, int width, int height) {
             if (width<1 || height<1 || pixels.length != width*height)
                 throw new IllegalArgumentException("Invalid paper sample");
-            int nx=Math.min(8,width), ny=Math.min(8,height);
+            int nx=Math.min(16,width), ny=Math.min(24,height);
             int[][] global=new int[3][256];
             for(int p:pixels) {
                 global[0][(p>>>16)&255]++;
@@ -57,7 +57,7 @@ public final class DocumentEnhancement {
                     int localWhite=percentile(hist[c],count,.84);
                     // Bound the contrast boost when a tile contains a photo,
                     // large letters, or no visible paper.
-                    white[c][gy*nx+gx]=Math.max(Math.max(112,globalWhite*.60f),localWhite);
+                    white[c][gy*nx+gx]=Math.max(Math.max(80,globalWhite*.45f),localWhite);
                 }
             }
             return new PaperModel(nx,ny,white);
