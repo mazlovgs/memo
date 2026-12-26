@@ -8,7 +8,7 @@ workflow = (r/'.github/workflows/build-apk.yml').read_text()
 keys = re.findall(r'^\s*"([^"]+)": \[', strings, re.M)
 assert len(keys) >= 350 and len(keys) == len(set(keys))
 assert 'UiStringsV472.translate(data, Localizations.localeOf(context).languageCode)' in main
-assert 'detectLive(' in native and 'LiveScanRulesV472.stable(' in native
+assert ('detectLive(' in native or 'PageOutlineV476.analyzeOriented(' in native) and 'LiveScanRulesV472.stable(' in native
 assert 'LiveScanRulesV472Test' in workflow
 assert re.search(r'version: 1\.4\.\d+\+\d+', (r/'pubspec.yaml').read_text())
 assert '_shortOutputName' in main

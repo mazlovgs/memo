@@ -61,7 +61,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.hypot
 
 private data class LiveDocumentState(
@@ -110,14 +109,6 @@ private fun validCropQuad(pts: List<List<Double>>): Boolean {
     return twiceArea > 0.001
 }
 
-private fun orderQuadClockwise(raw: List<List<Double>>): List<List<Double>> {
-    if (raw.size != 4) return emptyList()
-    val cx = raw.map { it[0] }.average()
-    val cy = raw.map { it[1] }.average()
-    val sorted = raw.sortedBy { atan2(it[1]-cy, it[0]-cx) }
-    val start = sorted.indices.minByOrNull { sorted[it][0]+sorted[it][1] } ?: 0
-    return (0 until 4).map { sorted[(start+it)%4] }
-}
 
 private class CameraXPreviewView(
     private val appContext: Context,
@@ -188,10 +179,13 @@ private class CameraXPreviewView(
                     val now = SystemClock.elapsedRealtime()
                     if (!disposed && now - lastAnalysisMs >= 100L) {
                         lastAnalysisMs = now
-                        val (raw, lowLight) = analyzeProxyCorners(proxy)
-                        val tracked = tracker.update(raw.map { it.toDoubleArray() }.toTypedArray(), now)
+                        val (raw, lowLight, verified) = analyzeProxyCorners(proxy)
+                        val tracked = tracker.update(
+                            if (verified) raw.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>(), now)
                         if (!disposed && CameraXBridge.activePreviewView === previewView) {
-                            CameraXBridge.scanState = LiveDocumentState(
+                            CameraXBridge.scanState = if (!verified && tracked.corners.isEmpty() && raw.size == 4)
+                                LiveDocumentState(raw, 0, lowLight, now, 0L, false, now)
+                            else LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
                                 tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
                         }
@@ -233,23 +227,23 @@ private class CameraXPreviewView(
         }
     }
 
-    private fun analyzeProxyCorners(proxy: ImageProxy): Pair<List<List<Double>>, Boolean> {
-        val plane = proxy.planes.firstOrNull() ?: return Pair(emptyList(), false)
+    private fun analyzeProxyCorners(proxy: ImageProxy): Triple<List<List<Double>>, Boolean, Boolean> {
+        val plane = proxy.planes.firstOrNull() ?: return Triple(emptyList(), false, false)
         val crop = proxy.cropRect
         val w = crop.width(); val h = crop.height()
-        if (w < 32 || h < 32) return Pair(emptyList(), false)
+        if (w < 32 || h < 32) return Triple(emptyList(), false, false)
         val scale = minOf(1.0, 320.0/maxOf(w,h))
         val sw = (w*scale).toInt().coerceAtLeast(32)
         val sh = (h*scale).toInt().coerceAtLeast(32)
         val luma = FloatArray(sw*sh)
-        val neutral = FloatArray(sw*sh)
+        val blue = FloatArray(sw*sh)
+        val red = FloatArray(sw*sh)
         val buf = plane.buffer
         val uPlane = proxy.planes.getOrNull(1)
         val vPlane = proxy.planes.getOrNull(2)
         val uBuf = uPlane?.buffer
         val vBuf = vPlane?.buffer
         var sum = 0.0
-        var colorSum = 0.0
         val xs = IntArray(sw) { crop.left + it*(w-1)/(sw-1) }
         val ys = IntArray(sh) { crop.top + it*(h-1)/(sh-1) }
         for (y in 0 until sh) {
@@ -257,38 +251,23 @@ private class CameraXPreviewView(
             for (x in 0 until sw) {
                 val px = xs[x]
                 val idx = buf.position() + py*plane.rowStride + px*plane.pixelStride
-                val v = if (idx in 0 until buf.limit()) (buf.get(idx).toInt() and 255).toFloat() else 0f
+                val value = if (idx in 0 until buf.limit()) (buf.get(idx).toInt() and 255).toFloat() else 0f
                 val k = y*sw+x
-                luma[k] = v; sum += v
-                var colorSpread = 0f
+                luma[k] = value; sum += value
                 if (uPlane != null && vPlane != null && uBuf != null && vBuf != null) {
                     val ui = uBuf.position() + py/2*uPlane.rowStride + px/2*uPlane.pixelStride
                     val vi = vBuf.position() + py/2*vPlane.rowStride + px/2*vPlane.pixelStride
                     if (ui in 0 until uBuf.limit() && vi in 0 until vBuf.limit()) {
-                        val cb = (uBuf.get(ui).toInt() and 255) - 128f
-                        val cr = (vBuf.get(vi).toInt() and 255) - 128f
-                        val r = 1.402f*cr
-                        val g = -0.344136f*cb-0.714136f*cr
-                        val b = 1.772f*cb
-                        colorSpread = maxOf(r,g,b)-minOf(r,g,b)
+                        blue[k] = 1.772f*((uBuf.get(ui).toInt() and 255)-128)
+                        red[k] = 1.402f*((vBuf.get(vi).toInt() and 255)-128)
                     }
                 }
-                colorSum += colorSpread
-                neutral[k] = (v-0.8f*colorSpread).coerceIn(0f,255f)
             }
         }
-        // Neutral paper stands out against colored/textured surfaces such as wood.
-        // Fall back to the original luminance for colored pages and cards.
-        val preferred = if (colorSum/(sw*sh) > 12.0) DocumentDetector.detectLive(neutral, sw, sh) else emptyArray<DoubleArray>()
-        val points = (if (preferred.size == 4) preferred else DocumentDetector.detectLive(luma, sw, sh)).map { it.toList() }
-        // ImageInfo rotation is clockwise. Rotate into the visible display coordinate system.
-        val rotated = when (proxy.imageInfo.rotationDegrees) {
-            90 -> points.map { listOf(1.0-it[1], it[0]) }
-            180 -> points.map { listOf(1.0-it[0], 1.0-it[1]) }
-            270 -> points.map { listOf(it[1], 1.0-it[0]) }
-            else -> points
-        }
-        return Pair(orderQuadClockwise(rotated), sum/(sw*sh) < 58.0)
+        // Keep colour differences, rather than treating white as the only
+        // possible document colour. Orient the planes BEFORE ranking edges.
+        val found = PageOutlineV476.analyzeOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
+        return Triple(found.corners.map { it.toList() }, sum/(sw*sh) < 58.0, found.verified)
     }
 
     override fun getView(): View = previewView
@@ -434,7 +413,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val seed = parseCaptureQuad(call.argument<List<*>>("seed"))
                         ioExecutor.execute {
                             try {
-                                val pts = detectCornersFromPath(path, seed, partialGallery = call.argument<Boolean>("partialGallery") ?: false)
+                                val pts = detectCornersFromPath(path, seed, allowFallback = false, partialGallery = call.argument<Boolean>("partialGallery") ?: false)
                                 runOnUiThread { result.success(pts) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("EDGE_ERR", e.message, null) }
@@ -1273,7 +1252,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private data class DetectionImage(
         val width: Int, val height: Int, val luma: FloatArray,
-        val neutral: FloatArray, val useNeutral: Boolean
+        val blue: FloatArray, val red: FloatArray, val neutral: FloatArray
     )
 
     private fun detectionImage(bitmap: Bitmap): DetectionImage {
@@ -1281,67 +1260,50 @@ class MainActivity : FlutterFragmentActivity() {
         val pixels = IntArray(w*h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         val luma = FloatArray(pixels.size)
+        val blue = FloatArray(pixels.size)
+        val red = FloatArray(pixels.size)
         val neutral = FloatArray(pixels.size)
-        var colorSum = 0.0
         for (i in pixels.indices) {
             val c = pixels[i]
             val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
             val v = 0.299f*r + 0.587f*g + 0.114f*b
-            val spread = maxOf(r,g,b)-minOf(r,g,b)
-            luma[i] = v
-            neutral[i] = (v-0.8f*spread).coerceIn(0f,255f)
-            colorSum += spread
+            luma[i] = v; blue[i] = b-v; red[i] = r-v
+            neutral[i] = (v-.8f*(maxOf(r,g,b)-minOf(r,g,b))).coerceIn(0f,255f)
         }
-        return DetectionImage(w,h,luma,neutral,colorSum/pixels.size > 12.0)
+        return DetectionImage(w,h,luma,blue,red,neutral)
     }
 
-    private fun detectImageQuad(image: DetectionImage, seed: Array<DoubleArray>): Array<DoubleArray> {
-        val candidates = mutableListOf<Array<DoubleArray>>()
-        if (image.useNeutral) candidates.add(DocumentDetector.detect(image.neutral,image.width,image.height))
-        // In seed-free gallery scans preserve neutral-first selection.
-        if (seed.isEmpty() && candidates.any { CaptureGeometry.valid(it) }) return candidates.first()
-        candidates.add(DocumentDetector.detect(image.luma,image.width,image.height))
-        val valid = candidates.filter { CaptureGeometry.valid(it) }
-        return if (seed.isEmpty()) valid.firstOrNull() ?: emptyArray()
-            else valid.minByOrNull { CaptureGeometry.maxDelta(seed,it) } ?: emptyArray()
-    }
+    private fun detectImageQuad(image: DetectionImage): PageOutlineV476.Result =
+        PageOutlineV476.analyze(image.luma,image.blue,image.red,image.width,image.height)
 
     private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true, partialGallery: Boolean = false): List<List<Double>> {
         val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
             if (CaptureGeometry.valid(it)) it else emptyArray()
         }
+        // Keep live CameraX at 320 for responsiveness; use finer sampling
+        // only after capture, while preserving the trusted live outline check.
         val bitmap = decodeOrientedBitmap(path, 480)
         try {
             val image = detectionImage(bitmap)
-            // A stable, viewport-matched camera outline narrows the search to
-            // the actual document edges. It tolerates a weak/folded side.
-            if (seedArray.isNotEmpty()) {
-                val refined = CaptureGeometry.refine(image.luma, if (image.useNeutral) image.neutral else null,
-                    image.width,image.height,seedArray)
-                if (CaptureGeometry.valid(refined) && (!allowFallback || CaptureGeometry.matchesTrustedSeed(seedArray, refined)))
-                    return refined.map { it.toList() }
+            val detected = detectImageQuad(image)
+            val photo = detected.corners
+            if (CaptureGeometry.valid(photo)) {
+                if (seedArray.isEmpty() || !allowFallback) return photo.map { it.toList() }
+                // Compare independently detected JPEG geometry with the live
+                // lock. Never let a locally fitted edge drag a verified live
+                // document onto a neighbouring sheet or address window.
+                if (detected.verified && PageOutlineV476.sameDocument(seedArray,photo))
+                    return photo.map { it.toList() }
+                // A verified, viewport-matched live outline remains the most
+                // useful editable crop when the saved photo disagrees.
+                return seedArray.map { it.toList() }
             }
-            // Saved RGB is different from the live YUV stream. Retry both at
-            // its original live analysis scale and at the higher still scale.
-            val large = detectImageQuad(image,seedArray)
-            var small: Array<DoubleArray> = emptyArray()
-            if (!CaptureGeometry.valid(large) || (seedArray.isNotEmpty() && !CaptureGeometry.matchesTrustedSeed(seedArray,large))) {
-                val scale = minOf(1f, 320f/maxOf(bitmap.width,bitmap.height))
-                if (scale < 1f) {
-                    val scaled = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),
-                        (bitmap.height*scale).toInt().coerceAtLeast(1),true)
-                    try { small = detectImageQuad(detectionImage(scaled),seedArray) }
-                    finally { if (scaled !== bitmap) scaled.recycle() }
-                }
-            }
-            val candidates = listOf(large,small).filter { CaptureGeometry.valid(it) }
-            val photo = if (seedArray.isNotEmpty()) candidates.minByOrNull { CaptureGeometry.maxDelta(seedArray,it) } ?: emptyArray()
-                else candidates.firstOrNull() ?: emptyArray()
-            if (partialGallery && seedArray.isEmpty() && !CaptureGeometry.valid(photo)) {
+            if (seedArray.isNotEmpty() && allowFallback) return seedArray.map { it.toList() }
+            if (partialGallery && seedArray.isEmpty()) {
                 val partial = DocumentDetector.partialPage(image.neutral,image.width,image.height)
                 if (CaptureGeometry.valid(partial)) return partial.map { it.toList() }
             }
-            return CaptureGeometry.choose(seedArray,emptyArray(),photo,allowFallback).map { it.toList() }
+            return emptyList()
         } finally { bitmap.recycle() }
     }
 

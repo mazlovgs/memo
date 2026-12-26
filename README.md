@@ -1,4 +1,4 @@
-# TOSPIK PDF – V4.5 (uygulama 1.4.6+9)
+# TOSPIK PDF – V4.7.7 (uygulama 1.4.14+17)
 
 Önceki çalışan Tospik projesi üzerine eklenen özellikler. Mevcut Tospik tasarımı ve önceki belge köşesi algılama motoru korunmuştur.
 
@@ -208,3 +208,21 @@ Mevcut OCR PDF aracı artık görsel sayfaya görünmez OCR metin katmanı ekley
 - Güvenilir, taze canlı sınır ile fotoğraf sınırı arasında büyük fark varsa fotoğrafın diğer belgeye genişlemesi engellenir; manuel kırpma korunur.
 - Çok sayfalı taramada aynı kare tekrar sayılmaz; sayfa değişikliği yeni analiz kareleri ile doğrulanır.
 - Paket: 1.4.12+15. Cihaz testi: tests/V4.7.5-CIHAZ-TESTI.md.
+
+
+## V4.7.6 — Gerçek fotoğraflarla yeniden geliştirilen tarayıcı
+- Canlı kare ve kaydedilen fotoğraf artık renk farklarını da değerlendiren aynı temel algılayıcıyı kullanır. Dört kenar bağımsız aday olarak bulunur, her kenarın farklı bölümleri ve uçları doğrulanır. Düşük kontrast, katlanmış kenar ve üst üste belgeler için ek aday/fallback kontrolü bulunur.
+- CameraX YUV renk kanalları ve gerçek yön bilgisi algılamaya katılır. Beyaz adres penceresi ve renkli belge dışı arasındaki farkı değerlendirebilir.
+- Doğrulanmamış renkli sınır otomatik çekimi başlatamaz; elle çekim ve köşe düzeltme korunur. Canlı ve fotoğraf sınırı uyuşmazsa doğrulanmış canlı sınır korunur. Elle yeniden algılama eski köşe ipucuna bağlı değildir.
+- Kullanıcının üç gerçek belge fotoğrafı ve 15 türetilmiş girdiyle yerel karşılaştırma yapılmıştır. Fotoğraflar kişisel veri içerdiğinden pakete dahil edilmemiştir. Ölçümler ve sınırlar: tests/V4.7.6-REAL-PHOTO-RESULTS.md.
+- Mevcut 31 araç, dil sistemi, arşiv navigasyonu ve veritabanı biçimi değiştirilmedi. Yeni Android bağımlılığı yok.
+- Sürüm 1.4.13+16. Java ve kaynak sözleşmesi testleri workflow'a eklenmiştir. Android/Flutter derlemesi ve fiziksel cihaz kabul testi ayrıca gereklidir.
+- Kurulum: ZIP'teki memo-main içeriğini yükleyin; gizli .github/workflows/build-apk.yml dosyasını en son ayrı olarak güncelleyin. Telefon kontrol listesi: tests/V4.7.6-CIHAZ-TESTI.md.
+
+## V4.7.7 — Gerçek sahnelerde tarayıcı düzeltmesi
+- Yoğun desenli zeminde düz bir belgeyi tespit etmek için bağımsız kapalı-yüzey doğrulama yolu: bağlı renk bölgesi, dört köşe, alan uyumu, dört kenarda dış yüzey kanıtı ve çevre dokusu. Kadraj kenarına taşan bölge bu hızlı yolu kullanamaz. Düz renkli adres penceresi doğrudan otomatik kabul edilmez.
+- Mevcut renkli dört-kenar yöntemi korunur. Her kenarda yerel optik geçişlerin sağlam regresyonuyla köşe hassasiyeti iyileştirilir. Dar kıvrım şeritleri için dört bölümde yeterli kenar kanıtı ve benzer malzeme şartı aranır. Belge içindeki uzak dikdörtgeni seçmek için bu düzeltme kullanılamaz.
+- Canlı YUV ve fotoğraf RGB algılama aynı Java yönteminden geçer. Canlı analiz 320 piksel kalır, çekilmiş fotoğrafın analizi daha ayrıntılı 480 piksele yükseltildi; güvenilir canlı sınırla uyuşma kontrolü korunur. V4.7.6 canlı kararlılık, manuel kırpma ve netleme korumaları devam eder. Başka Android bağımlılığı eklenmedi.
+- Mevcut 31 araç, dil sistemi, arşiv, navigasyon, veri biçimleri ve Flutter ekranları değiştirilmedi.
+- Yeni test sınıfı GitHub workflow'a eklendi. Gerçek fotoğraf karşılaştırması ve sınırlar tests/V4.7.7-REAL-PHOTO-RESULTS.md dosyasında; kişisel fotoğraflar pakette yoktur.
+- Sürüm 1.4.14+17. Flutter/Android SDK bu test ortamında bulunmadığından gerçek APK derlemesi ve fiziksel cihaz kontrolü gereklidir.
