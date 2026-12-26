@@ -539,11 +539,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: "Metinden DOCX", label: "Metinden DOCX", shortLabel: "Metinden DOCX", icon: Icons.description, color: Color(0xFF1565C0), category: "Dönüştür"),
   ];
 
-  Future<List<Offset>> _detectCornersForPath(String path, {List<Offset> seed = const []}) async {
+  Future<List<Offset>> _detectCornersForPath(String path, {List<Offset> seed = const [], bool partialGallery = false}) async {
     try {
       final res = await _channel.invokeListMethod<dynamic>(
         'detectDocumentCorners',
-        {'path': path, if (_validScanQuad(seed)) 'seed': seed.map((c) => [c.dx,c.dy]).toList()},
+        {'path': path, 'partialGallery': partialGallery, if (_validScanQuad(seed)) 'seed': seed.map((c) => [c.dx,c.dy]).toList()},
       );
       return _readScanQuad(res);
     } catch (_) {}
@@ -944,7 +944,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       captureSeed: List<Offset>.of(existing?.captureSeed ?? captured?.corners ?? const <Offset>[]),
       captureFallback: existing == null && (captured?.liveFallback ?? false),
       captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
-      distortionEnabled: existing?.distortionEnabled ?? true,
+      distortionEnabled: existing?.distortionEnabled ?? (captured != null),
       rotateDeg: existing?.rotateDeg ?? 0,
       signaturePath: existing?.signaturePath,
       watermarkText: existing?.watermarkText,
@@ -957,7 +957,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         MaterialPageRoute(
           builder: (_) => _CornerCropStepPage(
             page: draft,
-            onAutoDetect: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed),
+            onAutoDetect: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed, partialGallery: !draft.captureAnalyzed),
             onPrepare: cropOnly ? (corners) async {
               draft.corners = corners;
               draft.processedPreviewPath = await _renderCroppedPreview(draft);
@@ -976,7 +976,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       MaterialPageRoute(
         builder: (_) => _ScanPageEditorScreen(
           page: draft,
-          onDetectCorners: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed),
+          onDetectCorners: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed, partialGallery: !draft.captureAnalyzed),
           onRenderCroppedPreview: _renderCroppedPreview,
         ),
       ),
