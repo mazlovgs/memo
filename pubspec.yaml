@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  google_mobile_ads: 6.0.0
+  google_mobile_ads: 7.0.0
   in_app_purchase: 3.2.3
 
 dev_dependencies:
