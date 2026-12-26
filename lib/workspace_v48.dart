@@ -42,7 +42,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Uint8List? _bytes;
   Size? _size;
   Map<String,dynamic>? _selected;
-  final List<List<Map<String,dynamic>>> _undo=[];
+  final List<List<Map<String,dynamic>>> _undo=[],_redo=[];
+  final TransformationController _zoom=TransformationController();
+  bool _zoomMode=false,_rotateMode=false,_ocrMode=false;
+  List<Map<String,dynamic>> _ocrRegions=[];
+  Offset? _tapPosition;
+  @override
+  void dispose(){_zoom.dispose();super.dispose();}
   List<Map<String,dynamic>> get _entries =>
     (widget.values['canvas'] ??= <Map<String,dynamic>>[]) as List<Map<String,dynamic>>;
   bool get _blocked=>widget.busy||_working||_loading;
@@ -60,7 +66,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Future<void> _load(int page) async {
     final seq=++_sequence;
-    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;});
+    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_zoom.value=Matrix4.identity();});
     try {
       final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
         {'path':widget.path,'page':page,'maxSide':1600});
@@ -69,13 +75,18 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(mounted&&seq==_sequence)setState((){_bytes=bytes;_size=size;_loading=false;});
     }catch(e){if(mounted&&seq==_sequence)setState((){_error=e.toString();_loading=false;});}
   }
+  List<Map<String,dynamic>> _snapshot()=>_entries.map((e)=>Map<String,dynamic>.of(e)).toList();
   void _checkpoint(){
-    _undo.add(_entries.map((e)=>Map<String,dynamic>.of(e)).toList());
+    _redo.clear();_undo.add(_snapshot());
     if(_undo.length>25)_undo.removeAt(0);
   }
   void _restore(){
     if(_undo.isEmpty)return;
-    setState((){_entries..clear()..addAll(_undo.removeLast());_selected=null;});
+    setState((){_redo.add(_snapshot());_entries..clear()..addAll(_undo.removeLast());_selected=null;});
+  }
+  void _restoreRedo(){
+    if(_redo.isEmpty)return;
+    setState((){_undo.add(_snapshot());_entries..clear()..addAll(_redo.removeLast());_selected=null;});
   }
   double _n(Map<String,dynamic> entry,String k,double d)=>(entry[k] as num?)?.toDouble()??d;
   void _add(Map<String,dynamic> item){
@@ -83,7 +94,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     _checkpoint();
     setState((){
       _entries.add(item);
-      _selected=item;_error=null;
+      _selected=item;_error=null;_rotateMode=false;_ocrMode=false;
     });
   }
   Future<String?> _textDialog(String initial) async {
@@ -96,13 +107,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:const _UiText('Ekle'))]));
   }
-  Future<void> _text({Map<String,dynamic>? existing}) async {
+  Future<void> _text({Map<String,dynamic>? existing,Offset? at}) async {
     final value=await _textDialog(existing?['text'] as String? ?? '');
     if(!mounted||value==null||value.isEmpty)return;
     if(existing!=null){
       _checkpoint();setState(()=>existing['text']=value);
     }else{
-      _add({'kind':'text','page':_page,'text':value,'x':0.1,'y':0.15,'scale':0.035,'color':0x111111});
+      _add({'kind':'text','page':_page,'text':value,'x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':0x111111,'angle':0.0});
     }
   }
   Future<void> _replace() async {
@@ -120,6 +131,60 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     if(!mounted||pair==null||pair[0].trim().isEmpty||pair[0]==pair[1])return;
     _add({'kind':'replace','page':_page,'find':pair[0],'replacement':pair[1]});
   }
+  Future<void> _recognize() async {
+    if(_blocked||_bytes==null)return;
+    if(_ocrMode){setState(()=>_ocrMode=false);return;}
+    setState((){_working=true;_error=null;_selected=null;});widget.onBusy(true);
+    try{
+      final regions=await widget.channel.invokeListMethod<dynamic>('pdfCanvasOcrV49',{'path':widget.path,'page':_page});
+      if(!mounted)return;
+      final valid=<Map<String,dynamic>>[];
+      for(final raw in regions??const <dynamic>[]){
+        if(raw is! Map)continue;
+        final e=Map<String,dynamic>.from(raw);
+        if(e['text'] is! String)continue;
+        final x=_n(e,'x',-1),y=_n(e,'y',-1),w=_n(e,'width',0),h=_n(e,'height',0);
+        if(x.isFinite&&y.isFinite&&w.isFinite&&h.isFinite&&x>=0&&y>=0&&w>0&&h>0&&x+w<=1.00001&&y+h<=1.00001)valid.add(e);
+      }
+      setState((){_ocrRegions=valid;_ocrMode=valid.isNotEmpty;_zoomMode=false;
+        if(valid.isEmpty)_error=_ui('Bu sayfada OCR metni bulunamadı.');});
+    }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
+    finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+  }
+  Future<void> _editOcr(Map<String,dynamic> region,{Map<String,dynamic>? existing}) async{
+    String value=(existing?['text']??region['text']) as String;
+    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const _UiText('Seçili OCR satırını düzenle'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        const _UiText('Görsel değiştirme: eski içerik PDF’de kalabilir. Güvenli sansür değildir.'),
+        const SizedBox(height:10),
+        TextFormField(initialValue:value,autofocus:true,maxLength:500,maxLines:1,
+          decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),
+          onChanged:(s)=>value=s),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:const _UiText('Uygula'))]));
+    if(!mounted||result==null)return;
+    if(existing!=null){
+      _checkpoint();setState((){existing['text']=result;_selected=existing;_ocrMode=false;});
+    }else{
+      _add({...region,'kind':'ocrReplace','page':_page,'text':result,'color':0x111111});
+    }
+  }
+  Widget _ocrBox(Map<String,dynamic> e,double w,double h,{bool patch=false}){
+    final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h,ew=_n(e,'width',0)*w,eh=_n(e,'height',0)*h;
+    final active=identical(_selected,e);
+    return Positioned(left:x,top:y,width:ew,height:eh,child:GestureDetector(
+      key:patch?ObjectKey(e):null,behavior:HitTestBehavior.opaque,
+      onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):()=>_editOcr(e),
+      child:patch?DecoratedBox(decoration:BoxDecoration(
+        color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:Colors.blueAccent):null),
+        child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+          child:Text(e['text'] as String,maxLines:1,softWrap:false,
+            style:TextStyle(fontSize:eh*.78,height:1,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))))):
+        DecoratedBox(decoration:BoxDecoration(color:const Color(0x224287ff),border:Border.all(color:Colors.blueAccent,width:1))),
+    ));
+  }
   Future<void> _image(bool signature) async {
     if(_blocked)return;
     setState(()=>_working=true);widget.onBusy(true);
@@ -136,7 +201,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       final size=await _v48ImageSize(await File(path).readAsBytes());
       if(!mounted)return;
       _add({'kind':signature?'signature':'image','page':_page,'image':path,
-        'ratio':size.width/size.height,'x':0.15,'y':signature?0.7:0.2,'scale':0.3});
+        'ratio':size.width/size.height,'x':0.15,'y':signature?0.7:0.2,'scale':0.3,'angle':0.0});
     }catch(e){if(mounted)setState(()=>_error=e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
@@ -159,7 +224,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       final painter=TextPainter(text:TextSpan(text:e['text'] as String,
         style:TextStyle(fontSize:_n(e,'scale',0.035)*w,height:1.25,fontFamily:'Roboto')),
         textDirection:TextDirection.ltr)..layout();
-      final size=Size(math.min(w,math.max(1.0,painter.width+2)),math.min(h,math.max(1.0,painter.height)));
+      final size=Size(math.max(1.0,painter.width+2),math.max(1.0,painter.height));
       painter.dispose();
       return size;
     }
@@ -168,29 +233,37 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     return Size(width,width/ratio);
   }
   Widget _element(Map<String,dynamic> e,double w,double h){
-    final size=_elementSize(e,w,h);
-    final limitX=math.max(0.0,1-size.width/w),limitY=math.max(0.0,1-size.height/h);
+    if(e['kind']=='ocrReplace')return _ocrBox(e,w,h,patch:true);
+    final raw=_elementSize(e,w,h);
+    final angle=_n(e,'angle',0)*math.pi/180;
+    final bw=raw.width*math.cos(angle).abs()+raw.height*math.sin(angle).abs();
+    final bh=raw.width*math.sin(angle).abs()+raw.height*math.cos(angle).abs();
+    final fit=math.min(1.0,math.min(w/math.max(.1,bw),h/math.max(.1,bh)));
+    final size=Size(raw.width*fit,raw.height*fit),bounds=Size(bw*fit,bh*fit);
+    final limitX=math.max(0.0,1-bounds.width/w),limitY=math.max(0.0,1-bounds.height/h);
     final x=_n(e,'x',.1).clamp(0.0,limitX).toDouble();
     final y=_n(e,'y',.1).clamp(0.0,limitY).toDouble();
-    final active=identical(_selected,e);
-    return Positioned(left:x*w,top:y*h,width:size.width,height:size.height,
+    final active=identical(_selected,e),disabled=_blocked||_zoomMode;
+    return Positioned(left:x*w,top:y*h,width:bounds.width,height:bounds.height,
       child:GestureDetector(
         key:ObjectKey(e),behavior:HitTestBehavior.opaque,
-        onTap:_blocked?null:()=>setState(()=>_selected=e),
-        onPanStart:_blocked?null:(_){_checkpoint();setState(()=>_selected=e);},
-        onPanUpdate:_blocked?null:(d)=>setState((){
+        onTap:disabled?null:()=>setState(()=>_selected=e),
+        onPanStart:disabled?null:(_){_checkpoint();setState(()=>_selected=e);},
+        onPanUpdate:disabled?null:(d)=>setState((){
           e['x']=(_n(e,'x',x).clamp(0.0,limitX)+d.delta.dx/w).clamp(0.0,limitX).toDouble();
           e['y']=(_n(e,'y',y).clamp(0.0,limitY)+d.delta.dy/h).clamp(0.0,limitY).toDouble();
         }),
-        child:DecoratedBox(decoration:BoxDecoration(border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
-          child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
-            softWrap:false,overflow:TextOverflow.clip,style:TextStyle(fontSize:_n(e,'scale',0.035)*w,
-              height:1.25,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))):
-            Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:600,
-              errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))));
+        child:OverflowBox(minWidth:size.width,maxWidth:size.width,minHeight:size.height,maxHeight:size.height,
+          child:Transform.rotate(angle:angle,child:DecoratedBox(decoration:BoxDecoration(
+            border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
+            child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
+              softWrap:false,overflow:TextOverflow.clip,style:TextStyle(fontSize:_n(e,'scale',0.035)*w*fit,
+                height:1.25,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))):
+              Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:900,
+                errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))))));
   }
   Widget _action(IconData icon,String label,VoidCallback? onTap)=>IconButton(
-    tooltip:_ui(label),onPressed:onTap,icon:Icon(icon));
+    tooltip:_ui(label),onPressed:onTap,visualDensity:VisualDensity.compact,icon:Icon(icon));
   Widget _tool(IconData icon,String name,VoidCallback? action)=>Expanded(child:TextButton(
     onPressed:action,style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:2,vertical:3)),
     child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon),const SizedBox(height:2),
@@ -220,36 +293,65 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           final ratio=_size!.width/_size!.height;
           final w=math.min(math.max(1.0,box.maxWidth-24),math.max(1.0,box.maxHeight-24)*ratio);
           final h=w/ratio;
-          return Center(child:GestureDetector(onTap:()=>setState(()=>_selected=null),
+          return InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,
+            panEnabled:_zoomMode,scaleEnabled:_zoomMode,child:Center(child:GestureDetector(
+            onTap:_zoomMode?null:()=>setState(()=>_selected=null),
+            onDoubleTapDown:_blocked||_signOnly||_zoomMode||_ocrMode?null:(d)=>_tapPosition=Offset(
+              (d.localPosition.dx/w).clamp(0.0,1.0).toDouble(),(d.localPosition.dy/h).clamp(0.0,1.0).toDouble()),
+            onDoubleTap:_blocked||_signOnly||_zoomMode||_ocrMode?null:()=>_text(at:_tapPosition),
             child:Container(width:w,height:h,color:Colors.white,child:Stack(clipBehavior:Clip.hardEdge,children:[
               Positioned.fill(child:Image.memory(_bytes!,fit:BoxFit.fill,gaplessPlayback:true)),
               for(final entry in pageEntries.where((e)=>e['kind']!='replace'))_element(entry,w,h),
-            ]))));
+              if(_ocrMode)for(final region in _ocrRegions)_ocrBox(region,w,h),
+            ])))));
         }))),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         _action(Icons.chevron_left,'Önceki sayfa',_blocked||_page==0?null:()=>_load(_page-1)),
         _UiText('Sayfa ${_count==0?0:_page+1} / $_count'),
         _action(Icons.chevron_right,'Sonraki sayfa',_blocked||_page+1>=_count?null:()=>_load(_page+1)),
         _action(Icons.undo,'Geri al',_blocked||_undo.isEmpty?null:_restore),
+        _action(Icons.redo,'Yinele',_blocked||_redo.isEmpty?null:_restoreRedo),
+        _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ]),
+      if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
+        const Expanded(child:_UiText('Düzenlemek için mavi satıra dokun.',style:TextStyle(fontSize:12))),
+        TextButton(onPressed:_blocked?null:()=>setState(()=>_ocrMode=false),child:const _UiText('Kapat')),
+      ])),
+      if(_zoomMode) const _UiText('İki parmakla yakınlaştır. Düzenlemek için yakınlaştırma modunu kapat.',style:TextStyle(fontSize:11)),
       if(replacement.isNotEmpty) SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[
         for(final e in replacement) Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:InputChip(
           label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] as String,maxLines:1,overflow:TextOverflow.ellipsis)),
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
       ])),
-      if(selected!=null&&selected['kind']!='replace') Row(children:[
-        if(selected['kind']=='text')_action(Icons.edit,'Metni değiştir',_blocked?null:()=>_text(existing:selected)),
-        Expanded(child:Slider(
-          min:selected['kind']=='text' ? 0.012 : 0.06,max:selected['kind']=='text' ? 0.12 : 0.95,
-          value:_n(selected,'scale',.035),
-          onChangeStart:_blocked?null:(_)=>_checkpoint(),
-          onChanged:_blocked?null:(v)=>setState(()=>selected['scale']=v))),
-        if(selected['kind']=='text')PopupMenuButton<int>(tooltip:_ui('Renk'),enabled:!_blocked,icon:const Icon(Icons.palette_outlined),
-          onSelected:(c){_checkpoint();setState(()=>selected['color']=c);},
-          itemBuilder:(_)=>[for(final c in [0x111111,0xC62828,0x1565C0,0x2E7D32])
-            PopupMenuItem(value:c,child:Icon(Icons.circle,color:Color(0xff000000|c)))]),
-        _action(Icons.delete_outline,'Kaldır',_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,selected));_selected=null;});}),
+      if(selected!=null&&selected['kind']!='replace') Column(mainAxisSize:MainAxisSize.min,children:[
+        if(selected['kind']!='ocrReplace') Row(children:[
+          _action(Icons.rotate_right,'360° döndür',_blocked?null:()=>setState(()=>_rotateMode=!_rotateMode)),
+          Expanded(child:_rotateMode?Slider(
+            key:const ValueKey('v49-angle-slider'),min:-180,max:180,
+            value:((_n(selected,'angle',0)+180)%360)-180,
+            divisions:360,label:'${_n(selected,'angle',0).round()}°',
+            onChangeStart:_blocked?null:(_)=>_checkpoint(),
+            onChanged:_blocked?null:(v)=>setState(()=>selected['angle']=v)):
+            Slider(min:selected['kind']=='text'?0.012:0.06,max:selected['kind']=='text'?0.12:0.95,
+              value:_n(selected,'scale',.035),
+              onChangeStart:_blocked?null:(_)=>_checkpoint(),
+              onChanged:_blocked?null:(v)=>setState(()=>selected['scale']=v))),
+          if(_rotateMode)...[
+            _UiText('${(_n(selected,'angle',0)%360).round()}°'),
+            _action(Icons.restart_alt,'Sıfırla',_blocked?null:(){_checkpoint();setState(()=>selected['angle']=0.0);}),
+          ],
+          if(selected['kind']=='text')_action(Icons.edit,'Metni değiştir',_blocked?null:()=>_text(existing:selected)),
+          if(selected['kind']=='text')PopupMenuButton<int>(tooltip:_ui('Renk'),enabled:!_blocked,icon:const Icon(Icons.palette_outlined),
+            onSelected:(c){_checkpoint();setState(()=>selected['color']=c);},
+            itemBuilder:(_)=>[for(final c in [0x111111,0xC62828,0x1565C0,0x2E7D32])
+              PopupMenuItem(value:c,child:Icon(Icons.circle,color:Color(0xff000000|c)))]),
+          _action(Icons.delete_outline,'Kaldır',_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,selected));_selected=null;});}),
+        ])else Row(children:[
+          Expanded(child:TextButton.icon(onPressed:_blocked?null:()=>_editOcr(selected,existing:selected),
+            icon:const Icon(Icons.edit),label:const _UiText('Seçili OCR satırını düzenle'))),
+          _action(Icons.delete_outline,'Kaldır',_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,selected));_selected=null;});}),
+        ]),
       ]),
       if(_working)const LinearProgressIndicator(),
       if(_error!=null||widget.error.isNotEmpty) Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:
@@ -259,7 +361,11 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
           if(!_signOnly)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
           _tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
-          if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:_replace),
+          if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:_recognize),
+          if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
+            onSelected:(v){if(v=='exact')_replace();},itemBuilder:(_)=>[
+              PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
+            ]),
         ]),
         if(_signOnly) const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.',style:TextStyle(fontSize:11)),
         SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -322,7 +428,8 @@ class _CropPreviewV48 extends StatelessWidget {
   final Map<String,dynamic> values;
   final bool disabled;
   final void Function(Map<String,int>) onChange;
-  const _CropPreviewV48({required this.bytes,required this.values,required this.disabled,required this.onChange});
+  final double height;
+  const _CropPreviewV48({required this.bytes,required this.values,required this.disabled,required this.onChange,this.height=280});
   int _value(String key)=>(values[key] as int? ?? 0).clamp(0,45).toInt();
   @override
   Widget build(BuildContext context){
@@ -331,8 +438,8 @@ class _CropPreviewV48 extends StatelessWidget {
     final rawW=data.getUint32(16),rawH=data.getUint32(20);
     if(rawW==0||rawH==0)return Image.memory(bytes,fit:BoxFit.contain);
     final ratio=rawW/rawH;
-    return SizedBox(height:280,child:LayoutBuilder(builder:(ctx,box){
-      final w=math.min(math.max(1.0,box.maxWidth-30),250.0*ratio),h=w/ratio;
+    return SizedBox(height:height,child:LayoutBuilder(builder:(ctx,box){
+      final w=math.min(math.max(1.0,box.maxWidth-30),math.max(1.0,box.maxHeight-30)*ratio),h=w/ratio;
       final left=w*_value('left')/100,top=h*_value('top')/100;
       final right=w*(100-_value('right'))/100,bottom=h*(100-_value('bottom'))/100;
       Widget shade(double x,double y,double width,double height)=>Positioned(

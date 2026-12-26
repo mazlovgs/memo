@@ -106,8 +106,12 @@ class PdfToolsV43(private val context: Context) {
                         val bw=rawW*c+rawH*s;val bh=rawW*s+rawH*c
                         val scale=minOf(1f,(w-2*pad)/bw.coerceAtLeast(.01f),(h-2*pad)/bh.coerceAtLeast(.01f))
                         val ew=bw*scale;val eh=bh*scale
-                        val cx=PdfDisplayGeometry.anchor(w,ew,ax,pad)+ew/2
-                        val cy=PdfDisplayGeometry.anchor(h,eh,ay,pad)+eh/2
+                        val customX=(args["positionX"] as? Number)?.toFloat()?.takeIf{it.isFinite()}
+                        val customY=(args["positionY"] as? Number)?.toFloat()?.takeIf{it.isFinite()}
+                        val cx=if(customX!=null&&customY!=null)(customX.coerceIn(0f,1f)*w).coerceIn(pad+ew/2,max(pad+ew/2,w-pad-ew/2))
+                            else PdfDisplayGeometry.anchor(w,ew,ax,pad)+ew/2
+                        val cy=if(customX!=null&&customY!=null)((1-customY.coerceIn(0f,1f))*h).coerceIn(pad+eh/2,max(pad+eh/2,h-pad-eh/2))
+                            else PdfDisplayGeometry.anchor(h,eh,ay,pad)+eh/2
                         val cosine=cos(angle).toFloat();val sine=sin(angle).toFloat()
                         cs.transform(Matrix(cosine,sine,-sine,cosine,cx,cy))
                         if(image!=null) {

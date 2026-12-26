@@ -242,3 +242,26 @@ ZIP içindeki memo-main klasörünün **içeriğini** GitHub depo köküne yükl
 
 ### Doğrulama
 Yerelde Java regresyonları, kaynak kontratları ve workflow YAML yapısı kontrol edildi. Flutter SDK / Android SDK mevcut olmadığından Dart analiz, Flutter widget testleri, APK derlemesi ve fiziksel cihaz doğrulaması burada çalıştırılmamıştır. Bunlar GitHub Actions ve cihaz testiyle tamamlanmalıdır. Kullanıcının özel belgeleri pakete kopyalanmamıştır.
+
+## Tospik PDF V4.9 (1.4.17+20) — V4.8 üzerine artımlı güncelleme
+
+- Önceki V4.8 kaynak tabanı ve 31 araç kimliği korunur. Kamera kenar algılama, arşiv ve geri dönüş algoritmaları değiştirilmedi.
+- Tarayıcı: gerçek önizleme/çıktı için ortak, yerel aydınlatma farkını dikkate alan beş belge filtresi (Temiz renk, Temiz gri, Belge, Siyah-beyaz, Mono). Orijinal ve Fotoğraf filtreleri korunur. Seçili filtre küçük önizlemesi gerçek işlenmiş görüntüyü kullanır; seçilmemiş filtrelerin küçük önizlemeleri yaklaşık renk matrisidir.
+- PDF düzenle: metin, resim ve imza dokunma/sürükleme, boyutlandırma, 360° dönme, geri al/yinele, yakınlaştırma modu. OCR satırına dokunarak görsel metin değişimi (Latin OCR). Gerçek PDF içeriği için önceki sınırlı doğrudan değiştirme seçeneği daha fazla menüsünde kalır.
+- ÖNEMLİ: OCR satırı değiştirme bir görsel örtmedir; eski içerik PDF’de kalabilir. Güvenli sansür değildir. Keyfi PDF fontları ve metin akışı birebir düzenleme garantisi yoktur.
+- PDF Birleştir: en az iki belge seçildikten sonra sayfa sırası görsel olarak düzenlenebilir; sayfa döndürme ve sürükleyerek sıralama uygulanır. Orijinal belgeler değiştirilmez.
+- PDF Ayır: dosya seçildiğinde daha büyük görsel sayfa seçim ekranı; gelişmiş bölme yöntemleri ayarlarda korunur.
+- Kırpma: tam ekran sürüklenebilir köşeler; hassas kenar değerleri açılır panel. Filigran ve sayfa numarası: belgeye dokunarak/sürükleyerek konum belirleme ve gerçek çıktı önizlemesi.
+- PDF Oluştur: daha geniş yazma alanı; eski seçenekler korunur. Yeni arayüz etiketleri Türkçe, İngilizce ve Almanca sözlüğüne eklendi.
+- 31 aracın tamamı yeniden yazılmadı; bu güncelleme en önemli belge işlemlerine odaklanır.
+
+### Yol haritası (değişmedi)
+- V4.9: belge üzerinde kullanım, tasarım, dil, gece modu ve gezinme; cihaz kabul testi.
+- V5.0: performans, güvenlik, belge bütünlüğü ve 31 aracın uçtan uca doğrulaması.
+- V5.1: reklam, Premium ve Google Play mağaza hazırlıkları.
+- V6.0: iOS uyumluluğu, App Store ve platform kabul testleri.
+
+Onaylanmış son sürüm yeni geliştirmelerin kaynak tabanı olur. V4.9 cihazda kabul edilene kadar V4.8 yedeğini saklayın. Kurulum sırası: pubspec.yaml → lib/ → native/ → tests/ → README.md → .github/workflows/build-apk.yml (en son).
+
+### V4.9 doğrulaması
+Yerel Java hedefli regresyonları, kaynak kontratları ve paket/workflow bütünlüğü kontrol edilmiştir. Flutter/Android SDK bulunmadığından gerçek APK derlemesi ve widget testleri GitHub Actions üzerinde, kamera ve gerçek PDF çıktı doğrulaması telefonda yapılmalıdır. Cihazda hatasız çalışma garantisi verilmez. Özel kullanıcı belge fotoğrafları pakete dahil edilmemiştir.

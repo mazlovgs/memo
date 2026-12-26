@@ -55,6 +55,14 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             cs.restoreGraphicsState()
         }
     }
+    private fun objectTransform(cs:PDPageContentStream,pose:FloatArray,pageH:Float,angle:Double){
+        val r=Math.toRadians(angle)
+        val c=cos(r).toFloat();val sn=sin(r).toFloat()
+        cs.transform(Matrix(c,-sn,sn,c,pose[0],pageH-pose[1]))
+    }
+    private fun color(cs:PDPageContentStream,c:Int){
+        cs.setNonStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
+    }
     private fun signature(doc:PDDocument,args:Map<*,*>,preview:Int?) {
         val entries=args["placements"] as? List<*> ?: emptyList<Any>()
         require(entries.isNotEmpty()) {"En az bir sayfaya imza yerleştirin."}
@@ -124,15 +132,36 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val f=fontCache.getOrPut("regular"){font(doc)}
                     val fs=(PdfCanvasRulesV48.fraction(e["scale"],0.035)*w).toFloat().coerceIn(4f,144f)
                     val lines=text.lines()
-                    val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}
-                    val th=fs*(1f+(lines.size-1)*1.25f)
-                    val pos=PdfCanvasRulesV48.place(w,h,x.toFloat(),top.toFloat(),tw,th)
+                    val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}.coerceAtLeast(.1f)
+                    val th=fs*(1.25f*lines.size)
+                    val angle=PdfCanvasRulesV49.angle(e["angle"])
+                    val pose=PdfCanvasRulesV49.pose(w,h,x.toFloat(),top.toFloat(),tw,th,angle)
+                    val fitted=fs*pose[2]
                     visualStream(doc,page){cs->
-                        val c=e.num("color",0x111111)
-                        cs.setNonStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
-                        cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset(pos[0],h-pos[1]-fs)
-                        lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fs*1.25f);cs.showText(line)}
+                        objectTransform(cs,pose,h,angle)
+                        color(cs,e.num("color",0x111111))
+                        cs.beginText();cs.setFont(f,fitted);cs.newLineAtOffset(-tw*pose[2]/2,th*pose[2]/2-fitted)
+                        lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fitted*1.25f);cs.showText(line)}
                         cs.endText()
+                    }
+                }
+                "ocrReplace" -> {
+                    // Visual patch, NOT deletion/redaction of source content.
+                    val box=PdfCanvasRulesV49.rectangle(w,h,e["x"],e["y"],e["width"],e["height"])
+                    val text=e.str("text").trim()
+                    require(text.length<=500&&!text.contains('\u0000')&&!text.contains('\n')){"Geçersiz OCR metni."}
+                    val f=fontCache.getOrPut("regular"){font(doc)}
+                    val widthAtOne=if(text.isEmpty())1f else (f.getStringWidth(text)/1000f).coerceAtLeast(.1f)
+                    val fs=min(box[3]*.78f,box[2]*.94f/widthAtOne).coerceAtLeast(.1f)
+                    visualStream(doc,page){cs->
+                        color(cs,e.num("background",0xffffff))
+                        cs.addRect(box[0],h-box[1]-box[3],box[2],box[3]);cs.fill()
+                        if(text.isNotEmpty()){
+                            color(cs,e.num("color",0x111111))
+                            cs.beginText();cs.setFont(f,fs)
+                            cs.newLineAtOffset(box[0]+box[2]*.02f,h-box[1]-box[3]*.82f)
+                            cs.showText(text);cs.endText()
+                        }
                     }
                 }
                 "image","signature" -> {
@@ -143,8 +172,13 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         try{LosslessFactory.createFromImage(doc,bitmap)}finally{bitmap.recycle()}
                     }
                     val dims=PdfCanvasRulesV48.imageSize(w,h,PdfCanvasRulesV48.fraction(e["scale"],0.3).toFloat(),image.width.toFloat()/image.height)
-                    val pos=PdfCanvasRulesV48.place(w,h,x.toFloat(),top.toFloat(),dims[0],dims[1])
-                    visualStream(doc,page){it.drawImage(image,pos[0],h-pos[1]-dims[1],dims[0],dims[1])}
+                    val angle=PdfCanvasRulesV49.angle(e["angle"])
+                    val pose=PdfCanvasRulesV49.pose(w,h,x.toFloat(),top.toFloat(),dims[0],dims[1],angle)
+                    val dw=dims[0]*pose[2];val dh=dims[1]*pose[2]
+                    visualStream(doc,page){cs->
+                        objectTransform(cs,pose,h,angle)
+                        cs.drawImage(image,-dw/2,-dh/2,dw,dh)
+                    }
                 }
                 else -> error("Geçersiz düzenleme türü.")
             }

@@ -1241,6 +1241,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   void _syncToolInputs() {
+    if(selectedTool=='PDF Birleştir') _organizeEntries=null;
     selectedUris = _toolInputs.map((f) => Uri.file(f.path).toString()).toList();
     selectedName = _toolInputs.isEmpty ? null : _toolInputs.first.name;
     selectedSize = _toolInputs.isEmpty ? null : _toolInputs.first.size;
@@ -1272,7 +1273,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       builder: (_) => _SplitPagePicker(channel: _channel, path: path, count: count,
         initial: _splitSelectedPages, removing: _splitMode == 'remove')));
     if (result != null && mounted && cachedPath == path) {
-      setState(() { _splitSelectedPages = result; statusMessage = ''; });
+      setState(() { _splitSelectedPages = result; _workspaceTab=1; statusMessage = ''; });
     }
   }
 
@@ -1287,6 +1288,38 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }
     }
     return entries;
+  }
+
+  Future<void> _openMergeEditor() async {
+    if(isBusy||!_toolSession||selectedTool!='PDF Birleştir'||_toolInputs.length<2)return;
+    final initial= <_PdfEditEntry>[];
+    if(_organizeEntries!=null){initial.addAll(_organizeEntries!);}
+    else {
+      final inputs=List<_ToolInput>.of(_toolInputs);
+      setState(()=>isBusy=true);
+      try {
+        for(final input in inputs){
+          final count=await _readPageCount(input.path);
+          if(count==null||count<1)throw StateError('PDF sayfaları okunamadı.');
+          for(var i=0;i<count;i++)initial.add(_PdfEditEntry(id:initial.length+1,path:input.path,name:input.name,index:i));
+        }
+      } catch(e) {if(mounted)_notify(e.toString());return;}
+      finally {if(mounted)setState(()=>isBusy=false);}
+    }
+    if(!mounted||!_toolSession||selectedTool!='PDF Birleştir')return;
+    final result=await Navigator.push<List<_PdfEditEntry>>(context, MaterialPageRoute(
+      builder:(_)=>_OrganizePdfEditor(channel:_channel,initial:initial,onAddPdf:_pickOrganizePages,mergeOnly:true)));
+    if(mounted&&result!=null&&selectedTool=='PDF Birleştir'){
+      setState((){_organizeEntries=result;statusMessage='';});
+    }
+  }
+
+  Future<void> _openDocumentWorkspace() async {
+    if(_toolInputs.isEmpty)return;
+    if(selectedTool=='PDF Organize Et'){await _openOrganizeEditor();}
+    else if(selectedTool=='PDF Birleştir'&&_toolInputs.length>=2){await _openMergeEditor();}
+    else if(selectedTool=='PDF Ayır'){await _selectSplitPages();}
+    else if(_v43Operation(selectedTool)!=null&&mounted){setState(()=>_workspaceTab=1);}
   }
 
   Future<void> _openOrganizeEditor() async {
@@ -1324,8 +1357,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _operationSummary = null;
       _pageToolPath = null;
       _pageToolType = null;
-      _splitMode = 'ranges';
-      _combineSplit = false;
+      _splitMode = id=='PDF Ayır'?'extract':'ranges';
+      _combineSplit = id=='PDF Ayır';
       splitRange = '1-2';
       _splitController.text = splitRange;
       _splitChunk = '2';
@@ -1345,8 +1378,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     // These are creation tools, so their text editor opens without a file picker.
     if (fromFiles.isEmpty && id != 'PDF Oluştur' && id != 'Metinden DOCX') {
       await pickFileNative(initial: true);
-    } else if (fromFiles.isNotEmpty && id == 'PDF Organize Et') {
-      await _openOrganizeEditor();
+    } else if (fromFiles.isNotEmpty) {
+      await _openDocumentWorkspace();
     }
   }
 
@@ -1433,7 +1466,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _workspaceTab=0;
         _syncToolInputs();outputPaths=[];statusMessage='';
       });
-      if(inputs.isNotEmpty&&selectedTool=='PDF Organize Et')await _openOrganizeEditor();
+      if(inputs.isNotEmpty)await _openDocumentWorkspace();
     }catch(e){
       if(!mounted)return;
       setState((){isBusy=false;statusMessage='${_tr('file_error')} $e';});
@@ -1774,7 +1807,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         statusMessage = '${outputPaths.length} sayfa JPG üretildi.';
       } else if (selectedTool == 'PDF Birleştir') {
         final outPath =
-            await _channel.invokeMethod<String>('mergePdfs', {'uris': selectedUris});
+            _organizeEntries==null?await _channel.invokeMethod<String>('mergePdfs', {'uris': selectedUris}):
+            await _channel.invokeMethod<String>('organizePdf',{'sourceName':selectedName,'entries':_organizeEntries!.map((e)=>e.toMap()).toList()});
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'Birleşik PDF hazır:\n$outPath';
@@ -2592,15 +2626,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ]))),
           ],
 
+      if(selectedTool=='PDF Birleştir'&&_toolInputs.length>=2)
+        FilledButton.tonalIcon(onPressed:isBusy?null:_openMergeEditor,
+          icon:const Icon(Icons.view_agenda_outlined),
+          label:_UiText(_organizeEntries==null?'Sayfaları sırala':'Sayfa sırasını düzenle (${_organizeEntries!.length})')),
+      if(selectedTool=='PDF Ayır'&&cachedPath!=null)
+        FilledButton.tonalIcon(onPressed:isBusy?null:(){setState((){if(_splitMode!='extract')_splitSelectedPages=[];_splitMode='extract';_combineSplit=true;});_selectSplitPages();},
+          icon:const Icon(Icons.grid_view),label:const _UiText('Belge üzerinde sayfaları seç')),
       if(!create&&_toolInputs.length==1)
         _WorkspacePreviewV48(key:ValueKey('workspace-preview/$cachedPath'),channel:_channel,
           path:cachedPath!,pdf:_mimeForPath(selectedName??cachedPath!)=='application/pdf',
           image:_mimeForPath(selectedName??cachedPath!).startsWith('image/')),
         if (create) ...[
-          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+          Card(color:selectedTool=='PDF Oluştur'?Theme.of(context).colorScheme.surface:null,child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
             TextField(controller:_createTitleController,enabled:!isBusy,decoration:InputDecoration(labelText:_ui('Belge başlığı (isteğe bağlı)'),border:OutlineInputBorder()),onChanged:(v)=>setState(()=>createPdfTitle=v)),
             const SizedBox(height:10),
-            TextField(controller:_createBodyController,enabled:!isBusy,minLines:5,maxLines:14,
+            TextField(controller:_createBodyController,enabled:!isBusy,minLines:selectedTool=='PDF Oluştur'?12:5,maxLines:18,
               decoration:InputDecoration(labelText:_ui('Belge metni'),border:OutlineInputBorder()),
               onChanged:(v)=>setState(()=>createPdfBody=v)),
           ]))),
@@ -3753,7 +3794,9 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              ColorFiltered(
+                              if(active&&!_rendering&&_renderError==null&&_draft.processedPreviewPath!=null)
+                                Image.file(File(_draft.processedPreviewPath!),fit:BoxFit.cover,cacheWidth:160)
+                              else ColorFiltered(
                                 colorFilter: ColorFilter.matrix(_matrixForFilter(f.nativeKey, _draft.contrast, _draft.brightness)),
                                 child: Image.file(File(thumbPath), key: ValueKey('${thumbPath}_${f.nativeKey}'), fit: BoxFit.cover, cacheWidth: 160),
                               ),
@@ -5237,7 +5280,7 @@ class _SplitPagePickerState extends State<_SplitPagePicker> {
         IconButton(tooltip: _ui('Seçimi temizle'), onPressed: () => setState(_selected.clear), icon: const Icon(Icons.deselect)),
       ]),
       body: GridView.builder(padding: const EdgeInsets.all(14), itemCount: widget.count,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3,
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 195,
           childAspectRatio: .70, crossAxisSpacing: 8, mainAxisSpacing: 8),
         itemBuilder: (_, i) {
           final selected = _selected.contains(i);
@@ -5258,7 +5301,7 @@ class _SplitPagePickerState extends State<_SplitPagePicker> {
       bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(14), child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (cannotRemoveAll) const _UiText('En az bir sayfa kalmalıdır.', textAlign: TextAlign.center),
-          FilledButton(onPressed: cannotRemoveAll ? null : () {
+          FilledButton(onPressed: cannotRemoveAll||_selected.isEmpty ? null : () {
             final pages = _selected.toList()..sort();
             Navigator.pop(context, pages);
           }, child: _UiText('Uygula (${_selected.length}/${widget.count})')),
@@ -5272,7 +5315,8 @@ class _OrganizePdfEditor extends StatefulWidget {
   final MethodChannel channel;
   final List<_PdfEditEntry> initial;
   final Future<List<_PdfEditEntry>> Function() onAddPdf;
-  const _OrganizePdfEditor({required this.channel, required this.initial, required this.onAddPdf});
+  final bool mergeOnly;
+  const _OrganizePdfEditor({required this.channel, required this.initial, required this.onAddPdf,this.mergeOnly=false});
   @override
   State<_OrganizePdfEditor> createState() => _OrganizePdfEditorState();
 }
@@ -5306,7 +5350,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const _UiText('Sayfaları organize et'), actions: [
+      appBar: AppBar(title: _UiText(widget.mergeOnly?'Sayfaları sırala':'Sayfaları organize et'), actions: [
         IconButton(tooltip: _ui('Geri al'), icon: const Icon(Icons.undo),
           onPressed: _adding || _undo.isEmpty ? null : () => setState(() => _entries = _undo.removeLast())),
         IconButton(tooltip: _ui('Başlangıca dön'), icon: const Icon(Icons.restart_alt),
@@ -5330,7 +5374,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
             final entry = _entries[i];
             return Card(key: ValueKey(entry.id), child: Padding(padding: const EdgeInsets.all(9),
               child: Row(children: [
-                SizedBox(width: 58, height: 84, child: _PdfPageThumb(
+                SizedBox(width: 88, height: 118, child: _PdfPageThumb(
                   key: ValueKey(entry.id), channel: widget.channel, path: entry.path,
                   index: entry.index, rotation: entry.rotation)),
                 const SizedBox(width: 10),
@@ -5341,9 +5385,9 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
                   Wrap(spacing: 2, children: [
                     IconButton(tooltip: _ui('90° döndür'), icon: const Icon(Icons.rotate_right), iconSize: 21,
                       onPressed: _adding ? null : () => _change(() => _entries[i] = entry.copy(rotation: (entry.rotation + 90) % 360))),
-                    IconButton(tooltip: _ui('Çoğalt'), icon: const Icon(Icons.copy), iconSize: 20,
+                    if(!widget.mergeOnly)IconButton(tooltip: _ui('Çoğalt'), icon: const Icon(Icons.copy), iconSize: 20,
                       onPressed: _adding ? null : () => _change(() => _entries.insert(i + 1, entry.copy(id: _nextId++)))),
-                    IconButton(tooltip: _ui('Sayfayı sil'), icon: const Icon(Icons.delete_outline), iconSize: 21,
+                    if(!widget.mergeOnly)IconButton(tooltip: _ui('Sayfayı sil'), icon: const Icon(Icons.delete_outline), iconSize: 21,
                       onPressed: _adding || _entries.length == 1 ? null : () => _change(() => _entries.removeAt(i))),
                   ]),
                 ])),
@@ -5356,7 +5400,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
       bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_adding) const LinearProgressIndicator(),
-          Row(children: [
+          if(!widget.mergeOnly) Row(children: [
             Expanded(child: OutlinedButton.icon(onPressed: _adding ? null : _addPdf,
               icon: const Icon(Icons.picture_as_pdf_outlined), label: const _UiText('PDF ekle'))),
             const SizedBox(width: 8),
@@ -5462,6 +5506,23 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     finally { if (mounted) { setState(() => _working = false); widget.onBusy(false); } }
   }
 
+  Future<void> _openCropFull() async {
+    final bytes=_sourceImage;
+    if(bytes==null||disabled)return;
+    final draft=Map<String,dynamic>.of(v);
+    final result=await Navigator.push<Map<String,dynamic>>(context,MaterialPageRoute(builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,refresh)=>Scaffold(appBar:AppBar(title:const _UiText('Belgeyi kırp'),actions:[
+        IconButton(tooltip:_ui('Sıfırla'),onPressed:()=>refresh(()=>draft.addAll({'left':0,'top':0,'right':0,'bottom':0})),icon:const Icon(Icons.restart_alt)),
+      ]),body:Column(children:[
+        Expanded(child:LayoutBuilder(builder:(_,box)=>_CropPreviewV48(bytes:bytes,values:draft,
+          height:box.maxHeight,disabled:false,onChange:(m)=>refresh(()=>draft.addAll(m))))),
+        const Padding(padding:EdgeInsets.all(8),child:_UiText('Kırpma köşelerini sürükle.')),
+        SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,
+          child:FilledButton(onPressed:()=>Navigator.pop(ctx,draft),child:const _UiText('Uygula'))))),
+      ])))));
+    if(mounted&&result!=null)setState((){v.addAll(result);_modified=false;_image=_sourceImage;});
+  }
+
   Widget _slider(String key, String title, int initial, int min, int max, {String unit = ''}) {
     final value = (v[key] as int? ?? initial).clamp(min,max).toInt();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -5469,6 +5530,38 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
       Slider(value: value.toDouble(), min: min.toDouble(), max: max.toDouble(), divisions: max-min,
         label:'$value$unit', onChanged: disabled ? null : (n) => _set(key,n.round())),
     ]);
+  }
+
+  Widget _positionPreview(bool number){
+    final bytes=_image!;
+    if(bytes.length<24||_modified)return Image.memory(bytes,fit:BoxFit.contain);
+    final data=ByteData.sublistView(bytes);
+    final iw=data.getUint32(16),ih=data.getUint32(20);
+    if(iw==0||ih==0)return Image.memory(bytes,fit:BoxFit.contain);
+    return LayoutBuilder(builder:(_,box){
+      final ratio=iw/ih;
+      final w=math.min(box.maxWidth,box.maxHeight*ratio),h=w/ratio;
+      final x=(v['positionX'] as num?)?.toDouble(),y=(v['positionY'] as num?)?.toDouble();
+      void place(Offset point){
+        if(disabled)return;
+        setState((){
+          v['positionX']=(point.dx/w).clamp(0.0,1.0).toDouble();
+          v['positionY']=(point.dy/h).clamp(0.0,1.0).toDouble();
+          _modified=false;_image=_sourceImage;
+        });
+      }
+      return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
+        behavior:HitTestBehavior.opaque,
+        onTapDown:disabled?null:(d)=>place(d.localPosition),
+        onPanUpdate:disabled?null:(d)=>place(d.localPosition),
+        child:Stack(children:[
+          Positioned.fill(child:Image.memory(bytes,fit:BoxFit.fill)),
+          if(x!=null&&y!=null)Positioned(left:(x*w-13).clamp(0.0,math.max(0.0,w-26)).toDouble(),
+            top:(y*h-13).clamp(0.0,math.max(0.0,h-26)).toDouble(),width:26,height:26,
+            child:const IgnorePointer(child:Icon(Icons.add_location_alt,color:Colors.blueAccent))),
+        ]),
+      )));
+    });
   }
 
   Widget _positions(String fallback) {
@@ -5482,8 +5575,8 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
       for (var y=0;y<3;y++) Row(children: [
         for(var x=0;x<3;x++) Expanded(child: Padding(padding:const EdgeInsets.all(3),child:
           ChoiceChip(label:_UiText('${rowLabels[y]} ${colLabels[x]}',style:const TextStyle(fontSize:11)),
-            selected:chosen=='${rows[y]}_${cols[x]}',
-            onSelected:disabled?null:(_)=>_set('position','${rows[y]}_${cols[x]}')))),
+            selected:v['positionX']==null&&chosen=='${rows[y]}_${cols[x]}',
+            onSelected:disabled?null:(_){v.remove('positionX');v.remove('positionY');_set('position','${rows[y]}_${cols[x]}');}))),
       ]),
     ]);
   }
@@ -5505,10 +5598,12 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_sourceImage=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
         ]),
         if(_working) const LinearProgressIndicator(),
-        if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,
-          child:crop&&!_modified?_CropPreviewV48(bytes:_image!,values:v,disabled:disabled,onChange:(m)=>setState(()=>v.addAll(m))):
+        if(_image!=null) Container(height:crop?370:300,color:Theme.of(context).colorScheme.surfaceContainerHighest,
+          child:crop&&!_modified?_CropPreviewV48(bytes:_image!,values:v,height:370,disabled:disabled,onChange:(m)=>setState(()=>v.addAll(m))):
             rotate&&!_modified?RotatedBox(quarterTurns:(v['degrees'] as int? ?? 90)~/90,child:Image.memory(_image!,fit:BoxFit.contain)):
-            Image.memory(_image!,fit:BoxFit.contain)),
+            (number||watermark)?_positionPreview(number):Image.memory(_image!,fit:BoxFit.contain)),
+        if((number||watermark)&&_image!=null&&!_modified)const _UiText('Konumu seçmek için belgeye dokun veya sürükle.',textAlign:TextAlign.center),
+        if(crop&&_sourceImage!=null) FilledButton.tonalIcon(onPressed:disabled?null:_openCropFull,icon:const Icon(Icons.fullscreen),label:const _UiText('Tam ekranda kırp')),
         if(_image!=null) _UiText(_modified?'PDF çıktı önizlemesi':(crop||rotate)?'Görsel ayar önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
         OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),
           label:const _UiText('Önizlemeyi oluştur')),
@@ -5561,10 +5656,12 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
             selected:(v['degrees']??90)==degrees,onSelected:disabled?null:(_)=>_set('degrees',degrees)),
         ]),
         if(crop)...[
-          _slider('left','Sol kenar',0,0,45,unit:'%'),
-          _slider('top','Üst kenar',0,0,45,unit:'%'),
-          _slider('right','Sağ kenar',0,0,45,unit:'%'),
-          _slider('bottom','Alt kenar',0,0,45,unit:'%'),
+          ExpansionTile(title:const _UiText('Hassas kenar ayarları'),children:[
+            _slider('left','Sol kenar',0,0,45,unit:'%'),
+            _slider('top','Üst kenar',0,0,45,unit:'%'),
+            _slider('right','Sağ kenar',0,0,45,unit:'%'),
+            _slider('bottom','Alt kenar',0,0,45,unit:'%'),
+          ]),
           const _UiText('Kırpma sayfanın görünür alanını değiştirir. Gizlenen içerik PDF’de kalabilir; güvenli sansür değildir.'),
         ],
         if(_error!=null) _UiText(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
@@ -5697,7 +5794,7 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
           _UiText('Sayfa ${_count==0?0:_index+1} / $_count',style:const TextStyle(fontWeight:FontWeight.w600)),
           IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:()=>_page(_index+1),icon:const Icon(Icons.chevron_right)),
         ]),
-        if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
+        if(_image!=null) Container(height:crop?370:300,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
         if(_image!=null) _UiText(_previewed?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
         if(_sign)...[
           const SizedBox(height:8),

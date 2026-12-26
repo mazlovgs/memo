@@ -865,6 +865,18 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
+                    "pdfCanvasOcrV49" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val index = call.argument<Int>("page") ?: 0
+                        ioExecutor.execute {
+                            try {
+                                val regions = canvasOcrV49(path,index)
+                                runOnUiThread { result.success(regions) }
+                            } catch(e: Exception) {
+                                runOnUiThread { result.error("PDF_OCR",e.message ?: e.javaClass.simpleName,null) }
+                            }
+                        }
+                    }
                     "pdfReaderSearch" -> {
                         val path = call.argument<String>("path") ?: ""
                         val query = call.argument<String>("query") ?: ""
@@ -1443,21 +1455,16 @@ class MainActivity : FlutterFragmentActivity() {
             canvas.drawBitmap(rotated, 0f, 0f, paint)
             if (rotated !== src) rotated.recycle()
             try {
-                enhancePaper(out, filter != "paper", contrast, brightness)
-                sharpenDocument(out, ink = true)
-                if (filter == "bw" || filter == "mono") {
-                    val row = IntArray(out.width)
-                    for (y in 0 until out.height) {
-                        out.getPixels(row, 0, out.width, 0, y, out.width, 1)
-                        for (x in row.indices) {
-                            val v = row[x] and 255
-                            val t = if (filter == "bw") (if (v < 165) 0 else 255) else ((v - 100) * 2).coerceIn(0,255)
-                            row[x] = Color.rgb(t,t,t)
-                        }
-                        out.setPixels(row, 0, out.width, 0, y, out.width, 1)
-                    }
-                }
-                if (filter != "bw" && filter != "mono") sharpenDocument(out)
+                // Normalize illumination before applying the filter-specific tonal curve.
+                // Preview and final export use this exact same path at their respective resolutions.
+                enhancePaper(out, filter != "paper", 1f, 0f)
+                if (filter == "paper") sharpenDocument(out, ink = true)
+                ScanToneV49.enhance(out.width,out.height,filter,contrast.toDouble(),brightness.toDouble(),
+                    object : ScanToneV49.Rows {
+                        override fun read(y:Int,row:IntArray) { out.getPixels(row,0,out.width,0,y,out.width,1) }
+                        override fun write(y:Int,row:IntArray) { out.setPixels(row,0,out.width,0,y,out.width,1) }
+                    })
+                if (filter == "paper_gray" || filter == "document") sharpenDocument(out)
                 return out
             } catch (e: Exception) {
                 out.recycle()
@@ -1723,6 +1730,45 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+    }
+
+    /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
+    private fun canvasOcrV49(path:String,index:Int):List<Map<String,Any>> {
+        val png=renderReaderPage(path,index,2200)
+        val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
+        val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            val recognized=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),
+                25,java.util.concurrent.TimeUnit.SECONDS)
+            val w=bmp.width;val h=bmp.height
+            val regions=mutableListOf<Map<String,Any>>()
+            for(block in recognized.textBlocks) for(line in block.lines){
+                val rect=line.boundingBox ?: continue
+                val value=line.text.trim()
+                if(value.isEmpty()||regions.size>=600)continue
+                val pad=(rect.height()/12).coerceIn(1,4)
+                val left=(rect.left-pad).coerceIn(0,w-1)
+                val top=(rect.top-pad).coerceIn(0,h-1)
+                val right=(rect.right+pad).coerceIn(left+1,w)
+                val bottom=(rect.bottom+pad).coerceIn(top+1,h)
+                // Estimate the visible paper color from the boundary; no document
+                // text or captured image is uploaded to a remote service.
+                val samples=mutableListOf<Int>()
+                for(i in 0..8){
+                    val x=(left+(right-left-1)*i/8).coerceIn(0,w-1)
+                    samples.add(bmp.getPixel(x,(top-2).coerceAtLeast(0)))
+                    samples.add(bmp.getPixel(x,(bottom+1).coerceAtMost(h-1)))
+                }
+                val red=samples.map{Color.red(it)}.sorted()[samples.size/2]
+                val green=samples.map{Color.green(it)}.sorted()[samples.size/2]
+                val blue=samples.map{Color.blue(it)}.sorted()[samples.size/2]
+                regions.add(mapOf("text" to value.take(500),"x" to left.toDouble()/w,
+                    "y" to top.toDouble()/h,"width" to (right-left).toDouble()/w,
+                    "height" to (bottom-top).toDouble()/h,
+                    "background" to ((red shl 16) or (green shl 8) or blue)))
+            }
+            return regions
+        } finally { recognizer.close(); bmp.recycle() }
     }
 
     private fun searchReaderPdf(path: String, query: String): List<Int> {
