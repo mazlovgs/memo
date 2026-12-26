@@ -884,16 +884,22 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
-                    "signPdf" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val signaturePath = call.argument<String>("signaturePath") ?: ""
+                    "editPdfV44", "editPdfV44Preview" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                        val preview = call.method == "editPdfV44Preview"
+                        val index = (args["previewPage"] as? Number)?.toInt() ?: 0
                         ioExecutor.execute {
+                            var temporary: String? = null
                             try {
-                                val out = signPdfWithImage(cachedPath, signaturePath)
-                                runOnUiThread { result.success(out) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("SIGN_ERR", e.message, null) }
-                            }
+                                val path = PdfToolsV44(this).run(args, if(preview) index else null)
+                                if(preview) {
+                                    temporary = path
+                                    val bytes = renderReaderPage(path, index, 1000)
+                                    runOnUiThread { result.success(bytes) }
+                                } else runOnUiThread { result.success(path) }
+                            } catch(e: Exception) {
+                                runOnUiThread { result.error("PDF_EDIT", e.message ?: e.javaClass.simpleName, null) }
+                            } finally { temporary?.let { File(it).delete() } }
                         }
                     }
                     "ocrPdfExtract" -> {
@@ -1611,48 +1617,6 @@ class MainActivity : FlutterFragmentActivity() {
             "previewPaths" to previewPaths
         )
         } catch (e: Exception) { previewDir.deleteRecursively(); throw e } finally { doc.close() }
-    }
-
-    private fun signPdfWithImage(cachedPath: String, signaturePath: String): String {
-        val src = File(cachedPath)
-        val sigFile = File(signaturePath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        require(sigFile.exists()) { "Imza bulunamadi: $signaturePath" }
-        val sigBmp = BitmapFactory.decodeFile(sigFile.absolutePath) ?: throw IllegalStateException("Imza okunamadi")
-        val outDoc = PdfDocument()
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                val total = renderer.pageCount
-                for (i in 0 until total) {
-                    renderer.openPage(i).use { page ->
-                        val width = (page.width * 2).coerceAtMost(2480)
-                        val height = (page.height * 2).coerceAtMost(3508)
-                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                        page.render(bmp, null, Matrix().apply {
-                            setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                        }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
-                        outPage.canvas.drawBitmap(bmp, Matrix().apply {
-                            setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
-                        }, null)
-                        bmp.recycle()
-                        if (i == total - 1) {
-                            val sigW = (page.width * 0.28f).coerceIn(80f, 220f)
-                            val sigH = sigW * (sigBmp.height.toFloat() / sigBmp.width.coerceAtLeast(1))
-                            val left = page.width - sigW - 24f
-                            val top = page.height - sigH - 36f
-                            outPage.canvas.drawBitmap(sigBmp, null, Rect(left.toInt(), top.toInt(), (left + sigW).toInt(), (top + sigH).toInt()), null)
-                        }
-                        outDoc.finishPage(outPage)
-                    }
-                }
-            }
-        }
-        sigBmp.recycle()
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_signed_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
     }
 
     private fun runOcrPdfExtract(cachedPath: String, sourceName: String): Map<String, Any> {

@@ -1,0 +1,229 @@
+import android.content.Context
+import android.graphics.BitmapFactory
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSNumber
+import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
+import com.tom_roush.pdfbox.pdfwriter.ContentStreamWriter
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDStream
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.util.Matrix
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.ArrayDeque
+import java.util.UUID
+import kotlin.math.*
+
+class PdfToolsV44(private val context: Context) {
+    private fun Map<*, *>.str(k:String,d:String="")=this[k] as? String ?: d
+    private fun Map<*, *>.num(k:String,d:Int)=(this[k] as? Number)?.toInt() ?: d
+    private fun memory()=MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)
+    private fun font(doc:PDDocument):PDType0Font {
+        val file=listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf",
+            "/system/fonts/Roboto-Regular.otf").map(::File).firstOrNull{it.isFile}
+            ?: error("Türkçe destekli yazı tipi bulunamadı.")
+        return PDType0Font.load(doc,file)
+    }
+    private fun pageSize(page:PDPage):FloatArray {
+        val box=page.cropBox
+        val r=PdfDisplayGeometry.rotation(page.rotation)
+        return if(r%180==0)floatArrayOf(box.width,box.height)else floatArrayOf(box.height,box.width)
+    }
+    private fun visualStream(doc:PDDocument,page:PDPage,action:(PDPageContentStream)->Unit) {
+        val b=page.cropBox
+        val m=PdfDisplayGeometry.matrix(b.lowerLeftX,b.lowerLeftY,b.width,b.height,page.rotation)
+        PDPageContentStream(doc,page,PDPageContentStream.AppendMode.APPEND,true,true).use { cs ->
+            cs.saveGraphicsState()
+            cs.transform(Matrix(m[0],m[1],m[2],m[3],m[4],m[5]))
+            action(cs)
+            cs.restoreGraphicsState()
+        }
+    }
+    private fun signature(doc:PDDocument,args:Map<*,*>,preview:Int?) {
+        val entries=args["placements"] as? List<*> ?: emptyList<Any>()
+        require(entries.isNotEmpty()) {"En az bir sayfaya imza yerleştirin."}
+        val images=mutableMapOf<String,PDImageXObject>()
+        for(raw in entries) {
+            val entry=raw as? Map<*,*> ?: error("İmza bilgisi geçersiz.")
+            val idx=entry.num("page",-1)
+            require(idx in 0 until doc.numberOfPages) {"Sayfa numarası geçersiz."}
+            if(preview!=null && preview!=idx)continue
+            val path=entry.str("image")
+            val image=images.getOrPut(path) {
+                val file=File(path);require(file.isFile) {"İmza görseli bulunamadı."}
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeFile(path,bounds)
+                require(bounds.outWidth>0&&bounds.outHeight>0) {"İmza okunamadı."}
+                var sample=1
+                while(max(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2
+                val bmp=BitmapFactory.decodeFile(path,BitmapFactory.Options().apply{inSampleSize=sample}) ?: error("İmza okunamadı.")
+                try{LosslessFactory.createFromImage(doc,bmp)}finally{bmp.recycle()}
+            }
+            val page=doc.getPage(idx);val size=pageSize(page)
+            val pos=PdfEditRules.placement(size[0],size[1],image.width.toFloat()/image.height,
+                entry.num("x",75),entry.num("y",85),entry.num("width",28))
+            visualStream(doc,page){it.drawImage(image,pos[0],pos[1],pos[2],pos[3])}
+        }
+    }
+    private fun addText(doc:PDDocument,page:PDPage,args:Map<*,*>) {
+        val text=args.str("text").trim()
+        require(text.isNotBlank()&&text.length<=4000) {"1–4000 karakter metin girin."}
+        val lines=text.lines()
+        val f=font(doc)
+        val fs=args.num("size",14).coerceIn(8,72).toFloat()
+        val size=pageSize(page)
+        val x=size[0]*args.num("x",10).coerceIn(0,95)/100f
+        val y=size[1]*(100-args.num("y",10).coerceIn(0,95))/100f-fs
+        require(y-(lines.size-1)*fs*1.25f>=0 && lines.all{x+f.getStringWidth(it)/1000f*fs<=size[0]}) {"Yazı sayfaya sığmıyor."}
+        visualStream(doc,page){cs->
+            val c=args.num("color",0x000000)
+            cs.setNonStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
+            cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset(x,y)
+            lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fs*1.25f);cs.showText(line)}
+            cs.endText()
+        }
+    }
+    private data class TextState(val font:PDFont?=null,val charSpace:Float=0f,val wordSpace:Float=0f)
+    private data class Decoded(val text:String,val width:Float)
+    private fun decode(f:PDFont,bytes:ByteArray):Decoded? {
+        val input=ByteArrayInputStream(bytes);val text=StringBuilder();var width=0f
+        while(input.available()>0){
+            val before=input.available();val code=f.readCode(input)
+            if(input.available()>=before)return null
+            val unicode=f.toUnicode(code)?:return null
+            text.append(unicode);width+=f.getWidth(code)
+        }
+        return Decoded(text.toString(),width)
+    }
+    /** Replace a unique, complete simple text-showing operand. Do not mask old text,
+     * substitute unknown encodings, resize other runs, or rewrite form XObjects. */
+    private fun replaceText(doc:PDDocument,page:PDPage,args:Map<*,*>) {
+        val before=args.str("find");val after=args.str("replacement")
+        require(before.isNotBlank()&&before.length<=300&&after.length<=300&&!before.contains('\n')&&!after.contains('\n')&&before!=after) {"Tek satırlık farklı metinler girin."}
+        val bytes=ByteArrayOutputStream()
+        page.contents?.use{input->
+            val b=ByteArray(8192)
+            while(true){val n=input.read(b);if(n<0)break;require(bytes.size()+n<=16*1024*1024){"Sayfa içeriği metin değiştirme için çok büyük."};bytes.write(b,0,n)}
+        }
+        val parser=PDFStreamParser(bytes.toByteArray());parser.parse()
+        val tokens=parser.tokens.toMutableList()
+        var state=TextState();val stack=ArrayDeque<TextState>()
+        var inText=false;var match=-1;var newOperand:COSArray?=null;var count=0
+        for(i in tokens.indices){
+            val op=tokens[i] as? Operator ?: continue
+            when(op.name){
+                "q"->stack.push(state)
+                "Q"->state=if(stack.isEmpty())TextState() else stack.pop()
+                "BT"->inText=true
+                "ET"->inText=false
+                "Tf"->{val name=tokens.getOrNull(i-2) as? COSName;state=state.copy(font=if(name!=null)page.resources?.getFont(name) else null)}
+                "Tc"->state=state.copy(charSpace=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:Float.NaN)
+                "Tw"->state=state.copy(wordSpace=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:Float.NaN)
+                "BI","BDC"->error("Bu sayfanın özel içerik yapısı güvenli metin değiştirme için desteklenmiyor. Metin ekleme kullanılabilir.")
+                "Tj","TJ"->{
+                    if(!inText)continue
+                    val f=state.font?:continue
+                    val operand=tokens.getOrNull(i-1)
+                    val single=if(op.name=="Tj")operand as? COSString else (operand as? COSArray)?.let{if(it.size()==1)it.getObject(0) as? COSString else null}
+                    if(single==null)continue
+                    val old=try{decode(f,single.bytes)}catch(_:Exception){null}?:continue
+                    if(old.text!=before)continue
+                    count++
+                    require(f is PDType1Font&&!f.isEmbedded&&!f.isVertical&&state.charSpace==0f&&state.wordSpace==0f) {"Bu yazı tipi veya karakter aralığı doğrudan değiştirme için desteklenmiyor."}
+                    val encoded=try{f.encode(after)}catch(_:Exception){error("Mevcut yazı tipi yeni karakterleri desteklemiyor.")}
+                    val converted=decode(f,encoded)?:error("Yeni yazı güvenli kodlanamadı.")
+                    require(converted.text==after) {"Yeni yazı mevcut PDF yazı tipinde gösterilemiyor."}
+                    val adjustment=PdfEditRules.adjustment(old.width,converted.width)
+                    newOperand=COSArray().apply{add(COSString(encoded));if(abs(adjustment)>.001f)add(COSFloat(adjustment))}
+                    match=i
+                }
+            }
+        }
+        require(count==1&&match>0&&newOperand!=null) {
+            if(count>1)"Aynı metin birden çok kez var. Benzersiz tam bir metin parçası seçin."
+            else "Tek parça halinde eşleşen düzenlenebilir yazı bulunamadı. Taranmış, parçalı veya özel fontlu PDF desteklenmeyebilir."
+        }
+        tokens[match-1]=newOperand!!
+        tokens[match]=Operator.getOperator("TJ")
+        val stream=PDStream(doc)
+        stream.createOutputStream(COSName.FLATE_DECODE).use{ContentStreamWriter(it).writeTokens(tokens)}
+        page.setContents(stream)
+    }
+    private fun verifyContents(doc:PDDocument) {
+        val buffer=ByteArray(8192)
+        for(page in doc.pages){
+            val b=page.cropBox
+            require(b.width>0&&b.height>0){"Geçersiz sayfa boyutu."}
+            page.contents?.use{while(it.read(buffer)>=0){}}
+        }
+    }
+    fun run(args:Map<*,*>,preview:Int?=null):String {
+        PDFBoxResourceLoader.init(context.applicationContext)
+        val operation=args.str("operation")
+        require(operation in listOf("sign","edit","protect","unlock","repair")){"Geçersiz işlem."}
+        val source=File(args.str("path"));require(source.isFile&&source.length()>0){"PDF dosyası okunamadı."}
+        val password=if(operation=="unlock")args.str("password")else ""
+        val newPassword=if(operation=="protect")args.str("password")else ""
+        if(operation=="protect")PdfEditRules.password(newPassword)
+        val stem=args.str("name","Tospik").substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_ -]"),"_").take(60).ifBlank{"Tospik"}
+        val suffix=when(operation){"sign"->"imza";"edit"->"duzenle";"protect"->"korumali";"unlock"->"kilit_acildi";else->"onarildi"}
+        val output=File(File(context.cacheDir,"exports").apply{mkdirs()},"${stem}_${suffix}_${UUID.randomUUID()}.pdf")
+        try {
+            PDDocument.load(source,password,memory()).use{doc->
+                val count=doc.numberOfPages
+                require(count>0){"PDF içinde sayfa bulunamadı."}
+                require(doc.signatureDictionaries.isEmpty()){"Dijital imzalı PDF'yi değiştirmek imzayı geçersiz kılabilir."}
+                if(operation!="unlock")require(!doc.isEncrypted){"Önce belge sahibi parolasıyla PDF kilidini açın."}
+                when(operation){
+                    "sign"->signature(doc,args,preview)
+                    "edit"->{
+                        val index=args.num("page",0);require(index in 0 until count){"Geçersiz sayfa."}
+                        val page=doc.getPage(index)
+                        if(args.str("mode","add")=="replace")replaceText(doc,page,args)else addText(doc,page,args)
+                    }
+                    "protect"->{
+                        val policy=StandardProtectionPolicy(newPassword,newPassword,AccessPermission())
+                        policy.setEncryptionKeyLength(256);policy.setPreferAES(true)
+                        doc.protect(policy)
+                    }
+                    "unlock"->{
+                        require(doc.isEncrypted){"PDF parola korumalı değil."}
+                        require(doc.currentAccessPermission.isOwnerPermission){"Kilidi kaldırmak için belge sahibi parolası gerekli."}
+                        doc.setAllSecurityToBeRemoved(true)
+                    }
+                    "repair"->verifyContents(doc)
+                }
+                doc.save(output)
+                if(operation=="protect") {
+                    var rejected=false
+                    try { PDDocument.load(output,"",memory()).use{} }
+                    catch(_:InvalidPasswordException){rejected=true}
+                    check(rejected){"PDF parola olmadan açılabiliyor; güvenli çıktı oluşturulamadı."}
+                }
+                PDDocument.load(output,newPassword,memory()).use{verified->
+                    check(verified.numberOfPages==count){"Çıktı sayfa sayısı doğrulanamadı."}
+                    if(operation=="protect")check(verified.isEncrypted){"Şifreleme doğrulanamadı."}
+                    else check(!verified.isEncrypted){"Çıktı şifresiz açılamadı."}
+                    if(operation=="repair")verifyContents(verified)
+                }
+            }
+            return output.absolutePath
+        }catch(e:Exception){output.delete();throw e}
+    }
+}
