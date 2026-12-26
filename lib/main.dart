@@ -7,6 +7,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'app_strings.dart';
 
 void main() {
   runApp(const TospikPdfApp());
@@ -98,33 +100,55 @@ class TospikPdfApp extends StatefulWidget {
 }
 
 class _TospikPdfAppState extends State<TospikPdfApp> {
-  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode _themeMode = ThemeMode.system;
+  String _language = AppStrings.supported(WidgetsBinding.instance.platformDispatcher.locale.languageCode);
 
-  void _setDarkMode(bool enabled) {
-    setState(() {
-      _themeMode = enabled ? ThemeMode.dark : ThemeMode.light;
-    });
+  ThemeData _theme(Brightness brightness) {
+    final dark=brightness==Brightness.dark;
+    final scheme=ColorScheme.fromSeed(seedColor:const Color(0xFFAF313B),brightness:brightness).copyWith(
+      surface:dark?const Color(0xFF181C24):Colors.white,
+      surfaceContainerLow:dark?const Color(0xFF212631):Colors.white,
+      surfaceContainer:dark?const Color(0xFF262C38):const Color(0xFFF0F2F6),
+      primaryContainer:dark?const Color(0xFF48282E):const Color(0xFFFCE9E9),
+      onPrimaryContainer:dark?const Color(0xFFFFD8DA):const Color(0xFF7F202B));
+    final base=ThemeData(colorScheme:scheme,useMaterial3:true,brightness:brightness,
+      scaffoldBackgroundColor:dark?const Color(0xFF141820):const Color(0xFFF5F6F9));
+    return base.copyWith(
+      cardTheme:CardThemeData(color:scheme.surface,elevation:0,margin:const EdgeInsets.symmetric(vertical:5),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:scheme.outlineVariant.withValues(alpha:.65)))),
+      appBarTheme:AppBarTheme(backgroundColor:scheme.surface,foregroundColor:scheme.onSurface,
+        surfaceTintColor:Colors.transparent,elevation:0,scrolledUnderElevation:0,
+        titleTextStyle:base.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700,color:scheme.onSurface)),
+      navigationBarTheme:NavigationBarThemeData(backgroundColor:scheme.surface,indicatorColor:scheme.primaryContainer,
+        elevation:0,labelBehavior:NavigationDestinationLabelBehavior.alwaysShow,height:72,
+        labelTextStyle:const WidgetStatePropertyAll(TextStyle(fontSize:11,fontWeight:FontWeight.w600))),
+      dividerTheme:DividerThemeData(color:scheme.outlineVariant.withValues(alpha:.65),space:1),
+      filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,48),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)))),
+      outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(minimumSize:const Size(0,46),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)))),
+      inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:scheme.surface,
+        border:OutlineInputBorder(borderRadius:BorderRadius.circular(12),borderSide:BorderSide(color:scheme.outlineVariant)),
+        enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(12),borderSide:BorderSide(color:scheme.outlineVariant)),
+        contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:14)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Tospik PDF Dönüştürücü',
+      title: 'Tospik PDF',
       themeMode: _themeMode,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFFE53935),
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF8F9FA),
-      ),
-      darkTheme: ThemeData(
-        colorSchemeSeed: const Color(0xFFE53935),
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      locale:Locale(_language),
+      supportedLocales:const [Locale('tr'),Locale('en'),Locale('de')],
+      localizationsDelegates:GlobalMaterialLocalizations.delegates,
       home: ConverterHomePage(
-        isDarkMode: _themeMode == ThemeMode.dark,
-        onDarkModeChanged: _setDarkMode,
+        initialLanguage:_language,
+        onLanguageChanged:(value)=>setState(()=>_language=value),
+        onThemeChanged:(value)=>setState(()=>_themeMode=value),
       ),
     );
   }
@@ -175,7 +199,6 @@ class ProcessedItem {
   });
 
   String get ext {
-    if (isImageScan) return 'JPG';
     final lower = name.toLowerCase();
     if (lower.endsWith('.docx')) return 'DOCX';
     if (lower.endsWith('.pdf')) return 'PDF';
@@ -315,7 +338,6 @@ class _ConfettiParticle {
   });
 }
 
-typedef _AuthResult = ({String name, String email, String provider});
 
 Map<String, dynamic> _normalizeExportResult(dynamic exportResult) {
   if (exportResult is String && exportResult.trim().isNotEmpty) {
@@ -403,14 +425,10 @@ List<double> _matrixForFilter(String filter, double contrast, double brightness)
 }
 
 class ConverterHomePage extends StatefulWidget {
-  final bool isDarkMode;
-  final ValueChanged<bool> onDarkModeChanged;
-
-  const ConverterHomePage({
-    super.key,
-    required this.isDarkMode,
-    required this.onDarkModeChanged,
-  });
+  final String initialLanguage;
+  final ValueChanged<String> onLanguageChanged;
+  final ValueChanged<ThemeMode> onThemeChanged;
+  const ConverterHomePage({super.key,required this.initialLanguage,required this.onLanguageChanged,required this.onThemeChanged});
 
   @override
   State<ConverterHomePage> createState() => _ConverterHomePageState();
@@ -450,37 +468,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String profileName = 'Yerel Kullanıcı';
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
-  String selectedAppLang = 'tr';
+  late String selectedAppLang;
+  String _themeChoice='system';
+  String _scanQuality='high';
+  String _scanFormat='PDF';
+  String _installedVersion='';
+  String _installedBuild='';
+  int _toolOriginTab=2;
+  bool _leaveDialogOpen=false;
   Set<String> selectedOcrLangs = {'latin'};
   final Map<String,dynamic> _v45Settings = {};
-
-  static const List<({String code, String name})> _ocrLanguages = [
-    (code: 'tr', name: 'Türkçe'),
-    (code: 'en', name: 'İngilizce'),
-    (code: 'de', name: 'Almanca'),
-    (code: 'fr', name: 'Fransızca'),
-    (code: 'es', name: 'İspanyolca'),
-    (code: 'it', name: 'İtalyanca'),
-    (code: 'pt', name: 'Portekizce'),
-    (code: 'ru', name: 'Rusça'),
-    (code: 'ar', name: 'Arapça'),
-    (code: 'ja', name: 'Japonca'),
-    (code: 'ko', name: 'Korece'),
-    (code: 'zh', name: 'Çince - Basitleştirilmiş'),
-    (code: 'zh_tw', name: 'Çince - Geleneksel'),
-    (code: 'nl', name: 'Flamanca'),
-    (code: 'pl', name: 'Lehçe'),
-    (code: 'sv', name: 'İsveççe'),
-    (code: 'th', name: 'Tayca'),
-    (code: 'uk', name: 'Ukraynaca'),
-    (code: 'vi', name: 'Vietnamca'),
-    (code: 'ms', name: 'Malayca'),
-    (code: 'hi', name: 'Hintçe'),
-    (code: 'id', name: 'Endonezce'),
-    (code: 'el', name: 'Yunanca'),
-    (code: 'bg', name: 'Bulgarca'),
-    (code: 'ca', name: 'Katalanca'),
-  ];
 
   final TextEditingController _splitController = TextEditingController(text: '1-2');
   final TextEditingController _createTitleController =
@@ -603,42 +600,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return null;
   }
 
-  String _tr(String key) {
-    final lang = selectedAppLang;
-    const dict = <String, Map<String, String>>{
-      'home': {'tr': 'Ana Sayfa', 'de': 'Startseite', 'en': 'Home'},
-      'files': {'tr': 'Dosyalar', 'de': 'Dateien', 'en': 'Files'},
-      'tools': {'tr': 'Araçlar', 'de': 'Werkzeuge', 'en': 'Tools'},
-      'scanner': {'tr': 'Tarayıcı', 'de': 'Scanner', 'en': 'Scanner'},
-      'settings': {'tr': 'Ayarlar', 'de': 'Einstellungen', 'en': 'Settings'},
-      'sign_in_or_up': {'tr': 'Oturum aç veya kaydol', 'de': 'Anmelden oder registrieren', 'en': 'Sign in or sign up'},
-      'account': {'tr': 'Hesap', 'de': 'Konto', 'en': 'Account'},
-      'subscription': {'tr': 'Mevcut abonelik', 'de': 'Aktuelles Abo', 'en': 'Current plan'},
-      'free': {'tr': 'Ücretsiz', 'de': 'Kostenlos', 'en': 'Free'},
-      'restore_purchases': {'tr': 'Satın alımları geri yükle', 'de': 'Käufe wiederherstellen', 'en': 'Restore purchases'},
-      'preferences': {'tr': 'Tercihler', 'de': 'Einstellungen', 'en': 'Preferences'},
-      'mobile_data': {'tr': 'Mobil veri kullanmadan önce sor', 'de': 'Vor Mobilfunknutzung fragen', 'en': 'Ask before using mobile data'},
-      'dark_mode': {'tr': 'Gece modu', 'de': 'Dunkelmodus', 'en': 'Dark mode'},
-      'app_lang': {'tr': 'Uygulama dili', 'de': 'App-Sprache', 'en': 'App language'},
-      'ocr_lang': {'tr': 'OCR dili', 'de': 'OCR-Sprache', 'en': 'OCR language'},
-      'clear_cache': {'tr': 'Önbelleği Temizle', 'de': 'Cache leeren', 'en': 'Clear cache'},
-      'clear_cache_sub': {'tr': 'Geçici tarama, imza ve çıktı dosyalarını sil', 'de': 'Temporäre Scan-, Signatur- und Ausgabedateien löschen', 'en': 'Delete temporary scan, signature, and output files'},
-      'more': {'tr': 'Daha Fazlası', 'de': 'Mehr', 'en': 'More'},
-      'terms': {'tr': 'Şartlar ve Koşullar', 'de': 'AGB', 'en': 'Terms & Conditions'},
-      'privacy': {'tr': 'Gizlilik Politikası', 'de': 'Datenschutz', 'en': 'Privacy Policy'},
-      'about': {'tr': 'Hakkımızda', 'de': 'Über uns', 'en': 'About'},
-      'support': {'tr': 'Yardım / İletişim', 'de': 'Hilfe / Kontakt', 'en': 'Help / Contact'},
-      'share_app': {'tr': 'Uygulamayı Paylaş', 'de': 'App teilen', 'en': 'Share App'},
-      'logout': {'tr': 'Çıkış', 'de': 'Abmelden', 'en': 'Sign out'},
-    };
-    final entry = dict[key];
-    if (entry == null) return key;
-    return entry[lang] ?? entry['en'] ?? entry['tr']!;
-  }
+  AppStrings get _strings=>AppStrings(selectedAppLang);
+  String _tr(String key)=>_strings.get(key);
+  String _toolLabel(ToolSpec t)=>_strings.tool(t.id,t.label);
+  String _toolTitle(String id)=>_strings.tool(id,tools.firstWhere((t)=>t.id==id,orElse:()=>ToolSpec(id:id,label:id,shortLabel:id,icon:Icons.description,color:Colors.grey,category:'PDF')).label);
+  String _categoryLabel(String category)=>category=='Tümü'?_tr('all'):category=='Dönüştür'?_tr('convert'):category=='Görsel'?_tr('image'):category;
 
   @override
   void initState() {
     super.initState();
+    selectedAppLang=widget.initialLanguage;
     _confettiController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -662,58 +633,50 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
     _loadSettingsPrefs();
     _loadFileIndex();
+    _loadAppInfo();
   }
 
+  ThemeMode _themeModeFor(String key)=>key=='dark'?ThemeMode.dark:key=='light'?ThemeMode.light:ThemeMode.system;
+  Future<void> _loadAppInfo() async {
+    try {
+      final info=await _channel.invokeMapMethod<String,dynamic>('appInfoV47');
+      if(!mounted||info==null)return;
+      setState((){_installedVersion=info['version']?.toString()??'';_installedBuild=info['build']?.toString()??'';});
+    }catch(_){}
+  }
   Future<void> _loadSettingsPrefs() async {
     try {
-      final prefs = await _channel.invokeMapMethod<String, dynamic>('loadSettingsPrefs');
-      if (prefs == null || !mounted) return;
-      setState(() {
-        isSignedIn = prefs['isSignedIn'] as bool? ?? false;
-        final prov = prefs['provider'] as String?;
-        if (prov != null && prov.isNotEmpty) authProvider = prov;
-        final name = prefs['profileName'] as String?;
-        final email = prefs['profileEmail'] as String?;
-        if (name != null && name.trim().isNotEmpty) profileName = name;
-        if (email != null && email.trim().isNotEmpty) profileEmail = email;
-        askBeforeMobileData = prefs['askBeforeMobileData'] as bool? ?? askBeforeMobileData;
-        final appLang = prefs['appLang'] as String?;
-        if (appLang != null && appLang.isNotEmpty) selectedAppLang = appLang;
-        final langs = (prefs['ocrLangs'] as List?)?.cast<String>();
-        if (langs != null && langs.isNotEmpty) {
-          selectedOcrLangs = {_v45Script(langs.toSet())};
-        }
-        final dark = prefs['darkMode'] as bool?;
-        if (dark != null && dark != widget.isDarkMode) {
-          widget.onDarkModeChanged(dark);
-        }
+      final prefs=await _channel.invokeMapMethod<String,dynamic>('loadSettingsPrefs');
+      if(prefs==null||!mounted)return;
+      setState((){
+        // Older versions saved simulated sign-ins. Do not treat them as real accounts.
+        isSignedIn=false;authProvider='none';profileName='Yerel Kullanıcı';profileEmail='';
+        askBeforeMobileData=prefs['askBeforeMobileData'] as bool? ?? true;
+        final lang=prefs['appLang'] as String?;
+        if(lang!=null&&AppStrings.languageNames.containsKey(lang))selectedAppLang=lang;
+        final langs=(prefs['ocrLangs'] as List?)?.whereType<String>().toSet();
+        if(langs!=null&&langs.isNotEmpty)selectedOcrLangs={_v45Script(langs)};
+        final theme=prefs['theme'];
+        if(['system','light','dark'].contains(theme))_themeChoice=theme as String;
+        final quality=prefs['scanQuality'];
+        if(['high','balanced','small'].contains(quality))_scanQuality=quality as String;
+        final format=prefs['scanFormat'];
+        if(['PDF','JPG','PNG'].contains(format))_scanFormat=format as String;
       });
-    } catch (_) {}
+      widget.onLanguageChanged(selectedAppLang);
+      widget.onThemeChanged(_themeModeFor(_themeChoice));
+    }catch(_){}
   }
 
   Future<void> _saveSettingsPrefs() async {
     try {
-      await _channel.invokeMethod<void>('saveSettingsPrefs', {
-        'isSignedIn': isSignedIn,
-        'provider': authProvider,
-        'profileName': profileName,
-        'profileEmail': profileEmail,
-        'askBeforeMobileData': askBeforeMobileData,
-        'appLang': selectedAppLang,
-        'ocrLangs': selectedOcrLangs.toList(),
-        'darkMode': widget.isDarkMode,
+      await _channel.invokeMethod<void>('saveSettingsPrefs',{
+        'isSignedIn':false,'provider':'none','profileName':'','profileEmail':'',
+        'askBeforeMobileData':askBeforeMobileData,'appLang':selectedAppLang,
+        'ocrLangs':selectedOcrLangs.toList(),'theme':_themeChoice,
+        'darkMode':_themeChoice=='dark','scanQuality':_scanQuality,'scanFormat':_scanFormat,
       });
-    } catch (_) {}
-  }
-
-  Future<void> _signOut() async {
-    setState(() {
-      isSignedIn = false;
-      authProvider = 'none';
-      profileName = 'Yerel Kullanıcı';
-      profileEmail = 'cihaz-ici@tospik.app';
-    });
-    await _saveSettingsPrefs();
+    }catch(e){if(mounted)_notify('Ayar kaydedilemedi: $e');}
   }
 
   Future<void> _shareApp() async {
@@ -728,27 +691,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         const SnackBar(content: Text('Paylaşım metni panoya kopyalandı.')),
       );
     }
-  }
-
-  Future<void> _openLoginPage() async {
-    final result = await Navigator.push<_AuthResult>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _LoginPage(
-          channel: _channel,
-          currentName: profileName,
-          currentEmail: profileEmail,
-        ),
-      ),
-    );
-    if (result == null || !mounted) return;
-    setState(() {
-      isSignedIn = true;
-      authProvider = result.provider;
-      profileName = result.name;
-      profileEmail = result.email;
-    });
-    await _saveSettingsPrefs();
   }
 
   Future<void> _openSupportPage() async {
@@ -781,31 +723,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       showCompleted = false;
       fabMenuOpen = false;
       progress = 0.08;
-      processingStage = '$tool başlatılıyor...';
+      processingStage = _tr('working');
     });
 
-    if (_toolSession) {
-      setState(() => processingStage = 'Dosyalar işleniyor. Bu işlem belgenin boyutuna göre sürebilir.');
-      return;
-    }
-    _progressTimer = Timer.periodic(const Duration(milliseconds: 180), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() {
-        if (progress < 0.92) {
-          progress = (progress + 0.045).clamp(0.0, 0.92);
-          if (progress < 0.35) {
-            processingStage = 'Sayfalar okunuyor...';
-          } else if (progress < 0.72) {
-            processingStage = 'Perspektif ve filtreler uygulanıyor...';
-          } else {
-            processingStage = 'Kaydediliyor...';
-          }
-        }
-      });
-    });
+    setState(()=>processingStage=_tr('working'));
   }
 
   void _finishProgress({required bool success}) {
@@ -837,11 +758,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   String _formatSize(int? bytes) {
-    if (bytes == null || bytes <= 0) return 'bilinmiyor';
+    if (bytes == null || bytes < 0) return _tr('unknown');
+    if (bytes == 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+    if(bytes<1024*1024*1024)return '${(bytes/(1024*1024)).toStringAsFixed(2)} MB';
+    return '${(bytes/(1024*1024*1024)).toStringAsFixed(2)} GB';
   }
 
   ProcessedItem? _itemForPath(String path) {
@@ -1150,7 +1074,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final defaultName = 'Belge ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length),
+      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:_scanFormat, strings:_strings),
     );
     if (saveCfg == null || !mounted) return false;
 
@@ -1183,6 +1107,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'pages': payload,
           'docName': saveCfg.docName,
           'saveAsPdf': saveCfg.saveAsPdf,
+          'scanQuality':_scanQuality,
+          'imageFormat':saveCfg.format,
         },
       );
       final normalized = _normalizeExportResult(rawOut);
@@ -1218,7 +1144,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         setState(() {
           scannerSubTab = 0;
           currentTab = 3;
-          filesFilter = 'JPG';
+          filesFilter = saveCfg.format;
         });
       }
       _finishProgress(success: true);
@@ -1359,6 +1285,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
     setState(() {
+      _toolOriginTab=currentTab;
       currentTab = 2;
       _toolSession = true;
       _extraValues.clear();
@@ -1396,16 +1323,37 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  void _closeTool() {
-    if (isBusy) return;
-    setState(() {
-      _toolSession = false;
-      _toolInputs = [];
-      _syncToolInputs();
-      _extraValues.clear();
-      _v46Options.clear();
-      _v44Settings.clear();
-      statusMessage = '';
+  void _clearToolSession() {
+    _toolSession=false;
+    _toolInputs=[];
+    _syncToolInputs();
+    _extraValues.clear();_v46Options.clear();_v43Settings.clear();_v44Settings.clear();_v45Settings.clear();
+    statusMessage='';
+    currentTab=_toolOriginTab;
+  }
+
+  Future<void> _closeTool() async {
+    if(isBusy||_leaveDialogOpen)return;
+    final hadWork=_toolInputs.isNotEmpty||((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&createPdfBody.trim().isNotEmpty)||
+      ((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&(createPdfTitle!='Tospik Belge'||_v45Settings.isNotEmpty));
+    if(hadWork){
+      _leaveDialogOpen=true;
+      final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(_tr('discard_title')),content:Text(_tr('discard_body')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_tr('cancel'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_tr('discard')))]));
+      _leaveDialogOpen=false;
+      if(!mounted||confirm!=true)return;
+    }
+    setState(_clearToolSession);
+  }
+
+  void _leaveCompleted(){
+    if(isBusy)return;
+    setState((){
+      showCompleted=false;_operationSummary=null;
+      // The completed output was archived before this screen; do not delete it.
+      if(currentTab==2) _clearToolSession();
     });
   }
 
@@ -1426,69 +1374,46 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return items;
   }
 
-  Future<void> pickFileNative({bool append = false, bool initial = false}) async {
-    if (isBusy) return;
-    setState(() => isBusy = true);
-    try {
-      final inputs = await _pickInputs(selectedTool == 'PDF Oluştur' ? 'image/*' : _mimeForTool(selectedTool), _multiPick);
-      if (!mounted) return;
-      setState(() {
-        isBusy = false;
-        if (inputs.isEmpty) {
-          if (initial) _toolSession = false;
-          return;
-        }
-        _toolInputs = append ? [..._toolInputs, ...inputs] : inputs;
-        _syncToolInputs();
-        outputPaths = [];
-        statusMessage = '';
+  List<_ToolInput> _matchingSavedInputs(String mime) {
+    return processedItems.where((i)=>File(i.path).existsSync() &&
+      (mime=='image/*'?i.mimeType.startsWith('image/'):i.mimeType==mime))
+      .map((i)=>_ToolInput(i.path,i.name,File(i.path).lengthSync())).toList();
+  }
+  Future<void> pickFileNative({bool append=false,bool initial=false}) async {
+    if(isBusy)return;
+    final mime=selectedTool=='PDF Oluştur'?'image/*':_mimeForTool(selectedTool);
+    final multiple=_multiPick;
+    setState(()=>isBusy=true);
+    try{
+      final available=_matchingSavedInputs(mime);
+      // Open the file chooser immediately. When the local library has compatible files,
+      // offer them in the same dedicated picker as the system document browser.
+      final List<_ToolInput> inputs;
+      if(available.isEmpty){
+        inputs=await _pickInputs(mime,multiple);
+      }else{
+        inputs=await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_ToolFilePickerV47(
+          title:_toolTitle(selectedTool),strings:_strings,files:available,multiple:multiple,
+          onBrowse:()=>_pickInputs(mime,multiple))))??const <_ToolInput>[];
+      }
+      if(!mounted)return;
+      setState((){
+        isBusy=false;
+        if(inputs.isEmpty){if(initial)_clearToolSession();return;}
+        _toolInputs=append?[..._toolInputs,...inputs]:inputs;
+        _syncToolInputs();outputPaths=[];statusMessage='';
       });
-      if (inputs.isNotEmpty && selectedTool == 'PDF Organize Et') await _openOrganizeEditor();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { isBusy = false; statusMessage = 'Dosya seçilemedi: $e'; });
+      if(inputs.isNotEmpty&&selectedTool=='PDF Organize Et')await _openOrganizeEditor();
+    }catch(e){
+      if(!mounted)return;
+      setState((){isBusy=false;statusMessage='${_tr('file_error')} $e';});
       _notify(statusMessage);
     }
   }
 
   Future<void> _pickSavedFiles() async {
-    if (isBusy) return;
-    final mime = selectedTool == 'PDF Oluştur' ? 'image/*' : _mimeForTool(selectedTool);
-    final choices = processedItems.where((i) => File(i.path).existsSync() &&
-      (mime == 'image/*' ? i.mimeType.startsWith('image/') : i.mimeType == mime)).toList();
-    final selected = <String>{};
-    final result = await showModalBottomSheet<List<ProcessedItem>>(
-      context: context, isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => SafeArea(
-        child: SizedBox(height: MediaQuery.sizeOf(ctx).height * .7, child: Column(children: [
-          const Padding(padding: EdgeInsets.all(14), child: Text('Tospik belgelerim', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
-          Expanded(child: choices.isEmpty ? const Center(child: Text('Uygun belge bulunamadı.')) :
-            ListView.builder(itemCount: choices.length, itemBuilder: (_, i) {
-              final item = choices[i];
-              return CheckboxListTile(value: selected.contains(item.path), title: Text(item.name),
-                onChanged: (v) => update(() {
-                  if (v == true) {
-                    if (!_multiPick) selected.clear();
-                    selected.add(item.path);
-                  } else {
-                    selected.remove(item.path);
-                  }
-                }));
-            })),
-          Padding(padding: const EdgeInsets.all(14), child: FilledButton(
-            onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, choices.where((i) => selected.contains(i.path)).toList()),
-            child: Text('Ekle (${selected.length})'))),
-        ])),
-      )),
-    );
-    if (!mounted || result == null || result.isEmpty) return;
-    setState(() {
-      final picked = result.map((f) => _ToolInput(f.path, f.name, File(f.path).existsSync() ? File(f.path).lengthSync() : null)).toList();
-      _toolInputs = _multiPick ? [..._toolInputs, ...picked] : picked;
-      _syncToolInputs();
-      statusMessage = '';
-    });
-    if (selectedTool == 'PDF Organize Et') await _openOrganizeEditor();
+    // All sources now use the same file picker; device browsing remains available.
+    await pickFileNative(append:_multiPick&&_toolInputs.isNotEmpty);
   }
 
   Future<void> _importFiles({String startLocation = 'default'}) async {
@@ -1974,17 +1899,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> clearCache() async {
     if (isBusy) return;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Geçici dosyaları temizle?'),
-      content: const Text('Kaydedilmiş belgeler korunur. Kaydedilmemiş taramalar ve seçili geçici dosyalar silinir.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Temizle'))],
+      title: Text(_tr('clear_cache')),
+      content: Text('${_tr('clear_confirm')} ${_tr('clear_cache_sub')}'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_tr('cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_tr('clear')))],
     ));
     if (confirmed != true || !mounted) return;
     setState(() => isBusy = true);
     try {
       final deleted = await _channel
-          .invokeMethod<int>('clearCache')
-          .timeout(const Duration(seconds: 5));
+          .invokeMethod<int>('clearCache');
       if (!mounted) return;
       setState(() {
         selectedUris = [];
@@ -2002,11 +1926,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _toolSession = false;
         showCompleted = false;
         isBusy = false;
-        statusMessage = 'Önbellek temizlendi (${deleted ?? 0} öğe).';
+        statusMessage = '${_tr('cache_done')} (${deleted ?? 0}).';
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Önbellek temizlendi (${deleted ?? 0} öğe).')),
+          SnackBar(content: Text(statusMessage)),
         );
       }
     } on PlatformException catch (e) {
@@ -2024,56 +1948,42 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  void _openAppLanguageSheet() {
-    var tempLang = selectedAppLang;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.74,
-            child: Column(
-              children: [
-                ListTile(
-                  title: Text(_tr('app_lang'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('OCR dilleriyle aynı dil listesi'),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      setState(() => selectedAppLang = tempLang);
-                      await _saveSettingsPrefs();
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: const Text('Kaydet'),
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _ocrLanguages.length,
-                    itemBuilder: (_, i) {
-                      final item = _ocrLanguages[i];
-                      final checked = tempLang == item.code;
-                      return RadioListTile<String>(
-                        activeColor: const Color(0xFFE53935),
-                        title: Text(item.name),
-                        value: item.code,
-                        groupValue: tempLang,
-                        onChanged: (v) {
-                          if (v != null) setModalState(() => tempLang = v);
-                        },
-                        secondary: checked ? const Icon(Icons.check, color: Color(0xFFE53935)) : null,
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+  Future<String?> _chooseSetting(String title,Map<String,String> values,String current,{String? subtitle}) {
+    return showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(
+      child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(title:Text(title,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:subtitle==null?null:Text(subtitle)),
+        for(final e in values.entries)
+          ListTile(title:Text(e.value),leading:Icon(e.key==current?Icons.radio_button_checked:Icons.radio_button_off,
+            color:e.key==current?Theme.of(ctx).colorScheme.primary:null),onTap:()=>Navigator.pop(ctx,e.key)),
+        const SizedBox(height:12),
+      ]))));
+  }
+  Future<void> _openAppLanguageSheet() async {
+    final value=await _chooseSetting(_tr('app_lang'),AppStrings.languageNames,selectedAppLang,subtitle:_tr('language_notice'));
+    if(!mounted||value==null)return;
+    setState(()=>selectedAppLang=value);
+    widget.onLanguageChanged(value);
+    await _saveSettingsPrefs();
+  }
+  Future<void> _openThemeSheet() async {
+    final value=await _chooseSetting(_tr('appearance'),{'system':_tr('system'),'light':_tr('light'),'dark':_tr('dark')},_themeChoice);
+    if(!mounted||value==null)return;
+    setState(()=>_themeChoice=value);
+    widget.onThemeChanged(_themeModeFor(value));
+    await _saveSettingsPrefs();
+  }
+  String _qualityLabel(String value)=>_tr('quality_$value');
+  Future<void> _openQualitySheet() async {
+    final value=await _chooseSetting(_tr('quality'),{for(final q in ['high','balanced','small']) q:_qualityLabel(q)},_scanQuality);
+    if(!mounted||value==null)return;
+    setState(()=>_scanQuality=value);
+    await _saveSettingsPrefs();
+  }
+  Future<void> _openFormatSheet() async {
+    final value=await _chooseSetting(_tr('format'),const {'PDF':'PDF','JPG':'JPG','PNG':'PNG'},_scanFormat);
+    if(!mounted||value==null)return;
+    setState(()=>_scanFormat=value);
+    await _saveSettingsPrefs();
   }
 
   void _openOcrLanguageSheet() {
@@ -2121,7 +2031,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _buildProcessingView() {
-    final pct = (progress * 100).round();
+    
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -2138,18 +2048,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     width: 148,
                     height: 148,
                     child: CircularProgressIndicator(
-                      value: _toolSession ? null : progress,
+                      value: null,
                       strokeWidth: 10,
                       backgroundColor: Colors.grey.shade200,
                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
                     ),
                   ),
-                  Text(_toolSession ? '' : '$pct%', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
+                  Icon(Icons.description_outlined,size:38,color:Theme.of(context).colorScheme.primary),
                 ],
               ),
             ),
             const SizedBox(height: 28),
-            const Text('İşleniyor...', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            Text(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
           ],
@@ -2160,7 +2070,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _buildCompletedView() {
     final count = outputPaths.length;
-    final firstName = count > 0 ? _fileNameFromPath(outputPaths.first) : 'dosya';
+    final singleItem=count==1?_itemForPath(outputPaths.first):null;
+    final firstName = count > 0 ? (singleItem?.name??_fileNameFromPath(outputPaths.first)) : '';
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -2187,9 +2098,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   child: const Icon(Icons.check_rounded, size: 64, color: Color(0xFF34C759)),
                 ),
                 const SizedBox(height: 24),
-                const Text('İşlem tamamlandı', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                Text(_tr('completed'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                Text(count > 1 ? '$count dosya hazır' : firstName, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
+                Text(count > 1 ? '$count ${_tr('file_ready')}' : firstName, style: Theme.of(context).textTheme.bodyMedium, textAlign: TextAlign.center),
+                if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:Text(_tr('rename'))),
                 if (_operationSummary != null) Padding(padding: const EdgeInsets.only(top: 10),
                   child: Text(_operationSummary!, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
                 const SizedBox(height: 20),
@@ -2197,11 +2109,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
-                    onPressed: () => setState(() {
+                    onPressed: isBusy?null:() => setState(() {
                       showCompleted = false;
                       _configureFileSection('processed', keepFilter: true);
                     }),
-                    child: const Text('Dosyalara git', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    child: Text(_tr('go_files'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2209,16 +2121,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   OutlinedButton.icon(onPressed: isBusy ? null : () {
                     final item = _itemForPath(outputPaths.first);
                     if (item != null) _viewItem(item);
-                  }, icon: const Icon(Icons.visibility_outlined), label: const Text('Sonucu aç')),
+                  }, icon: const Icon(Icons.visibility_outlined), label: Text(_tr('open'))),
                 Row(
                   children: [
-                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => savePaths(outputPaths), icon: const Icon(Icons.download), label: const Text('İndir'))),
+                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => savePaths(outputPaths), icon: const Icon(Icons.download), label: Text(_tr('download')))),
                     const SizedBox(width: 12),
-                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => sharePaths(outputPaths), icon: const Icon(Icons.share), label: const Text('Paylaş'))),
+                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => sharePaths(outputPaths), icon: const Icon(Icons.share), label: Text(_tr('share')))),
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextButton(onPressed: () => setState(() => showCompleted = false), child: const Text('Yeni işlem yap')),
+                TextButton(onPressed: isBusy?null:_leaveCompleted, child: Text(_tr('new_task'))),
               ],
             ),
           ),
@@ -2254,7 +2166,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
           ]),
           const Spacer(),
-          Text(t.label, maxLines: 2, overflow: TextOverflow.ellipsis,
+          Text(_toolLabel(t), maxLines: 3, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ]),
       ),
@@ -2270,31 +2182,31 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(24)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Belgelerini yönet', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: colors.onPrimaryContainer)),
+          Text(_tr('manage'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: colors.onPrimaryContainer)),
           const SizedBox(height: 8),
           Text('${processedItems.length} kayıtlı belge', style: TextStyle(color: colors.onPrimaryContainer)),
           const SizedBox(height: 18),
           Wrap(spacing: 10, runSpacing: 8, children: [
-            FilledButton.icon(onPressed: isBusy ? null : openLiveCameraScanner, icon: const Icon(Icons.document_scanner_outlined), label: const Text('Belge tara')),
-            OutlinedButton.icon(onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.file_upload_outlined), label: const Text('Dosya ekle')),
+            FilledButton.icon(onPressed: isBusy ? null : openLiveCameraScanner, icon: const Icon(Icons.document_scanner_outlined), label: Text(_tr('scan'))),
+            OutlinedButton.icon(onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.file_upload_outlined), label: Text(_tr('import'))),
           ]),
         ]),
       ),
       const SizedBox(height: 22),
       Row(children: [
-        const Expanded(child: Text('Kısayollar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => setState(() => currentTab = 2), child: const Text('Tüm araçlar')),
+        Expanded(child: Text(_tr('shortcuts'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: () => setState(() => currentTab = 2), child: Text(_tr('all_tools'))),
       ]),
       if (favorites.isEmpty) const Text('Araçlardaki yıldız ile kısayol ekleyebilirsin.')
       else GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: favorites.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 105),
+          crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 128),
         itemBuilder: (_, i) => _toolTile(favorites[i])),
       const SizedBox(height: 18),
       Row(children: [
-        const Expanded(child: Text('Son belgeler', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => _openFileSection('all'), child: const Text('Tümünü gör')),
+        Expanded(child: Text(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: () => _openFileSection('all'), child: Text(_tr('all_files'))),
       ]),
       if (recent.isEmpty)
         const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
@@ -2402,169 +2314,86 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
-  Widget _buildAccountCard() {
-    final providerIcon = switch (authProvider) {
-      'google' => Icons.g_mobiledata_rounded,
-      'facebook' => Icons.facebook,
-      'sso' => Icons.vpn_key_outlined,
-      _ => Icons.verified_user_rounded,
-    };
-    final providerColor = switch (authProvider) {
-      'google' => const Color(0xFF4285F4),
-      'facebook' => const Color(0xFF1877F2),
-      'sso' => const Color(0xFF283593),
-      _ => const Color(0xFF2E7D32),
-    };
-
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: isSignedIn
-          ? ListTile(
-              onTap: _openLoginPage,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              leading: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.14),
-                    child: const Icon(Icons.person, color: Color(0xFFE53935)),
-                  ),
-                  Positioned(
-                    right: -3,
-                    bottom: -3,
-                    child: CircleAvatar(
-                      radius: 11,
-                      backgroundColor: Colors.white,
-                      child: Icon(providerIcon, size: 17, color: providerColor),
-                    ),
-                  ),
-                ],
-              ),
-              title: Row(
-                children: [
-                  Flexible(child: Text(profileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold))),
-                  const SizedBox(width: 6),
-                  Icon(Icons.verified, size: 16, color: providerColor),
-                ],
-              ),
-              subtitle: Text(profileEmail),
-              trailing: IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
-                icon: const Icon(Icons.edit, color: Colors.white, size: 18),
-                onPressed: _openLoginPage,
-              ),
-            )
-          : ListTile(
-              onTap: _openLoginPage,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              leading: CircleAvatar(
-                radius: 24,
-                backgroundColor: Colors.grey.shade200,
-                child: const Icon(Icons.person, color: Colors.grey, size: 28),
-              ),
-              title: Text(_tr('sign_in_or_up'), style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600, fontSize: 16)),
-            ),
-    );
+  Widget _settingsGroup(String title,List<Widget> items) => Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Padding(padding:const EdgeInsets.fromLTRB(2,18,2,7),child:Text(title,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w800))),
+    Card(child:Column(children:[
+      for(int i=0;i<items.length;i++) ...[if(i>0)const Divider(height:1,indent:56,endIndent:12),items[i]],
+    ])),
+  ]);
+  Widget _settingTile(IconData icon,String title,{String? subtitle,VoidCallback? onTap}) => ListTile(
+    minVerticalPadding:12,leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
+    subtitle:subtitle==null?null:Text(subtitle),trailing:onTap==null?null:const Icon(Icons.chevron_right),
+    onTap:isBusy?null:onTap,
+  );
+  Future<void> _openStorageManager() async {
+    if(isBusy)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_StorageV47Page(
+      channel:_channel,strings:_strings,formatSize:_formatSize,clear:clearCache)));
   }
-
   Widget _buildSettingsTab() {
-    final activeAppLangName = _ocrLanguages.firstWhere((l) => l.code == selectedAppLang, orElse: () => (code: 'tr', name: 'Türkçe')).name;
-    final activeOcrNames = _v45Scripts[_v45Script(selectedOcrLangs)] ?? 'Latin';
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
-      children: [
-        _buildAccountCard(),
-        const SizedBox(height: 16),
-        _SettingsSectionTitle(_tr('account')),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: Column(
-            children: [
-              const ListTile(
-                leading: Icon(Icons.check_circle_outline),
-                title: Text('Ücretsiz kullanım'),
-                subtitle: Text('Tüm mevcut araçlar ücretsiz.'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        _SettingsSectionTitle(_tr('preferences')),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: Column(
-            children: [
-              SwitchListTile(secondary: const Icon(Icons.data_saver_on_outlined), title: Text(_tr('mobile_data')), activeThumbColor: const Color(0xFFE53935), value: askBeforeMobileData, onChanged: (v) async { setState(() => askBeforeMobileData = v); await _saveSettingsPrefs(); }),
-              const Divider(height: 1),
-              SwitchListTile(secondary: const Icon(Icons.dark_mode_outlined), title: Text(_tr('dark_mode')), activeThumbColor: const Color(0xFFE53935), value: widget.isDarkMode, onChanged: (v) async { widget.onDarkModeChanged(v); await _saveSettingsPrefs(); }),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.language_outlined), title: Text(_tr('app_lang')), subtitle: Text(activeAppLangName), trailing: const Icon(Icons.chevron_right), onTap: _openAppLanguageSheet),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.document_scanner_outlined), title: const Text('TXT OCR varsayılan modeli'), subtitle: Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames), trailing: const Icon(Icons.chevron_right), onTap: _openOcrLanguageSheet),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.cleaning_services_outlined), title: Text(_tr('clear_cache')), subtitle: Text(_tr('clear_cache_sub')), onTap: isBusy ? null : clearCache),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        _SettingsSectionTitle(_tr('more')),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: Column(
-            children: [
-              ListTile(leading: const Icon(Icons.description_outlined), title: Text(_tr('terms')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('terms'), content: _tospikTermsText)),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.lock_outline), title: Text(_tr('privacy')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('privacy'), content: _tospikPrivacyText)),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.favorite_border), title: Text(_tr('about')), trailing: const Icon(Icons.chevron_right), onTap: () => _openLegalModal(title: _tr('about'), content: 'Tospik Tarayıcı & PDF, belge tarama, kenar düzeltme, OCR ve PDF araçlarını tek uygulamada sunan bağımsız bir projedir.')),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.info_outline), title: Text(_tr('support')), trailing: const Icon(Icons.chevron_right), onTap: _openSupportPage),
-              const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.share_outlined), title: Text(_tr('share_app')), trailing: const Icon(Icons.chevron_right), onTap: _shareApp),
-            ],
-          ),
-        ),
-        if (isSignedIn) ...[
-          const SizedBox(height: 18),
-          Card(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: ListTile(leading: const Icon(Icons.logout_rounded, color: Color(0xFFE53935)), title: Text(_tr('logout'), style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600, fontSize: 16)), onTap: _signOut),
-          ),
-        ],
-        const SizedBox(height: 24),
-        const Center(
-          child: Column(
-            children: [
-              Text('TOSPIK PDF', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-              SizedBox(height: 4),
-              Text('Sürüm 1.1.1 • Revizyon 2026-12-25', style: TextStyle(color: Colors.grey, fontSize: 12)),
-            ],
-          ),
-        ),
-      ],
-    );
+    final scheme=Theme.of(context).colorScheme;
+    final activeOcrNames=_v45Scripts[_v45Script(selectedOcrLangs)]??'Latin';
+    final langName=AppStrings.languageNames[selectedAppLang]??'English';
+    return ListView(padding:const EdgeInsets.fromLTRB(16,12,16,32),children:[
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+        Container(width:52,height:52,decoration:BoxDecoration(color:scheme.primaryContainer,borderRadius:BorderRadius.circular(14)),
+          child:Icon(Icons.shield_outlined,color:scheme.primary,size:28)),
+        const SizedBox(width:14),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
+          const SizedBox(height:4),Text(_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
+        ])),
+      ]))),
+      _settingsGroup(_tr('preferences'),[
+        _settingTile(Icons.translate,_tr('app_lang'),subtitle:langName,onTap:_openAppLanguageSheet),
+        _settingTile(Icons.contrast,_tr('appearance'),subtitle:_tr(_themeChoice),onTap:_openThemeSheet),
+        _settingTile(Icons.document_scanner_outlined,_tr('ocr_lang'),subtitle:activeOcrNames,onTap:_openOcrLanguageSheet),
+        _settingTile(Icons.high_quality_outlined,_tr('quality'),subtitle:_qualityLabel(_scanQuality),onTap:_openQualitySheet),
+        _settingTile(Icons.file_present_outlined,_tr('format'),subtitle:_scanFormat,onTap:_openFormatSheet),
+      ]),
+      _settingsGroup(_tr('storage'),[
+        _settingTile(Icons.storage_outlined,_tr('storage'),onTap:_openStorageManager),
+        _settingTile(Icons.cleaning_services_outlined,_tr('clear_cache'),subtitle:_tr('clear_cache_sub'),onTap:clearCache),
+      ]),
+      _settingsGroup(_tr('account'),[
+        _settingTile(Icons.cloud_off_outlined,_tr('free'),subtitle:_tr('local_only')),
+      ]),
+      _settingsGroup(_tr('more'),[
+        _settingTile(Icons.description_outlined,_tr('terms'),onTap:()=>_openLegalModal(title:_tr('terms'),content:_tospikTermsText)),
+        _settingTile(Icons.lock_outline,_tr('privacy'),onTap:()=>_openLegalModal(title:_tr('privacy'),content:_tospikPrivacyText)),
+        _settingTile(Icons.info_outline,_tr('about'),onTap:()=>_openLegalModal(title:_tr('about'),content:_tr('about_text'))),
+        _settingTile(Icons.code,_tr('licenses'),onTap:()=>showLicensePage(context:context,applicationName:'Tospik PDF',applicationVersion:_installedVersion)),
+        _settingTile(Icons.support_agent,_tr('support'),onTap:_openSupportPage),
+        _settingTile(Icons.share_outlined,_tr('share_app'),onTap:_shareApp),
+      ]),
+      const SizedBox(height:24),
+      Center(child:Column(children:[
+        Text('TOSPIK PDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800,letterSpacing:1)),
+        const SizedBox(height:4),
+        Text('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',
+          style:Theme.of(context).textTheme.bodySmall),
+      ])),
+    ]);
   }
 
   Widget _buildToolsTab() {
     final categories = ['Tümü', 'PDF', 'Dönüştür', 'Görsel'];
     final visible = tools.where((t) =>
       (toolCategory == 'Tümü' || t.category == toolCategory) &&
-      t.label.toLowerCase().contains(searchQuery.trim().toLowerCase())).toList();
+      (_toolLabel(t).toLowerCase().contains(searchQuery.trim().toLowerCase())||t.label.toLowerCase().contains(searchQuery.trim().toLowerCase()))).toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
       TextFormField(initialValue: searchQuery, decoration: InputDecoration(
-        hintText: 'Araç ara', prefixIcon: const Icon(Icons.search),
+        hintText: _tr('tool_search'), prefixIcon: const Icon(Icons.search),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
         onChanged: (v) => setState(() => searchQuery = v)),
       const SizedBox(height: 10),
-      Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: Text(c),
+      Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: Text(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
       const SizedBox(height: 12),
-      if (visible.isEmpty) const Center(child: Text('Araç bulunamadı.')),
+      if (visible.isEmpty) Center(child: Text(_tr('no_tools'))),
       GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: visible.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 105),
+          crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 128),
         itemBuilder: (_, i) => _toolTile(visible[i])),
     ]);
   }
@@ -2685,58 +2514,47 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Expanded(child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (selectedTool != 'Metinden DOCX') ...[
-            Row(children: [
-              Expanded(child: Text('${_toolInputs.length} seçili dosya', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-              if (selectedTool == 'PDF Birleştir') TextButton.icon(
-                onPressed: isBusy ? null : () => pickFileNative(append: true), icon: const Icon(Icons.add), label: const Text('PDF ekle')),
-            ]),
-            if (selectedTool == 'PDF Birleştir')
-              const Padding(padding: EdgeInsets.only(bottom: 9), child: Text('Sürükleyerek sırala. Dosyalar bu sırayla birleştirilir.')),
-            if (_toolInputs.isEmpty && !isBusy)
-              const Padding(padding: EdgeInsets.all(8), child: Text('Henüz dosya seçilmedi.')),
-            ReorderableListView.builder(
-              shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              itemCount: _toolInputs.length,
-              onReorder: (oldIndex, newIndex) {
-                if (isBusy || !_multiPick) return;
-                setState(() {
-                  if (newIndex > oldIndex) newIndex--;
-                  final item = _toolInputs.removeAt(oldIndex);
-                  _toolInputs.insert(newIndex, item);
-                  _syncToolInputs();
-                });
-              },
-              itemBuilder: (context, index) {
-                final input = _toolInputs[index];
-                final isPdf = input.name.toLowerCase().endsWith('.pdf');
-                return Card(
-                  key: ObjectKey(input),
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text('${index + 1}')),
-                    title: Text(input.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(_formatSize(input.size)),
-                    onTap: isPdf && !isBusy ? () => _openPdfReader(input.path, input.name) : null,
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(tooltip: 'Çıkar', onPressed: isBusy ? null : () => setState(() {
-                        _toolInputs.removeAt(index); _syncToolInputs();
-                      }), icon: const Icon(Icons.close)),
-                      if (_multiPick && !isBusy)
-                        ReorderableDragStartListener(index: index, child: const Padding(
-                          padding: EdgeInsets.all(8), child: Icon(Icons.drag_handle))),
+          if(!create||_toolInputs.isNotEmpty) ...[
+            Card(child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[
+                Expanded(child:Text('${_toolInputs.length} ${_tr('selected')}',style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16))),
+                TextButton.icon(onPressed:isBusy?null:()=>pickFileNative(append:_multiPick&&_toolInputs.isNotEmpty),
+                  icon:Icon(_multiPick||_toolInputs.isEmpty?Icons.add:Icons.swap_horiz),
+                  label:Text(_toolInputs.isEmpty?_tr('file_pick'):_multiPick?_tr('add'):_tr('change'))),
+              ]),
+              if(_toolInputs.isEmpty) Padding(padding:const EdgeInsets.all(8),child:Text(_tr('empty'))),
+              if(_toolInputs.isNotEmpty) ReorderableListView.builder(
+                shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),buildDefaultDragHandles:false,
+                itemCount:_toolInputs.length,onReorder:(oldIndex,newIndex){
+                  if(isBusy||!_multiPick)return;
+                  setState((){
+                    if(newIndex>oldIndex)newIndex--;
+                    final item=_toolInputs.removeAt(oldIndex);_toolInputs.insert(newIndex,item);_syncToolInputs();
+                  });
+                },
+                itemBuilder:(ctx,index){
+                  final input=_toolInputs[index];final isPdf=input.name.toLowerCase().endsWith('.pdf')||input.path.toLowerCase().endsWith('.pdf');
+                  final isImage=_mimeForPath(input.path).startsWith('image/');
+                  return ListTile(key:ValueKey('${input.path}/$index'),contentPadding:EdgeInsets.zero,
+                    leading:ClipRRect(borderRadius:BorderRadius.circular(7),child:SizedBox(width:44,height:54,
+                      child:isImage?Image.file(File(input.path),fit:BoxFit.cover,cacheWidth:140,errorBuilder:(_,__,___)=>const Icon(Icons.image_outlined)):
+                        isPdf&&index<12?_InputPdfThumb(key:ValueKey(input.path),path:input.path,channel:_channel):
+                        Icon(isPdf?Icons.picture_as_pdf_outlined:Icons.description_outlined,color:Theme.of(context).colorScheme.primary,size:32))),
+                    title:Text(input.name,maxLines:2,overflow:TextOverflow.ellipsis),
+                    subtitle:Text(_formatSize(input.size)),
+                    onTap:isPdf&&!isBusy?()=>_openPdfReader(input.path,input.name):null,
+                    trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+                      if(isPdf)IconButton(tooltip:_tr('preview'),onPressed:isBusy?null:()=>_openPdfReader(input.path,input.name),icon:const Icon(Icons.visibility_outlined)),
+                      IconButton(tooltip:_tr('remove'),onPressed:isBusy?null:()=>setState((){_toolInputs.removeAt(index);_syncToolInputs();}),icon:const Icon(Icons.close)),
+                      if(_multiPick&&!isBusy)ReorderableDragStartListener(index:index,child:const Padding(padding:EdgeInsets.all(5),child:Icon(Icons.drag_handle))),
                     ]),
-                  ),
-                );
-              },
-            ),
-            if (selectedTool != 'PDF Birleştir' || _toolInputs.isEmpty)
-              OutlinedButton.icon(onPressed: isBusy ? null : () => pickFileNative(append: _multiPick && _toolInputs.isNotEmpty),
-                icon: const Icon(Icons.folder_open), label: Text(_toolInputs.isEmpty ? 'Dosya seç' : _multiPick ? 'Dosya ekle' : 'Dosyayı değiştir')),
-            OutlinedButton.icon(onPressed: isBusy ? null : _pickSavedFiles,
-              icon: const Icon(Icons.folder_copy_outlined), label: const Text('Tospik belgelerinden seç')),
-            if (isBusy) const LinearProgressIndicator(),
+                  );
+                }),
+              if(isBusy)const LinearProgressIndicator(),
+            ]))),
           ],
+
+        if(create||_toolInputs.isNotEmpty) ...[
         if (selectedTool == 'PDF -> Word')
           const Card(child: Padding(padding: EdgeInsets.all(12),
             child: Text('Tüm sayfalar tek Word dosyasına aktarılır. Büyük belgeler daha uzun sürebilir ve yeterli boş alan gerektirir.'))),
@@ -2756,6 +2574,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               onChanged:(v)=>setState(()=>createPdfBody=v)),
           ]))),
         ],
+        if(selectedTool=='PDF Oluştur'&&_toolInputs.isEmpty)
+          Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.add_photo_alternate_outlined),label:Text(_tr('add_photo')))),
         if (_v45Operation(selectedTool) != null)
           _DocumentV45Options(key:ValueKey('$selectedTool/$cachedPath'),operation:_v45Operation(selectedTool)!,
             values:_v45Settings,busy:isBusy,defaultScript:_v45Script(selectedOcrLangs)),
@@ -2771,6 +2591,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             }),
         if (_extraToolIds.contains(selectedTool)) _buildExtraToolOptions(),
 
+        ],
           if (statusMessage.isNotEmpty)
             Padding(padding: const EdgeInsets.all(12), child: Text(statusMessage)),
         ],
@@ -2778,7 +2599,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(16), child: SizedBox(
         width: double.infinity,
         child: FilledButton.icon(onPressed: canRun ? startFlow : null, icon: const Icon(Icons.play_arrow),
-          label: Text(selectedTool == 'PDF Birleştir' ? 'Birleştir (${_toolInputs.length})' : selectedTool == 'PDF Ayır' ? 'PDF ayır' : selectedTool == 'PDF Sıkıştır' ? 'PDF sıkıştır' : selectedTool == 'PDF Organize Et' ? (_organizeEntries == null ? 'Sayfaları düzenle' : 'Düzenlenmiş PDF oluştur') : 'İşlemi başlat')),
+          label: Text(selectedTool=='PDF Birleştir'?'${_toolTitle(selectedTool)} (${_toolInputs.length})':selectedTool=='PDF Organize Et'&&_organizeEntries==null?_tr('edit_pages'):_tr('start'))),
       ))),
     ]);
   }
@@ -2851,10 +2672,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     final ctrl = TextEditingController(text: item.name);
     final next = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Belge adını değiştir'),
-      content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Dosya adı')),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Kaydet'))],
+      title: Text(_tr('rename')),
+      content: TextField(controller: ctrl, autofocus: true, decoration: InputDecoration(labelText:_tr('doc_name'))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(_tr('cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(_tr('save')))],
     ));
     ctrl.dispose();
     if (next == null || next.isEmpty || !mounted || next == item.name) return;
@@ -2879,6 +2700,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           pagePreviewPaths: item.pagePreviewPaths, isImageScan: item.isImageScan);
         if (_favorites.remove(item.path)) _favorites.add(moved.path);
         _fileSelection.remove(item.path);
+        outputPaths=outputPaths.map((p)=>p==item.path?moved.path:p).toList();
       });
       await _persistFileIndex();
     } catch (e) { _notify('Ad değiştirilemedi: $e'); }
@@ -2895,7 +2717,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           const Padding(padding: EdgeInsets.all(14), child: Text('Belgeye uygulanacak araç', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
           Expanded(child: available.isEmpty ? const Center(child: Text('Bu dosya türü için uygun araç bulunamadı.')) :
             ListView.builder(itemCount: available.length, itemBuilder: (_, i) => ListTile(
-              leading: Icon(available[i].icon, color: available[i].color), title: Text(available[i].label),
+              leading: Icon(available[i].icon, color: available[i].color), title: Text(_toolLabel(available[i])),
               onTap: () => Navigator.pop(ctx, available[i].id)))),
         ]),
       )));
@@ -3209,11 +3031,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final showFab = _indexReady && !showProcessing && !showCompleted && !_toolSession && currentTab == 3;
 
     return PopScope(
-      canPop: !isBusy && !_toolSession && !showCompleted && _fileSelection.isEmpty && (currentTab != 1 || _filesOverview),
+      canPop: !isBusy && !showProcessing && !_toolSession && !showCompleted && _fileSelection.isEmpty && (currentTab != 1 || _filesOverview),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || isBusy) return;
         if (showCompleted) {
-          setState(() => showCompleted = false);
+          _leaveCompleted();
         } else if (_toolSession) {
           _closeTool();
         } else if (_fileSelection.isNotEmpty) {
@@ -3224,8 +3046,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       },
       child: Scaffold(
       appBar: AppBar(
-        leading: _toolSession && !showProcessing ? BackButton(onPressed: isBusy ? null : _closeTool) : null,
-        title: Text(showProcessing || showCompleted ? 'Tospik PDF' : _toolSession ? tools.firstWhere((t) => t.id == selectedTool).label : appTitle),
+        leading: showCompleted ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_leaveCompleted) : _toolSession && !showProcessing ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_closeTool) : null,
+        title: Text(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
         centerTitle: false,
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
@@ -3262,7 +3084,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ? null
           : NavigationBar(
               selectedIndex: currentTab,
-              indicatorColor: const Color(0xFFFFCDD2),
               onDestinationSelected: (i) {
                 if (isBusy || !_indexReady) return;
                 setState(() {
@@ -4581,14 +4402,17 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
 
 class _ScanSaveConfig {
   final String docName;
-  final bool saveAsPdf;
-  const _ScanSaveConfig(this.docName, this.saveAsPdf);
+  final String format;
+  bool get saveAsPdf=>format=='PDF';
+  const _ScanSaveConfig(this.docName, this.format);
 }
 
 class _ScanSaveDialog extends StatefulWidget {
   final String defaultName;
   final int pageCount;
-  const _ScanSaveDialog({required this.defaultName, required this.pageCount});
+  final String initialFormat;
+  final AppStrings strings;
+  const _ScanSaveDialog({required this.defaultName, required this.pageCount,this.initialFormat='PDF',required this.strings});
 
   @override
   State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
@@ -4596,7 +4420,7 @@ class _ScanSaveDialog extends StatefulWidget {
 
 class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
-  bool _saveAsPdf = true;
+  late String _format=widget.initialFormat;
 
   @override
   void dispose() {
@@ -4607,33 +4431,28 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('${widget.pageCount} sayfa hazır'),
+      title: Text('${widget.pageCount} ${widget.strings.get('pages_ready')}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(controller: _ctrl, decoration: const InputDecoration(labelText: 'Belge adı', border: OutlineInputBorder())),
+          TextField(controller: _ctrl, decoration: InputDecoration(labelText: widget.strings.get('doc_name'), border: const OutlineInputBorder())),
           const SizedBox(height: 10),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _saveAsPdf,
-            onChanged: (v) => setState(() => _saveAsPdf = v ?? true),
-            title: const Row(
-              children: [
-                Text('PDF olarak kaydet'),
-
-              ],
-            ),
-          ),
+          Wrap(spacing:8,children:[
+            for(final format in ['PDF','JPG','PNG']) ChoiceChip(
+              label:Text(format),selected:_format==format,onSelected:(_)=>setState(()=>_format=format)),
+          ]),
+          const SizedBox(height:8),
+          Text(widget.strings.get(_format=='PDF'?'save_pdf_note':'save_image_note')),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal', style: TextStyle(color: Color(0xFFE53935)))),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(widget.strings.get('cancel'))),
         TextButton(
           onPressed: () {
             final name = _ctrl.text.trim();
-            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _saveAsPdf));
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format));
           },
-          child: const Text('Devam', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+          child: Text(widget.strings.get('save'),style:const TextStyle(fontWeight:FontWeight.bold)),
         ),
       ],
     );
@@ -4943,245 +4762,6 @@ class _ConfettiPainter extends CustomPainter {
   bool shouldRepaint(covariant _ConfettiPainter oldDelegate) => oldDelegate.progress != progress;
 }
 
-class _LoginPage extends StatelessWidget {
-  final MethodChannel channel;
-  final String currentName;
-  final String currentEmail;
-
-  const _LoginPage({required this.channel, required this.currentName, required this.currentEmail});
-
-  Future<void> _signInWithGoogle(BuildContext context) async {
-    try {
-      final res = await channel.invokeMapMethod<String, dynamic>('selectGoogleAccount');
-      final email = (res?['email'] as String?)?.trim();
-      final name = (res?['name'] as String?)?.trim();
-      if (email != null && email.isNotEmpty && context.mounted) {
-        Navigator.pop<_AuthResult>(context, (name: (name == null || name.isEmpty) ? email.split('@').first : name, email: email, provider: 'google'));
-        return;
-      }
-    } on PlatformException catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Google hesabı alınamadı: ${e.message ?? e.code}')));
-      return;
-    }
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Google hesabı seçilmedi.')));
-  }
-
-  Future<void> _signInWithFacebook(BuildContext context) async {
-    final approved = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(children: [Icon(Icons.facebook, color: Color(0xFF1877F2), size: 32), SizedBox(width: 8), Icon(Icons.sync_alt, size: 20), SizedBox(width: 8), Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 32)]),
-              const SizedBox(height: 14),
-              const Text('Tospik PDF şunlara erişim istiyor:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const SizedBox(height: 8),
-              const Text('• Adın ve profil resmin'),
-              const Text('• E-posta adresine'),
-              const SizedBox(height: 18),
-              SizedBox(width: double.infinity, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1877F2), padding: const EdgeInsets.symmetric(vertical: 13)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Facebook Hesabıyla Devam Et'))),
-              const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal'))),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (approved == true && context.mounted) {
-      Navigator.pop<_AuthResult>(context, (name: currentName == 'Yerel Kullanıcı' ? 'Facebook Kullanıcısı' : currentName, email: currentEmail == 'cihaz-ici@tospik.app' ? 'facebook@tospik.app' : currentEmail, provider: 'facebook'));
-    }
-  }
-
-  Future<void> _signInWithSso(BuildContext context) async {
-    final ctrl = TextEditingController();
-    final domain = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Kurumsal SSO Girişi'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Kurum e-postası veya alan adı', border: OutlineInputBorder())),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)), onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Devam Et')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (domain != null && domain.isNotEmpty && context.mounted) {
-      Navigator.pop<_AuthResult>(context, (name: domain.contains('@') ? domain.split('@').first : domain, email: domain.contains('@') ? domain : 'sso@$domain', provider: 'sso'));
-    }
-  }
-
-  Future<void> _showRegisterPage(BuildContext context, {String initialEmail = ''}) async {
-    final result = await Navigator.push<_AuthResult>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _RegisterAccountPage(
-          currentName: currentName == 'Yerel Kullanıcı' ? '' : currentName,
-          currentEmail: initialEmail.isNotEmpty ? initialEmail : (currentEmail == 'cihaz-ici@tospik.app' ? '' : currentEmail),
-        ),
-      ),
-    );
-    if (result != null && context.mounted) Navigator.pop<_AuthResult>(context, result);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(automaticallyImplyLeading: false, actions: [IconButton(icon: const Icon(Icons.close, size: 28), onPressed: () => Navigator.pop(context))]),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            children: [
-              const Spacer(),
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.grey.shade300), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 12, offset: const Offset(0, 4))]),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFE53935), size: 38),
-                    SizedBox(height: 2),
-                    Text('TOSPIK\nPDF', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11, height: 1.05, color: Colors.black87)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-              const Text('Belge yönetimini basitleştir', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 28),
-              _AuthProviderButton(label: 'Google', icon: Icons.g_mobiledata_rounded, iconColor: const Color(0xFF4285F4), onTap: () => _signInWithGoogle(context)),
-              const SizedBox(height: 12),
-              _AuthProviderButton(label: 'Facebook', icon: Icons.facebook, iconColor: const Color(0xFF1877F2), onTap: () => _signInWithFacebook(context)),
-              const SizedBox(height: 12),
-              _AuthProviderButton(label: 'SSO', icon: Icons.vpn_key_outlined, iconColor: Colors.black87, onTap: () => _signInWithSso(context)),
-              const SizedBox(height: 26),
-              TextButton(
-                onPressed: () => _showRegisterPage(context),
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(fontSize: 14.5, color: Theme.of(context).textTheme.bodyMedium?.color),
-                    children: const [TextSpan(text: 'Oturum aç', style: TextStyle(fontWeight: FontWeight.bold)), TextSpan(text: ' veya '), TextSpan(text: 'Kaydol', style: TextStyle(fontWeight: FontWeight.bold))],
-                  ),
-                ),
-              ),
-              const Spacer(flex: 2),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RegisterAccountPage extends StatefulWidget {
-  final String currentName;
-  final String currentEmail;
-
-  const _RegisterAccountPage({required this.currentName, required this.currentEmail});
-
-  @override
-  State<_RegisterAccountPage> createState() => _RegisterAccountPageState();
-}
-
-class _RegisterAccountPageState extends State<_RegisterAccountPage> {
-  late final TextEditingController _nameCtrl = TextEditingController(text: widget.currentName);
-  late final TextEditingController _emailCtrl = TextEditingController(text: widget.currentEmail);
-  final TextEditingController _passCtrl = TextEditingController();
-  final TextEditingController _pass2Ctrl = TextEditingController();
-  bool _obscure1 = true;
-  bool _obscure2 = true;
-  bool _loginMode = false;
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _emailCtrl.dispose();
-    _passCtrl.dispose();
-    _pass2Ctrl.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final email = _emailCtrl.text.trim();
-    if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen e-posta adresini girin.')));
-      return;
-    }
-    if (!_loginMode && _passCtrl.text.isNotEmpty && _pass2Ctrl.text.isNotEmpty && _passCtrl.text != _pass2Ctrl.text) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Şifreler eşleşmiyor.')));
-      return;
-    }
-    final name = _nameCtrl.text.trim();
-    Navigator.pop<_AuthResult>(context, (name: name.isEmpty ? email.split('@').first : name, email: email, provider: 'email'));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-        children: [
-          Text(_loginMode ? 'Giriş yap' : 'Hesabını oluştur', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 28),
-          if (!_loginMode) ...[
-            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
-            const SizedBox(height: 14),
-          ],
-          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
-          const SizedBox(height: 14),
-          TextField(controller: _passCtrl, obscureText: _obscure1, decoration: InputDecoration(labelText: 'Şifre', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_obscure1 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure1 = !_obscure1)))),
-          if (!_loginMode) ...[
-            const SizedBox(height: 14),
-            TextField(controller: _pass2Ctrl, obscureText: _obscure2, decoration: InputDecoration(labelText: 'Şifreyi tekrar', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_obscure2 ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _obscure2 = !_obscure2)))),
-          ],
-          const SizedBox(height: 24),
-          SizedBox(height: 50, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))), onPressed: _submit, child: Text(_loginMode ? 'Giriş yap' : 'Kaydol', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
-          const SizedBox(height: 20),
-          Text('Devam ettiğinde Kullanım Şart ve Koşullarımızı kabul etmiş olursun. Ayrıca, Gizlilik Politikamıza bakabilirsin.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
-          const SizedBox(height: 22),
-          TextButton(onPressed: () => setState(() => _loginMode = !_loginMode), child: Text(_loginMode ? 'Hesabın yok mu? Kaydol' : 'Zaten hesabın var mı? Giriş yap', style: const TextStyle(fontWeight: FontWeight.w600))),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuthProviderButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color iconColor;
-  final VoidCallback onTap;
-
-  const _AuthProviderButton({required this.label, required this.icon, required this.iconColor, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)), side: BorderSide(color: Colors.grey.shade300)),
-        onPressed: onTap,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: iconColor, size: 22),
-            const SizedBox(width: 10),
-            Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Theme.of(context).textTheme.bodyLarge?.color)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SupportFormPage extends StatefulWidget {
   final MethodChannel channel;
   final String defaultName;
@@ -5260,28 +4840,29 @@ class _SettingsSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: const Color(0xFFE53935))));
+    return Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)));
   }
 }
 
 const String _tospikPrivacyText = '''
-Kanunlar ve Gizlilik — Tospik PDF Gizlilik Politikası
-Son revizyon: 25 Aralık 2026 Cuma
+Tospik PDF — Gizlilik bilgisi (geliştirme sürümü)
 
-1. Bu gizlilik politikasının amacı
-Tospik PDF, kullanıcıların gizliliğine saygı duyar ve hizmetlerimizi kullanırken bilgilerinizin güvende olduğundan emin olur. Gizliliğiniz ve kişisel verilerinizin güvenliği bizim önceliğimizdir.
+Belgeler, taramalar ve üretilen dosyalar cihazınızda işlenir ve Tospik'in özel depolama alanında saklanır. Sistem dosya seçicisiyle bir belge seçtiğinizde uygulama işlem için bir yerel kopya oluşturabilir. Paylaşım ve dışa aktarma işlemleri kullanıcı tarafından başlatılır.
 
-2. Veri sorumlusu ve iletişim
-E-posta: mazlovgs@gmail.com
+Bu geliştirme sürümünde Tospik hesabı, uygulama içi reklam, abonelik ve Tospik bulut sunucusu etkin değildir. Android sistem dosya sağlayıcıları, kendi hizmet koşullarına tabi olabilir. Destek e-postası yalnızca sizin gönderim işleminizle iletilir.
+
+Önbelleği temizleme kaydedilmiş belgeleri silmez; geçici ve kaydedilmemiş çalışmaları kaldırır. Belgeleri çöp kutusundan kalıcı olarak silebilirsiniz.
+
+İletişim: mazlovgs@gmail.com
+Mağazaya sunulmadan önce nihai gizlilik politikası ve veri beyanı güncellenecektir.
 ''';
 
 const String _tospikTermsText = '''
-Kanunlar ve Gizlilik — Tospik PDF Şartlar ve Koşullar
-Son revizyon: 25 Aralık 2026
+Tospik PDF — Kullanım bilgisi (geliştirme sürümü)
 
-1. Verilerimiz ve İletişim
-Tospik PDF uygulaması, belge tarama, PDF dönüştürme, düzenleme ve OCR araçlarını sunar.
+Tospik PDF belge tarama, PDF düzenleme ve dosya dönüştürme araçları sunar. Bu sürümde mevcut araçlar ücretsizdir. Önemli belgelerinizin asıl kopyasını koruyun; karmaşık dönüştürmelerin sonucunu kontrol edin.
 İletişim: mazlovgs@gmail.com
+Mağaza yayını öncesinde nihai kullanım şartları hazırlanacaktır.
 ''';
 
 // The reader loads one rendered page at a time; it never rewrites the PDF.
@@ -6198,4 +5779,156 @@ class _DocumentV45OptionsState extends State<_DocumentV45Options>{
       ],
     ])));
   }
+}
+
+class _StorageV47Page extends StatefulWidget {
+  final MethodChannel channel;
+  final AppStrings strings;
+  final String Function(int?) formatSize;
+  final Future<void> Function() clear;
+  const _StorageV47Page({required this.channel,required this.strings,required this.formatSize,required this.clear});
+  @override
+  State<_StorageV47Page> createState()=>_StorageV47PageState();
+}
+class _StorageV47PageState extends State<_StorageV47Page> {
+  late Future<Map<String,dynamic>?> _data;
+  bool _busy=false;
+  String t(String key)=>widget.strings.get(key);
+  Future<Map<String,dynamic>?> _read()=>widget.channel.invokeMapMethod<String,dynamic>('storageInfoV47');
+  @override
+  void initState(){super.initState();_data=_read();}
+  void _reload(){if(mounted)setState(()=>_data=_read());}
+  Future<void> _clear() async {
+    if(_busy)return;
+    setState(()=>_busy=true);
+    try{await widget.clear();}finally{if(mounted)setState((){_busy=false;_data=_read();});}
+  }
+  @override
+  Widget build(BuildContext context){
+    final colors=Theme.of(context).colorScheme;
+    return Scaffold(appBar:AppBar(title:Text(t('storage')),actions:[
+      IconButton(tooltip:t('refresh'),onPressed:_busy?null:_reload,icon:const Icon(Icons.refresh))]),
+      body:FutureBuilder<Map<String,dynamic>?>(future:_data,builder:(ctx,snap){
+        if(snap.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
+        if(snap.hasError||snap.data==null)return Center(child:OutlinedButton.icon(onPressed:_reload,icon:const Icon(Icons.refresh),label:Text(t('refresh'))));
+        final data=snap.data!;
+        final saved=(data['documents'] as num?)?.toInt()??0;
+        final temp=(data['temporary'] as num?)?.toInt()??0;
+        final free=(data['available'] as num?)?.toInt()??0;
+        final total=saved+temp;
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(widget.formatSize(total),style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
+            const SizedBox(height:12),
+            ClipRRect(borderRadius:BorderRadius.circular(20),child:LinearProgressIndicator(
+              value:total==0?0:saved/total,minHeight:12,color:colors.primary,backgroundColor:colors.tertiaryContainer)),
+            const SizedBox(height:16),
+            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.folder_copy_outlined,color:colors.primary),title:Text(t('saved')),subtitle:Text(widget.formatSize(saved))),
+            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.timelapse,color:colors.tertiary),title:Text(t('temporary')),subtitle:Text(widget.formatSize(temp))),
+          ]))),
+          Card(child:ListTile(leading:const Icon(Icons.storage_outlined),title:Text(t('free_space')),subtitle:Text(widget.formatSize(free)))),
+          const SizedBox(height:12),
+          FilledButton.icon(onPressed:_busy?null:_clear,icon:const Icon(Icons.cleaning_services_outlined),label:Text(t('clear_cache'))),
+          const SizedBox(height:8),Text(t('clear_cache_sub'),textAlign:TextAlign.center),
+          if(_busy)const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
+        ]);
+      }));
+  }
+}
+
+/// Dedicated source selection screen shared by every file-based tool.
+/// Device providers remain in the native Android system document chooser.
+class _ToolFilePickerV47 extends StatefulWidget {
+  final String title;
+  final AppStrings strings;
+  final List<_ToolInput> files;
+  final bool multiple;
+  final Future<List<_ToolInput>> Function() onBrowse;
+  const _ToolFilePickerV47({required this.title,required this.strings,required this.files,
+    required this.multiple,required this.onBrowse});
+  @override
+  State<_ToolFilePickerV47> createState()=>_ToolFilePickerV47State();
+}
+class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
+  final List<_ToolInput> _selected=[];
+  String _query='';
+  bool _busy=false;
+  String t(String key)=>widget.strings.get(key);
+  bool _has(_ToolInput file)=>_selected.any((v)=>v.path==file.path);
+  void _toggle(_ToolInput file){
+    if(_busy)return;
+    if(!widget.multiple){Navigator.pop(context,[file]);return;}
+    setState((){if(_has(file))_selected.removeWhere((v)=>v.path==file.path);else _selected.add(file);});
+  }
+  Future<void> _browse() async {
+    if(_busy)return;
+    setState(()=>_busy=true);
+    try{
+      final files=await widget.onBrowse();
+      if(!mounted)return;
+      if(files.isEmpty)return;
+      if(!widget.multiple){Navigator.pop(context,[files.first]);return;}
+      setState((){
+        for(final file in files){if(!_has(file))_selected.add(file);}
+      });
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${t('file_error')} $e')));
+    }finally{if(mounted)setState(()=>_busy=false);}
+  }
+  @override
+  Widget build(BuildContext context){
+    final all=[...widget.files,..._selected.where((v)=>!widget.files.any((f)=>f.path==v.path))];
+    final files=all.where((v)=>v.name.toLowerCase().contains(_query.toLowerCase().trim())).toList();
+    final colors=Theme.of(context).colorScheme;
+    return PopScope(canPop:!_busy,child:Scaffold(
+      appBar:AppBar(title:Text(widget.title),leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:t('back'),onPressed:_busy?null:()=>Navigator.pop(context))),
+      body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Padding(padding:const EdgeInsets.fromLTRB(16,12,16,6),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text(t('file_pick'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w700)),
+          const SizedBox(height:12),
+          FilledButton.icon(onPressed:_busy?null:_browse,icon:const Icon(Icons.folder_open_outlined),label:Text(t('browse'))),
+          const SizedBox(height:14),
+          TextField(enabled:!_busy,onChanged:(value)=>setState(()=>_query=value),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:t('search'))),
+          const SizedBox(height:12),
+          Text(t('saved_files'),style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+        ])),
+        if(_busy)const LinearProgressIndicator(),
+        Expanded(child:files.isEmpty?Center(child:Text(t('empty'))):ListView.separated(
+          padding:const EdgeInsets.fromLTRB(16,4,16,18),itemCount:files.length,
+          separatorBuilder:(_,__)=>const Divider(height:1),
+          itemBuilder:(ctx,index){
+            final file=files[index];final chosen=_has(file);
+            final ext=file.name.contains('.')?file.name.split('.').last.toUpperCase():'';
+            final image=['JPG','JPEG','PNG','WEBP','HEIC','GIF'].contains(ext);
+            return ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:3),
+              leading:Container(width:45,height:49,decoration:BoxDecoration(color:colors.surfaceContainer,borderRadius:BorderRadius.circular(9)),
+                child:image?ClipRRect(borderRadius:BorderRadius.circular(9),child:Image.file(File(file.path),fit:BoxFit.cover,cacheWidth:120,errorBuilder:(_,__,___)=>const Icon(Icons.image_outlined))):
+                  Icon(ext=='PDF'?Icons.picture_as_pdf_outlined:Icons.description_outlined,color:colors.primary)),
+              title:Text(file.name,maxLines:2,overflow:TextOverflow.ellipsis),
+              subtitle:Text('$ext${file.size==null?'':' • ${(file.size!/1024).toStringAsFixed(1)} KB'}'),
+              selected:chosen,onTap:_busy?null:()=>_toggle(file),
+              trailing:Icon(widget.multiple?(chosen?Icons.check_circle:Icons.radio_button_unchecked):Icons.chevron_right,color:chosen?colors.primary:null),
+            );
+          })),
+        if(widget.multiple)SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(
+          onPressed:_busy||_selected.isEmpty?null:()=>Navigator.pop(context,List<_ToolInput>.of(_selected)),
+          child:Text('${t('select')} (${_selected.length})')))),
+      ]),
+    ));
+  }
+}
+
+class _InputPdfThumb extends StatefulWidget {
+  final String path;
+  final MethodChannel channel;
+  const _InputPdfThumb({super.key,required this.path,required this.channel});
+  @override
+  State<_InputPdfThumb> createState()=>_InputPdfThumbState();
+}
+class _InputPdfThumbState extends State<_InputPdfThumb>{
+  late final Future<Uint8List?> _image=widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':0,'maxSide':220});
+  @override
+  Widget build(BuildContext context)=>FutureBuilder<Uint8List?>(future:_image,builder:(ctx,snap)=>
+    snap.hasData?Image.memory(snap.data!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Icon(Icons.picture_as_pdf_outlined)):
+    Icon(Icons.picture_as_pdf_outlined,color:Theme.of(context).colorScheme.primary));
 }
