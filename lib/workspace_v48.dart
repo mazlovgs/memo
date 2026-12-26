@@ -47,6 +47,23 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   bool _zoomMode=false,_rotateMode=false,_ocrMode=false;
   List<Map<String,dynamic>> _ocrRegions=[];
   Offset? _tapPosition;
+  // Capture the original pointer and normalized position before drag slop.
+  // A single movement crossing the gesture threshold must not be discarded.
+  Offset? _dragPointer,_dragAnchor;
+  Map<String,dynamic>? _dragEntry;
+
+  void _clearDrag(Map<String,dynamic> entry){
+    if(identical(_dragEntry,entry)){
+      _dragPointer=null;_dragAnchor=null;_dragEntry=null;
+    }
+  }
+
+  void _moveDrag(Map<String,dynamic> entry,Offset pointer,double w,double h,double limitX,double limitY){
+    if(!identical(_dragEntry,entry)||_dragPointer==null||_dragAnchor==null)return;
+    final delta=pointer-_dragPointer!;
+    entry['x']=(_dragAnchor!.dx+delta.dx/w).clamp(0.0,limitX).toDouble();
+    entry['y']=(_dragAnchor!.dy+delta.dy/h).clamp(0.0,limitY).toDouble();
+  }
   @override
   void dispose(){_zoom.dispose();super.dispose();}
   List<Map<String,dynamic>> get _entries =>
@@ -248,11 +265,21 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       child:GestureDetector(
         key:ObjectKey(e),behavior:HitTestBehavior.opaque,
         onTap:disabled?null:()=>setState(()=>_selected=e),
-        onPanStart:disabled?null:(_){_checkpoint();setState(()=>_selected=e);},
+        onPanDown:disabled?null:(d){
+          _dragEntry=e;_dragPointer=d.globalPosition;_dragAnchor=Offset(x,y);
+        },
+        onPanStart:disabled?null:(d){
+          if(!identical(_dragEntry,e)){
+            _dragEntry=e;_dragPointer=d.globalPosition;_dragAnchor=Offset(x,y);
+          }
+          _checkpoint();
+          setState((){_selected=e;_moveDrag(e,d.globalPosition,w,h,limitX,limitY);});
+        },
         onPanUpdate:disabled?null:(d)=>setState((){
-          e['x']=(_n(e,'x',x).clamp(0.0,limitX)+d.delta.dx/w).clamp(0.0,limitX).toDouble();
-          e['y']=(_n(e,'y',y).clamp(0.0,limitY)+d.delta.dy/h).clamp(0.0,limitY).toDouble();
+          _moveDrag(e,d.globalPosition,w,h,limitX,limitY);
         }),
+        onPanEnd:disabled?null:(_)=>_clearDrag(e),
+        onPanCancel:disabled?null:()=>_clearDrag(e),
         child:OverflowBox(minWidth:size.width,maxWidth:size.width,minHeight:size.height,maxHeight:size.height,
           child:Transform.rotate(angle:angle,child:DecoratedBox(decoration:BoxDecoration(
             border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
@@ -293,17 +320,25 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           final ratio=_size!.width/_size!.height;
           final w=math.min(math.max(1.0,box.maxWidth-24),math.max(1.0,box.maxHeight-24)*ratio);
           final h=w/ratio;
-          return InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,
-            panEnabled:_zoomMode,scaleEnabled:_zoomMode,child:Center(child:GestureDetector(
-            onTap:_zoomMode?null:()=>setState(()=>_selected=null),
-            onDoubleTapDown:_blocked||_signOnly||_zoomMode||_ocrMode?null:(d)=>_tapPosition=Offset(
-              (d.localPosition.dx/w).clamp(0.0,1.0).toDouble(),(d.localPosition.dy/h).clamp(0.0,1.0).toDouble()),
-            onDoubleTap:_blocked||_signOnly||_zoomMode||_ocrMode?null:()=>_text(at:_tapPosition),
-            child:Container(width:w,height:h,color:Colors.white,child:Stack(clipBehavior:Clip.hardEdge,children:[
-              Positioned.fill(child:Image.memory(_bytes!,fit:BoxFit.fill,gaplessPlayback:true)),
+          // InteractiveViewer uses a scale/pan gesture recognizer even when
+          // its panning is disabled. Install it ONLY in explicit zoom mode.
+          // Background double-tap placement is a separate hit target, not an
+          // ancestor of the selectable/draggable PDF objects.
+          final page=Center(child:Container(width:w,height:h,color:Colors.white,
+            child:Stack(clipBehavior:Clip.hardEdge,children:[
+              Positioned.fill(child:GestureDetector(
+                behavior:HitTestBehavior.opaque,
+                onTap:_blocked||_zoomMode?null:()=>setState(()=>_selected=null),
+                onDoubleTapDown:_blocked||_signOnly||_zoomMode||_ocrMode?null:(d)=>_tapPosition=Offset(
+                  (d.localPosition.dx/w).clamp(0.0,1.0).toDouble(),(d.localPosition.dy/h).clamp(0.0,1.0).toDouble()),
+                onDoubleTap:_blocked||_signOnly||_zoomMode||_ocrMode?null:()=>_text(at:_tapPosition),
+                child:Image.memory(_bytes!,fit:BoxFit.fill,gaplessPlayback:true))),
               for(final entry in pageEntries.where((e)=>e['kind']!='replace'))_element(entry,w,h),
               if(_ocrMode)for(final region in _ocrRegions)_ocrBox(region,w,h),
-            ])))));
+            ])));
+          return _zoomMode
+            ? InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,child:page)
+            : page;
         }))),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         _action(Icons.chevron_left,'Önceki sayfa',_blocked||_page==0?null:()=>_load(_page-1)),
