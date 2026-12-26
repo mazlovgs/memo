@@ -451,8 +451,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String profileEmail = 'cihaz-ici@tospik.app';
   bool askBeforeMobileData = true;
   String selectedAppLang = 'tr';
-  Set<String> selectedOcrLangs = {'tr', 'en'};
-  Set<String> downloadedOcrLangs = {'tr', 'en'};
+  Set<String> selectedOcrLangs = {'latin'};
+  final Map<String,dynamic> _v45Settings = {};
 
   static const List<({String code, String name})> _ocrLanguages = [
     (code: 'tr', name: 'Türkçe'),
@@ -526,7 +526,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
-  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF -> PDF/A","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
+  static const Set<String> _extraToolIds = {"PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır"};
   static const Set<String> _extraImages = {"JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır"};
   final Map<String, String> _extraValues = {};
   bool _keepImageAspect = true;
@@ -680,8 +680,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if (appLang != null && appLang.isNotEmpty) selectedAppLang = appLang;
         final langs = (prefs['ocrLangs'] as List?)?.cast<String>();
         if (langs != null && langs.isNotEmpty) {
-          selectedOcrLangs = langs.toSet();
-          downloadedOcrLangs = {...downloadedOcrLangs, ...langs};
+          selectedOcrLangs = {_v45Script(langs.toSet())};
         }
         final dark = prefs['darkMode'] as bool?;
         if (dark != null && dark != widget.isDarkMode) {
@@ -1380,6 +1379,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _createTitleController.text = createPdfTitle; _createBodyController.clear();
       }
       _v44Settings.clear();
+      _v45Settings.clear();
       _toolInputs = fromFiles.map((f) => _ToolInput(f.path, f.name, File(f.path).existsSync() ? File(f.path).lengthSync() : null)).toList();
       _syncToolInputs();
       outputPaths = [];
@@ -1565,9 +1565,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           for(final f in ['PNG','WEBP']) ChoiceChip(label:Text(f),selected:_extraFormat==f,onSelected:isBusy?null:(_)=>setState(()=>_extraFormat=f)),
         ]));
         break;
-      case 'OCR PDF':
-        children.add(const Text('Taramaları okunabilir, aranabilir PDF’ye dönüştürür. Latin alfabeli metinlerde yerel OCR kullanır.'));
-        break;
       case 'PDF -> PowerPoint':
         children.add(const Text('Her PDF sayfası yeni bir görsel slayt olur. Metin düzenlenebilir değildir.'));
         break;
@@ -1577,9 +1574,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       case 'PowerPoint -> PDF':
       case 'Excel -> PDF':
         children.add(const Text('Temel Office içeriği dönüştürülür. Karmaşık şekil, grafik ve özgün biçimlendirme korunmayabilir.'));
-        break;
-      case 'PDF -> PDF/A':
-        children.add(const Text('Görsel PDF/A-2b adayı üretir. Arşiv standardı uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'));
         break;
     }
     if(children.isEmpty) return const SizedBox.shrink();
@@ -1659,10 +1653,54 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Future<void> _runV45() async {
+    final operation = _v45Operation(selectedTool);
+    if (operation == null) return;
+    if (operation == 'create' || operation == 'docx') {
+      if (createPdfBody.trim().isEmpty && createPdfTitle.trim().isEmpty &&
+          (operation == 'docx' || _toolInputs.isEmpty)) {
+        setState(() => statusMessage = 'Metin, başlık veya fotoğraf ekle.'); return;
+      }
+    } else if (cachedPath == null) {
+      setState(() => statusMessage = 'Önce PDF seç.');return;
+    }
+    final args = <String,dynamic>{
+      ..._v45Settings,'operation':operation,'path':cachedPath ?? '',
+      'name':selectedName ?? 'Tospik', 'title':createPdfTitle.trim(), 'body':createPdfBody,
+      'images':_toolInputs.map((f)=>f.path).toList(),
+      'script':operation=='ocr'?'latin':(_v45Settings['script'] ?? _v45Script(selectedOcrLangs)),
+    };
+    setState(() {isBusy=true;outputPaths=[];_operationSummary=null;});
+    _startProgressSimulation(selectedTool);
+    try {
+      final result=await _channel.invokeMapMethod<String,dynamic>('documentV45',args);
+      final path=result?['path'] as String?;
+      if (path==null || path.isEmpty) throw StateError('Dosya oluşturulamadı.');
+      await _registerOutputs([path],selectedTool);
+      if(!mounted)return;
+      filesFilter=operation=='txt'?'TXT':operation=='docx'?'DOCX':'PDF';
+      if(operation=='ocr'||operation=='txt'||operation=='pdfa'&&_v45Settings['searchable']==true){
+        _operationSummary='Mevcut metin: ${result?['nativePages']??0} sayfa • OCR: ${result?['ocrPages']??0} sayfa'
+          '\nMetin bulunamayan: ${result?['emptyPages']??0} • Atlanan OCR satırı: ${result?['skippedLines']??0}';
+      }
+      if(operation=='pdfa')_operationSummary=('${_operationSummary??""}\nPDF/A-2b adayı: standart uygunluğu harici doğrulayıcı gerektirir.').trim();
+      statusMessage=_operationSummary??'Belge hazır.';
+      _finishProgress(success:true);
+    }catch(e){
+      if(!mounted)return;
+      _finishProgress(success:false);
+      setState(()=>statusMessage=e is PlatformException?'İşlem hatası: ${e.message??e.code}':'İşlem hatası: $e');
+    }
+  }
+
   Future<void> startFlow() async {
     if (isBusy) return;
     if (selectedTool == 'PDF Organize Et' && _organizeEntries == null) {
       await _openOrganizeEditor();
+      return;
+    }
+    if (_v45Operation(selectedTool) != null) {
+      await _runV45();
       return;
     }
     if (_v44Operation(selectedTool) != null) {
@@ -1735,15 +1773,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF oluşturuldu:\n$outPath';
-      } else if (selectedTool == 'PDF Oluştur') {
-        final outPath = await _channel.invokeMethod<String>('createPdfFromContent', {
-          'title': createPdfTitle.trim().isEmpty ? 'Tospik Belge' : createPdfTitle.trim(),
-          'body': createPdfBody,
-          'uris': selectedUris,
-        });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
-        filesFilter = 'PDF';
-        statusMessage = 'Yeni PDF hazır:\n$outPath';
       } else if (selectedTool == 'PDF -> JPG') {
         final paths =
             await _channel.invokeListMethod<String>('pdfToJpg', {'cachedPath': cachedPath});
@@ -1810,18 +1839,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs([outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF hazır. Orijinal dosya korunmuştur.';
-      } else if (selectedTool == 'OCR PDF') {
-        final res = await _channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {
-          'cachedPath': cachedPath,
-          'sourceName': selectedName ?? 'belge.pdf',
-          'languages': selectedOcrLangs.toList(),
-        });
-        final txtPath = res?['txtPath'] as String?;
-        final text = res?['text'] as String? ?? '';
-        lastOcrText = text;
-        await _registerOutputs(txtPath == null || txtPath.isEmpty ? [] : [txtPath], selectedTool);
-        filesFilter = 'TXT';
-        statusMessage = 'OCR tamamlandı (${text.length} karakter).';
       } else if (selectedTool == 'PDF -> Word') {
         final outPath = await _channel.invokeMethod<String>('pdfToDocx', {
           'cachedPath': cachedPath,
@@ -1838,14 +1855,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF hazır:\n$outPath';
-      } else if (selectedTool == 'TXT Dışa Aktar') {
-        final outPath = await _channel.invokeMethod<String>('exportPdfToTxt', {
-          'cachedPath': cachedPath,
-          'sourceName': selectedName ?? 'belge.pdf',
-        });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
-        filesFilter = 'TXT';
-        statusMessage = 'TXT hazır:\n$outPath';
       } else if (selectedTool == 'Resim Sıkıştır') {
         final paths = await _channel.invokeListMethod<String>('compressImages', {
           'uris': selectedUris,
@@ -2030,91 +2039,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   void _openOcrLanguageSheet() {
-    final tempSelected = Set<String>.from(selectedOcrLangs);
-    final tempDownloaded = Set<String>.from(downloadedOcrLangs);
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.74,
-            child: Column(
-              children: [
-                ListTile(
-                  title: Text(_tr('ocr_lang'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('${tempSelected.length} dil seçili'),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      if (tempSelected.isEmpty) tempSelected.add('tr');
-                      setState(() {
-                        selectedOcrLangs = Set<String>.from(tempSelected);
-                        downloadedOcrLangs = Set<String>.from(tempDownloaded);
-                      });
-                      await _saveSettingsPrefs();
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: const Text('Kaydet'),
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _ocrLanguages.length,
-                    itemBuilder: (_, i) {
-                      final item = _ocrLanguages[i];
-                      final downloaded = tempDownloaded.contains(item.code);
-                      final checked = tempSelected.contains(item.code);
-                      return ListTile(
-                        onTap: () {
-                          setModalState(() {
-                            if (!downloaded) {
-                              tempDownloaded.add(item.code);
-                              tempSelected.add(item.code);
-                            } else if (checked) {
-                              tempSelected.remove(item.code);
-                            } else {
-                              tempSelected.add(item.code);
-                            }
-                          });
-                        },
-                        title: Text(item.name),
-                        trailing: downloaded
-                            ? Checkbox(
-                                value: checked,
-                                activeColor: const Color(0xFFE53935),
-                                onChanged: (v) {
-                                  setModalState(() {
-                                    if (v == true) {
-                                      tempSelected.add(item.code);
-                                    } else {
-                                      tempSelected.remove(item.code);
-                                    }
-                                  });
-                                },
-                              )
-                            : IconButton(
-                                tooltip: 'Dil paketini indir',
-                                icon: const Icon(Icons.download_outlined),
-                                onPressed: () {
-                                  setModalState(() {
-                                    tempDownloaded.add(item.code);
-                                    tempSelected.add(item.code);
-                                  });
-                                },
-                              ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
+      child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const ListTile(title:Text('TXT OCR varsayılan modeli',style:TextStyle(fontWeight:FontWeight.bold)),
+          subtitle:Text('Modeller APK ile gelir. Aranabilir OCR PDF şu anda Latin alfabesini destekler.')),
+        for(final entry in _v45Scripts.entries)
+          ListTile(title:Text(entry.value),trailing:_v45Script(selectedOcrLangs)==entry.key?const Icon(Icons.check_circle):null,
+            onTap:()async{
+              setState(()=>selectedOcrLangs={entry.key});
+              await _saveSettingsPrefs();
+              if(ctx.mounted)Navigator.pop(ctx);
+            }),
+      ]),
+    ));
   }
 
   void _openLegalModal({required String title, required String content}) {
@@ -2495,7 +2432,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _buildSettingsTab() {
     final activeAppLangName = _ocrLanguages.firstWhere((l) => l.code == selectedAppLang, orElse: () => (code: 'tr', name: 'Türkçe')).name;
-    final activeOcrNames = _ocrLanguages.where((l) => selectedOcrLangs.contains(l.code)).map((l) => l.name).join(', ');
+    final activeOcrNames = _v45Scripts[_v45Script(selectedOcrLangs)] ?? 'Latin';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
@@ -2527,7 +2464,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const Divider(height: 1),
               ListTile(leading: const Icon(Icons.language_outlined), title: Text(_tr('app_lang')), subtitle: Text(activeAppLangName), trailing: const Icon(Icons.chevron_right), onTap: _openAppLanguageSheet),
               const Divider(height: 1),
-              ListTile(leading: const Icon(Icons.document_scanner_outlined), title: Text(_tr('ocr_lang')), subtitle: Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames), trailing: const Icon(Icons.chevron_right), onTap: _openOcrLanguageSheet),
+              ListTile(leading: const Icon(Icons.document_scanner_outlined), title: const Text('TXT OCR varsayılan modeli'), subtitle: Text(activeOcrNames.isEmpty ? 'Seçilmedi' : activeOcrNames), trailing: const Icon(Icons.chevron_right), onTap: _openOcrLanguageSheet),
               const Divider(height: 1),
               ListTile(leading: const Icon(Icons.cleaning_services_outlined), title: Text(_tr('clear_cache')), subtitle: Text(_tr('clear_cache_sub')), onTap: isBusy ? null : clearCache),
             ],
@@ -2704,7 +2641,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Widget _buildToolSession() {
     final create = selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX';
     final canRun = !isBusy && (selectedTool == 'PDF Birleştir' ? _toolInputs.length >= 2 :
-      create ? (createPdfBody.trim().isNotEmpty || (selectedTool == 'PDF Oluştur' && _toolInputs.isNotEmpty)) :
+      create ? (createPdfTitle.trim().isNotEmpty || createPdfBody.trim().isNotEmpty || (selectedTool == 'PDF Oluştur' && _toolInputs.isNotEmpty)) :
       _toolInputs.isNotEmpty);
     return Column(children: [
       Expanded(child: ListView(
@@ -2773,20 +2710,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             operation: _v44Operation(selectedTool)!, values: _v44Settings, busy: isBusy,
             onBusy: (v) { if (mounted) setState(() => isBusy = v); }),
         if (selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX') ...[
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  TextField(controller: _createTitleController, decoration: const InputDecoration(labelText: 'Belge başlığı', border: OutlineInputBorder()), onChanged: (v) => createPdfTitle = v),
-                  const SizedBox(height: 10),
-                  TextField(controller: _createBodyController, maxLines: selectedTool == 'Metinden DOCX' ? 8 : 4, decoration: const InputDecoration(labelText: 'Metin', border: OutlineInputBorder()), onChanged: (v) => setState(() => createPdfBody = v)),
-                ],
-              ),
-            ),
-          ),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+            TextField(controller:_createTitleController,enabled:!isBusy,decoration:const InputDecoration(labelText:'Belge başlığı (isteğe bağlı)',border:OutlineInputBorder()),onChanged:(v)=>setState(()=>createPdfTitle=v)),
+            const SizedBox(height:10),
+            TextField(controller:_createBodyController,enabled:!isBusy,minLines:5,maxLines:14,
+              decoration:const InputDecoration(labelText:'Belge metni',border:OutlineInputBorder()),
+              onChanged:(v)=>setState(()=>createPdfBody=v)),
+          ]))),
         ],
+        if (_v45Operation(selectedTool) != null)
+          _DocumentV45Options(key:ValueKey('$selectedTool/$cachedPath'),operation:_v45Operation(selectedTool)!,
+            values:_v45Settings,busy:isBusy,defaultScript:_v45Script(selectedOcrLangs)),
         if (selectedTool == 'PDF Ayır') _buildSplitOptions(),
         if (_v43Operation(selectedTool) != null && cachedPath != null)
           _PdfV43Options(key: ValueKey('$selectedTool/$cachedPath'), channel: _channel,
@@ -6112,6 +6046,121 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
         if(_working)const LinearProgressIndicator(),
         OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),label:const Text('Önizlemeyi oluştur')),
         if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ],
+    ])));
+  }
+}
+
+const Map<String,String> _v45Scripts = {
+  'latin':'Latin — Türkçe, İngilizce, Almanca, Fransızca…',
+  'zh':'Çince',
+  'ja':'Japonca',
+  'ko':'Korece',
+  'hi':'Devanagari — Hintçe, Marathi, Nepalce…',
+};
+String _v45Script(Set<String> langs) {
+  for(final script in ['latin','zh','ja','ko','hi']) {
+    if(langs.contains(script)) return script;
+  }
+  if(langs.contains('zh_tw'))return 'zh';
+  return 'latin';
+}
+String? _v45Operation(String tool) {
+  switch(tool){
+    case 'OCR PDF': return 'ocr';
+    case 'TXT Dışa Aktar': return 'txt';
+    case 'PDF -> PDF/A': return 'pdfa';
+    case 'PDF Oluştur': return 'create';
+    case 'Metinden DOCX': return 'docx';
+    default:return null;
+  }
+}
+
+class _DocumentV45Options extends StatefulWidget {
+  final String operation,defaultScript;
+  final Map<String,dynamic> values;
+  final bool busy;
+  const _DocumentV45Options({super.key,required this.operation,required this.values,required this.busy,required this.defaultScript});
+  @override
+  State<_DocumentV45Options> createState()=>_DocumentV45OptionsState();
+}
+class _DocumentV45OptionsState extends State<_DocumentV45Options>{
+  Map<String,dynamic> get v=>widget.values;
+  void _set(String key,dynamic value)=>setState(()=>v[key]=value);
+  Widget _slider(String key,String label,int def,int min,int max,{String unit=''}) {
+    final value=(v[key] as int? ?? def).clamp(min,max).toInt();
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('$label: $value$unit'),
+      Slider(value:value.toDouble(),min:min.toDouble(),max:max.toDouble(),divisions:max-min,
+        onChanged:widget.busy?null:(n)=>_set(key,n.round())),
+    ]);
+  }
+  Widget _toggle(String key,String title,{bool def=false})=>SwitchListTile(contentPadding:EdgeInsets.zero,
+    title:Text(title),value:v[key] as bool? ?? def,onChanged:widget.busy?null:(n)=>_set(key,n));
+  Widget _quality()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Görüntü işleme çözünürlüğü',style:TextStyle(fontWeight:FontWeight.w600)),
+    Wrap(spacing:8,children:[
+      for(final entry in [(150,'Hızlı'),(220,'Dengeli'),(300,'Ayrıntılı')])
+        ChoiceChip(label:Text(entry.$2),selected:(v['dpi']??220)==entry.$1,onSelected:widget.busy?null:(_)=>_set('dpi',entry.$1)),
+    ]),
+  ]);
+  @override
+  Widget build(BuildContext context){
+    final op=widget.operation;
+    final create=op=='create'||op=='docx';
+    final txt=op=='txt';
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(create?'Belge biçimi':op=='pdfa'?'Arşiv PDF ayarları':'Metin algılama ayarları',
+        style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+      const SizedBox(height:12),
+      if(create)...[
+        const Text('Kağıt boyutu'),
+        Wrap(spacing:8,children:[
+          for(final size in ['A4','A5','Letter'])
+            ChoiceChip(label:Text(size),selected:(v['paper']??'A4')==size,onSelected:widget.busy?null:(_)=>_set('paper',size)),
+        ]),
+        _toggle('landscape','Yatay sayfa'),
+        _slider('margin','Kenar boşluğu',36,18,72,unit:' pt'),
+        _slider('size','Yazı boyutu',14,8,32,unit:' pt'),
+        _slider('spacing','Satır aralığı',130,100,200,unit:'%'),
+        const Text('Hizalama'),
+        Wrap(spacing:8,children:[
+          for(final entry in [('left','Sol'),('center','Orta'),('right','Sağ')])
+            ChoiceChip(label:Text(entry.$2), selected:(v['align']??'left')==entry.$1,onSelected:widget.busy?null:(_)=>_set('align',entry.$1)),
+        ]),
+        const Text('Yazı rengi'),
+        Wrap(spacing:8,children:[
+          for(final c in [0x222222,0x000000,0x673AB7,0xC62828,0x1565C0,0x2E7D32])
+            ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|c),shape:BoxShape.circle)),
+              selected:(v['color']??0x222222)==c,onSelected:widget.busy?null:(_)=>_set('color',c)),
+        ]),
+        _toggle('bold','Kalın metin'),
+        _toggle('numbers','Sayfa numarası ekle'),
+        Text(op=='docx'?'Word belgesi düzenlenebilir metin olarak oluşturulur.':'Metin sayfaları ve seçilen fotoğraflar tek PDF’de; büyük metinler otomatik sayfalara bölünür.'),
+      ]else if(op=='pdfa')...[
+        const Text('PDF/A-2b adayı — sRGB renk profili ve arşiv meta verisi eklenir. Sayfalar görsel tabanlı yeniden oluşturulur; etkileşimli öğeler korunmaz. Standart uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'),
+        const SizedBox(height:12),_quality(),
+        _toggle('searchable','Latin OCR ile aranabilir metin ekle'),
+      ]else...[
+        if(txt)...[
+          const Text('OCR modeli'),
+          DropdownButtonFormField<String>(value:v['script'] as String? ?? widget.defaultScript,
+            isExpanded:true,items:[for(final entry in _v45Scripts.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value,overflow:TextOverflow.ellipsis))],
+            onChanged:widget.busy?null:(value){if(value!=null)_set('script',value);}),
+          const SizedBox(height:10),
+          const Text('Metin kaynağı'),
+          for(final entry in [('auto','Mevcut metin + taranan sayfalarda OCR'),('native','Yalnızca mevcut PDF metni'),('force','Tüm seçili sayfalarda OCR')])
+            RadioListTile<String>(contentPadding:EdgeInsets.zero,title:Text(entry.$2),value:entry.$1,
+              groupValue:v['mode'] as String? ?? 'auto',onChanged:widget.busy?null:(s)=>_set('mode',s)),
+          _toggle('headers','Sayfa başlıkları ekle',def:true),
+          const Text('Çevrimdışı modeller tek alfabe ailesi seçer; Arapça, Rusça gibi diğer alfabeler OCR kapsamında değildir. Mevcut PDF metni varsa yine dışa aktarılabilir.'),
+        ]else const Text('Latin OCR — Türkçe, Almanca, İngilizce ve diğer Latin alfabeli diller. Metni olmayan sayfalara görünmez aranabilir metin katmanı eklenir. Mevcut PDF metni ve görsel içerik korunur. Diğer OCR alfabeleri TXT aracında kullanılabilir.'),
+        const SizedBox(height:12),
+        TextFormField(initialValue:v['range'] as String? ?? '',enabled:!widget.busy,
+          decoration:const InputDecoration(labelText:'Sayfa aralığı',hintText:'1-3,5',helperText:'Boş bırakılırsa tüm sayfalar.',border:OutlineInputBorder()),
+          onChanged:(s)=>_set('range',s)),
+        const SizedBox(height:12),_quality(),
+        const Text('Karışık sayfalarda mevcut metin varsa otomatik OCR atlanır; tüm sayfayı yeniden okumak için TXT aracındaki OCR seçeneğini kullan.'),
       ],
     ])));
   }
