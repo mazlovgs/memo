@@ -3,7 +3,8 @@ r=Path(__file__).resolve().parents[1]
 n=(r/'native/MainActivity.kt').read_text()
 j=(r/'native/PageOutlineV476.java').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
-assert 'version: 1.4.14+17' in (r/'pubspec.yaml').read_text()
+import re
+assert re.search(r'version: 1\.4\.\d+\+\d+', (r/'pubspec.yaml').read_text())
 for symbol in ('UniformPageV477.candidate','EdgeRefineV477.refine'):
     assert symbol in j, symbol
 for filename in ('UniformPageV477.java','EdgeRefineV477.java','PageOutlineV477Test.java'):

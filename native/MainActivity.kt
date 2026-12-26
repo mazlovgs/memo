@@ -1442,6 +1442,7 @@ class MainActivity : FlutterFragmentActivity() {
             if (rotated !== src) rotated.recycle()
             try {
                 enhancePaper(out, filter != "paper", contrast, brightness)
+                sharpenDocument(out, ink = true)
                 if (filter == "bw" || filter == "mono") {
                     val row = IntArray(out.width)
                     for (y in 0 until out.height) {
@@ -1454,7 +1455,6 @@ class MainActivity : FlutterFragmentActivity() {
                         out.setPixels(row, 0, out.width, 0, y, out.width, 1)
                     }
                 }
-                sharpenDocument(out)
                 return out
             } catch (e: Exception) {
                 out.recycle()
@@ -1546,7 +1546,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     // Three-row bounded-memory unsharp mask; leaves the original/photo filters untouched.
-    private fun sharpenDocument(bitmap: Bitmap) {
+    private fun sharpenDocument(bitmap: Bitmap, ink: Boolean = false) {
         val w = bitmap.width; val h = bitmap.height
         if (w < 3 || h < 3) return
         var prev = IntArray(w); var mid = IntArray(w); var next = IntArray(w)
@@ -1555,7 +1555,8 @@ class MainActivity : FlutterFragmentActivity() {
         bitmap.getPixels(mid, 0, w, 0, 1, w, 1)
         for (y in 1 until h-1) {
             bitmap.getPixels(next, 0, w, 0, y+1, w, 1)
-            DocumentEnhancement.sharpenRow(prev, mid, next, out)
+            if (ink) DocumentEnhancement.inkRow(prev, mid, next, out)
+            else DocumentEnhancement.sharpenRow(prev, mid, next, out)
             bitmap.setPixels(out, 0, w, 0, y, w, 1)
             val reuse = prev; prev = mid; mid = next; next = reuse
         }

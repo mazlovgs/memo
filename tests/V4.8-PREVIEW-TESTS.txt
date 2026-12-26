@@ -1,0 +1,58 @@
+Stacked sheets live=false: 3.6 px
+Stacked sheets live=true: 3.6 px
+Weak stacked live=false: 3.6 px
+Weak stacked live=true: 3.6 px
+Natural margin: raw and enhanced match; print unchanged by fill.
+Paper correction: shadow=244, light=246; dark text and color retained.
+Hard shadow: 249 / 249
+white paper / dark surface: max corner error 2.0 px
+white paper / dark surface: live corner error 2.0 px
+blank paper / pale surface: max corner error 2.0 px
+blank paper / pale surface: live corner error 1.4 px
+dark card / bright surface: max corner error 2.2 px
+dark card / bright surface: live corner error 2.2 px
+strong perspective: max corner error 2.2 px
+strong perspective: live corner error 6.1 px
+large document: max corner error 2.0 px
+large document: live corner error 1.4 px
+textured surface: max corner error 2.2 px
+Clipped page rejected.
+Flat and circular scenes rejected.
+Streaming PDF-to-DOCX packaging: 80 image pages, 30 editable pages, failure cleanup; output 98 MiB.
+Office documents and enhancement tests passed.
+Capture geometry tests passed (envelope max error 0.0083 normalized).
+PdfPagePlanTest PASS: ranges, fixed, all, extract, remove, measured sizes, 1000 pages.
+PdfDisplayGeometryTest PASS: 4 rotations, nonzero origins, asymmetric crop, anchors, validation.
+PdfEditRulesTest PASS: 324 signature placements, text advance compensation, password validation.
+TextDocumentV45Test PASS: Unicode wrapping, long text, page size, alignment, editable DOCX XML, dynamic page footer.
+ConversionRulesV46Test OK
+PreferencesV47Test PASS: migration, themes, export quality, format.
+LiveScanRulesV472Test PASS
+LiveQuadTrackerV475Test PASS: jitter 0.0046, outer/inner switch, missing/stale frames, deliberate movement.
+white/dark: 0.0045 max normalized corner error
+pale background: 0.0037 max normalized corner error
+dark card: 0.0046 max normalized corner error
+perspective: 0.0193 max normalized corner error
+large page: 0.0046 max normalized corner error
+textured: 0.0033 max normalized corner error
+colored textured: 0.0035 max normalized corner error
+stacked 220: 0.0057 max normalized corner error
+colored stacked 220: 0.0057 max normalized corner error
+stacked 216: 0.0129 max normalized corner error
+colored stacked 216: 0.0129 max normalized corner error
+colour document with address window: 0.0059 max normalized corner error
+PageOutlineV476Test PASS
+angled blank page on patterned floor: 0.0019 normalized corner error
+dark patterned floor: 0.0019 normalized corner error
+bright patterned floor: 0.0019 normalized corner error
+limited-range YUV patterned floor: 0.0019 normalized corner error
+PageOutlineV477Test PASS
+V4.1.1 source-contract checks passed (not an Android runtime test).
+V4.2 source-contract checks passed (not Android runtime).
+V4.3 source-contract checks PASS (not Android runtime).
+V4.4 source-contract checks PASS (not Android runtime).
+V4.5 source-contract checks PASS (not Android runtime).
+V4.7.2 source checks passed.
+V4.7.6 source-contract checks PASS (not Android runtime).
+V4.7.7 source-contract checks PASS (not Android runtime).
+V4.7 source-contract checks PASS (not Android runtime).
