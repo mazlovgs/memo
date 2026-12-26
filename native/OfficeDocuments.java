@@ -40,6 +40,114 @@ public final class OfficeDocuments {
             put(z,"word/document.xml",d.toString());
         }
     }
+    // Streaming PDF -> Word packaging. Only the current page is produced in memory.
+    // Keep the original image bounds and JPEG quality. A4 page geometry and
+    // pageBreakBefore prevent oversized inline drawings from creating blank pages.
+    @FunctionalInterface public interface PdfPageProducer {
+        void produce(int index, PdfPageSink sink) throws Exception;
+    }
+    @FunctionalInterface public interface JpegProducer {
+        void write(OutputStream output) throws IOException;
+    }
+    public static final class PdfPageSink {
+        private final ZipOutputStream zip;
+        private final Writer body, relationships;
+        private final int page, count;
+        private final boolean editable;
+        private boolean written;
+        private PdfPageSink(ZipOutputStream zip, Writer body, Writer relationships,
+                int page, int count, boolean editable) {
+            this.zip=zip;this.body=body;this.relationships=relationships;
+            this.page=page;this.count=count;this.editable=editable;
+        }
+        private void requireUnused(boolean text) throws IOException {
+            if(written||editable!=text)throw new IOException("Geçersiz Word sayfa çıktısı: "+page);
+        }
+        private void complete() throws IOException {
+            if(editable&&page<count)body.write("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            written=true;
+        }
+        public void image(JpegProducer jpeg) throws IOException {
+            image(6675120,9418320,jpeg);
+        }
+        public void image(int sourceWidth,int sourceHeight,JpegProducer jpeg) throws IOException {
+            requireUnused(false);
+            if(sourceWidth<=0||sourceHeight<=0)throw new IOException("Geçersiz PDF sayfa ölçüsü.");
+            double scale=Math.min(6675120.0/sourceWidth,9418320.0/sourceHeight);
+            long cx=Math.max(1,Math.round(sourceWidth*scale)),cy=Math.max(1,Math.round(sourceHeight*scale));
+            String name="page_"+page+".jpg", id="rId"+(page+1);
+            // JPEG is already compressed. Write directly to the package, not a byte list.
+            zip.setLevel(Deflater.NO_COMPRESSION);
+            zip.putNextEntry(new ZipEntry("word/media/"+name));
+            jpeg.write(zip);
+            zip.closeEntry();
+            zip.setLevel(Deflater.DEFAULT_COMPRESSION);
+            relationships.write(rel(id,"image","media/"+name));
+            body.write("<w:p><w:pPr>"+(page>1?"<w:pageBreakBefore/>":"")
+                +"<w:spacing w:before=\"0\" w:after=\"0\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\">"
+                +"<wp:extent cx=\""+cx+"\" cy=\""+cy+"\"/><wp:docPr id=\""+page+"\" name=\"Sayfa "+page+"\"/>"
+                +"<a:graphic xmlns:a=\""+A+"\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+                +"<pic:nvPicPr><pic:cNvPr id=\""+page+"\" name=\""+name+"\"/><pic:cNvPicPr/></pic:nvPicPr>"
+                +"<pic:blipFill><a:blip r:embed=\""+id+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"
+                +"<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+cx+"\" cy=\""+cy+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>"
+                +"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+            complete();
+        }
+        public void text(List<String> lines) throws IOException {
+            requireUnused(true);
+            if(lines.isEmpty())body.write("<w:p/>");
+            for(String line:lines)body.write("<w:p><w:r><w:t xml:space=\"preserve\">"+esc(line)+"</w:t></w:r></w:p>");
+            complete();
+        }
+    }
+    private static void copyPart(ZipOutputStream zip,String name,File file)throws IOException{
+        zip.putNextEntry(new ZipEntry(name));
+        try(InputStream in=new BufferedInputStream(new FileInputStream(file))){
+            byte[] buffer=new byte[65536];int n;
+            while((n=in.read(buffer))!=-1)zip.write(buffer,0,n);
+        }
+        zip.closeEntry();
+    }
+    public static void writePdfDocx(File output,int pageCount,boolean editable,
+            PdfPageProducer producer)throws Exception {
+        if(pageCount<=0)throw new IOException("PDF içinde sayfa bulunamadı.");
+        File parent=output.getAbsoluteFile().getParentFile();
+        if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Word klasörü oluşturulamadı.");
+        if(output.exists())throw new IOException("Çıktı dosyası zaten var.");
+        File partial=null,doc=null,links=null;
+        try {
+            partial=File.createTempFile("docx_",".part",parent);
+            doc=File.createTempFile("docx_",".xml",parent);
+            links=File.createTempFile("docx_rels_",".xml",parent);
+            try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(partial)))){
+                try(Writer body=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(doc),StandardCharsets.UTF_8));
+                    Writer relWriter=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(links),StandardCharsets.UTF_8))){
+                    body.write(HEADER+"<w:document xmlns:w=\""+W+"\"><w:body>");
+                    relWriter.write(HEADER+"<Relationships xmlns=\""+PR+"\">");
+                    for(int i=0;i<pageCount;i++){
+                        PdfPageSink sink=new PdfPageSink(zip,body,relWriter,i+1,pageCount,editable);
+                        producer.produce(i,sink);
+                        if(!sink.written)throw new IOException("Word sayfası eksik: "+(i+1));
+                    }
+                    if(!editable)body.write("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"480\" w:right=\"480\" w:bottom=\"480\" w:left=\"480\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/></w:sectPr>");
+                    body.write("</w:body></w:document>");
+                    relWriter.write("</Relationships>");
+                }
+                put(zip,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+defaults()
+                    +(editable?"":"<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
+                    +type("word/document.xml","wordprocessingml.document.main+xml")+"</Types>");
+                root(zip,"word/document.xml");
+                copyPart(zip,"word/document.xml",doc);
+                copyPart(zip,"word/_rels/document.xml.rels",links);
+            }
+            if(!partial.renameTo(output))throw new IOException("Word dosyası tamamlanamadı.");
+        } finally {
+            if(partial!=null&&partial.exists())partial.delete();
+            if(doc!=null)doc.delete();
+            if(links!=null)links.delete();
+        }
+    }
+
     private static String paragraph(String text,boolean title){
         StringBuilder b=new StringBuilder("<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>");
         if(title)b.append("<w:b/><w:sz w:val=\"36\"/>");else b.append("<w:sz w:val=\"24\"/>");

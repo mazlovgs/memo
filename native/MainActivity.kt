@@ -17,10 +17,12 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.View
@@ -57,9 +59,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -554,13 +554,28 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         val mime = call.argument<String>("mimeType") ?: "*/*"
                         val allowMultiple = call.argument<Boolean>("allowMultiple") ?: false
+                        val startLocation = call.argument<String>("startLocation") ?: "default"
                         pendingResult = result
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = mime
                             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val initialUri = when (startLocation) {
+                                    "internal" -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:")
+                                    "downloads" -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+                                    else -> null
+                                }
+                                initialUri?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+                            }
                         }
-                        startActivityForResult(intent, reqPickFiles)
+                        try {
+                            startActivityForResult(intent, reqPickFiles)
+                        } catch (e: Exception) {
+                            pendingResult = null
+                            result.error("PICKER_ERR", e.message ?: "Dosya seçici açılamadı.", null)
+                        }
                     }
                     "focusLiveCameraAt" -> {
                         val view = CameraXBridge.activePreviewView
@@ -739,6 +754,101 @@ class MainActivity : FlutterFragmentActivity() {
                                 runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
+                            }
+                        }
+                    }
+                    "loadFileIndex" -> {
+                        result.success(getSharedPreferences("tospik_files_v41", Context.MODE_PRIVATE).getString("index", ""))
+                    }
+                    "saveFileIndex" -> {
+                        val index = call.argument<String>("index") ?: ""
+                        ioExecutor.execute {
+                            try {
+                                check(getSharedPreferences("tospik_files_v41", Context.MODE_PRIVATE).edit().putString("index", index).commit()) {
+                                    "Dosya listesi kaydedilemedi."
+                                }
+                                runOnUiThread { result.success(null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("INDEX_ERR", e.message, null) }
+                            }
+                        }
+                    }
+                    "archiveDocuments" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        val names = call.argument<List<String>>("names") ?: emptyList()
+                        ioExecutor.execute {
+                            val batch = File(filesDir, "documents/" + java.util.UUID.randomUUID().toString())
+                            try {
+                                check(batch.mkdirs()) { "Belge klasörü oluşturulamadı." }
+                                val archived = paths.mapIndexed { i, path ->
+                                    val src = File(path)
+                                    require(src.isFile && src.length() > 0) { "Dosya bulunamadı." }
+                                    val destDir = File(batch, i.toString()).apply { mkdirs() }
+                                    val requested = names.getOrNull(i) ?: src.name
+                                    val clean = requested.substringAfterLast('/').substringAfterLast('\\')
+                                        .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: src.name
+                                    val dest = File(destDir, clean)
+                                    src.copyTo(dest)
+                                    dest.absolutePath
+                                }
+                                runOnUiThread { result.success(archived) }
+                            } catch (e: Exception) {
+                                batch.deleteRecursively()
+                                runOnUiThread { result.error("ARCHIVE_ERR", e.message, null) }
+                            }
+                        }
+                    }
+                    "deleteArchivedDocuments" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        ioExecutor.execute {
+                            try {
+                                val root = File(filesDir, "documents").canonicalFile
+                                val targets = paths.map { File(it).canonicalFile }.distinct()
+                                require(targets.all { it.path.startsWith(root.path + File.separator) && !it.isDirectory }) {
+                                    "Yalnızca Tospik içindeki belge kopyaları silinebilir."
+                                }
+                                val failed = targets.filter { it.exists() && !it.delete() }.map { it.path }
+                                runOnUiThread { result.success(failed) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("DELETE_ERR", e.message, null) }
+                            }
+                        }
+                    }
+                    "pdfReaderInfo" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        ioExecutor.execute {
+                            try {
+                                val count = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                                    PdfRenderer(fd).use { it.pageCount }
+                                }
+                                runOnUiThread { result.success(count) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("PDF_READER", e.message, null) }
+                            }
+                        }
+                    }
+                    "pdfReaderPage" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val index = call.argument<Int>("page") ?: 0
+                        val maxSide = (call.argument<Int>("maxSide") ?: 1800).coerceIn(200, 2200)
+                        ioExecutor.execute {
+                            try {
+                                val bytes = renderReaderPage(path, index, maxSide)
+                                runOnUiThread { result.success(bytes) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("PDF_READER", e.message, null) }
+                            }
+                        }
+                    }
+                    "pdfReaderSearch" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val query = call.argument<String>("query") ?: ""
+                        ioExecutor.execute {
+                            try {
+                                val pages = searchReaderPdf(path, query)
+                                runOnUiThread { result.success(pages) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("PDF_SEARCH", e.message, null) }
                             }
                         }
                     }
@@ -1214,6 +1324,11 @@ class MainActivity : FlutterFragmentActivity() {
         FileProvider.getUriForFile(this, "${applicationContext.packageName}.fileprovider", file)
 
     private fun readMetaAndCache(uri: Uri): Map<String, Any?> {
+        if (uri.scheme == "file") {
+            val file = File(requireNotNull(uri.path))
+            require(file.isFile) { "Dosya bulunamadı." }
+            return mapOf("name" to file.name, "size" to file.length(), "cachedPath" to file.absolutePath)
+        }
         var displayName = "dosya"
         var sizeBytes: Long? = null
         contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -1227,10 +1342,15 @@ class MainActivity : FlutterFragmentActivity() {
         val importDir = File(cacheDir, "saf_imports").apply { mkdirs() }
         val safeDisplayName = displayName.substringAfterLast('/').substringAfterLast('\\')
         val outFile = File(importDir, "${System.nanoTime()}_$safeDisplayName")
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+        try {
+            val input = contentResolver.openInputStream(uri) ?: error("Dosya okunamadı.")
+            input.use { source -> FileOutputStream(outFile).use { output -> source.copyTo(output) } }
+            require(outFile.length() > 0) { "Dosya boş." }
+        } catch (e: Exception) {
+            outFile.delete()
+            throw e
         }
-        return mapOf("name" to displayName, "size" to sizeBytes, "cachedPath" to outFile.absolutePath)
+        return mapOf("name" to displayName, "size" to (sizeBytes ?: outFile.length()), "cachedPath" to outFile.absolutePath)
     }
 
     private fun applyPerspectiveAndFilter(
@@ -1700,42 +1820,75 @@ class MainActivity : FlutterFragmentActivity() {
         return outPaths
     }
 
+    // Keep PDF objects, searchable text and vector graphics rather than rasterizing.
     private fun mergePdfUris(uris: List<String>): String {
-        val outDoc = PdfDocument()
-        var totalPages = 0
-        val tempDir = File(cacheDir, "merge_tmp").apply { mkdirs() }
-        for ((idx, raw) in uris.withIndex()) {
-            val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_$idx.pdf")
-            contentResolver.openInputStream(Uri.parse(raw))?.use { input ->
-                FileOutputStream(tempFile).use { input.copyTo(it) }
-            } ?: continue
-            ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    for (i in 0 until renderer.pageCount) {
-                        renderer.openPage(i).use { page ->
-                            val width = (page.width * 2).coerceAtMost(2480)
-                            val height = (page.height * 2).coerceAtMost(3508)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                            page.render(bitmap, null, Matrix().apply {
-                                setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                            }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            totalPages += 1
-                            val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, totalPages).create())
-                            outPage.canvas.drawBitmap(bitmap, Matrix().apply {
-                                setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
-                            }, null)
-                            bitmap.recycle()
-                            outDoc.finishPage(outPage)
+        require(uris.size >= 2) { "En az iki PDF gerekli." }
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        val tempDir = File(cacheDir, "merge_tmp/" + java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_merged_${System.nanoTime()}.pdf")
+        try {
+            val merger = com.tom_roush.pdfbox.multipdf.PDFMergerUtility()
+            uris.forEachIndexed { index, raw ->
+                val uri = Uri.parse(raw)
+                val source = if (uri.scheme == "file") {
+                    File(requireNotNull(uri.path))
+                } else {
+                    val temp = File(tempDir, "source_$index.pdf")
+                    val input = contentResolver.openInputStream(uri) ?: error("PDF okunamadı.")
+                    input.use { from -> temp.outputStream().use { to -> from.copyTo(to) } }
+                    temp
+                }
+                require(source.isFile && source.length() > 0) { "PDF dosyası okunamadı." }
+                merger.addSource(source)
+            }
+            merger.destinationFileName = outFile.absolutePath
+            merger.mergeDocuments(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
+            check(outFile.isFile && outFile.length() > 0) { "Birleştirilmiş PDF oluşmadı." }
+            return outFile.absolutePath
+        } catch (e: Exception) {
+            outFile.delete()
+            throw e
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private fun renderReaderPage(path: String, index: Int, maxSide: Int): ByteArray {
+        ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { pdf ->
+                require(index in 0 until pdf.pageCount) { "Geçersiz sayfa." }
+                pdf.openPage(index).use { page ->
+                    val scale = maxSide.toFloat() / maxOf(page.width, page.height).coerceAtLeast(1)
+                    val w = (page.width * scale).toInt().coerceAtLeast(1)
+                    val h = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        return ByteArrayOutputStream().use { out ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                            out.toByteArray()
                         }
-                    }
+                    } finally { bitmap.recycle() }
                 }
             }
-            tempFile.delete()
         }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_merged_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
+    }
+
+    private fun searchReaderPdf(path: String, query: String): List<Int> {
+        require(query.isNotBlank()) { "Aranacak sözcüğü yazın." }
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        val matches = mutableListOf<Int>()
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(File(path),
+            com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir)).use { doc ->
+            val stripper = com.tom_roush.pdfbox.text.PDFTextStripper()
+            for (page in 1..doc.numberOfPages) {
+                stripper.startPage = page
+                stripper.endPage = page
+                if (stripper.getText(doc).contains(query.trim(), ignoreCase = true)) matches.add(page - 1)
+            }
+        }
+        return matches
     }
 
     private fun parsePageRange(range: String, maxPages: Int): List<Int> {
@@ -1925,120 +2078,57 @@ class MainActivity : FlutterFragmentActivity() {
         return outPaths
     }
 
-    private fun xmlEsc(s: String): String =
-        s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-    private fun looksLikeTableValue(right: String): Boolean {
-        val r = right.trim()
-        if (r.isEmpty() || r.length > 24) return false
-        val scoreRegex = Regex("""^(\d+([.,]\d+)?%?|A[12]|B[12]|C[12])$""", RegexOption.IGNORE_CASE)
-        return scoreRegex.matches(r) || r.equals("erreichte Punktezahl", ignoreCase = true)
-    }
-
     private data class OcrLineBox(val text: String, val left: Int, val top: Int)
-    private data class DocxPageAsset(
-        val pageNum: Int,
-        val relId: String,
-        val mediaName: String,
-        val jpegBytes: ByteArray,
-        val emuWidth: Long,
-        val emuHeight: Long,
-        val tableRows: List<Pair<String, String>>,
-        val plainLines: List<String>
-    )
 
     private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
         val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
+        require(src.isFile) { "Dosya bulunamadı: $cachedPath" }
         val isEditableOnly = mode == "editable"
         val recognizer = if (isEditableOnly) TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
-        val pages = mutableListOf<DocxPageAsset>()
+        val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.nanoTime()}.docx")
         try {
             ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
-                    val maxPages = renderer.pageCount.coerceAtMost(12)
-                    for (i in 0 until maxPages) {
+                    // Open and package every page in order, recycling each bitmap immediately.
+                    OfficeDocuments.writePdfDocx(outFile, renderer.pageCount, isEditableOnly) { i, sink ->
                         renderer.openPage(i).use { page ->
                             val width = (page.width * 2).coerceIn(1, 1800)
                             val height = (page.height * 2).coerceIn(1, 2546)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                            page.render(bitmap, null, Matrix().apply {
-                                setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                            }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val baos = ByteArrayOutputStream()
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-                            val jpgBytes = baos.toByteArray()
-                            val tableRows = mutableListOf<Pair<String, String>>()
-                            val plainLines = mutableListOf<String>()
-                            if (recognizer != null) {
-                                val lineBoxes = mutableListOf<OcrLineBox>()
-                                try {
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(bitmap, null, Matrix().apply {
+                                    setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
+                                }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                if (recognizer == null) {
+                                    sink.image(page.width, page.height) { stream ->
+                                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)) { "Sayfa ${i + 1} yazılamadı." }
+                                    }
+                                } else {
                                     val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
-                                    val blocks: List<Text.TextBlock> = visionText?.textBlocks.orEmpty()
-                                    for (b in blocks) {
-                                        for (ln in b.lines) {
-                                            val t = ln.text.trim()
-                                            if (t.isNotEmpty()) {
-                                                lineBoxes.add(OcrLineBox(t, ln.boundingBox?.left ?: 0, ln.boundingBox?.top ?: Int.MAX_VALUE))
-                                            }
-                                        }
+                                    val lineBoxes = mutableListOf<OcrLineBox>()
+                                    for (b in visionText?.textBlocks.orEmpty()) for (ln in b.lines) {
+                                        val t = ln.text.trim()
+                                        if (t.isNotEmpty()) lineBoxes.add(OcrLineBox(t, ln.boundingBox?.left ?: 0, ln.boundingBox?.top ?: Int.MAX_VALUE))
                                     }
-                                } catch (_: Throwable) {}
-                                val sorted = lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
-                                val rows = mutableListOf<MutableList<OcrLineBox>>()
-                                for (item in sorted) {
-                                    val targetRow = rows.lastOrNull { r -> abs(item.top - r.first().top) <= 28 }
-                                    if (targetRow != null) targetRow.add(item) else rows.add(mutableListOf(item))
-                                }
-                                val midX = (width * 0.52).toInt()
-                                for (row in rows) {
-                                    row.sortBy { it.left }
-                                    val leftParts = row.filter { it.left < midX }.map { it.text }.joinToString(" ").trim()
-                                    val rightParts = row.filter { it.left >= midX }.map { it.text }.joinToString(" ").trim()
-                                    if (leftParts.isNotEmpty() && rightParts.isNotEmpty() && row.size >= 2 && looksLikeTableValue(rightParts)) {
-                                        tableRows.add(leftParts to rightParts)
-                                    } else {
-                                        val merged = row.joinToString(" ") { it.text }.trim()
-                                        if (merged.isNotEmpty()) plainLines.add(merged)
+                                    val rows = mutableListOf<MutableList<OcrLineBox>>()
+                                    for (item in lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })) {
+                                        val row = rows.lastOrNull { kotlin.math.abs(item.top.toLong() - it.first().top.toLong()) <= 28 }
+                                        if (row != null) row.add(item) else rows.add(mutableListOf(item))
                                     }
+                                    sink.text(rows.map { row -> row.sortedBy { it.left }.joinToString(" ") { it.text } })
                                 }
+                            } finally {
+                                bitmap.recycle()
                             }
-                            bitmap.recycle()
-                            val pageNum = i + 1
-                            pages.add(DocxPageAsset(pageNum, "rId${pageNum + 1}", "page_$pageNum.jpg", jpgBytes, 6675120L, 9418320L, tableRows, plainLines))
                         }
                     }
                 }
             }
+            return outFile.absolutePath
         } finally {
             try { recognizer?.close() } catch (_: Throwable) {}
         }
-        val bodySb = StringBuilder()
-        val embeddedPages = if (!isEditableOnly) pages else emptyList()
-        for (p in pages) {
-            if (!isEditableOnly) {
-                bodySb.append("<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/><wp:docPr id=\"${p.pageNum}\" name=\"Sayfa ${p.pageNum}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"${p.pageNum}\" name=\"${p.mediaName}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"${p.relId}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"${p.emuWidth}\" cy=\"${p.emuHeight}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>")
-            } else {
-                for (line in p.plainLines) {
-                    bodySb.append("<w:p><w:r><w:t xml:space=\"preserve\">${xmlEsc(line)}</w:t></w:r></w:p>")
-                }
-            }
-            if (p.pageNum < pages.size) bodySb.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
-        }
-        val docXml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>${bodySb}</w:body></w:document>"
-        val ctXml = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
-        val rootRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
-        val docRelsXml = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">${embeddedPages.joinToString("") { "<Relationship Id=\"${it.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/${it.mediaName}\"/>" }}</Relationships>"
-        val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.currentTimeMillis()}.docx")
-        ZipOutputStream(FileOutputStream(outFile)).use { zos ->
-            fun put(name: String, data: ByteArray) { zos.putNextEntry(ZipEntry(name)); zos.write(data); zos.closeEntry() }
-            put("[Content_Types].xml", ctXml.toByteArray(Charsets.UTF_8))
-            put("_rels/.rels", rootRelsXml.toByteArray(Charsets.UTF_8))
-            put("word/_rels/document.xml.rels", docRelsXml.toByteArray(Charsets.UTF_8))
-            put("word/document.xml", docXml.toByteArray(Charsets.UTF_8))
-            for (p in embeddedPages) put("word/media/${p.mediaName}", p.jpegBytes)
-        }
-        return outFile.absolutePath
     }
 
     private fun convertDocxToPdf(cachedPath: String, sourceName: String): String {
@@ -2114,9 +2204,8 @@ class MainActivity : FlutterFragmentActivity() {
                 pendingSaveSourcePath = null
                 if (resultCode == Activity.RESULT_OK && data?.data != null && srcPath != null) {
                     try {
-                        contentResolver.openOutputStream(data.data!!)?.use { out ->
-                            FileInputStream(File(srcPath)).use { it.copyTo(out) }
-                        }
+                        val output = contentResolver.openOutputStream(data.data!!) ?: error("Hedef dosya açılamadı.")
+                        output.use { out -> FileInputStream(File(srcPath)).use { it.copyTo(out) } }
                         cb?.success(true)
                     } catch (e: Exception) {
                         cb?.error("SAVE_ERR", e.message, null)
