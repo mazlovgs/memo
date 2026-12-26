@@ -107,8 +107,23 @@ public class DocumentDetectorTest {
             System.out.printf("Stacked sheets live=%s: %.1f px%n",live,error);
         }
     }
+    static void expectWeakStacked() {
+        double[][] top={{36,44},{201,57},{195,200},{42,190}};
+        double[][] lower={{18,135},{183,100},{222,264},{55,293}};
+        float[] base=image(lower,110,210,false), overlay=image(top,0,216,false);
+        for(int i=0;i<base.length;i++) if(overlay[i]>100) base[i]=overlay[i];
+        for(boolean live:new boolean[]{false,true}) {
+            double[][] out=live?DocumentDetector.detectLive(base,W,H):DocumentDetector.detect(base,W,H);
+            if(out.length!=4) throw new AssertionError("weak stacked: no quad");
+            double error=0;
+            for(int i=0;i<4;i++) error=Math.max(error,Math.hypot(out[i][0]*(W-1)-top[i][0],out[i][1]*(H-1)-top[i][1]));
+            if(error>9) throw new AssertionError("weak stacked corner error "+error);
+            System.out.printf("Weak stacked live=%s: %.1f px%n",live,error);
+        }
+    }
     public static void main(String[] args) {
         expectStacked();
+        expectWeakStacked();
         expectNaturalMargin();
         expectPaperCorrection();
         expectHardShadow();

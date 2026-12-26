@@ -278,7 +278,53 @@ public final class DocumentDetector {
                 if(live && result.score>=1.55 && !interiorSeam(result.quad,smooth,w,h)) return normalized(result,w,h);
             }
         }
+        if(result.quad==null || interiorSeam(result.quad,smooth,w,h)) independentEdges(smooth,w,h,result);
         return normalized(result,w,h);
+    }
+
+    // Independent straight-edge proposals: connected contours are not required.
+    private static final class Line {
+        final double a,b,r; final int votes;
+        Line(double a,double b,double r,int votes){this.a=a;this.b=b;this.r=r;this.votes=votes;}
+    }
+    private static P intersect(Line a,Line b){
+        double d=a.a*b.b-a.b*b.a;
+        if(Math.abs(d)<.35)return null;
+        return new P((a.r*b.b-a.b*b.r)/d,(a.a*b.r-a.r*b.a)/d);
+    }
+    private static void independentEdges(float[] l,int w,int h,Candidate result){
+        int radius=(int)Math.ceil(Math.hypot(w,h)), bins=2*radius+1, angles=90;
+        int[][] votes=new int[angles][bins]; double[] cs=new double[angles],sn=new double[angles];
+        for(int t=0;t<angles;t++){cs[t]=Math.cos(t*Math.PI/angles);sn[t]=Math.sin(t*Math.PI/angles);}
+        for(int y=4;y<h-4;y++)for(int x=4;x<w-4;x++){
+            int k=y*w+x; double dx=l[k+1]-l[k-1],dy=l[k+w]-l[k-w];
+            if(Math.hypot(dx,dy)<4)continue;
+            int a=(int)Math.round(Math.atan2(dy,dx)*angles/Math.PI);
+            for(int j=-3;j<=3;j++){int t=Math.floorMod(a+j,angles);int r=(int)Math.round(x*cs[t]+y*sn[t])+radius;votes[t][r]++;}
+        }
+        List<Line> lines=new ArrayList<>();
+        for(int t=0;t<angles;t++)for(int r=2;r<bins-2;r++){
+            int v=votes[t][r]; if(v<Math.min(w,h)*.13)continue;
+            if(v<votes[t][r-1]||v<votes[t][r+1])continue;
+            lines.add(new Line(cs[t],sn[t],r-radius,v));
+        }
+        lines.sort((a,b)->Integer.compare(b.votes,a.votes));
+        List<Line> chosen=new ArrayList<>();
+        for(Line a:lines){boolean duplicate=false;for(Line b:chosen){double dot=a.a*b.a+a.b*b.b;if(Math.abs(dot)>.995&&Math.abs(a.r-Math.copySign(1,dot)*b.r)<8){duplicate=true;break;}}
+            if(!duplicate)chosen.add(a);if(chosen.size()>=24)break;}
+        Candidate best=new Candidate();
+        for(int i=0;i<chosen.size();i++)for(int j=i+1;j<chosen.size();j++){
+            Line a=chosen.get(i),b=chosen.get(j);if(Math.abs(a.a*b.a+a.b*b.b)<.88)continue;
+            for(int k=0;k<chosen.size();k++)for(int m=k+1;m<chosen.size();m++){
+                Line c=chosen.get(k),d=chosen.get(m);if(Math.abs(c.a*d.a+c.b*d.b)<.88||Math.abs(a.a*c.a+a.b*c.b)>.65)continue;
+                P p=intersect(a,c),q=intersect(b,c),r=intersect(b,d),s=intersect(a,d);if(p==null||q==null||r==null||s==null)continue;
+                List<P> quad=hull(new ArrayList<>(java.util.Arrays.asList(p,q,r,s)));if(quad.size()!=4)continue;
+                double value=score(quad,quad,l,w,h);if(value<=best.score)continue;
+                if(interiorSeam(quad,l,w,h))continue;
+                best.score=value;best.quad=quad;
+            }
+        }
+        if(best.quad!=null&&(result.quad==null||interiorSeam(result.quad,l,w,h)||best.score>result.score+.12)){result.quad=best.quad;result.score=best.score;}
     }
 
     private static double[][] normalized(Candidate result,int w,int h) {
