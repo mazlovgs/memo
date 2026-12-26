@@ -190,18 +190,32 @@ public final class OfficeDocuments {
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
     private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}
     public static void pptx(File file,List<File> images,List<int[]> sizes)throws IOException{
-        if(images.isEmpty()||sizes.size()!=images.size())throw new IOException("Slayt yok.");
-        long w=9144000L,h=6858000L; // consistent 4:3 canvas; images contained without clipping
+        pptxInternal(file,images,sizes,null,false);
+    }
+    public static void pptx(File file,List<File> images,List<int[]> sizes,boolean wide)throws IOException{pptxInternal(file,images,sizes,null,wide);}
+    public static void pptxText(File file,List<String> pages,boolean wide)throws IOException{pptxInternal(file,null,null,pages,wide);}
+    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,boolean wide)throws IOException{
+        int count=pages!=null?pages.size():images.size();
+        if(count==0||(pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
+        long w=wide?12192000L:9144000L,h=6858000L; // consistent 4:3 canvas; images contained without clipping
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
             StringBuilder types=new StringBuilder(defaults()).append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
               .append(type("ppt/presentation.xml","presentationml.presentation.main+xml")).append(type("ppt/slideMasters/slideMaster1.xml","presentationml.slideMaster+xml")).append(type("ppt/slideLayouts/slideLayout1.xml","presentationml.slideLayout+xml")).append(type("ppt/theme/theme1.xml","theme+xml"));
             root(z,"ppt/presentation.xml");
             StringBuilder list=new StringBuilder(), links=new StringBuilder(rel("rId1","slideMaster","slideMasters/slideMaster1.xml"));
-            for(int i=0;i<images.size();i++){
+            for(int i=0;i<count;i++){
                 int k=i+1;String path="ppt/slides/slide"+k+".xml";
                 types.append(type(path,"presentationml.slide+xml"));
                 list.append("<p:sldId id=\"").append(255+k).append("\" r:id=\"rId").append(k+1).append("\"/>");
                 links.append(rel("rId"+(k+1),"slide","slides/slide"+k+".xml"));
+                if(pages!=null){
+                    StringBuilder body=new StringBuilder();
+                    for(String line:pages.get(i).split("\\R",-1))body.append("<a:p><a:r><a:rPr lang=\"tr-TR\" sz=\"1800\"/><a:t>").append(esc(line)).append("</a:t></a:r></a:p>");
+                    String shape="<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Metin\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"400000\" y=\"400000\"/><a:ext cx=\""+(w-800000)+"\" cy=\""+(h-800000)+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap=\"square\"><a:normAutofit/></a:bodyPr><a:lstStyle/>"+body+"</p:txBody></p:sp>";
+                    put(z,path,"<p:sld"+pns()+"><p:cSld>"+spTree(shape)+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+                    put(z,"ppt/slides/_rels/slide"+k+".xml.rels",rels(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml")));
+                    continue;
+                }
                 int[] dim=sizes.get(i);double scale=Math.min((double)w/dim[0],(double)h/dim[1]);
                 long iw=Math.round(dim[0]*scale),ih=Math.round(dim[1]*scale);
                 String pic="<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Sayfa "+k+"\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\""+((w-iw)/2)+"\" y=\""+((h-ih)/2)+"\"/><a:ext cx=\""+iw+"\" cy=\""+ih+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>";
@@ -275,7 +289,7 @@ public final class OfficeDocuments {
             Map<String,String> rels=relationships(zip,"xl/workbook.xml");
             int count=0;
             for(Element sheet:elements(xml(zip,"xl/workbook.xml"),"sheet")){
-                if(out.size()>=200)throw new IOException("En çok 200 çalışma sayfası.");
+                
                 String target=rels.get(rid(sheet,"id"));if(target==null)throw new IOException("Çalışma sayfası ilişkisi yok.");
                 List<List<String>> rows=new ArrayList<>();
                 for(Element row:elements(xml(zip,target),"row")){

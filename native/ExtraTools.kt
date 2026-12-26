@@ -28,6 +28,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDOutputIntent
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import java.io.ByteArrayInputStream
@@ -65,11 +66,11 @@ class ExtraTools(private val context: Context,
         require(path.isNotBlank() && File(path).isFile) { "Dosya seçin." }
         val source = File(path)
         return when(tool) {
-            "JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır" -> images(tool,args)
-            "PDF -> PowerPoint" -> listOf(writeChecked(out(name,"pptx")) { pdfToPpt(source,it) })
-            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { pdfToExcel(source,it) })
-            "PowerPoint -> PDF" -> listOf(writeChecked(out(name,"pdf")) { pptToPdf(source,it) })
-            "Excel -> PDF" -> listOf(writeChecked(out(name,"pdf")) { excelToPdf(source,it) })
+            "JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır", "Resim Sıkıştır" -> images(tool,args)
+            "PDF -> PowerPoint" -> listOf(writeChecked(out(name,"pptx")) { pdfToPpt(source,it,args) })
+            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { pdfToExcel(source,it,args) })
+            "PowerPoint -> PDF" -> listOf(writeChecked(out(name,"pdf")) { pptToPdf(source,it,args) })
+            "Excel -> PDF" -> listOf(writeChecked(out(name,"pdf")) { excelToPdf(source,it,args) })
             "PDF -> PDF/A" -> listOf(writeChecked(out(name,"pdf")) { archive(source,it) })
             "OCR PDF" -> listOf(writeChecked(out(name,"pdf")) { searchablePdf(source,it) })
             else -> listOf(writeChecked(out(name,"pdf")) { modifyPdf(tool,source,it,args) })
@@ -159,29 +160,38 @@ class ExtraTools(private val context: Context,
         PDDocument.load(target,verifyPassword).use { check(it.numberOfPages>0) {"Çıktı yeniden açılamadı."} }
     }
     private fun images(tool:String,args:Map<*,*>):List<String>{
-        val uris=(args["uris"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-        val path=args.str("path")
-        val sources=if(uris.size<=1) listOf(path) else listOf(path)+uris.drop(1).map(importUri)
+        val sources=(args["inputs"] as? List<*>)?.mapNotNull{it as? Map<*,*>}
+            ?.map{it.str("path") to it.str("name","Gorsel")}?.takeIf{it.isNotEmpty()}
+            ?:listOf(args.str("path") to args.str("name","Gorsel"))
+        val quality=args.num("quality",85).coerceIn(1,100)
+        val maxSide=args.num("maxSide",4096).also{require(it in 1..4096){"En büyük kenar 1–4096 piksel olmalı."}}
         val outputs=mutableListOf<String>()
         try {
-            sources.forEachIndexed { i,p ->
+            sources.forEachIndexed { i,input ->
+                val (p,name)=input
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeFile(p,bounds)
+                require(bounds.outWidth>0&&bounds.outHeight>0){"Görsel okunamadı: $name"}
+                val original=when(bounds.outMimeType){"image/png"->"png";"image/webp"->"webp";"image/jpeg"->"jpg";else->""}
                 val jpg=tool=="JPG'e Dönüştür"
                 val ext=when {
                     jpg -> "jpg"
                     tool=="JPG'den Dönüştür" -> if(args.str("format")=="WEBP")"webp" else "png"
-                    else -> if(p.endsWith(".png",true))"png" else if(p.endsWith(".webp",true))"webp" else "jpg"
+                    args.str("format")=="JPG" -> "jpg"
+                    args.str("format")=="PNG" -> "png"
+                    args.str("format")=="WEBP" -> "webp"
+                    else -> original.ifEmpty{"jpg"}
                 }
                 val format=when(ext){"png"->Bitmap.CompressFormat.PNG;"webp"->Bitmap.CompressFormat.WEBP;else->Bitmap.CompressFormat.JPEG}
-                val output=out(args.str("name","Gorsel")+"_"+(i+1),ext)
+                val output=out(name.substringBeforeLast('.')+"_"+(i+1),ext)
                 outputs.add(writeChecked(output) { file ->
-                    var bmp=decode(p,4096)
+                    var bmp=decode(p,maxSide)
                     try {
                         if(tool=="Resmi Boyutlandır"){
                             val w=args.num("width",1200);val h=args.num("height",1600)
                             require(w in 1..4096 && h in 1..4096){"Boyut 1–4096 piksel olmalı."}
-                            val scale=min(w.toFloat()/bmp.width,h.toFloat()/bmp.height)
-                            val nw=if(args["keepAspect"]!=false) max(1,(bmp.width*scale).roundToInt()) else w
-                            val nh=if(args["keepAspect"]!=false) max(1,(bmp.height*scale).roundToInt()) else h
+                            val dims=ConversionRulesV46.size(bmp.width,bmp.height,w,h,args["keepAspect"]!=false,args["allowUpscale"]==true)
+                            val nw=dims[0];val nh=dims[1]
                             val resized=Bitmap.createScaledBitmap(bmp,nw,nh,true)
                             if(resized!==bmp){bmp.recycle();bmp=resized}
                         }
@@ -190,18 +200,23 @@ class ExtraTools(private val context: Context,
                             Canvas(white).apply{drawColor(Color.WHITE);drawBitmap(bmp,0f,0f,null)}
                             bmp.recycle();bmp=white
                         }
-                        FileOutputStream(file).use{check(bmp.compress(format,96,it)){"Görsel yazılamadı."}}
+                        FileOutputStream(file).use{check(bmp.compress(format,quality,it)){"Görsel yazılamadı."}}
                     }finally{bmp.recycle()}
+                    if(tool=="Resim Sıkıştır"&&original==ext&&maxSide>=max(bounds.outWidth,bounds.outHeight)&&file.length()>=File(p).length()){
+                        File(p).copyTo(file,overwrite=true)
+                    }
+                    val verify=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    BitmapFactory.decodeFile(file.path,verify)
+                    check(verify.outWidth>0&&verify.outHeight>0){"Görsel çıktı okunamadı."}
                 })
             }
             return outputs
         } catch(e:Exception){outputs.forEach{File(it).delete()};throw e}
     }
-    private fun renderPdf(source:File, maxSide:Int=2200, callback:(Int,Bitmap,Int,Int)->Unit) {
+    private fun renderPdf(source:File, maxSide:Int=2200, range:String="", callback:(Int,Bitmap,Int,Int)->Unit) {
         ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { renderer ->
-                require(renderer.pageCount in 1..200) { "Bu araç 1–200 PDF sayfası destekler." }
-                for(i in 0 until renderer.pageCount) renderer.openPage(i).use { page ->
+                for(i in ConversionRulesV46.pages(renderer.pageCount,range)) renderer.openPage(i).use { page ->
                     val scale=maxSide.toFloat()/max(page.width,page.height)
                     val bmp=Bitmap.createBitmap(max(1,(page.width*scale).roundToInt()),max(1,(page.height*scale).roundToInt()),Bitmap.Config.ARGB_8888)
                     try { bmp.eraseColor(Color.WHITE);page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);callback(i,bmp,page.width,page.height) }
@@ -210,41 +225,66 @@ class ExtraTools(private val context: Context,
             }
         }
     }
-    private fun pdfToPpt(source:File,target:File){
+    private fun pdfToPpt(source:File,target:File,args:Map<*,*>){
+        val range=args.str("range")
+        val wide=args["wide"]==true
+        if(args["editable"]==true){
+            val pages=extractPages(source,args,false)
+            require(pages.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            OfficeDocuments.pptxText(target,pages.map{rows->rows.joinToString("\n"){it.joinToString(" ") }},wide)
+            return
+        }
         val tmp=File(context.cacheDir,"ppt_${System.nanoTime()}").apply{mkdirs()}
         val files=mutableListOf<File>();val dims=mutableListOf<IntArray>()
         try {
-            renderPdf(source){i,bmp,_,_->
-                val image=File(tmp,"page_$i.jpg");FileOutputStream(image).use{check(bmp.compress(Bitmap.CompressFormat.JPEG,96,it))}
+            renderPdf(source,args.num("maxSide",2200).coerceIn(800,3000),range){i,bmp,_,_->
+                val image=File(tmp,"page_$i.jpg");FileOutputStream(image).use{check(bmp.compress(Bitmap.CompressFormat.JPEG,92,it))}
                 files.add(image);dims.add(intArrayOf(bmp.width,bmp.height))
             }
-            OfficeDocuments.pptx(target,files,dims)
+            OfficeDocuments.pptx(target,files,dims,wide)
         }finally{tmp.deleteRecursively()}
     }
-    private fun pdfToExcel(source:File,target:File){
+    private fun pdfToExcel(source:File,target:File,args:Map<*,*>) {
+        val sheets=extractPages(source,args,args["table"]!=false)
+        require(sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+        OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets)
+    }
+    private fun extractPages(source:File,args:Map<*,*>,table:Boolean):List<List<List<String>>> {
         val sheets=mutableListOf<List<List<String>>>()
-        PDDocument.load(source).use { doc ->
-            require(doc.numberOfPages in 1..200) {"Bu araç 1–200 PDF sayfası destekler."}
-            val stripper=PDFTextStripper().apply{setSortByPosition(true)}
-            for(i in 1..doc.numberOfPages){
-                stripper.startPage=i;stripper.endPage=i
-                sheets.add(rows(stripper.getText(doc)))
+        val selected=mutableListOf<Int>()
+        PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use { doc ->
+            selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,args.str("range")))
+            val fragments=mutableListOf<ConversionRulesV46.Fragment>()
+            val stripper=object:PDFTextStripper(){
+                override fun writeString(text:String,textPositions:MutableList<TextPosition>){
+                    if(table)for(pos in textPositions)fragments.add(ConversionRulesV46.Fragment(pos.unicode,pos.xDirAdj.toDouble(),pos.yDirAdj.toDouble(),pos.widthDirAdj.toDouble(),pos.heightDir.toDouble()))
+                    super.writeString(text,textPositions)
+                }
+            }.apply{setSortByPosition(true)}
+            for(i in selected){
+                fragments.clear();stripper.startPage=i+1;stripper.endPage=i+1
+                val value=stripper.getText(doc)
+                sheets.add(if(table)ConversionRulesV46.table(fragments)else value.lines().filter{it.isNotBlank()}.map{listOf(it)})
             }
         }
-        val missing=sheets.indices.filter{sheets[it].isEmpty()}.toSet()
-        if(missing.isNotEmpty()){
+        val missing=selected.filterIndexed{index,_->sheets[index].isEmpty()}
+        if(missing.isNotEmpty()&&args["ocr"]!=false){
             val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try{
-                renderPdf(source){i,bmp,_,_->
-                    if(i in missing) {
-                        val result=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
-                        sheets[i]=result.textBlocks.flatMap{block->block.lines.map{line->listOf(line.text)}}
-                    }
+                renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
+                    val result=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
+                    val lines=result.textBlocks.flatMap{it.lines}
+                    sheets[selected.indexOf(i)]=if(table){
+                        val fragments=lines.flatMap{it.elements}.mapNotNull{word->
+                            val box=word.boundingBox?:return@mapNotNull null
+                            ConversionRulesV46.Fragment(word.text,box.left.toDouble(),box.bottom.toDouble(),box.width().toDouble(),box.height().toDouble())
+                        }
+                        ConversionRulesV46.table(fragments)
+                    }else lines.map{listOf(it.text)}
                 }
             }finally{recognizer.close()}
         }
-        require(sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
-        OfficeDocuments.xlsx(target,sheets)
+        return sheets
     }
     private fun rows(text:String):List<List<String>> = text.lines().map{it.trim()}.filter{it.isNotEmpty()}.map{it.split(Regex("\\t+| {2,}")).map(String::trim)}
     private fun jpegImage(doc:PDDocument,bmp:Bitmap):com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject {
@@ -319,23 +359,25 @@ class ExtraTools(private val context: Context,
     private fun drawText(c:Canvas,text:String,paint:TextPaint,x:Float,y:Float,w:Int):Int{
         val l=layout(text,paint,w);c.save();c.translate(x,y);l.draw(c);c.restore();return l.height
     }
-    private fun excelToPdf(source:File,target:File) {
+    private fun excelToPdf(source:File,target:File,args:Map<*,*>) {
         val sheets=OfficeDocuments.readXlsx(source)
         val doc=PdfDocument()
         try {
-            val pw=842;val ph=595;val margin=28f
-            val body=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=10f}
+            val landscape=args["landscape"]!=false
+            val pw=if(landscape)842 else 595;val ph=if(landscape)595 else 842;val margin=28f
+            val band=args.num("columns",6).coerceIn(2,10)
+            val body=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=args.num("fontSize",10).coerceIn(8,14).toFloat()}
             val heading=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=15f;typeface=Typeface.DEFAULT_BOLD}
             val line=Paint().apply{color=0xffc7cdd3.toInt();style=Paint.Style.STROKE;strokeWidth=.5f}
             var number=0
             for(sheet in sheets) {
                 val rows=sheet.rows
                 val maxCols=rows.maxOfOrNull{it.size}?:1
-                for(start in 0 until maxCols.coerceAtLeast(1) step 6) {
-                    val cols=min(6,maxCols-start).coerceAtLeast(1)
+                for(start in 0 until maxCols.coerceAtLeast(1) step band) {
+                    val cols=min(band,maxCols-start).coerceAtLeast(1)
                     val cw=(pw-2*margin)/cols
                     fun newPage():PdfDocument.Page {
-                        require(++number<=600){"PDF çıktı sayfa sınırı: 600."}
+                        number++
                         return doc.startPage(PdfDocument.PageInfo.Builder(pw,ph,number).create()).also{
                             it.canvas.drawColor(Color.WHITE)
                             drawText(it.canvas,"${sheet.name} • Sütun ${OfficeDocuments.col(start)}–${OfficeDocuments.col(start+cols-1)}",heading,margin,20f,pw-56)
@@ -348,14 +390,25 @@ class ExtraTools(private val context: Context,
                             val cells=(0 until cols).map{row.getOrElse(start+it){""}}
                             val layouts=cells.map{layout(it,body,(cw-8).toInt())}
                             val rowHeight=max(22f,(layouts.maxOfOrNull{it.height}?:0)+8f)
-                            require(rowHeight<=ph-100){"Çok uzun hücre var; Excel'de hücreyi bölün."}
-                            if(y+rowHeight>ph-22){doc.finishPage(page);page=newPage();y=65f}
-                            for(c in 0 until cols){
-                                val x=margin+c*cw
-                                page.canvas.drawRect(x,y,x+cw,y+rowHeight,line)
-                                page.canvas.save();page.canvas.translate(x+4,y+4);layouts[c].draw(page.canvas);page.canvas.restore()
+                            if(rowHeight<=ph-87&&y+rowHeight>ph-22){doc.finishPage(page);page=newPage();y=65f}
+                            val longest=layouts.maxByOrNull{it.height}!!
+                            val breaks=(1 until longest.lineCount).map{4f+longest.getLineTop(it)}+rowHeight
+                            var offset=0f
+                            while(offset<rowHeight){
+                                if(ph-22-y<22f){doc.finishPage(page);page=newPage();y=65f}
+                                val remaining=ph-22-y
+                                val available=breaks.lastOrNull{it>offset&&it<=offset+remaining}
+                                if(available==null){doc.finishPage(page);page=newPage();y=65f;continue}
+                                val segment=available-offset
+                                for(c in 0 until cols){
+                                    val x=margin+c*cw
+                                    page.canvas.drawRect(x,y,x+cw,y+segment,line)
+                                    page.canvas.save();page.canvas.clipRect(x+1,y,x+cw-1,y+segment)
+                                    page.canvas.translate(x+4,y+4-offset);layouts[c].draw(page.canvas);page.canvas.restore()
+                                }
+                                y+=segment;offset+=segment
+                                if(offset<rowHeight){doc.finishPage(page);page=newPage();y=65f}
                             }
-                            y+=rowHeight
                         }
                     }finally{doc.finishPage(page)}
                 }
@@ -363,7 +416,7 @@ class ExtraTools(private val context: Context,
             FileOutputStream(target).use{doc.writeTo(it)}
         }finally{doc.close()}
     }
-    private fun pptToPdf(source:File,target:File){
+    private fun pptToPdf(source:File,target:File,args:Map<*,*>){
         val doc=PdfDocument()
         try{
             ZipFile(source).use{zip->
@@ -374,13 +427,15 @@ class ExtraTools(private val context: Context,
                 val scale=842.0/max(sw,sh);val pw=max(1,(sw*scale).roundToInt());val ph=max(1,(sh*scale).roundToInt())
                 val rels=OfficeDocuments.relationships(zip,"ppt/presentation.xml")
                 val slides=OfficeDocuments.elements(pres,"sldId")
-                require(slides.size in 1..200){"Bu araç 1–200 slayt destekler."}
-                slides.forEachIndexed{index,id->
+                ConversionRulesV46.pages(slides.size,args.str("range")).forEachIndexed{index,slideIndex->
+                    val id=slides[slideIndex]
                     val part=rels[OfficeDocuments.rid(id,"id")]?:error("Slayt ilişkisi eksik.")
                     val slide=OfficeDocuments.xml(zip,part);val links=OfficeDocuments.relationships(zip,part)
                     val page=doc.startPage(PdfDocument.PageInfo.Builder(pw,ph,index+1).create())
                     try{
                         val canvas=page.canvas;canvas.drawColor(Color.WHITE)
+                        val background=OfficeDocuments.first(slide,"bg")?.let{OfficeDocuments.first(it,"srgbClr")}?.getAttribute("val")
+                        if(background!=null)try{canvas.drawColor(Color.parseColor("#"+background))}catch(_:IllegalArgumentException){}
                         val tree=OfficeDocuments.first(slide,"spTree")?:error("Slayt içeriği yok.")
                         var fallbackY=30f
                         val nodes=tree.childNodes
@@ -405,11 +460,15 @@ class ExtraTools(private val context: Context,
                                 val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Desteklenmeyen slayt resmi.")
                                 try{canvas.drawBitmap(bitmap,null,RectF(x,y,x+w,y+h),Paint(Paint.FILTER_BITMAP_FLAG))}finally{bitmap.recycle()}
                             }else{
+                                val shape=OfficeDocuments.first(node,"spPr")
+                                val fill=shape?.let{OfficeDocuments.first(it,"solidFill")}?.let{OfficeDocuments.first(it,"srgbClr")}?.getAttribute("val")
+                                if(fill!=null)try{canvas.drawRect(x,y,x+w,y+h,Paint().apply{color=Color.parseColor("#"+fill)})}catch(_:IllegalArgumentException){}
                                 val text=OfficeDocuments.elements(node,"p").map{OfficeDocuments.allText(it,"t")}.filter{it.isNotEmpty()}.joinToString("\n")
                                 if(text.isEmpty())continue
                                 val props=OfficeDocuments.first(node,"rPr")
                                 val size=((props?.getAttribute("sz")?.toFloatOrNull()?:1800f)/100f*12700f*scale.toFloat()).coerceIn(8f,44f)
-                                val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=size; if(props?.getAttribute("b")=="1")typeface=Typeface.DEFAULT_BOLD}
+                                val textColor=props?.let{OfficeDocuments.first(it,"srgbClr")}?.getAttribute("val")
+                                val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=try{if(textColor==null)Color.BLACK else Color.parseColor("#"+textColor)}catch(_:IllegalArgumentException){Color.BLACK};textSize=size; if(props?.getAttribute("b")=="1")typeface=Typeface.DEFAULT_BOLD}
                                 val actual=drawText(canvas,text,paint,x,y,w.roundToInt().coerceIn(1,pw))
                                 fallbackY=y+actual+8f
                             }
