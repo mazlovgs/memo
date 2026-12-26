@@ -33,6 +33,55 @@ public class OfficeDocumentsTest {
             check(zip.getEntry("ppt/media/image2.jpg")!=null,"PPTX image");
             check(OfficeDocuments.relationships(zip,"ppt/slides/slide2.xml").get("rId2").equals("ppt/media/image2.jpg"),"PPTX image relationship");
         }
+        // A package larger than the JVM heap verifies that page JPEGs are streamed.
+        // The input uses a valid noisy JPEG fixture reused across 80 source pages.
+        BufferedImage noise=new BufferedImage(1260,1700,BufferedImage.TYPE_INT_RGB);
+        Random random=new Random(412);
+        for(int y=0;y<noise.getHeight();y++)for(int x=0;x<noise.getWidth();x++)noise.setRGB(x,y,random.nextInt(0x1000000));
+        File bigJpeg=new File(out,"stream-fixture.jpg");
+        ImageIO.write(noise,"jpg",bigJpeg);noise.flush();
+        final int pages=80;
+        File longDocx=new File(out,"streamed-80.docx");
+        longDocx.delete();
+        OfficeDocuments.writePdfDocx(longDocx,pages,false,(index,sink)->sink.image(stream->{
+            try(InputStream in=new FileInputStream(bigJpeg)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)stream.write(buf,0,n);}
+        }));
+        try(ZipFile zip=new ZipFile(longDocx)){
+            check(OfficeDocuments.elements(OfficeDocuments.xml(zip,"word/document.xml"),"drawing").size()==pages,"all 80 page drawings");
+            check(OfficeDocuments.elements(OfficeDocuments.xml(zip,"word/document.xml"),"pageBreakBefore").size()==pages-1,"page breaks");
+            check(OfficeDocuments.elements(OfficeDocuments.xml(zip,"word/document.xml"),"pgSz").size()==1,"explicit A4 page geometry");
+            Map<String,String> relationships=OfficeDocuments.relationships(zip,"word/document.xml");
+            for(int page=1;page<=pages;page++){
+                ZipEntry e=zip.getEntry("word/media/page_"+page+".jpg");
+                check(e!=null&&e.getSize()==bigJpeg.length(),"image page "+page);
+                check(("word/media/page_"+page+".jpg").equals(relationships.get("rId"+(page+1))),"relationship page "+page);
+            }
+            try(InputStream in=zip.getInputStream(zip.getEntry("word/media/page_80.jpg"))){
+                check(ImageIO.read(in)!=null,"last page JPEG decodes");
+            }
+        }
+        check(longDocx.length()>64L*1024*1024,"stress package exceeds 64 MiB heap");
+        File editable=new File(out,"streamed-editable.docx");editable.delete();
+        OfficeDocuments.writePdfDocx(editable,30,true,
+            (index,sink)->sink.text(Arrays.asList("Sayfa "+(index+1)+" & çığ <metin>")));
+        try(ZipFile zip=new ZipFile(editable)){
+            check(OfficeDocuments.elements(OfficeDocuments.xml(zip,"word/document.xml"),"br").size()==29,"editable breaks");
+            check(OfficeDocuments.allText(OfficeDocuments.xml(zip,"word/document.xml"),"t").contains("Sayfa 30 & çığ <metin>"),"last editable page");
+            check(zip.getEntry("word/media/page_1.jpg")==null,"editable has no raster");
+        }
+        File failed=new File(out,"failed.docx");failed.delete();
+        try{
+            OfficeDocuments.writePdfDocx(failed,20,true,(index,sink)->{
+                if(index==12)throw new IOException("simulated failure");
+                sink.text(Collections.singletonList("page "+index));
+            });
+            throw new AssertionError("producer failure was swallowed");
+        }catch(IOException expected){
+            check(!failed.exists(),"partial DOCX must not be published");
+            File[] leftovers=out.listFiles((dir,name)->name.startsWith("docx_")&&(name.endsWith(".part")||name.endsWith(".xml")));
+            check(leftovers!=null&&leftovers.length==0,"temporary XML and ZIP removed");
+        }
+        System.out.println("Streaming PDF-to-DOCX packaging: 80 image pages, 30 editable pages, failure cleanup; output "+(longDocx.length()/1024/1024)+" MiB.");
         int[] flat={0xffcccccc,0xffcccccc,0xffcccccc,0xffcccccc,0xffcccccc},result=new int[5];
         DocumentEnhancement.sharpenRow(flat,flat,flat,result);
         check(Arrays.equals(flat,result),"flat background unchanged");
