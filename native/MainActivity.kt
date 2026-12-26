@@ -69,7 +69,9 @@ private data class LiveDocumentState(
     val stabilityCount: Int = 0,
     val lowLight: Boolean = false,
     val timestamp: Long = 0L,
-    val stableSince: Long = 0L
+    val stableSince: Long = 0L,
+    val fresh: Boolean = false,
+    val observedAt: Long = 0L
 )
 
 private object CameraXBridge {
@@ -92,13 +94,6 @@ private object CameraXBridge {
 private fun cornersDelta(a: List<List<Double>>, b: List<List<Double>>): Double {
     if (a.size != 4 || b.size != 4) return 1.0
     return (0 until 4).maxOf { i -> hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]) }
-}
-
-private fun blendCorners(prev: List<List<Double>>, next: List<List<Double>>): List<List<Double>> {
-    if (prev.size != 4 || next.size != 4) return next
-    return (0 until 4).map { i ->
-        listOf(prev[i][0] * 0.35 + next[i][0] * 0.65, prev[i][1] * 0.35 + next[i][1] * 0.65)
-    }
 }
 
 // Manual crops need only be finite, ordered, convex and non-degenerate.
@@ -137,11 +132,7 @@ private class CameraXPreviewView(
     private var bound = false
     @Volatile private var disposed = false
     private var lastAnalysisMs = 0L
-    private var previousRaw: List<List<Double>> = emptyList()
-    private var anchor: List<List<Double>> = emptyList()
-    private var smoothed: List<List<Double>> = emptyList()
-    private var stableCount = 0
-    private var stableSince = 0L
+    private val tracker = LiveQuadTrackerV475()
 
     init {
         CameraXBridge.activePreviewView = previewView
@@ -196,25 +187,17 @@ private class CameraXPreviewView(
                 try {
                     val now = SystemClock.elapsedRealtime()
                     if (!disposed && now - lastAnalysisMs >= 100L) {
-                        if (now - lastAnalysisMs > 850L) {
-                            stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
-                        }
                         lastAnalysisMs = now
                         val (raw, lowLight) = analyzeProxyCorners(proxy)
-                        if (raw.size == 4) {
-                            val consistent = cornersDelta(previousRaw, raw) < 0.027 && cornersDelta(anchor, raw) < 0.040
-                            if (!consistent) { stableCount = 1; stableSince = now; anchor = raw; smoothed = raw }
-                            else { stableCount = (stableCount+1).coerceAtMost(10); smoothed = blendCorners(smoothed, raw) }
-                            previousRaw = raw
-                        } else {
-                            stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
-                        }
+                        val tracked = tracker.update(raw.map { it.toDoubleArray() }.toTypedArray(), now)
                         if (!disposed && CameraXBridge.activePreviewView === previewView) {
-                            CameraXBridge.scanState = LiveDocumentState(smoothed, stableCount, lowLight, now, stableSince)
+                            CameraXBridge.scanState = LiveDocumentState(
+                                tracked.corners.map { it.toList() }, tracked.count, lowLight,
+                                tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
                         }
                     }
                 } catch (e: Exception) {
-                    stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
+                    tracker.reset()
                     if (!disposed && CameraXBridge.activePreviewView === previewView) CameraXBridge.scanState = LiveDocumentState()
                     Log.w("TospikCam", "Frame analysis failed", e)
                 } finally { proxy.close() }
@@ -409,8 +392,9 @@ class MainActivity : FlutterFragmentActivity() {
                         val now = SystemClock.elapsedRealtime()
                         val ready = CameraXBridge.activeImageCapture != null &&
                             CameraXBridge.activePreviewView?.previewStreamState?.value == PreviewView.StreamState.STREAMING
-                        val detected = ready && state.corners.size == 4 && now - state.timestamp < 650L
-                        val stable = detected && LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, now)
+                        val detected = ready && state.corners.size == 4 && now >= state.timestamp &&
+                            now - state.timestamp < (if (state.fresh) 650L else LiveQuadTrackerV475.HOLD_MS)
+                        val stable = detected && state.fresh && LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, now)
                         val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 450L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
@@ -422,6 +406,7 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(mapOf(
                             "ready" to ready, "error" to CameraXBridge.lastError,
                             "detected" to detected, "stable" to stable,
+                            "freshDetection" to (detected && state.fresh), "frameTimestamp" to state.observedAt,
                             "stabilityCount" to state.stabilityCount,
                             "lowLight" to state.lowLight,
                             "autoCaptureEnabled" to CameraXBridge.autoCaptureEnabled,
@@ -652,7 +637,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         if (call.argument<Boolean>("automatic") == true) {
                             val state = CameraXBridge.scanState
-                            if (!CameraXBridge.autoCaptureEnabled || state.corners.size != 4 ||
+                            if (!CameraXBridge.autoCaptureEnabled || !state.fresh || state.corners.size != 4 ||
                                 !LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, SystemClock.elapsedRealtime())) {
                                 result.error("SCAN_MOVED", "Belge hareket etti.", null)
                                 return@setMethodCallHandler
@@ -687,18 +672,21 @@ class MainActivity : FlutterFragmentActivity() {
                             val shutterState = CameraXBridge.scanState
                             val shutterAge = SystemClock.elapsedRealtime() - shutterState.timestamp
                             if (automatic) {
-                                if (shutterState.corners.size != 4 || cornersDelta(initialCorners, shutterState.corners) > 0.045 ||
-                                    shutterAge !in 0L..650L) {
+                                if (!CameraXBridge.autoCaptureEnabled || !shutterState.fresh || shutterState.corners.size != 4 ||
+                                    cornersDelta(initialCorners, shutterState.corners) > 0.040 ||
+                                    !LiveScanRulesV472.stable(shutterState.stabilityCount, shutterState.stableSince,
+                                        shutterState.timestamp, SystemClock.elapsedRealtime())) {
                                     result.error("SCAN_MOVED", "Netlerken belge hareket etti.", null)
                                     return
                                 }
                             }
                             // Freeze the geometry that corresponds to THIS shutter request,
                             // before the asynchronous camera callback can reset the live state.
-                            val shutterQuad = shutterState.corners.map { it.toDoubleArray() }.toTypedArray()
-                            val initialQuad = initialCorners.map { it.toDoubleArray() }.toTypedArray()
-                            val stableAtShutter = if (cornersDelta(initialCorners, shutterState.corners) <= 0.035)
-                                maxOf(initialState.stabilityCount, shutterState.stabilityCount) else shutterState.stabilityCount
+                            val shutterQuad = if (shutterState.fresh) shutterState.corners.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>()
+                            val initialQuad = if (initialState.fresh) initialCorners.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>()
+                            val stableAtShutter = if (shutterState.fresh && LiveScanRulesV472.stable(
+                                shutterState.stabilityCount, shutterState.stableSince, shutterState.timestamp,
+                                SystemClock.elapsedRealtime())) shutterState.stabilityCount else 0
                             val previewWidth = cameraSession?.width ?: 0
                             val previewHeight = cameraSession?.height ?: 0
                             try { capture.takePicture(
@@ -739,6 +727,8 @@ class MainActivity : FlutterFragmentActivity() {
                                             runOnUiThread { result.success(mapOf(
                                                 "path" to outFile.absolutePath,
                                                 "corners" to points,
+                                                "liveCorners" to (if (shutterAge in 0L..650L)
+                                                    shutterQuad.map { it.toList() } else emptyList<List<Double>>()),
                                                 "source" to source
                                             )) }
                                         } catch (e: Exception) {
@@ -775,7 +765,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     focus.addListener({
                                             // On devices that report AF support, avoid an automatic shot when focus explicitly fails.
                                         val focused = try { focus.get().isFocusSuccessful } catch (_: Exception) { false }
-                                        if (focused && CameraXBridge.activePreviewView === cameraSession) {
+                                        if (focused && !started && CameraXBridge.activePreviewView === cameraSession) {
                                             CameraXBridge.lastFocusSuccessAt = SystemClock.elapsedRealtime()
                                             CameraXBridge.lastFocusX = x
                                             CameraXBridge.lastFocusY = y
@@ -793,7 +783,12 @@ class MainActivity : FlutterFragmentActivity() {
                                     }, 2200L)
                                 } else takeFocusedPicture()
                             } else takeFocusedPicture()
-                        } catch (_: Exception) { takeFocusedPicture() }
+                        } catch (_: Exception) {
+                            if (automatic && !started) {
+                                started = true
+                                result.error("SCAN_FOCUS", "Netlik sağlanamadı. Belgeye dokunup manuel çekin.", null)
+                            } else if (!automatic) takeFocusedPicture()
+                        }
                     }
                     "exportScannedPdf" -> {
                         val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
@@ -1323,14 +1318,14 @@ class MainActivity : FlutterFragmentActivity() {
             if (seedArray.isNotEmpty()) {
                 val refined = CaptureGeometry.refine(image.luma, if (image.useNeutral) image.neutral else null,
                     image.width,image.height,seedArray)
-                if (CaptureGeometry.valid(refined))
+                if (CaptureGeometry.valid(refined) && (!allowFallback || CaptureGeometry.matchesTrustedSeed(seedArray, refined)))
                     return refined.map { it.toList() }
             }
             // Saved RGB is different from the live YUV stream. Retry both at
             // its original live analysis scale and at the higher still scale.
             val large = detectImageQuad(image,seedArray)
             var small: Array<DoubleArray> = emptyArray()
-            if (!CaptureGeometry.valid(large) || (seedArray.isNotEmpty() && CaptureGeometry.maxDelta(seedArray,large) > .085)) {
+            if (!CaptureGeometry.valid(large) || (seedArray.isNotEmpty() && !CaptureGeometry.matchesTrustedSeed(seedArray,large))) {
                 val scale = minOf(1f, 320f/maxOf(bitmap.width,bitmap.height))
                 if (scale < 1f) {
                     val scaled = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),

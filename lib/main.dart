@@ -3978,6 +3978,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   late bool _awaitingNext = widget.waitForNext;
   DateTime? _readySince;
   int _nextEvidence = 0;
+  int _lastEvidenceFrame = 0;
   int _focusRetries = 0;
   DateTime? _retryAfter;
   bool _docFound = false;
@@ -4030,6 +4031,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
         final detected = state['detected'] == true;
         final stable = state['stable'] == true;
+        final freshDetection = state['freshDetection'] == true;
+        final frameTimestamp = (state['frameTimestamp'] as num?)?.toInt() ?? 0;
         final shouldAuto = state['shouldAutoCapture'] == true;
         final statusText = (state['statusText'] as String?) ?? 'Belge aranıyor...';
 
@@ -4050,14 +4053,16 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         final valid = detected && _validScanQuad(parsed);
         if (ready) {
           _readySince ??= DateTime.now();
-          if (_awaitingNext && DateTime.now().difference(_readySince!).inMilliseconds >= 900) {
+          if (_awaitingNext && frameTimestamp > _lastEvidenceFrame &&
+              DateTime.now().difference(_readySince!).inMilliseconds >= 900) {
+            _lastEvidenceFrame = frameTimestamp;
             final last = widget.previousLiveCorners;
-            final moved = valid && _validScanQuad(last) &&
+            final moved = valid && freshDetection && _validScanQuad(last) &&
               List<double>.generate(4, (i) => (parsed[i] - last[i]).distance).any((delta) => delta > 0.075);
             // Do not immediately scan the same page after remount. A removed
             // or moved document (or the explicit ready action) rearms auto.
             _nextEvidence = (!valid || moved) ? _nextEvidence + 1 : 0;
-            if (_nextEvidence >= 5) _awaitingNext = false;
+            if (_nextEvidence >= 3) _awaitingNext = false;
           }
         }
         setState(() {
@@ -4071,7 +4076,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
         });
 
-        if (_autoScan && !_awaitingNext && shouldAuto && _docFound && !_capturing &&
+        if (_autoScan && !_awaitingNext && shouldAuto && freshDetection && _docFound && !_capturing &&
             (_retryAfter == null || DateTime.now().isAfter(_retryAfter!))) {
           await _capture(automatic: true);
         }
@@ -4085,7 +4090,6 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   Future<void> _capture({bool automatic = false}) async {
     if (_capturing || _leaving || !_ready) return;
     _livePollTimer?.cancel();
-    final liveSeed = List<Offset>.of(_liveCorners);
     setState(() {
       _capturing = true;
       _error = null;
@@ -4101,7 +4105,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       if (path != null && path.isNotEmpty) {
         _leaving = true;
         Navigator.pop(context, _CapturedScan(path, _readScanQuad(photo?['corners']),
-          photo?['source'] == 'live', liveSeed));
+          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners'])));
       } else {
         setState(() {
           _capturing = false;
@@ -4124,6 +4128,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         return;
       }
       if (e.code == 'SCAN_MOVED') {
+        _retryAfter = DateTime.now().add(const Duration(milliseconds: 220));
         setState(() {
           _capturing = false;
           _hintText = 'Belgeyi sabit tutun.';

@@ -38,6 +38,9 @@ public class CaptureGeometryTest {
         check(CaptureGeometry.choose(LIVE,empty,empty)==LIVE,"failed photo detection retains fresh live quad");
         double[][] other={{.10,.10},{.5,.1},{.5,.4},{.1,.4}};
         check(CaptureGeometry.choose(LIVE,empty,other)==LIVE,"unrelated rectangle cannot override fresh quad");
+        double[][] expanded={{.032,.190},{.879,.220},{.854,.730},{.033,.714}};
+        check(CaptureGeometry.valid(expanded),"nearby expanded candidate is geometric");
+        check(CaptureGeometry.choose(LIVE,empty,expanded)==LIVE,"trusted upper page rejects expansion into lower page");
         check(CaptureGeometry.choose(LIVE,empty,empty,false).length==0,"unstable hint alone cannot invent a crop");
         check(CaptureGeometry.choose(LIVE,empty,other,false)==other,"photo evidence preferred over unstable hint");
         check(CaptureGeometry.choose(empty,empty,other)==other,"no seed uses photo detection");

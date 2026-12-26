@@ -119,6 +119,8 @@ public final class DocumentDetector {
                 double y=(1-b)*((1-a)*p.y+a*r.y)+b*((1-a)*t.y+a*s.y);
                 double d=axis==0?pixel(l,w,h,x,y+3)-pixel(l,w,h,x,y-3):pixel(l,w,h,x+3,y)-pixel(l,w,h,x-3,y);
                 if(Math.abs(d)>=4){hits++;if(d>0)pos++;else neg++;}
+                // A failed line cannot reach 13 hits even if every remaining sample matches.
+                if(hits+23-j<13)break;
             }
             if(hits>=13 && Math.max(pos,neg)>=hits*.85) return true;
         }
@@ -127,6 +129,17 @@ public final class DocumentDetector {
     private static final class Candidate {
         double score=-1;
         List<P> quad=null;
+        private List<P> testedQuad=null;
+        private boolean seam=false;
+        boolean hasSeam(float[] image,int w,int h) {
+            // Detection keeps the same winning List until a better quad is
+            // found. Do not resample thousands of lines for that same winner.
+            if(quad!=testedQuad) {
+                testedQuad=quad;
+                seam=interiorSeam(quad,image,w,h);
+            }
+            return seam;
+        }
     }
     private static void evaluate(boolean[] mask,boolean region,float[] smooth,int w,int h,int[] queue,Candidate result) {
         int n=w*h;
@@ -228,7 +241,7 @@ public final class DocumentDetector {
                     ||(grad[k-w]>=threshold&&grad[k+w]>=threshold)) edge[k]=true;
             }
             evaluate(edge, false, smooth, w, h, queue, result);
-            if(live && result.score>=1.55 && !interiorSeam(result.quad,smooth,w,h)) return normalized(result,w,h);
+            if(live && result.score>=1.55 && !result.hasSeam(smooth,w,h)) return normalized(result,w,h);
         }
         // Edge contours can join with wood grain or table seams. Independently
         // propose solid bright/dark regions, but still verify all four boundaries.
@@ -275,10 +288,10 @@ public final class DocumentDetector {
                     mask[k]=votes>=6;
                 }
                 evaluate(mask, true, smooth, w, h, queue, result);
-                if(live && result.score>=1.55 && !interiorSeam(result.quad,smooth,w,h)) return normalized(result,w,h);
+                if(live && result.score>=1.55 && !result.hasSeam(smooth,w,h)) return normalized(result,w,h);
             }
         }
-        if(result.quad==null || interiorSeam(result.quad,smooth,w,h)) independentEdges(smooth,w,h,result);
+        if(result.quad==null || result.hasSeam(smooth,w,h)) independentEdges(smooth,w,h,result);
         return normalized(result,w,h);
     }
 
@@ -324,7 +337,7 @@ public final class DocumentDetector {
                 best.score=value;best.quad=quad;
             }
         }
-        if(best.quad!=null&&(result.quad==null||interiorSeam(result.quad,l,w,h)||best.score>result.score+.12)){result.quad=best.quad;result.score=best.score;}
+        if(best.quad!=null&&(result.quad==null||result.hasSeam(l,w,h)||best.score>result.score+.12)){result.quad=best.quad;result.score=best.score;}
     }
 
     private static double[][] normalized(Candidate result,int w,int h) {

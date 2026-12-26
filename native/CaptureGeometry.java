@@ -138,6 +138,11 @@ public final class CaptureGeometry {
         if(ratio<.72||ratio>1.30)return new double[0][];
         return out;
     }
+    public static boolean matchesTrustedSeed(double[][] seed,double[][] candidate) {
+        if(!valid(seed)||!valid(candidate)||maxDelta(seed,candidate)>.055)return false;
+        double ratio=area(candidate)/area(seed);
+        return ratio>=.82&&ratio<=1.20;
+    }
     /** Prefer matching photo detections, then a guided contour; never replace a
         fresh camera outline with an unrelated background rectangle. */
     public static double[][] choose(double[][] seed,double[][] refined,double[][] photo) {
@@ -145,8 +150,8 @@ public final class CaptureGeometry {
     }
     public static double[][] choose(double[][] seed,double[][] refined,double[][] photo,boolean allowFallback) {
         if(!valid(seed))return valid(photo)?photo:new double[0][];
-        if(valid(refined)&&maxDelta(seed,refined)<=.085)return refined;
-        if(valid(photo)&&maxDelta(seed,photo)<=.085)return photo;
+        if(valid(refined)&&(allowFallback?matchesTrustedSeed(seed,refined):maxDelta(seed,refined)<=.085))return refined;
+        if(valid(photo)&&(allowFallback?matchesTrustedSeed(seed,photo):maxDelta(seed,photo)<=.085))return photo;
         // An unstable or pre-focus hint may guide photo edge detection but
         // must never become the final crop without independent image evidence.
         if(!allowFallback)return valid(photo)?photo:new double[0][];
