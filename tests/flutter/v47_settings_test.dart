@@ -53,7 +53,10 @@ void main(){
         case 'loadSettingsPrefs':return {'appLang':'tr','theme':'light'};
         case 'loadFileIndex':return '';
         case 'appInfoV47':return {'version':'1.4.8','build':11};
-        case 'documentV45':return {'path':'/mock/generated.docx'};
+        case 'documentV45':
+          expect((call.arguments as Map)['operation'], 'docx');
+          expect((call.arguments as Map)['body'], 'Arşiv testi için örnek metin.');
+          return {'path':'/mock/generated.docx'};
         case 'archiveDocuments':return ['/mock/archive/generated.docx'];
         case 'saveFileIndex':index=(call.arguments as Map)['index'] as String;return null;
         default:return null;
@@ -64,13 +67,19 @@ void main(){
     await tester.pumpAndSettle();
     await tester.tap(find.text('Araçlar'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first,'Metinden DOCX');await tester.pumpAndSettle();
-    await tester.tap(find.text('Metinden DOCX'));await tester.pumpAndSettle();
+    final toolTile = find.byKey(const ValueKey('tool-tile:Metinden DOCX'));
+    expect(toolTile, findsOneWidget);
+    await tester.tap(toolTile);await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Belge metni'), 'Arşiv testi için örnek metin.');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('İşlemi başlat'));await tester.pumpAndSettle();
     expect(find.text('İşlem tamamlandı'),findsWidgets);
     expect(index,contains('/mock/archive/generated.docx'));
     await tester.tap(find.byTooltip('Geri'));await tester.pumpAndSettle();
     expect(find.text('İşlem tamamlandı'),findsNothing);
-    expect(find.text('Metinden DOCX'),findsOneWidget);
+    expect(toolTile,findsOneWidget);
     expect(index,contains('/mock/archive/generated.docx'));
     expect(tester.takeException(),isNull);
   });

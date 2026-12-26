@@ -2140,6 +2140,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _toolTile(ToolSpec t) => Card(
+    key: ValueKey('tool-tile:${t.id}'),
     margin: EdgeInsets.zero,
     clipBehavior: Clip.antiAlias,
     child: InkWell(
