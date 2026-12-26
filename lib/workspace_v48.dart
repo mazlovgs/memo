@@ -1,0 +1,365 @@
+part of 'main.dart';
+
+Future<Size> _v48ImageSize(Uint8List bytes) async {
+  // Native page previews are PNGs: read IHDR dimensions without decompressing again.
+  if(bytes.length>=24&&bytes[0]==137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71&&
+     bytes[12]==73&&bytes[13]==72&&bytes[14]==68&&bytes[15]==82){
+    final data=ByteData.sublistView(bytes);
+    final w=data.getUint32(16),h=data.getUint32(20);
+    if(w>0&&h>0)return Size(w.toDouble(),h.toDouble());
+  }
+  final codec=await ui.instantiateImageCodec(bytes,targetWidth:256);
+  try {
+    final frame=await codec.getNextFrame();
+    final size=Size(frame.image.width.toDouble(),frame.image.height.toDouble());
+    frame.image.dispose();
+    return size;
+  } finally {codec.dispose();}
+}
+
+/// Full-page editor: the source remains unchanged until native PDF export succeeds.
+class PdfCanvasV48 extends StatefulWidget {
+  final MethodChannel channel;
+  final String path,name,operation;
+  final Map<String,dynamic> values;
+  final Future<String?> Function() pickImage;
+  final Future<void> Function() save;
+  final Future<void> Function() changeFile;
+  final ValueChanged<bool> onBusy;
+  final bool busy;
+  final String error;
+  const PdfCanvasV48({super.key,required this.channel,required this.path,required this.name,
+    required this.operation,required this.values,required this.pickImage,required this.save,
+    required this.changeFile,required this.onBusy,required this.busy,required this.error});
+  @override
+  State<PdfCanvasV48> createState()=>_PdfCanvasV48State();
+}
+
+class _PdfCanvasV48State extends State<PdfCanvasV48> {
+  int _count=0,_page=0,_sequence=0;
+  bool _loading=true,_working=false;
+  String? _error;
+  Uint8List? _bytes;
+  Size? _size;
+  Map<String,dynamic>? _selected;
+  final List<List<Map<String,dynamic>>> _undo=[];
+  List<Map<String,dynamic>> get _entries =>
+    (widget.values['canvas'] ??= <Map<String,dynamic>>[]) as List<Map<String,dynamic>>;
+  bool get _blocked=>widget.busy||_working||_loading;
+  bool get _signOnly=>widget.operation=='sign';
+
+  @override
+  void initState(){super.initState();_open();}
+  Future<void> _open() async {
+    try {
+      final count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':widget.path});
+      if(!mounted)return;
+      if(count==null||count<1)throw StateError(_ui('PDF sayfaları okunamadı.'));
+      _count=count;await _load(0);
+    } catch(e){if(mounted)setState((){_error=e.toString();_loading=false;});}
+  }
+  Future<void> _load(int page) async {
+    final seq=++_sequence;
+    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;});
+    try {
+      final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
+        {'path':widget.path,'page':page,'maxSide':1600});
+      if(bytes==null||bytes.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
+      final size=await _v48ImageSize(bytes);
+      if(mounted&&seq==_sequence)setState((){_bytes=bytes;_size=size;_loading=false;});
+    }catch(e){if(mounted&&seq==_sequence)setState((){_error=e.toString();_loading=false;});}
+  }
+  void _checkpoint(){
+    _undo.add(_entries.map((e)=>Map<String,dynamic>.of(e)).toList());
+    if(_undo.length>25)_undo.removeAt(0);
+  }
+  void _restore(){
+    if(_undo.isEmpty)return;
+    setState((){_entries..clear()..addAll(_undo.removeLast());_selected=null;});
+  }
+  double _n(Map<String,dynamic> entry,String k,double d)=>(entry[k] as num?)?.toDouble()??d;
+  void _add(Map<String,dynamic> item){
+    if(_entries.length>=200){setState(()=>_error=_ui('En fazla 200 düzenleme eklenebilir.'));return;}
+    _checkpoint();
+    setState((){
+      _entries.add(item);
+      _selected=item;_error=null;
+    });
+  }
+  Future<String?> _textDialog(String initial) async {
+    String value=initial;
+    return showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const _UiText('Metin ekle'),
+      content:TextFormField(initialValue:initial,autofocus:true,maxLines:4,maxLength:1000,
+        decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),
+        onChanged:(s)=>value=s),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:const _UiText('Ekle'))]));
+  }
+  Future<void> _text({Map<String,dynamic>? existing}) async {
+    final value=await _textDialog(existing?['text'] as String? ?? '');
+    if(!mounted||value==null||value.isEmpty)return;
+    if(existing!=null){
+      _checkpoint();setState(()=>existing['text']=value);
+    }else{
+      _add({'kind':'text','page':_page,'text':value,'x':0.1,'y':0.15,'scale':0.035,'color':0x111111});
+    }
+  }
+  Future<void> _replace() async {
+    String before='',after='';
+    final pair=await showDialog<List<String>>(context:context,builder:(ctx)=>AlertDialog(
+      title:const _UiText('Metni değiştir'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const _UiText('Yalnızca tek, benzersiz ve desteklenen yazı tipiyle yazılmış metin parçaları değiştirilebilir.'),
+        const SizedBox(height:12),
+        TextFormField(maxLength:300,decoration:InputDecoration(labelText:_ui('Mevcut tam metin (tek parça)'),border:const OutlineInputBorder()),onChanged:(v)=>before=v),
+        TextFormField(maxLength:300,decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),onChanged:(v)=>after=v),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,[before,after]),child:const _UiText('Ekle'))]));
+    if(!mounted||pair==null||pair[0].trim().isEmpty||pair[0]==pair[1])return;
+    _add({'kind':'replace','page':_page,'find':pair[0],'replacement':pair[1]});
+  }
+  Future<void> _image(bool signature) async {
+    if(_blocked)return;
+    setState(()=>_working=true);widget.onBusy(true);
+    try {
+      String? path;
+      if(signature){
+        final png=await showDialog<Uint8List>(context:context,builder:(_)=>const _SignaturePadDialog());
+        if(png==null||!mounted)return;
+        path=await widget.channel.invokeMethod<String>('saveSignaturePng',{'bytes':png});
+      }else{
+        path=await widget.pickImage();
+      }
+      if(path==null||!mounted)return;
+      final size=await _v48ImageSize(await File(path).readAsBytes());
+      if(!mounted)return;
+      _add({'kind':signature?'signature':'image','page':_page,'image':path,
+        'ratio':size.width/size.height,'x':0.15,'y':signature?0.7:0.2,'scale':0.3});
+    }catch(e){if(mounted)setState(()=>_error=e.toString());}
+    finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+  }
+  Future<void> _preview() async {
+    if(_blocked||_entries.isEmpty)return;
+    setState((){_working=true;_error=null;});widget.onBusy(true);
+    try {
+      final bytes=await widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{
+        ...widget.values,'operation':widget.operation,'path':widget.path,'name':widget.name,'previewPage':_page});
+      if(!mounted)return;
+      if(bytes==null||bytes.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
+      await showDialog<void>(context:context,builder:(ctx)=>Dialog.fullscreen(child:Scaffold(
+        appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+        body:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(bytes,fit:BoxFit.contain))))));
+    }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
+    finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+  }
+  Size _elementSize(Map<String,dynamic> e,double w,double h){
+    if(e['kind']=='text'){
+      final painter=TextPainter(text:TextSpan(text:e['text'] as String,
+        style:TextStyle(fontSize:_n(e,'scale',0.035)*w,height:1.25,fontFamily:'Roboto')),
+        textDirection:TextDirection.ltr)..layout();
+      final size=Size(math.min(w,math.max(1.0,painter.width+2)),math.min(h,math.max(1.0,painter.height)));
+      painter.dispose();
+      return size;
+    }
+    final ratio=_n(e,'ratio',1.0).clamp(0.01,100.0).toDouble();
+    final width=math.min(w*_n(e,'scale',0.3),h*ratio);
+    return Size(width,width/ratio);
+  }
+  Widget _element(Map<String,dynamic> e,double w,double h){
+    final size=_elementSize(e,w,h);
+    final limitX=math.max(0.0,1-size.width/w),limitY=math.max(0.0,1-size.height/h);
+    final x=_n(e,'x',.1).clamp(0.0,limitX).toDouble();
+    final y=_n(e,'y',.1).clamp(0.0,limitY).toDouble();
+    final active=identical(_selected,e);
+    return Positioned(left:x*w,top:y*h,width:size.width,height:size.height,
+      child:GestureDetector(
+        key:ObjectKey(e),behavior:HitTestBehavior.opaque,
+        onTap:_blocked?null:()=>setState(()=>_selected=e),
+        onPanStart:_blocked?null:(_){_checkpoint();setState(()=>_selected=e);},
+        onPanUpdate:_blocked?null:(d)=>setState((){
+          e['x']=(_n(e,'x',x).clamp(0.0,limitX)+d.delta.dx/w).clamp(0.0,limitX).toDouble();
+          e['y']=(_n(e,'y',y).clamp(0.0,limitY)+d.delta.dy/h).clamp(0.0,limitY).toDouble();
+        }),
+        child:DecoratedBox(decoration:BoxDecoration(border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
+          child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
+            softWrap:false,overflow:TextOverflow.clip,style:TextStyle(fontSize:_n(e,'scale',0.035)*w,
+              height:1.25,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))):
+            Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:600,
+              errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))));
+  }
+  Widget _action(IconData icon,String label,VoidCallback? onTap)=>IconButton(
+    tooltip:_ui(label),onPressed:onTap,icon:Icon(icon));
+  Widget _tool(IconData icon,String name,VoidCallback? action)=>Expanded(child:TextButton(
+    onPressed:action,style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:2,vertical:3)),
+    child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon),const SizedBox(height:2),
+      _UiText(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:const TextStyle(fontSize:11))])));
+  @override
+  Widget build(BuildContext context){
+    final theme=Theme.of(context), selected=_selected;
+    final pageEntries=_entries.where((e)=>e['page']==_page).toList();
+    final replacement=pageEntries.where((e)=>e['kind']=='replace').toList();
+    return Column(children:[
+      ListTile(dense:true,leading:const Icon(Icons.picture_as_pdf_outlined),
+        title:Text(widget.name,maxLines:1,overflow:TextOverflow.ellipsis),
+        trailing:_action(Icons.swap_horiz,'Dosyayı değiştir',_blocked?null:()async{
+          if(_entries.isNotEmpty){
+            final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+              title:const _UiText('Düzenlemeler silinsin mi?'),actions:[
+                TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),
+                FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Dosyayı değiştir'))]));
+            if(!mounted||yes!=true)return;
+          }
+          await widget.changeFile();
+        })),
+      Expanded(child:ColoredBox(color:theme.colorScheme.surfaceContainerHighest,child:LayoutBuilder(
+        builder:(context,box){
+          if(_loading)return const Center(child:CircularProgressIndicator());
+          if(_bytes==null||_size==null)return Center(child:Padding(padding:const EdgeInsets.all(16),child:_UiText(_error??'PDF sayfaları okunamadı.')));
+          final ratio=_size!.width/_size!.height;
+          final w=math.min(math.max(1.0,box.maxWidth-24),math.max(1.0,box.maxHeight-24)*ratio);
+          final h=w/ratio;
+          return Center(child:GestureDetector(onTap:()=>setState(()=>_selected=null),
+            child:Container(width:w,height:h,color:Colors.white,child:Stack(clipBehavior:Clip.hardEdge,children:[
+              Positioned.fill(child:Image.memory(_bytes!,fit:BoxFit.fill,gaplessPlayback:true)),
+              for(final entry in pageEntries.where((e)=>e['kind']!='replace'))_element(entry,w,h),
+            ]))));
+        }))),
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        _action(Icons.chevron_left,'Önceki sayfa',_blocked||_page==0?null:()=>_load(_page-1)),
+        _UiText('Sayfa ${_count==0?0:_page+1} / $_count'),
+        _action(Icons.chevron_right,'Sonraki sayfa',_blocked||_page+1>=_count?null:()=>_load(_page+1)),
+        _action(Icons.undo,'Geri al',_blocked||_undo.isEmpty?null:_restore),
+        _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
+      ]),
+      if(replacement.isNotEmpty) SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[
+        for(final e in replacement) Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:InputChip(
+          label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] as String,maxLines:1,overflow:TextOverflow.ellipsis)),
+          onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
+      ])),
+      if(selected!=null&&selected['kind']!='replace') Row(children:[
+        if(selected['kind']=='text')_action(Icons.edit,'Metni değiştir',_blocked?null:()=>_text(existing:selected)),
+        Expanded(child:Slider(
+          min:selected['kind']=='text' ? 0.012 : 0.06,max:selected['kind']=='text' ? 0.12 : 0.95,
+          value:_n(selected,'scale',.035),
+          onChangeStart:_blocked?null:(_)=>_checkpoint(),
+          onChanged:_blocked?null:(v)=>setState(()=>selected['scale']=v))),
+        if(selected['kind']=='text')PopupMenuButton<int>(tooltip:_ui('Renk'),enabled:!_blocked,icon:const Icon(Icons.palette_outlined),
+          onSelected:(c){_checkpoint();setState(()=>selected['color']=c);},
+          itemBuilder:(_)=>[for(final c in [0x111111,0xC62828,0x1565C0,0x2E7D32])
+            PopupMenuItem(value:c,child:Icon(Icons.circle,color:Color(0xff000000|c)))]),
+        _action(Icons.delete_outline,'Kaldır',_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,selected));_selected=null;});}),
+      ]),
+      if(_working)const LinearProgressIndicator(),
+      if(_error!=null||widget.error.isNotEmpty) Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:
+        _UiText(_error??widget.error,maxLines:3,overflow:TextOverflow.ellipsis,style:TextStyle(color:theme.colorScheme.error))),
+      SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+          if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
+          if(!_signOnly)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
+          _tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
+          if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:_replace),
+        ]),
+        if(_signOnly) const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.',style:TextStyle(fontSize:11)),
+        SizedBox(width:double.infinity,child:FilledButton.icon(
+          key:const ValueKey('v48-canvas-save'),onPressed:_blocked||_entries.isEmpty?null:widget.save,
+          icon:const Icon(Icons.save_outlined),label:const _UiText('PDF olarak kaydet'))),
+      ]))),
+    ]);
+  }
+}
+
+/// Document preview used for file-based tools. Only the visible page is decoded.
+class _WorkspacePreviewV48 extends StatefulWidget {
+  final MethodChannel channel;
+  final String path;
+  final bool pdf,image;
+  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image});
+  @override
+  State<_WorkspacePreviewV48> createState()=>_WorkspacePreviewV48State();
+}
+class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
+  int _count=0,_page=0;
+  Future<Uint8List?>? _pageFuture;
+  @override
+  void initState(){super.initState();if(widget.pdf)_init();}
+  Future<void> _init()async{
+    try{
+      final count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':widget.path});
+      if(mounted)setState(()=>_count=(count??0)>0?count!:-1);
+      if(_count>0&&mounted)_load(0);
+    }catch(_){if(mounted)setState(()=>_count=-1);}
+  }
+  void _load(int page)=>setState((){
+    _page=page;_pageFuture=widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':page,'maxSide':1000});
+  });
+  @override
+  Widget build(BuildContext context){
+    return Card(clipBehavior:Clip.antiAlias,child:Column(children:[
+      Container(height:250,color:Theme.of(context).colorScheme.surfaceContainerHighest,alignment:Alignment.center,
+        child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,cacheWidth:1200,
+          errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined,size:40)):
+          !widget.pdf?const Icon(Icons.description_outlined,size:60):
+          _count<0?const _UiText('Önizleme kullanılamıyor.'):
+          FutureBuilder<Uint8List?>(future:_pageFuture,builder:(ctx,snap){
+            if(snap.hasError)return const _UiText('Önizleme kullanılamıyor.');
+            if(snap.hasData)return Image.memory(snap.data!,fit:BoxFit.contain);
+            return const Center(child:CircularProgressIndicator());
+          })),
+      if(widget.pdf&&_count>0)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        IconButton(tooltip:_ui('Önceki sayfa'),onPressed:_page>0?()=>_load(_page-1):null,icon:const Icon(Icons.chevron_left)),
+        _UiText('Sayfa ${_page+1} / $_count'),
+        IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:_page+1<_count?()=>_load(_page+1):null,icon:const Icon(Icons.chevron_right)),
+      ])
+    ]));
+  }
+}
+
+/// Live crop handles modify the same four percentages used by the PDF writer.
+class _CropPreviewV48 extends StatelessWidget {
+  final Uint8List bytes;
+  final Map<String,dynamic> values;
+  final bool disabled;
+  final void Function(Map<String,int>) onChange;
+  const _CropPreviewV48({required this.bytes,required this.values,required this.disabled,required this.onChange});
+  int _value(String key)=>(values[key] as int? ?? 0).clamp(0,45).toInt();
+  @override
+  Widget build(BuildContext context){
+    final data=ByteData.sublistView(bytes);
+    if(bytes.length<24)return Image.memory(bytes,fit:BoxFit.contain);
+    final rawW=data.getUint32(16),rawH=data.getUint32(20);
+    if(rawW==0||rawH==0)return Image.memory(bytes,fit:BoxFit.contain);
+    final ratio=rawW/rawH;
+    return SizedBox(height:280,child:LayoutBuilder(builder:(ctx,box){
+      final w=math.min(math.max(1.0,box.maxWidth-30),250.0*ratio),h=w/ratio;
+      final left=w*_value('left')/100,top=h*_value('top')/100;
+      final right=w*(100-_value('right'))/100,bottom=h*(100-_value('bottom'))/100;
+      Widget shade(double x,double y,double width,double height)=>Positioned(
+        left:x,top:y,width:width,height:height,child:const ColoredBox(color:Color(0x70000000)));
+      Widget handle(bool isLeft,bool isTop){
+        final keyX=isLeft?'left':'right',keyY=isTop?'top':'bottom';
+        return Positioned(left:(isLeft?left:right)-14,top:(isTop?top:bottom)-14,width:28,height:28,
+          child:GestureDetector(
+            key:ValueKey('crop-$keyX-$keyY'),behavior:HitTestBehavior.opaque,
+            onPanUpdate:disabled?null:(d){
+              final local=(ctx.findRenderObject() as RenderBox).globalToLocal(d.globalPosition);
+              final px=local.dx-(box.maxWidth-w)/2;
+              final py=local.dy-(box.maxHeight-h)/2;
+              final nx=(isLeft?px/w*100:(1-px/w)*100).clamp(0.0,45.0);
+              final ny=(isTop?py/h*100:(1-py/h)*100).clamp(0.0,45.0);
+              onChange({keyX:nx.round(),keyY:ny.round()});
+            },
+            child:Center(child:Container(width:17,height:17,decoration:BoxDecoration(
+              color:Colors.white,shape:BoxShape.circle,border:Border.all(color:Colors.blueAccent,width:3))))));
+      }
+      return Center(child:SizedBox(width:w,height:h,child:Stack(clipBehavior:Clip.none,children:[
+        Positioned.fill(child:Image.memory(bytes,fit:BoxFit.fill)),
+        shade(0,0,w,top),shade(0,bottom,w,h-bottom),shade(0,top,left,bottom-top),shade(right,top,w-right,bottom-top),
+        Positioned(left:left,top:top,width:right-left,height:bottom-top,
+          child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:Colors.blueAccent,width:2))))),
+        handle(true,true),handle(false,true),handle(false,false),handle(true,false),
+      ])));
+    }));
+  }
+}

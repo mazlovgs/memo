@@ -37,6 +37,21 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const catalog = <String,List<String>>{
+    "Görsel ayar önizlemesi": ["Visual settings preview", "Visuelle Einstellungsvorschau"],
+    "Sayfaları görüntü olarak aktarır.": ["Exports pages as images.", "Exportiert Seiten als Bilder."],
+    "Metin aktarılır; özgün düzen korunmayabilir.": ["Exports text; original layout may change.", "Text wird exportiert; das Layout kann sich ändern."],
+
+    "İşlem ayarları": ["Task settings", "Vorgangseinstellungen"],
+    "Belge işlem için hazır.": ["Document ready to process.", "Dokument ist bereit."],
+    "Devam": ["Continue", "Weiter"],
+    "Dosyayı değiştir": ["Change file", "Datei wechseln"],
+    "Düzenlemeler silinsin mi?": ["Discard edits?", "Änderungen verwerfen?"],
+    "Resim ekle": ["Add image", "Bild hinzufügen"],
+    "PDF olarak kaydet": ["Save as PDF", "Als PDF speichern"],
+    "Önizleme kullanılamıyor.": ["Preview unavailable.", "Vorschau nicht verfügbar."],
+    "En fazla 200 düzenleme eklenebilir.": ["Up to 200 edits can be added.", "Maximal 200 Änderungen möglich."],
+    "Yalnızca tek, benzersiz ve desteklenen yazı tipiyle yazılmış metin parçaları değiştirilebilir.": ["Only unique text runs in supported fonts can be replaced.", "Nur eindeutige Textabschnitte in unterstützten Schriftarten können ersetzt werden."],
+
     "Aralıklar": ["Ranges", "Bereiche"],
     "Sabit sayfa": ["Fixed pages", "Feste Seitenanzahl"],
     "Tüm sayfalar": ["All pages", "Alle Seiten"],

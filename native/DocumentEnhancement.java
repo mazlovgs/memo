@@ -16,17 +16,24 @@ public final class DocumentEnhancement {
         }
     }
 
-    // Darken existing ink relative to nearby paper, without dilating strokes.
+    /** Strengthen local dark strokes without globally darkening paper or colored marks.
+     * The original three rows are immutable, so the result is independent of scan order. */
     public static void inkRow(int[] prev,int[] mid,int[] next,int[] out) {
         System.arraycopy(mid,0,out,0,mid.length);
         for(int x=1;x<mid.length-1;x++) {
-            int p=mid[x], l=lum(p), hi=l;
-            for(int k=x-1;k<=x+1;k++) hi=Math.max(hi,Math.max(lum(prev[k]),Math.max(lum(mid[k]),lum(next[k]))));
-            int edge=hi-l;
-            if(edge<7 || l<18 || hi<105) continue;
-            int delta=Math.min(65,Math.round((edge-6)*0.85f));
-            float gain=Math.max(0f,(l-delta)/(float)l);
-            out[x]=(p&0xff000000)|(clip(Math.round(((p>>>16)&255)*gain))<<16)|(clip(Math.round(((p>>>8)&255)*gain))<<8)|clip(Math.round((p&255)*gain));
+            int p=mid[x], l=lum(p);
+            int brightest=Math.max(l,Math.max(Math.max(lum(prev[x]),lum(next[x])),
+                Math.max(lum(mid[x-1]),lum(mid[x+1]))));
+            brightest=Math.max(brightest,Math.max(Math.max(lum(prev[x-1]),lum(prev[x+1])),
+                Math.max(lum(next[x-1]),lum(next[x+1]))));
+            int delta=brightest-l;
+            if(delta<7 || l<16 || l>249 || brightest<135) continue;
+            int r=(p>>>16)&255,g=(p>>>8)&255,b=p&255;
+            int chroma=Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b));
+            if(chroma>45) continue;
+            int dark=Math.min(64,(int)((delta-5)*1.1f));
+            dark=dark*(45-chroma)/45;
+            out[x]=(p&0xff000000)|(clip(r-dark)<<16)|(clip(g-dark)<<8)|clip(b-dark);
         }
     }
 

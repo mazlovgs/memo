@@ -400,7 +400,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 val bitmap = decodeOrientedBitmap(path, 3600)
                                 val out = File(File(cacheDir, "scans").apply { mkdirs() }, "import_${System.nanoTime()}.jpg")
                                 try {
-                                    FileOutputStream(out).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
+                                    FileOutputStream(out).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
                                 } finally { bitmap.recycle() }
                                 runOnUiThread { result.success(out.absolutePath) }
                             } catch (e: Exception) {
@@ -442,7 +442,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
-                                    FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
+                                    FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
                                 } finally { processed.recycle() }
                                 runOnUiThread { result.success(outFile.absolutePath) }
                             } catch (e: Exception) {
@@ -916,7 +916,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             var temporary: String? = null
                             try {
-                                val path = PdfToolsV44(this).run(args, if(preview) index else null)
+                                val path = PdfToolsV44(this, ::decodeOrientedBitmap).run(args, if(preview) index else null)
                                 if(preview) {
                                     temporary = path
                                     val bytes = renderReaderPage(path, index, 1000)
@@ -1207,7 +1207,9 @@ class MainActivity : FlutterFragmentActivity() {
         BitmapFactory.decodeFile(path, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Görsel okunamadı." }
         var sample = 1
-        while (maxOf(bounds.outWidth,bounds.outHeight)/sample > maxSide*1.35) sample *= 2
+        val fullQuality = maxSide >= 3600
+        while (maxOf(bounds.outWidth,bounds.outHeight)/sample > maxSide*(if(fullQuality) 1.65 else 1.35) ||
+            (fullQuality && (bounds.outWidth.toLong()/sample)*(bounds.outHeight.toLong()/sample)>16_000_000L)) sample *= 2
         val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
             inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888
         }) ?: error("Görsel okunamadı.")
@@ -1235,7 +1237,7 @@ class MainActivity : FlutterFragmentActivity() {
         val bmp = decodeOrientedBitmap(file.absolutePath, 3600)
         val temp = File(file.parentFile, "${file.name}.normalized")
         try {
-            FileOutputStream(temp).use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
+            FileOutputStream(temp).use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
             check(temp.renameTo(file)) { "Fotoğraf yönü kaydedilemedi." }
         } finally { bmp.recycle(); temp.delete() }
     }
@@ -1455,6 +1457,7 @@ class MainActivity : FlutterFragmentActivity() {
                         out.setPixels(row, 0, out.width, 0, y, out.width, 1)
                     }
                 }
+                if (filter != "bw" && filter != "mono") sharpenDocument(out)
                 return out
             } catch (e: Exception) {
                 out.recycle()

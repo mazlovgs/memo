@@ -4,7 +4,8 @@ n=(r/'native/MainActivity.kt').read_text()
 j=(r/'native/PageOutlineV476.java').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
 import re
-assert re.search(r'version: 1\.4\.\d+\+\d+', (r/'pubspec.yaml').read_text())
+version=re.search(r'version: 1\.4\.(\d+)\+(\d+)', (r/'pubspec.yaml').read_text())
+assert version and int(version[1])>=14 and int(version[2])>=17
 for symbol in ('UniformPageV477.candidate','EdgeRefineV477.refine'):
     assert symbol in j, symbol
 for filename in ('UniformPageV477.java','EdgeRefineV477.java','PageOutlineV477Test.java'):

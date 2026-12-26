@@ -30,7 +30,7 @@ import java.util.ArrayDeque
 import java.util.UUID
 import kotlin.math.*
 
-class PdfToolsV44(private val context: Context) {
+class PdfToolsV44(private val context: Context, private val decodeImage: (String, Int) -> android.graphics.Bitmap) {
     private fun Map<*, *>.str(k:String,d:String="")=this[k] as? String ?: d
     private fun Map<*, *>.num(k:String,d:Int)=(this[k] as? Number)?.toInt() ?: d
     private fun memory()=MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)
@@ -97,6 +97,57 @@ class PdfToolsV44(private val context: Context) {
             cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset(x,y)
             lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fs*1.25f);cs.showText(line)}
             cs.endText()
+        }
+    }
+    /** Canvas positions are top-left fractions of the displayed crop box.
+     * Content is appended as native PDF text/images, never a screenshot of the PDF. */
+    private fun canvas(doc:PDDocument,args:Map<*,*>,preview:Int?) {
+        val entries=args["canvas"] as? List<*> ?: error("Düzenleme bilgisi yok.")
+        require(entries.isNotEmpty() && entries.size<=200) {"1–200 düzenleme ekleyin."}
+        val fontCache=mutableMapOf<String,PDType0Font>()
+        val images=mutableMapOf<String,PDImageXObject>()
+        for(raw in entries) {
+            val e=raw as? Map<*,*> ?: error("Geçersiz düzenleme.")
+            val idx=e.num("page",-1)
+            require(idx in 0 until doc.numberOfPages) {"Geçersiz sayfa."}
+            if(preview!=null && preview!=idx)continue
+            val page=doc.getPage(idx); val size=pageSize(page)
+            val w=size[0]; val h=size[1]
+            val kind=e.str("kind")
+            if(kind=="replace") { replaceText(doc,page,e); continue }
+            val x=PdfCanvasRulesV48.fraction(e["x"],0.1)*w
+            val top=PdfCanvasRulesV48.fraction(e["y"],0.1)*h
+            when(kind) {
+                "text" -> {
+                    val text=e.str("text").trim()
+                    require(text.isNotBlank() && text.length<=1000 && !text.contains('\u0000')){"Geçersiz metin."}
+                    val f=fontCache.getOrPut("regular"){font(doc)}
+                    val fs=(PdfCanvasRulesV48.fraction(e["scale"],0.035)*w).toFloat().coerceIn(4f,144f)
+                    val lines=text.lines()
+                    val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}
+                    val th=fs*(1f+(lines.size-1)*1.25f)
+                    val pos=PdfCanvasRulesV48.place(w,h,x.toFloat(),top.toFloat(),tw,th)
+                    visualStream(doc,page){cs->
+                        val c=e.num("color",0x111111)
+                        cs.setNonStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
+                        cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset(pos[0],h-pos[1]-fs)
+                        lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fs*1.25f);cs.showText(line)}
+                        cs.endText()
+                    }
+                }
+                "image","signature" -> {
+                    val path=e.str("image")
+                    val image=images.getOrPut(path){
+                        require(File(path).isFile) {"Görsel bulunamadı."}
+                        val bitmap=decodeImage(path,1600)
+                        try{LosslessFactory.createFromImage(doc,bitmap)}finally{bitmap.recycle()}
+                    }
+                    val dims=PdfCanvasRulesV48.imageSize(w,h,PdfCanvasRulesV48.fraction(e["scale"],0.3).toFloat(),image.width.toFloat()/image.height)
+                    val pos=PdfCanvasRulesV48.place(w,h,x.toFloat(),top.toFloat(),dims[0],dims[1])
+                    visualStream(doc,page){it.drawImage(image,pos[0],h-pos[1]-dims[1],dims[0],dims[1])}
+                }
+                else -> error("Geçersiz düzenleme türü.")
+            }
         }
     }
     private data class TextState(val font:PDFont?=null,val charSpace:Float=0f,val wordSpace:Float=0f)
@@ -191,8 +242,8 @@ class PdfToolsV44(private val context: Context) {
                 require(doc.signatureDictionaries.isEmpty()){"Dijital imzalı PDF'yi değiştirmek imzayı geçersiz kılabilir."}
                 if(operation!="unlock")require(!doc.isEncrypted){"Önce belge sahibi parolasıyla PDF kilidini açın."}
                 when(operation){
-                    "sign"->signature(doc,args,preview)
-                    "edit"->{
+                    "sign"->if(args.containsKey("canvas"))canvas(doc,args,preview)else signature(doc,args,preview)
+                    "edit"->if(args.containsKey("canvas"))canvas(doc,args,preview)else{
                         val index=args.num("page",0);require(index in 0 until count){"Geçersiz sayfa."}
                         val page=doc.getPage(index)
                         if(args.str("mode","add")=="replace")replaceText(doc,page,args)else addText(doc,page,args)

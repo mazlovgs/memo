@@ -226,3 +226,19 @@ Mevcut OCR PDF aracı artık görsel sayfaya görünmez OCR metin katmanı ekley
 - Mevcut 31 araç, dil sistemi, arşiv, navigasyon, veri biçimleri ve Flutter ekranları değiştirilmedi.
 - Yeni test sınıfı GitHub workflow'a eklendi. Gerçek fotoğraf karşılaştırması ve sınırlar tests/V4.7.7-REAL-PHOTO-RESULTS.md dosyasında; kişisel fotoğraflar pakette yoktur.
 - Sürüm 1.4.14+17. Flutter/Android SDK bu test ortamında bulunmadığından gerçek APK derlemesi ve fiziksel cihaz kontrolü gereklidir.
+
+## Tospik PDF V4.8 (1.4.16+19)
+
+- V4.7.7'nin canlı belge algılayıcısı, köşe seçimi ve takip sınıfları korunmuştur.
+- PDF düzenleme ve imzalama: dosya seçildikten sonra sayfa merkezli çalışma alanı. Metin, resim ve el yazısı imza ekle; sürükle, boyutlandır, seç, renk değiştir, kaldır ve geri al. Birden çok sayfadaki değişiklikler tek PDF'ye yazılır. Çıktı önizlemesi gerçek PDF üzerinden oluşturulur. Kaynak dosya değişmez.
+- Metin değiştirme mevcut PDF motorunun güvenli sınırlarına tabidir: desteklenen benzersiz metin parçası. Taranmış metni doğrudan değiştirme veya genel PDF metin akışı düzenleme değildir.
+- Dosya tabanlı araçlarda belge ve işlem ayarları ayrıdır. Tek PDF/resim için büyük sayfa önizleme; çoklu dosyada mevcut sıralama/küçük önizlemeler korunur. PDF Oluştur'da yazma/biçim ayarları ayrıdır. PDF kırpmada sürüklenebilir köşe tutamaçları, döndürmede görsel önizleme; diğer V4.3 araçlarında kaynak/gerçek çıktı önizlemesi üsttedir.
+- PDF → Word iki mevcut native modunu sunar: sayfa görseli veya OCR ile düzenlenebilir metin. OCR modu birebir özgün düzen garantilemez.
+- Tarayıcı belge filtrelerinde yerel koyu çizgiler belirginleştirilir; fotoğraf/orijinal filtrelerine yeni mürekkep algoritması uygulanmaz. Yüksek çözünürlükte bellek sınırı korunarak aşırı küçültme azaltılmıştır.
+- 31 araç kimliği ve arşiv/geri davranışı korunur. Her araç için tamamen bağımsız yeni motor yazılmamıştır.
+
+### Kurulum
+ZIP içindeki memo-main klasörünün **içeriğini** GitHub depo köküne yükleyin. Önce pubspec.yaml, lib/, native/, tests/ ve README.md; en son .github/workflows/build-apk.yml. Ayrı workflow dosyasıyla aynı içeriktir; GitHub'da adı build-apk.yml olmalıdır. Önceki sürüm yedeğini saklayın.
+
+### Doğrulama
+Yerelde Java regresyonları, kaynak kontratları ve workflow YAML yapısı kontrol edildi. Flutter SDK / Android SDK mevcut olmadığından Dart analiz, Flutter widget testleri, APK derlemesi ve fiziksel cihaz doğrulaması burada çalıştırılmamıştır. Bunlar GitHub Actions ve cihaz testiyle tamamlanmalıdır. Kullanıcının özel belgeleri pakete kopyalanmamıştır.

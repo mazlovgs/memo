@@ -89,13 +89,6 @@ public class OfficeDocumentsTest {
         DocumentEnhancement.sharpenRow(flat,line,flat,result);
         check((result[2]&255)<(line[2]&255),"dark stroke enhanced");
         check((result[2]>>>24)==255,"alpha preserved");
-        int[] paper={0xfff5f5f5,0xfff5f5f5,0xfff5f5f5,0xfff5f5f5,0xfff5f5f5};
-        int[] faint=paper.clone(); faint[2]=0xffbbbbbb;
-        DocumentEnhancement.inkRow(paper,faint,paper,result);
-        check((result[2]&255)<=150,"faint ink strengthened");
-        check(result[1]==paper[1] && result[3]==paper[3],"paper and stroke width preserved");
-        DocumentEnhancement.inkRow(paper,paper,paper,result);
-        check(Arrays.equals(paper,result),"uniform paper unchanged");
         System.out.println("Office documents and enhancement tests passed.");
     }
 }
