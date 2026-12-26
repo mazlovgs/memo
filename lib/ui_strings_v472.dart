@@ -435,5 +435,14 @@ class UiStringsV472 {
     "Kırpma köşelerini sürükle.": ["Drag the crop corners.", "Ziehe die Zuschneideecken."],
     "Hassas kenar ayarları": ["Fine margin settings", "Feine Randeinstellungen"],
     "Konumu seçmek için belgeye dokun veya sürükle.": ["Tap or drag on the document to position.", "Zum Positionieren auf das Dokument tippen oder ziehen."],
+    "Sürükleyerek döndür": ["Drag to rotate", "Zum Drehen ziehen"],
+    "Sürükleyerek boyutlandır": ["Drag to resize", "Zum Skalieren ziehen"],
+    "Ayrıntılı tara": ["Detailed scan", "Detailerkennung"],
+    "Özgün metni değiştir": ["Replace original text", "Originaltext ersetzen"],
+    "Görsel olarak uygula": ["Apply visual edit", "Visuell bearbeiten"],
+    "Önce özgün PDF metnini değiştirmeyi dene. Taranmış metinlerde yalnızca görsel değişiklik mümkündür; eski içerik kalabilir.": ["Try replacing original PDF text first. Scanned text only supports visual edits; old content may remain.", "Zuerst Originaltext ersetzen. Bei Scans sind nur visuelle Änderungen möglich; alter Inhalt kann bleiben."],
+    "Canlı önizleme (yaklaşık)": ["Live preview (approximate)", "Live-Vorschau (ungefähr)"],
+    "Hazır konumlar": ["Preset positions", "Vordefinierte Positionen"],
+    "Düzenlemeye dön": ["Back to editing", "Zurück zur Bearbeitung"],
   };
 }

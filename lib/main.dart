@@ -5445,6 +5445,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
   bool _working = false, _modified = false;
   String? _error;
   Uint8List? _image,_sourceImage;
+  Size? _pagePoints;
   Map<String, dynamic> get v => widget.values;
   bool get disabled => widget.busy || _working;
 
@@ -5468,7 +5469,14 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     try {
       final data = await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
         {'path':widget.path, 'page':page,'maxSide': 800});
-      if (mounted && page == _index && !_working) setState(() { _image = data; _sourceImage=data; _modified = false; });
+      Size? points;
+      if(widget.operation=='number'||widget.operation=='watermark'){
+        try {
+          final size=await widget.channel.invokeListMethod<num>('pdfReaderSizeV50',{'path':widget.path,'page':page});
+          if(size!=null&&size.length==2&&size[0]>0&&size[1]>0)points=Size(size[0].toDouble(),size[1].toDouble());
+        }catch(_){}
+      }
+      if (mounted && page == _index && !_working) setState(() { _image = data; _sourceImage=data; _modified = false; _pagePoints=points; });
     } catch (e) { if (mounted && page == _index) setState(() => _error = 'Sayfa okunamadı: $e'); }
   }
 
@@ -5500,6 +5508,9 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     try {
       final file = await widget.pickImage();
       if (mounted && file != null) {
+        final size=await _v48ImageSize(await File(file.path).readAsBytes());
+        if(!mounted)return;
+        setState(()=>v['imageRatio']=size.width/size.height);
         _set('image', file.path); _set('imageName',file.name);
       }
     } catch(e) { if (mounted) setState(() => _error = e.toString()); }
@@ -5532,6 +5543,21 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     ]);
   }
 
+  int? _livePageOrder(){
+    final range=(v['range'] as String? ?? '').trim();
+    if(range.isEmpty)return _index;
+    final selected=<int>{};
+    for(final section in range.split(',')){
+      final match=RegExp(r'^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$').firstMatch(section);
+      if(match==null)return null;
+      final start=int.tryParse(match.group(1)??'')??0,end=int.tryParse(match.group(2)??'')??start;
+      if(start<1||end<start||end>_count)return null;
+      for(var i=start;i<=end;i++)selected.add(i-1);
+    }
+    final sorted=selected.toList()..sort();
+    final index=sorted.indexOf(_index);return index<0?null:index;
+  }
+
   Widget _positionPreview(bool number){
     final bytes=_image!;
     if(bytes.length<24||_modified)return Image.memory(bytes,fit:BoxFit.contain);
@@ -5541,7 +5567,32 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     return LayoutBuilder(builder:(_,box){
       final ratio=iw/ih;
       final w=math.min(box.maxWidth,box.maxHeight*ratio),h=w/ratio;
+      final points=_pagePoints??Size(842*math.min(1.0,ratio),842*math.min(1.0,1/ratio));
+      final scale=w/points.width;
+      final imageMode=!number&&v['kind']=='image';
+      final order=_livePageOrder();
+      final n=(v['start'] as int? ?? 1)+(order??0);
+      final value=number?(v['total']==true?'$n / $_count':'$n'):(v['text'] as String? ?? 'TOSPİK');
+      final r=number?0.0:-(v['angle'] as int? ?? 35)*math.pi/180;
+      final alpha=number?1.0:((v['opacity'] as int? ?? 30)/100).clamp(0.0,1.0).toDouble();
+      final textSize=(v['size'] as int? ?? (number?14:40))*scale;
+      final color=Color(0xff000000|(v['color'] as int? ?? 0x333333));
+      final painter=TextPainter(text:TextSpan(text:value,style:TextStyle(fontSize:textSize,fontFamily:'Roboto',height:1.25,color:color)),textDirection:TextDirection.ltr)..layout();
+      final imageWidth=math.min(w,h)*(v['imageSize'] as int? ?? 40)/100;
+      final rawW=imageMode?imageWidth:math.max(1.0,painter.width);
+      final rawH=imageMode?imageWidth/((v['imageRatio'] as num?)?.toDouble()??1).clamp(.01,100):math.max(1.0,painter.height);
+      painter.dispose();
+      final bw=rawW*math.cos(r).abs()+rawH*math.sin(r).abs(),bh=rawW*math.sin(r).abs()+rawH*math.cos(r).abs();
+      final pad=math.min(w,h)*.035;
+      final f=math.min(1.0,math.min((w-2*pad)/math.max(.1,bw),(h-2*pad)/math.max(.1,bh)));
+      final ew=bw*f,eh=bh*f;
+      final position=(v['position'] as String? ?? (number?'bottom_center':'middle_center')).split('_');
+      double anchor(String name,double available,double extent){
+        return name=='left'||name=='top'?pad+extent/2:name=='right'||name=='bottom'?available-pad-extent/2:available/2;
+      }
       final x=(v['positionX'] as num?)?.toDouble(),y=(v['positionY'] as num?)?.toDouble();
+      final cx=(x==null?anchor(position.last,w,ew):x*w).clamp(pad+ew/2,math.max(pad+ew/2,w-pad-ew/2)).toDouble();
+      final cy=(y==null?anchor(position.first,h,eh):y*h).clamp(pad+eh/2,math.max(pad+eh/2,h-pad-eh/2)).toDouble();
       void place(Offset point){
         if(disabled)return;
         setState((){
@@ -5556,9 +5607,13 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
         onPanUpdate:disabled?null:(d)=>place(d.localPosition),
         child:Stack(children:[
           Positioned.fill(child:Image.memory(bytes,fit:BoxFit.fill)),
-          if(x!=null&&y!=null)Positioned(left:(x*w-13).clamp(0.0,math.max(0.0,w-26)).toDouble(),
-            top:(y*h-13).clamp(0.0,math.max(0.0,h-26)).toDouble(),width:26,height:26,
-            child:const IgnorePointer(child:Icon(Icons.add_location_alt,color:Colors.blueAccent))),
+          if(order!=null&&(!imageMode||v['image'] is String))Positioned(left:cx-ew/2,top:cy-eh/2,width:ew,height:eh,
+            child:IgnorePointer(child:Opacity(opacity:alpha,child:OverflowBox(
+              minWidth:rawW*f,maxWidth:rawW*f,minHeight:rawH*f,maxHeight:rawH*f,
+              child:Transform.rotate(angle:r,child:imageMode
+                ?Image.file(File(v['image'] as String),fit:BoxFit.contain,cacheWidth:400,errorBuilder:(_,__,___)=>const SizedBox.shrink())
+                :Text(value,textAlign:TextAlign.center,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
+                  style:TextStyle(fontSize:textSize*f,fontFamily:'Roboto',height:1.25,color:color))))))),
         ]),
       )));
     });
@@ -5598,15 +5653,16 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_sourceImage=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
         ]),
         if(_working) const LinearProgressIndicator(),
-        if(_image!=null) Container(height:crop?370:300,color:Theme.of(context).colorScheme.surfaceContainerHighest,
+        if(_image!=null) Container(height:crop?370:(number||watermark?390:300),color:Theme.of(context).colorScheme.surfaceContainerHighest,
           child:crop&&!_modified?_CropPreviewV48(bytes:_image!,values:v,height:370,disabled:disabled,onChange:(m)=>setState(()=>v.addAll(m))):
             rotate&&!_modified?RotatedBox(quarterTurns:(v['degrees'] as int? ?? 90)~/90,child:Image.memory(_image!,fit:BoxFit.contain)):
             (number||watermark)?_positionPreview(number):Image.memory(_image!,fit:BoxFit.contain)),
         if((number||watermark)&&_image!=null&&!_modified)const _UiText('Konumu seçmek için belgeye dokun veya sürükle.',textAlign:TextAlign.center),
         if(crop&&_sourceImage!=null) FilledButton.tonalIcon(onPressed:disabled?null:_openCropFull,icon:const Icon(Icons.fullscreen),label:const _UiText('Tam ekranda kırp')),
-        if(_image!=null) _UiText(_modified?'PDF çıktı önizlemesi':(crop||rotate)?'Görsel ayar önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
-        OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),
-          label:const _UiText('Önizlemeyi oluştur')),
+        if(_image!=null) _UiText(_modified?'PDF çıktı önizlemesi':(number||watermark)?'Canlı önizleme (yaklaşık)':(crop||rotate)?'Görsel ayar önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
+        OutlinedButton.icon(onPressed:disabled||_count==0?null:_modified?()=>setState((){_modified=false;_image=_sourceImage;}):_preview,
+          icon:Icon(_modified?Icons.edit:Icons.visibility_outlined),
+          label:_UiText(_modified?'Düzenlemeye dön':'Önizlemeyi oluştur')),
         const SizedBox(height:12),
         TextFormField(key:const ValueKey('v43-range'), initialValue:v['range'] as String? ?? '',
           enabled:!disabled, onChanged:(s)=>_set('range',s),
@@ -5618,7 +5674,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
             onChanged:(s)=>_set('start',int.tryParse(s)??0)),
           SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('Toplam belge sayfasını göster (1 / 8)'),
             value:v['total']==true,onChanged:disabled?null:(s)=>_set('total',s)),
-          _positions('bottom_center'),
+          ExpansionTile(title:const _UiText('Hazır konumlar'),children:[_positions('bottom_center')]),
           _slider('size','Yazı boyutu',14,8,36,unit:' pt'),
         ],
         if(watermark)...[
@@ -5636,7 +5692,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
               onChanged:(s)=>_set('text',s),decoration:InputDecoration(labelText:_ui('Filigran metni'),border:OutlineInputBorder())),
             _slider('size','Yazı boyutu',40,8,120,unit:' pt'),
           ],
-          _positions('middle_center'),
+          ExpansionTile(title:const _UiText('Hazır konumlar'),children:[_positions('middle_center')]),
           _slider('opacity','Opaklık',30,5,100,unit:'%'),
           _slider('angle','Açı',35,-90,90,unit:'°'),
           SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('İçeriğin arkasına yerleştir'),

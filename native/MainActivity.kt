@@ -813,7 +813,8 @@ class MainActivity : FlutterFragmentActivity() {
                                     val clean = requested.substringAfterLast('/').substringAfterLast('\\')
                                         .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: src.name
                                     val dest = File(destDir, clean)
-                                    src.copyTo(dest)
+                                    require(dest.canonicalFile.parentFile==destDir.canonicalFile) {"Geçersiz dosya adı."}
+                                    PdfEditorV50Rules.copyVerified(src,dest)
                                     dest.absolutePath
                                 }
                                 runOnUiThread { result.success(archived) }
@@ -865,12 +866,28 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
+                    "pdfReaderSizeV50" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        val index=call.argument<Int>("page") ?: 0
+                        ioExecutor.execute {
+                            try {
+                                val size=ParcelFileDescriptor.open(File(path),ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                                    PdfRenderer(fd).use { pdf ->
+                                        require(index in 0 until pdf.pageCount)
+                                        pdf.openPage(index).use { page -> listOf(page.width,page.height) }
+                                    }
+                                }
+                                runOnUiThread { result.success(size) }
+                            }catch(e:Exception){runOnUiThread{result.error("PDF_READER",e.message,null)}}
+                        }
+                    }
                     "pdfCanvasOcrV49" -> {
                         val path = call.argument<String>("path") ?: ""
                         val index = call.argument<Int>("page") ?: 0
+                        val detail = call.argument<Boolean>("detail") ?: false
                         ioExecutor.execute {
                             try {
-                                val regions = canvasOcrV49(path,index)
+                                val regions = canvasOcrV49(path,index,detail)
                                 runOnUiThread { result.success(regions) }
                             } catch(e: Exception) {
                                 runOnUiThread { result.error("PDF_OCR",e.message ?: e.javaClass.simpleName,null) }
@@ -1733,42 +1750,68 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
-    private fun canvasOcrV49(path:String,index:Int):List<Map<String,Any>> {
+    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false):List<Map<String,Any>> {
         val png=renderReaderPage(path,index,2200)
         val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        var pendingInput:Bitmap?=null
         try {
-            val recognized=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),
-                25,java.util.concurrent.TimeUnit.SECONDS)
             val w=bmp.width;val h=bmp.height
             val regions=mutableListOf<Map<String,Any>>()
-            for(block in recognized.textBlocks) for(line in block.lines){
-                val rect=line.boundingBox ?: continue
-                val value=line.text.trim()
-                if(value.isEmpty()||regions.size>=600)continue
-                val pad=(rect.height()/12).coerceIn(1,4)
-                val left=(rect.left-pad).coerceIn(0,w-1)
-                val top=(rect.top-pad).coerceIn(0,h-1)
-                val right=(rect.right+pad).coerceIn(left+1,w)
-                val bottom=(rect.bottom+pad).coerceIn(top+1,h)
-                // Estimate the visible paper color from the boundary; no document
-                // text or captured image is uploaded to a remote service.
-                val samples=mutableListOf<Int>()
-                for(i in 0..8){
-                    val x=(left+(right-left-1)*i/8).coerceIn(0,w-1)
-                    samples.add(bmp.getPixel(x,(top-2).coerceAtLeast(0)))
-                    samples.add(bmp.getPixel(x,(bottom+1).coerceAtMost(h-1)))
+            val boxes=mutableListOf<IntArray>()
+            fun read(input:Bitmap,ox:Int,oy:Int,timeout:Long) {
+                val task=recognizer.process(InputImage.fromBitmap(input,0))
+                val recognized=try {
+                    Tasks.await(task,timeout,java.util.concurrent.TimeUnit.SECONDS)
+                } catch(e:java.util.concurrent.TimeoutException) {
+                    // A timed-out ML task may still read its input. Release only after completion.
+                    pendingInput=input
+                    task.addOnCompleteListener { input.recycle(); recognizer.close() }
+                    throw e
                 }
-                val red=samples.map{Color.red(it)}.sorted()[samples.size/2]
-                val green=samples.map{Color.green(it)}.sorted()[samples.size/2]
-                val blue=samples.map{Color.blue(it)}.sorted()[samples.size/2]
-                regions.add(mapOf("text" to value.take(500),"x" to left.toDouble()/w,
-                    "y" to top.toDouble()/h,"width" to (right-left).toDouble()/w,
-                    "height" to (bottom-top).toDouble()/h,
-                    "background" to ((red shl 16) or (green shl 8) or blue)))
+                for(block in recognized.textBlocks) for(line in block.lines){
+                    val rect=line.boundingBox ?: continue
+                    val value=line.text.trim()
+                    if(value.isEmpty()||regions.size>=600)continue
+                    val pad=(rect.height()/12).coerceIn(1,4)
+                    val left=(ox+rect.left-pad).coerceIn(0,w-1)
+                    val top=(oy+rect.top-pad).coerceIn(0,h-1)
+                    val right=(ox+rect.right+pad).coerceIn(left+1,w)
+                    val bottom=(oy+rect.bottom+pad).coerceIn(top+1,h)
+                    val box=intArrayOf(left,top,right,bottom)
+                    if(boxes.any{PdfEditorV50Rules.overlaps(it,box)})continue
+                    val samples=mutableListOf<Int>()
+                    for(i in 0..8){
+                        val x=(left+(right-left-1)*i/8).coerceIn(0,w-1)
+                        samples.add(bmp.getPixel(x,(top-2).coerceAtLeast(0)))
+                        samples.add(bmp.getPixel(x,(bottom+1).coerceAtMost(h-1)))
+                    }
+                    val red=samples.map{Color.red(it)}.sorted()[samples.size/2]
+                    val green=samples.map{Color.green(it)}.sorted()[samples.size/2]
+                    val blue=samples.map{Color.blue(it)}.sorted()[samples.size/2]
+                    boxes.add(box)
+                    regions.add(mapOf("text" to value.take(500),"x" to left.toDouble()/w,
+                        "y" to top.toDouble()/h,"width" to (right-left).toDouble()/w,
+                        "height" to (bottom-top).toDouble()/h,
+                        "background" to ((red shl 16) or (green shl 8) or blue)))
+                }
+            }
+            read(bmp,0,0,25)
+            // Opt-in detail pass: bounded overlapping tiles, same local OCR model.
+            // Retain full-page results and add only non-overlapping missed lines.
+            if(detail&&w>=300&&h>=300){
+                val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(25)
+                for(box in PdfEditorV50Rules.tiles(w,h)){
+                    val remaining=java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(deadline-System.nanoTime())
+                    if(remaining<2||regions.size>=600)break
+                    val tile=Bitmap.createBitmap(bmp,box[0],box[1],box[2]-box[0],box[3]-box[1])
+                    try { read(tile,box[0],box[1],minOf(remaining,10L)) }
+                    catch(_:java.util.concurrent.TimeoutException){break}
+                    finally { if(tile!==bmp&&tile!==pendingInput)tile.recycle() }
+                }
             }
             return regions
-        } finally { recognizer.close(); bmp.recycle() }
+        } finally { if(pendingInput==null)recognizer.close(); if(bmp!==pendingInput)bmp.recycle() }
     }
 
     private fun searchReaderPdf(path: String, query: String): List<Int> {

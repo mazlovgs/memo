@@ -5,7 +5,9 @@ c=(r/'lib/workspace_v48.dart').read_text()
 k=(r/'native/PdfToolsV44.kt').read_text()
 n=(r/'native/MainActivity.kt').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
-assert 'version: 1.4.17+20' in (r/'pubspec.yaml').read_text()
+import re
+version=re.search(r'version: 1\.4\.(\d+)\+(\d+)', (r/'pubspec.yaml').read_text())
+assert version and int(version[1])>=17 and int(version[2])>=20
 for symbol in ('pdfCanvasOcrV49','ScanToneV49.enhance'): assert symbol in n
 for symbol in ('_openMergeEditor','mergeOnly:true','_openDocumentWorkspace','_openCropFull','_positionPreview'): assert symbol in d
 for symbol in ('_checkpoint','_restoreRedo','v49-angle-slider','pdfCanvasOcrV49','ocrReplace'): assert symbol in c

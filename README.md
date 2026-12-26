@@ -265,3 +265,14 @@ Onaylanmış son sürüm yeni geliştirmelerin kaynak tabanı olur. V4.9 cihazda
 
 ### V4.9 doğrulaması
 Yerel Java hedefli regresyonları, kaynak kontratları ve paket/workflow bütünlüğü kontrol edilmiştir. Flutter/Android SDK bulunmadığından gerçek APK derlemesi ve widget testleri GitHub Actions üzerinde, kamera ve gerçek PDF çıktı doğrulaması telefonda yapılmalıdır. Cihazda hatasız çalışma garantisi verilmez. Özel kullanıcı belge fotoğrafları pakete dahil edilmemiştir.
+
+
+## V5.0 — belge çalışma alanı ve bütünlük
+- Onaylanan V4.9 düzeltme 2 temel alınmıştır. Tarayıcı tespit, filtre ve görüntü işleme sınıfları değiştirilmemiştir.
+- Metin, resim ve imza nesnelerinin üzerinde sürüklenebilir döndürme ve boyutlandırma tutamaçları eklenmiştir. Geri al/yinele korunur.
+- OCR seçiminde özgün PDF metnini değiştirme seçeneği gerçek PDF çıktısıyla önizlenir. Bu yöntem yalnızca desteklenen özgün metin parçalarında çalışır; taranmış metin için görsel alternatif özgün yazı tipini garanti etmez ve eski içerik kalabilir.
+- Ayrıntılı OCR, isteğe bağlı olarak örtüşen dört bölgeyi tarar; işlem cihazda yapılır, yinelenen satırlar ayıklanır.
+- Filigran ve sayfa numarası için yaklaşık canlı önizleme. Gerçek PDF önizlemesi kayıt öncesi doğrulama için kullanılmalıdır.
+- Arşive kopyalama SHA-256 ve dosya boyutu doğrulaması yapar, başarısız kopyayı temizler ve mevcut dosyanın üzerine yazmaz.
+- 31 araç kimliği korunmuştur. Cihaz test listesi: tests/V5.0-CIHAZ-TESTI.md.
+- Yeni Java kuralları ve kaynak sözleşmesi testleri yerelde geçmiştir. Flutter/Android APK derlemesi ve fiziksel cihaz testleri GitHub Actions/telefon aşamasında yapılmalıdır.
