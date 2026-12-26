@@ -924,9 +924,10 @@ class MainActivity : FlutterFragmentActivity() {
                     "compressPdf" -> {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val level = call.argument<String>("level") ?: "medium"
+                        val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
                         ioExecutor.execute {
                             try {
-                                val out = compressPdfFile(cachedPath, level)
+                                val out = PdfToolsV42(this).compress(cachedPath, sourceName, level)
                                 runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("COMP_PDF_ERR", e.message, null) }
@@ -980,49 +981,51 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "splitPdf" -> {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val range = call.argument<String>("range") ?: "1"
+                        val name = call.argument<String>("sourceName") ?: "belge.pdf"
+                        val mode = call.argument<String>("mode") ?: "ranges"
+                        val range = call.argument<String>("range") ?: ""
+                        val chunk = call.argument<Int>("chunk") ?: 1
+                        val combine = call.argument<Boolean>("combine") ?: false
+                        val selected = call.argument<List<Int>>("selected") ?: emptyList()
+                        val cap = call.argument<Number>("capBytes")?.toLong() ?: 0L
                         ioExecutor.execute {
                             try {
-                                val out = splitPdfPages(cachedPath, range)
-                                runOnUiThread { result.success(out) }
+                                val paths = PdfToolsV42(this).split(cachedPath, name, mode, range, chunk, combine, selected, cap)
+                                runOnUiThread { result.success(paths) }
                             } catch (e: Exception) {
-                                runOnUiThread { result.error("SPLIT_ERR", e.message, null) }
+                                runOnUiThread { result.error("SPLIT_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
                         }
                     }
-                    "addPageNumbers" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val position = call.argument<String>("position") ?: "bottom_center"
+                    "organizePdf" -> {
+                        val name = call.argument<String>("sourceName") ?: "belge.pdf"
+                        val entries = call.argument<List<*>>("entries") ?: emptyList<Any>()
                         ioExecutor.execute {
                             try {
-                                val out = addPageNumbersToPdf(cachedPath, position)
-                                runOnUiThread { result.success(out) }
+                                val path = PdfToolsV42(this).organize(name, entries)
+                                runOnUiThread { result.success(path) }
                             } catch (e: Exception) {
-                                runOnUiThread { result.error("PAGENO_ERR", e.message, null) }
+                                runOnUiThread { result.error("ORGANIZE_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
                         }
                     }
-                    "addWatermark" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val text = call.argument<String>("text") ?: "TOSPİK"
+                    "decoratePdf", "pdfDecorPreview" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                        val preview = call.method == "pdfDecorPreview"
+                        val index = (args["previewPage"] as? Number)?.toInt() ?: 0
                         ioExecutor.execute {
+                            var temporary: String? = null
                             try {
-                                val out = addWatermarkToPdf(cachedPath, text)
-                                runOnUiThread { result.success(out) }
+                                val path = PdfToolsV43(this).run(args, if (preview) index else null)
+                                if (preview) {
+                                    temporary = path
+                                    val bytes = renderReaderPage(path, index, 1000)
+                                    runOnUiThread { result.success(bytes) }
+                                } else runOnUiThread { result.success(path) }
                             } catch (e: Exception) {
-                                runOnUiThread { result.error("WM_ERR", e.message, null) }
-                            }
-                        }
-                    }
-                    "rotatePdf" -> {
-                        val cachedPath = call.argument<String>("cachedPath") ?: ""
-                        val degrees = call.argument<Int>("degrees") ?: 90
-                        ioExecutor.execute {
-                            try {
-                                val out = rotatePdfPages(cachedPath, degrees)
-                                runOnUiThread { result.success(out) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("ROTATE_ERR", e.message, null) }
+                                runOnUiThread { result.error("PDF_DECOR", e.message ?: e.javaClass.simpleName, null) }
+                            } finally {
+                                temporary?.let { File(it).delete() }
                             }
                         }
                     }
@@ -1610,47 +1613,6 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (e: Exception) { previewDir.deleteRecursively(); throw e } finally { doc.close() }
     }
 
-    private fun compressPdfFile(cachedPath: String, level: String): Map<String, Any> {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val origBytes = src.length()
-        val (scale, quality) = when (level) {
-            "high" -> 1.0f to 45
-            "low" -> 1.5f to 80
-            else -> 1.2f to 62
-        }
-        val outDoc = PdfDocument()
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (i in 0 until renderer.pageCount) {
-                    renderer.openPage(i).use { page ->
-                        val w = (page.width * scale).toInt().coerceIn(300, 1600)
-                        val h = (page.height * scale).toInt().coerceIn(300, 2260)
-                        val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                        page.render(rawBmp, null, Matrix().apply {
-                            setScale(w.toFloat() / page.width.coerceAtLeast(1), h.toFloat() / page.height.coerceAtLeast(1))
-                        }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val baos = ByteArrayOutputStream()
-                        rawBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                        rawBmp.recycle()
-                        val jpgBytes = baos.toByteArray()
-                        val decBmp = BitmapFactory.decodeByteArray(jpgBytes, 0, jpgBytes.size)
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
-                        outPage.canvas.drawBitmap(decBmp, Matrix().apply {
-                            setScale(page.width.toFloat() / decBmp.width.coerceAtLeast(1), page.height.toFloat() / decBmp.height.coerceAtLeast(1))
-                        }, null)
-                        decBmp.recycle()
-                        outDoc.finishPage(outPage)
-                    }
-                }
-            }
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_compressed_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return mapOf("path" to outFile.absolutePath, "origBytes" to origBytes, "newBytes" to outFile.length())
-    }
-
     private fun signPdfWithImage(cachedPath: String, signaturePath: String): String {
         val src = File(cachedPath)
         val sigFile = File(signaturePath)
@@ -1889,175 +1851,6 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         return matches
-    }
-
-    private fun parsePageRange(range: String, maxPages: Int): List<Int> {
-        val out = LinkedHashSet<Int>()
-        range.split(",").forEach { part ->
-            val token = part.trim()
-            if (token.isEmpty()) return@forEach
-            if (token.contains("-")) {
-                val bounds = token.split("-")
-                val start = bounds.getOrNull(0)?.trim()?.toIntOrNull() ?: return@forEach
-                val end = bounds.getOrNull(1)?.trim()?.toIntOrNull() ?: start
-                for (p in minOf(start, end).coerceAtLeast(1)..maxOf(start, end).coerceAtMost(maxPages)) out.add(p - 1)
-            } else {
-                val p = token.toIntOrNull() ?: return@forEach
-                if (p in 1..maxPages) out.add(p - 1)
-            }
-        }
-        if (out.isEmpty() && maxPages > 0) out.add(0)
-        return out.toList()
-    }
-
-    private fun splitPdfPages(cachedPath: String, range: String): String {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val outDoc = PdfDocument()
-        var pageNum = 0
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (idx in parsePageRange(range, renderer.pageCount)) {
-                    renderer.openPage(idx).use { page ->
-                        val width = (page.width * 2).coerceAtMost(2480)
-                        val height = (page.height * 2).coerceAtMost(3508)
-                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                        page.render(bmp, null, Matrix().apply {
-                            setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                        }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        pageNum += 1
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, pageNum).create())
-                        outPage.canvas.drawBitmap(bmp, Matrix().apply {
-                            setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
-                        }, null)
-                        bmp.recycle()
-                        outDoc.finishPage(outPage)
-                    }
-                }
-            }
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_split_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
-    }
-
-    private fun addPageNumbersToPdf(cachedPath: String, position: String): String {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val outDoc = PdfDocument()
-        val textPaint = Paint().apply {
-            color = Color.DKGRAY
-            isAntiAlias = true
-            textAlign = if (position == "bottom_right") Paint.Align.RIGHT else Paint.Align.CENTER
-        }
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                val total = renderer.pageCount
-                for (i in 0 until total) {
-                    renderer.openPage(i).use { page ->
-                        val width = (page.width * 2).coerceAtMost(2480)
-                        val height = (page.height * 2).coerceAtMost(3508)
-                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                        page.render(bmp, null, Matrix().apply {
-                            setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                        }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
-                        outPage.canvas.drawBitmap(bmp, Matrix().apply {
-                            setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
-                        }, null)
-                        bmp.recycle()
-                        textPaint.textSize = (page.height * 0.022f).coerceIn(10f, 18f)
-                        val x = if (position == "bottom_right") page.width - 28f else page.width / 2f
-                        val y = if (position == "top_center") 28f else page.height - 20f
-                        outPage.canvas.drawText("${i + 1} / $total", x, y, textPaint)
-                        outDoc.finishPage(outPage)
-                    }
-                }
-            }
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_numbered_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
-    }
-
-    private fun addWatermarkToPdf(cachedPath: String, text: String): String {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val outDoc = PdfDocument()
-        val wmPaint = Paint().apply {
-            color = Color.argb(60, 229, 57, 53)
-            isAntiAlias = true
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
-        }
-        val safeText = text.ifBlank { "TOSPİK" }
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (i in 0 until renderer.pageCount) {
-                    renderer.openPage(i).use { page ->
-                        val width = (page.width * 2).coerceAtMost(2480)
-                        val height = (page.height * 2).coerceAtMost(3508)
-                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                        page.render(bmp, null, Matrix().apply {
-                            setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                        }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create())
-                        outPage.canvas.drawBitmap(bmp, Matrix().apply {
-                            setScale(page.width.toFloat() / width.coerceAtLeast(1), page.height.toFloat() / height.coerceAtLeast(1))
-                        }, null)
-                        bmp.recycle()
-                        wmPaint.textSize = (minOf(page.width, page.height) * 0.11f).coerceIn(28f, 96f)
-                        outPage.canvas.save()
-                        outPage.canvas.translate(page.width / 2f, page.height / 2f)
-                        outPage.canvas.rotate(-35f)
-                        outPage.canvas.drawText(safeText, 0f, 0f, wmPaint)
-                        outPage.canvas.restore()
-                        outDoc.finishPage(outPage)
-                    }
-                }
-            }
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_watermark_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
-    }
-
-    private fun rotatePdfPages(cachedPath: String, degrees: Int): String {
-        val src = File(cachedPath)
-        require(src.exists()) { "Dosya bulunamadi: $cachedPath" }
-        val normDeg = ((degrees % 360) + 360) % 360
-        val outDoc = PdfDocument()
-        var pageNum = 0
-        ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (i in 0 until renderer.pageCount) {
-                    renderer.openPage(i).use { page ->
-                        val bmp = Bitmap.createBitmap(
-                            (page.width * 2).coerceAtMost(2480),
-                            (page.height * 2).coerceAtMost(3508),
-                            Bitmap.Config.ARGB_8888
-                        ).apply { eraseColor(Color.WHITE) }
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        val rotated = if (normDeg != 0) {
-                            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(normDeg.toFloat()) }, true)
-                        } else bmp
-                        if (rotated !== bmp) bmp.recycle()
-                        pageNum += 1
-                        val outPage = outDoc.startPage(PdfDocument.PageInfo.Builder(rotated.width, rotated.height, pageNum).create())
-                        outPage.canvas.drawBitmap(rotated, 0f, 0f, null)
-                        outDoc.finishPage(outPage)
-                        rotated.recycle()
-                    }
-                }
-            }
-        }
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_rot_${normDeg}_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile.absolutePath
     }
 
     private fun exportPdfTextToTxt(cachedPath: String, sourceName: String): String {
