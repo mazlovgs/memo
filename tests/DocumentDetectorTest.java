@@ -53,8 +53,22 @@ public class DocumentDetectorTest {
             throw new AssertionError("Gray mode is not gray.");
         System.out.printf("Paper correction: shadow=%d, light=%d; dark text and color retained.%n",darkSide,brightSide);
     }
+    private static void expectHardShadow() {
+        int w=240,h=320; int[] pixels=new int[w*h];
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+            int v=y<160?220:120;
+            if(x>30 && x<210 && y%40<3) v=y<160?35:20;
+            pixels[y*w+x]=0xff000000|(v<<16)|(v<<8)|v;
+        }
+        DocumentEnhancement.PaperModel model=DocumentEnhancement.PaperModel.fromSample(pixels,w,h);
+        int[] a=java.util.Arrays.copyOfRange(pixels,100*w,101*w), b=java.util.Arrays.copyOfRange(pixels,220*w,221*w);
+        model.enhanceRow(a,100,w,h,true,1,0); model.enhanceRow(b,220,w,h,true,1,0);
+        if(Math.abs((a[100]&255)-(b[100]&255))>12 || (b[100]&255)<230) throw new AssertionError("Hard shadow correction");
+        System.out.println("Hard shadow: "+(a[100]&255)+" / "+(b[100]&255));
+    }
     public static void main(String[] args) {
         expectPaperCorrection();
+        expectHardShadow();
         double[][] q={{36,44},{201,57},{187,279},{45,264}};
         expect("white paper / dark surface",q,60,225,true);
         expect("blank paper / pale surface",q,205,232,false);
