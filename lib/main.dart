@@ -440,7 +440,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final Map<String, dynamic> _v43Settings = {};
   String createPdfTitle = 'Tospik Belge';
   String createPdfBody = '';
-  String? signaturePngPath;
+  final Map<String, dynamic> _v44Settings = {};
   String? lastOcrText;
   String filesFilter = 'Tümü';
   bool gridViewFiles = false;
@@ -526,7 +526,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
 
-  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF'yi Düzenle","PDF Kilidini Aç","PDF'yi Koru","PDF'yi Onar","PDF -> PDF/A","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
+  static const Set<String> _extraToolIds = {"OCR PDF","PDF -> PowerPoint","PDF -> Excel","PowerPoint -> PDF","Excel -> PDF","PDF -> PDF/A","JPG'e Dönüştür","JPG'den Dönüştür","Resmi Boyutlandır","Metinden DOCX"};
   static const Set<String> _extraImages = {"JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır"};
   final Map<String, String> _extraValues = {};
   bool _keepImageAspect = true;
@@ -1270,30 +1270,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
   }
 
-  Future<void> openSignaturePad() async {
-    final pngBytes = await showDialog<Uint8List>(
-      context: context,
-      builder: (_) => const _SignaturePadDialog(),
-    );
-    if (pngBytes == null || pngBytes.isEmpty || !mounted) return;
-    setState(() => isBusy = true);
-    try {
-      final path =
-          await _channel.invokeMethod<String>('saveSignaturePng', {'bytes': pngBytes});
-      if (!mounted) return;
-      setState(() {
-        signaturePngPath = path;
-        isBusy = false;
-        statusMessage = 'İmza kaydedildi. Şimdi PDF seçip imzalayabilirsin.';
-      });
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isBusy = false;
-        statusMessage = 'İmza kaydedilemedi: ${e.message ?? e.code}';
-      });
-    }
-  }
+
 
   Future<void> openItem(ProcessedItem item) async {
     if (isBusy) return;
@@ -1317,6 +1294,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     selectedSize = _toolInputs.isEmpty ? null : _toolInputs.first.size;
     cachedPath = _toolInputs.isEmpty ? null : _toolInputs.first.path;
     if (_pageToolPath != cachedPath || _pageToolType != selectedTool) {
+      _v44Settings.clear();
       _pageToolPath = cachedPath;
       _pageToolType = selectedTool;
       _splitSelectedPages = [];
@@ -1401,7 +1379,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         createPdfTitle = 'Tospik Belge'; createPdfBody = '';
         _createTitleController.text = createPdfTitle; _createBodyController.clear();
       }
-      signaturePngPath = null;
+      _v44Settings.clear();
       _toolInputs = fromFiles.map((f) => _ToolInput(f.path, f.name, File(f.path).existsSync() ? File(f.path).lengthSync() : null)).toList();
       _syncToolInputs();
       outputPaths = [];
@@ -1423,7 +1401,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _toolInputs = [];
       _syncToolInputs();
       _extraValues.clear();
-      signaturePngPath = null;
+      _v44Settings.clear();
       statusMessage = '';
     });
   }
@@ -1569,21 +1547,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Widget _buildExtraToolOptions() {
     final children = <Widget>[];
     switch (selectedTool) {
-      case 'PDF Kilidini Aç':
-      case "PDF'yi Koru":
-        children.add(_extraField('password', selectedTool == 'PDF Kilidini Aç' ? 'Belge sahibi parolası' : 'Yeni parola', secret: true));
-        children.add(const Text('Parola yalnızca bu işlem için kullanılır.'));
-        break;
-      case "PDF'yi Düzenle":
-        children.addAll([
-          const Text('Mevcut içeriği değiştirmeden sayfaya yeni metin ekler.'),
-          _extraField('page','Sayfa', initial:'1', number:true),
-          _extraField('text','Eklenecek metin', lines:3),
-          _extraField('x','Soldan konum %', initial:'10', number:true),
-          _extraField('y','Üstten konum %', initial:'10', number:true),
-          _extraField('fontSize','Yazı boyutu (8–72)', initial:'14', number:true),
-        ]);
-        break;
       case 'Resmi Boyutlandır':
         children.addAll([
           _extraField('width','Genişlik (px)',initial:'1200',number:true),
@@ -1617,9 +1580,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         break;
       case 'PDF -> PDF/A':
         children.add(const Text('Görsel PDF/A-2b adayı üretir. Arşiv standardı uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'));
-        break;
-      case "PDF'yi Onar":
-        children.add(const Text('Okunabilen PDF verilerini yeniden kaydeder. Ağır hasarlı veya eksik belgeler kurtarılamayabilir.'));
         break;
     }
     if(children.isEmpty) return const SizedBox.shrink();
@@ -1664,10 +1624,49 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Future<void> _runV44() async {
+    final operation = _v44Operation(selectedTool);
+    if (operation == null || cachedPath == null) return;
+    if (operation == 'sign' && (_v44Settings['placements'] as List?)?.isNotEmpty != true) {
+      setState(() => statusMessage = 'En az bir sayfaya imza yerleştir.'); return;
+    }
+    if (operation == 'protect' && (_v44Settings['password'] != _v44Settings['confirmation'] ||
+        (_v44Settings['password'] as String? ?? '').length < 8)) {
+      setState(() => statusMessage = 'En az 8 karakterli parolayı iki kez aynı gir.'); return;
+    }
+    final args = <String, dynamic>{..._v44Settings,'operation': operation,
+      'path': cachedPath!, 'name': selectedName ?? 'Tospik.pdf'};
+    args.remove('confirmation');
+    setState(() { isBusy = true; outputPaths = []; _operationSummary = null; });
+    _startProgressSimulation(selectedTool);
+    try {
+      final path = await _channel.invokeMethod<String>('editPdfV44', args);
+      if (path == null || path.isEmpty) throw StateError('PDF oluşturulamadı.');
+      await _registerOutputs([path], selectedTool);
+      if (!mounted) return;
+      filesFilter = 'PDF';
+      statusMessage = operation == 'repair' ? 'Okunabilen PDF verileri yeniden kaydedildi. Sonucu incele.' : 'PDF hazır. Kaynak dosya değişmedi.';
+      _finishProgress(success: true);
+    } catch(e) {
+      if (!mounted) return;
+      _finishProgress(success: false);
+      setState(() => statusMessage = e is PlatformException ? 'İşlem hatası: ${e.message ?? e.code}' : 'İşlem hatası: $e');
+    } finally {
+      args.remove('password');
+      if (mounted && (operation == 'protect' || operation == 'unlock')) {
+        setState(() { _v44Settings.remove('password'); _v44Settings.remove('confirmation'); _passwordRevision++; });
+      }
+    }
+  }
+
   Future<void> startFlow() async {
     if (isBusy) return;
     if (selectedTool == 'PDF Organize Et' && _organizeEntries == null) {
       await _openOrganizeEditor();
+      return;
+    }
+    if (_v44Operation(selectedTool) != null) {
+      await _runV44();
       return;
     }
     if (_extraToolIds.contains(selectedTool)) {
@@ -1705,11 +1704,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }
       if (selectedTool == 'PDF Birleştir' && selectedUris.length < 2) {
         setState(() => statusMessage = 'Birleştirmek için en az 2 PDF seç.');
-        return;
-      }
-      if (selectedTool == 'PDF İmzala' &&
-          (signaturePngPath == null || signaturePngPath!.isEmpty)) {
-        setState(() => statusMessage = 'Önce "İmza Çiz" ile imzanı oluştur.');
         return;
       }
       final needsCache = selectedTool == 'PDF -> JPG' ||
@@ -1816,14 +1810,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs([outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF hazır. Orijinal dosya korunmuştur.';
-      } else if (selectedTool == 'PDF İmzala') {
-        final outPath = await _channel.invokeMethod<String>('signPdf', {
-          'cachedPath': cachedPath,
-          'signaturePath': signaturePngPath,
-        });
-        await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
-        filesFilter = 'PDF';
-        statusMessage = 'İmzalı PDF hazır:\n$outPath';
       } else if (selectedTool == 'OCR PDF') {
         final res = await _channel.invokeMapMethod<String, dynamic>('ocrPdfExtract', {
           'cachedPath': cachedPath,
@@ -1962,7 +1948,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         selectedName = null;
         selectedSize = null;
         cachedPath = null;
-        signaturePngPath = null;
+        _v44Settings.clear();
         lastOcrText = null;
         outputPaths = [];
         _toolInputs = [];
@@ -2781,10 +2767,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             child: Text('Tüm sayfalar tek Word dosyasına aktarılır. Büyük belgeler daha uzun sürebilir ve yeterli boş alan gerektirir.'))),
         if (selectedTool == 'PDF Sıkıştır') _buildCompressionOptions(),
         if (selectedTool == 'PDF Organize Et') _buildOrganizeOptions(),
-        if (selectedTool == 'PDF İmzala') ...[
-          const SizedBox(height: 14),
-          Card(child: Padding(padding: const EdgeInsets.all(12), child: OutlinedButton.icon(onPressed: isBusy ? null : openSignaturePad, icon: const Icon(Icons.gesture), label: Text(signaturePngPath == null ? 'İmza Çiz' : 'İmzayı Yeniden Çiz (Hazır)')))),
-        ],
+        if (_v44Operation(selectedTool) != null && cachedPath != null)
+          _PdfV44Options(key: ValueKey('$selectedTool/$cachedPath/$_passwordRevision'),
+            channel: _channel, path: cachedPath!, name: selectedName ?? 'Tospik.pdf',
+            operation: _v44Operation(selectedTool)!, values: _v44Settings, busy: isBusy,
+            onBusy: (v) { if (mounted) setState(() => isBusy = v); }),
         if (selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX') ...[
           const SizedBox(height: 14),
           Card(
@@ -4879,39 +4866,28 @@ class _SignaturePadDialog extends StatefulWidget {
 
 class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   final List<List<Offset>> _strokes = [];
-  final GlobalKey _padKey = GlobalKey();
 
   Future<void> _exportPng() async {
     if (_strokes.isEmpty) {
       Navigator.pop(context);
       return;
     }
-    const w = 600.0;
-    const h = 260.0;
+    final points = _strokes.expand((s) => s).toList();
+    if (points.isEmpty) return;
+    final minX = points.map((p) => p.dx).reduce(math.min);
+    final maxX = points.map((p) => p.dx).reduce(math.max);
+    final minY = points.map((p) => p.dy).reduce(math.min);
+    final maxY = points.map((p) => p.dy).reduce(math.max);
+    final scale = 600.0 / math.max(maxX-minX+16, maxY-minY+16);
+    final w = ((maxX-minX+16)*scale).ceil();
+    final h = ((maxY-minY+16)*scale).ceil();
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 5.0..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
-
-    final box = _padKey.currentContext?.findRenderObject() as RenderBox?;
-    final sx = box != null && box.size.width > 0 ? w / box.size.width : 1.0;
-    final sy = box != null && box.size.height > 0 ? h / box.size.height : 1.0;
-
-    for (final stroke in _strokes) {
-      if (stroke.length == 1) {
-        canvas.drawCircle(Offset(stroke.first.dx * sx, stroke.first.dy * sy), 2.5, paint..style = PaintingStyle.fill);
-        paint.style = PaintingStyle.stroke;
-        continue;
-      }
-      final path = Path()..moveTo(stroke.first.dx * sx, stroke.first.dy * sy);
-      for (var i = 1; i < stroke.length; i++) {
-        path.lineTo(stroke[i].dx * sx, stroke[i].dy * sy);
-      }
-      canvas.drawPath(path, paint);
-    }
-
+    final canvas = Canvas(recorder)..scale(scale)..translate(8-minX,8-minY);
+    _SignaturePainter(_strokes).paint(canvas, Size(w.toDouble(),h.toDouble()));
     final picture = recorder.endRecording();
-    final img = await picture.toImage(w.toInt(), h.toInt());
+    final img = await picture.toImage(w,h);
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose(); picture.dispose();
     if (!mounted) return;
     Navigator.pop(context, byteData?.buffer.asUint8List());
   }
@@ -4924,7 +4900,6 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
         width: 340,
         height: 180,
         child: Container(
-          key: _padKey,
           decoration: BoxDecoration(color: const Color(0xFFFDFEFE), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade400)),
           child: GestureDetector(
             onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
@@ -4934,9 +4909,10 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
         ),
       ),
       actions: [
+        TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast()), child: const Text('Geri al')),
         TextButton(onPressed: () => setState(() => _strokes.clear()), child: const Text('Temizle')),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')),
-        FilledButton(onPressed: _exportPng, child: const Text('Kaydet')),
+        FilledButton(onPressed: _strokes.isEmpty ? null : _exportPng, child: const Text('Ekle')),
       ],
     );
   }
@@ -5500,7 +5476,15 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
           )),
         ])),
         Expanded(child: _loading ? const Center(child: CircularProgressIndicator()) :
-          _error != null ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(_error!))) :
+          _error != null ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+            mainAxisSize: MainAxisSize.min,children:[
+              Text(_error!,textAlign:TextAlign.center),
+              const SizedBox(height:12),
+              OutlinedButton.icon(onPressed:() async {
+                try { await widget.channel.invokeMethod<void>('openFile', {'sourcePath':widget.path,'mimeType':'application/pdf'}); }
+                catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Dosya açılamadı: $e')));}
+              },icon:const Icon(Icons.open_in_new),label:const Text('Başka PDF okuyucuda aç')),
+            ]))) :
           ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: Center(
             child: FutureBuilder<Uint8List?>(
               key: ValueKey(_index), future: _page,
@@ -5954,5 +5938,181 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
         if(_error!=null) Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       ],
     )));
+  }
+}
+
+String? _v44Operation(String tool) {
+  switch(tool) {
+    case 'PDF İmzala': return 'sign';
+    case "PDF'yi Düzenle": return 'edit';
+    case "PDF'yi Koru": return 'protect';
+    case 'PDF Kilidini Aç': return 'unlock';
+    case "PDF'yi Onar": return 'repair';
+    default: return null;
+  }
+}
+
+class _PdfV44Options extends StatefulWidget {
+  final MethodChannel channel;
+  final String path,name,operation;
+  final Map<String,dynamic> values;
+  final bool busy;
+  final ValueChanged<bool> onBusy;
+  const _PdfV44Options({super.key,required this.channel,required this.path,required this.name,
+    required this.operation,required this.values,required this.busy,required this.onBusy});
+  @override
+  State<_PdfV44Options> createState()=>_PdfV44OptionsState();
+}
+
+class _PdfV44OptionsState extends State<_PdfV44Options> {
+  int _count=0,_index=0;
+  bool _working=false,_previewed=false,_showPassword=false;
+  String? _error,_signature;
+  Uint8List? _image;
+  Map<String,dynamic> get v=>widget.values;
+  bool get disabled=>widget.busy||_working;
+  bool get _sign=>widget.operation=='sign';
+  List<Map<String,dynamic>> get _placements =>
+    (v['placements'] ??= <Map<String,dynamic>>[]) as List<Map<String,dynamic>>;
+
+  @override
+  void initState(){
+    super.initState();
+    if(_sign||widget.operation=='edit') _load();
+  }
+  Future<void> _load() async {
+    try{
+      final count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':widget.path});
+      if(!mounted)return;
+      setState(()=>_count=count??0);
+      if(_count>0)await _original();
+    }catch(e){if(mounted)setState(()=>_error=e.toString());}
+  }
+  Future<void> _original()async{
+    final index=_index;
+    try{
+      final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':index,'maxSide':900});
+      if(mounted&&index==_index&&!_working)setState((){_image=bytes;_previewed=false;});
+    }catch(e){if(mounted&&index==_index)setState(()=>_error=e.toString());}
+  }
+  void _update(String key,dynamic value)=>setState((){v[key]=value;_previewed=false;_error=null;_image=null;});
+  void _page(int i){
+    setState((){_index=i;v['page']=i;_previewed=false;_image=null;_error=null;});
+    _original();
+  }
+  Future<void> _draw() async {
+    final png=await showDialog<Uint8List>(context:context,builder:(_)=>const _SignaturePadDialog());
+    if(png==null||png.isEmpty||!mounted)return;
+    setState(()=>_working=true);widget.onBusy(true);
+    try {
+      final path=await widget.channel.invokeMethod<String>('saveSignaturePng',{'bytes':png});
+      if(mounted)setState((){_signature=path;_error=null;});
+    }catch(e){if(mounted)setState(()=>_error=e.toString());}
+    finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+  }
+  void _add(){
+    if(_signature==null||_count==0)return;
+    setState((){
+      _placements.add({'page':_index,'image':_signature,'x':v['x']??75,'y':v['y']??85,'width':v['width']??28});
+      _image=null;_previewed=false;_error=null;
+    });
+  }
+  Future<void> _preview() async{
+    if(disabled||_count==0)return;
+    setState((){_working=true;_error=null;});widget.onBusy(true);
+    try{
+      final bytes=await widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{
+        ...v,'path':widget.path,'name':widget.name,'operation':widget.operation,'previewPage':_index,
+      });
+      if(mounted)setState((){_image=bytes;_previewed=true;});
+    }catch(e){if(mounted)setState((){_error=e is PlatformException?e.message:e.toString();_previewed=false;});}
+    finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+  }
+  Widget _slider(String key,String label,int defaultValue,int min,int max,{String unit='%'}) {
+    final value=(v[key] as int? ?? defaultValue).clamp(min,max).toInt();
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('$label: $value$unit'),
+      Slider(value:value.toDouble(),min:min.toDouble(),max:max.toDouble(),divisions:max-min,
+        onChanged:disabled?null:(n)=>_update(key,n.round())),
+    ]);
+  }
+  Widget _field(String key,String label,{bool secret=false,int lines=1,int? maxLength}) => TextFormField(
+    key:ValueKey(key),initialValue:v[key] as String? ?? '',obscureText:secret&&!_showPassword,
+    enableSuggestions:!secret,autocorrect:!secret,maxLines:lines,maxLength:maxLength,enabled:!disabled,
+    decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()),
+    onChanged:(s)=>_update(key,s),
+  );
+
+  @override
+  Widget build(BuildContext context){
+    final protect=widget.operation=='protect',unlock=widget.operation=='unlock',repair=widget.operation=='repair';
+    final edit=widget.operation=='edit',replace=v['mode']=='replace';
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(protect||unlock)...[
+        Text(protect?'PDF’yi parola ile koru':'Belge sahibi parolası',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+        const SizedBox(height:12),_field('password',protect?'Yeni parola (en az 8 karakter)':'Belge sahibi parolası',secret:true),
+        if(protect)...[const SizedBox(height:10),_field('confirmation','Parolayı tekrar gir',secret:true)],
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Parolayı göster'),value:_showPassword,onChanged:disabled?null:(s)=>setState(()=>_showPassword=s)),
+        Text(protect?'AES-256 ile açılış parolası uygulanır. Parolanı güvenli bir yerde sakla; geri alınamaz.':'Yalnızca doğru belge sahibi parolasıyla kilit kaldırılır. Parola kırma yapılmaz.'),
+        const Text('Parola yalnızca bu işlem için kullanılır.'),
+      ] else if(repair)...[
+        const Text('PDF yeniden oluşturma',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        const SizedBox(height:8),
+        const Text('Okunabilen PDF nesneleri ve çapraz başvuru tablosu yeniden kaydedilir. Çıktı tekrar açılır ve sayfa içerikleri kontrol edilir. Ağır hasarlı veya eksik belgeler kurtarılamayabilir. Orijinal dosya korunur.'),
+      ] else ...[
+        Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+          IconButton(tooltip:'Önceki sayfa',onPressed:disabled||_index<=0?null:()=>_page(_index-1),icon:const Icon(Icons.chevron_left)),
+          Text('Sayfa ${_count==0?0:_index+1} / $_count',style:const TextStyle(fontWeight:FontWeight.w600)),
+          IconButton(tooltip:'Sonraki sayfa',onPressed:disabled||_index>=_count-1?null:()=>_page(_index+1),icon:const Icon(Icons.chevron_right)),
+        ]),
+        if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
+        if(_image!=null) Text(_previewed?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
+        if(_sign)...[
+          const SizedBox(height:8),
+          const Text('El yazısı imza görselidir; sertifikalı dijital imza değildir.'),
+          OutlinedButton.icon(onPressed:disabled?null:_draw,icon:const Icon(Icons.gesture),label:Text(_signature==null?'İmza çiz':'Yeni imza çiz')),
+          if(_signature!=null) SizedBox(height:70,child:Image.file(File(_signature!),fit:BoxFit.contain)),
+          _slider('x','Yatay konum',75,0,100),
+          _slider('y','Dikey konum',85,0,100),
+          _slider('width','İmza genişliği',28,5,90),
+          FilledButton.tonalIcon(onPressed:disabled||_signature==null||_count==0?null:_add,icon:const Icon(Icons.add),label:const Text('Bu sayfaya imza ekle')),
+          const SizedBox(height:8),
+          Text('${_placements.length} yerleştirilen imza',style:const TextStyle(fontWeight:FontWeight.w600)),
+          for(var i=0;i<_placements.length;i++)
+            ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:const Icon(Icons.gesture),
+              title:Text('Sayfa ${(_placements[i]['page'] as int)+1}'),
+              subtitle:Text('Konum: ${_placements[i]['x']}%, ${_placements[i]['y']}% • Genişlik: ${_placements[i]['width']}%'),
+              onTap:disabled?null:()=>_page(_placements[i]['page'] as int),
+              trailing:IconButton(tooltip:'İmzayı kaldır',onPressed:disabled?null:()=>setState((){_placements.removeAt(i);_image=null;_previewed=false;}),icon:const Icon(Icons.delete_outline))),
+        ],
+        if(edit)...[
+          const SizedBox(height:12),
+          SegmentedButton<String>(segments:const [
+            ButtonSegment(value:'add',label:Text('Metin ekle')),
+            ButtonSegment(value:'replace',label:Text('Metni değiştir')),
+          ],selected:{replace?'replace':'add'},onSelectionChanged:disabled?null:(s)=>_update('mode',s.first)),
+          const SizedBox(height:12),
+          if(replace)...[
+            _field('find','Mevcut tam metin (tek parça)',maxLength:300),
+            const SizedBox(height:8),_field('replacement','Yeni metin (boşsa sil)',maxLength:300),
+            const Text('Yalnızca tek, benzersiz ve desteklenen yazı tipiyle yazılmış metin parçaları değiştirilebilir. Yeni metin eski alandan geniş olamaz. Taranmış, parçalı veya özel fontlu PDF desteklenmeyebilir.'),
+          ]else...[
+            _field('text','Eklenecek metin',lines:3,maxLength:4000),
+            _slider('x','Soldan konum',10,0,95),
+            _slider('y','Üstten konum',10,0,95),
+            _slider('size','Yazı boyutu',14,8,72,unit:' pt'),
+            const Text('Renk'),
+            Wrap(spacing:8,children:[
+              for(final c in [0x000000,0x333333,0x6834B6,0xC62828,0x1565C0,0x2E7D32])
+                ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|c),shape:BoxShape.circle)),
+                  selected:(v['color']??0x000000)==c,onSelected:disabled?null:(_)=>_update('color',c)),
+            ]),
+          ],
+        ],
+        if(_working)const LinearProgressIndicator(),
+        OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),label:const Text('Önizlemeyi oluştur')),
+        if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ],
+    ])));
   }
 }
