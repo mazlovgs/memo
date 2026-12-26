@@ -10,11 +10,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_strings.dart';
 import 'ui_strings_v472.dart';
+import 'commerce_v51.dart';
 
 part 'workspace_v48.dart';
 
 void main() {
-  runApp(const TospikPdfApp());
+  runApp(const TospikPdfApp(enableCommerce: true));
 }
 
 enum ScanColorFilter {
@@ -96,7 +97,8 @@ class ScannedPageEdit {
 }
 
 class TospikPdfApp extends StatefulWidget {
-  const TospikPdfApp({super.key});
+  final bool enableCommerce;
+  const TospikPdfApp({super.key, this.enableCommerce = false});
 
   @override
   State<TospikPdfApp> createState() => _TospikPdfAppState();
@@ -151,6 +153,7 @@ class _TospikPdfAppState extends State<TospikPdfApp> {
       localizationsDelegates:GlobalMaterialLocalizations.delegates,
       home: ConverterHomePage(
         initialLanguage:_language,
+        enableCommerce:widget.enableCommerce,
         onLanguageChanged:(value)=>setState(()=>_language=value),
         onThemeChanged:(value)=>setState(()=>_themeMode=value),
       ),
@@ -432,7 +435,8 @@ class ConverterHomePage extends StatefulWidget {
   final String initialLanguage;
   final ValueChanged<String> onLanguageChanged;
   final ValueChanged<ThemeMode> onThemeChanged;
-  const ConverterHomePage({super.key,required this.initialLanguage,required this.onLanguageChanged,required this.onThemeChanged});
+  final bool enableCommerce;
+  const ConverterHomePage({super.key,required this.initialLanguage,required this.onLanguageChanged,required this.onThemeChanged,this.enableCommerce=false});
 
   @override
   State<ConverterHomePage> createState() => _ConverterHomePageState();
@@ -441,6 +445,7 @@ class ConverterHomePage extends StatefulWidget {
 class _ConverterHomePageState extends State<ConverterHomePage>
     with SingleTickerProviderStateMixin {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
+  late final CommerceV51 _commerce;
 
   int currentTab = 0;
   String selectedTool = 'PDF -> Word';
@@ -615,6 +620,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void initState() {
     super.initState();
     selectedAppLang=widget.initialLanguage;
+    _commerce=CommerceV51(enabled: widget.enableCommerce,
+      canPresentConsent: ()=>mounted && !isBusy && !_toolSession && !showProcessing && !showCompleted && (currentTab==0 || currentTab==4));
+    if(widget.enableCommerce) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(mounted) unawaited(_commerce.start());
+    });
     _confettiController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -714,6 +724,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   @override
   void dispose() {
     _progressTimer?.cancel();
+    _commerce.dispose();
     _confettiController.dispose();
     _splitController.dispose();
     _createTitleController.dispose();
@@ -2277,6 +2288,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (recent.isEmpty)
         const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
       else for (final item in recent) _fileRow(item, selectable: false),
+      if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
     ]);
   }
 
@@ -2423,6 +2435,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ]),
       _settingsGroup(_tr('account'),[
         _settingTile(Icons.cloud_off_outlined,_tr('free'),subtitle:_tr('local_only')),
+        if(widget.enableCommerce) ListTile(leading:Icon(Icons.workspace_premium_outlined,color:scheme.primary),
+          title:const Text('Tospik Premium'),
+          subtitle:Text(commerceTextV51(context,'Reklamsız kullanım • test','Ad-free mode • test','Werbefrei • Test')),
+          trailing:const Icon(Icons.chevron_right),
+          onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce)))),
+        if(widget.enableCommerce) ListTile(leading:Icon(Icons.privacy_tip_outlined,color:scheme.primary),
+          title:Text(commerceTextV51(context,'Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen')),
+          onTap:isBusy?null:_commerce.privacyOptions),
       ]),
       _settingsGroup(_tr('more'),[
         _settingTile(Icons.description_outlined,_tr('terms'),onTap:()=>_openLegalModal(title:_tr('terms'),content:_tospikTermsText)),
@@ -4973,7 +4993,7 @@ Tospik PDF — Gizlilik bilgisi (geliştirme sürümü)
 
 Belgeler, taramalar ve üretilen dosyalar cihazınızda işlenir ve Tospik'in özel depolama alanında saklanır. Sistem dosya seçicisiyle bir belge seçtiğinizde uygulama işlem için bir yerel kopya oluşturabilir. Paylaşım ve dışa aktarma işlemleri kullanıcı tarafından başlatılır.
 
-Bu geliştirme sürümünde Tospik hesabı, uygulama içi reklam, abonelik ve Tospik bulut sunucusu etkin değildir. Android sistem dosya sağlayıcıları, kendi hizmet koşullarına tabi olabilir. Destek e-postası yalnızca sizin gönderim işleminizle iletilir.
+Bu geliştirme sürümünde Google Mobile Ads test reklamları ve Google UMP reklam izinleri kullanılır. Reklam SDK’sı ağ bağlantısı, cihaz/reklam tanımlayıcıları, reklam etkileşimi ve tanılama bilgilerini Google’a işleyebilir; Tospik belge içeriğini reklam SDK’sına göndermez. Reklam izinlerini Ayarlar > Reklam gizlilik tercihleri bölümünde yönetebilirsiniz. Google Play mağaza bağlantısı ve ürün sorgulama isteğe bağlıdır. Gerçek ödeme, abonelik, Tospik hesabı ve Tospik bulut sunucusu henüz etkin değildir. Android sistem dosya sağlayıcıları, kendi hizmet koşullarına tabi olabilir. Destek e-postası yalnızca sizin gönderim işleminizle iletilir.
 
 Önbelleği temizleme kaydedilmiş belgeleri silmez; geçici ve kaydedilmemiş çalışmaları kaldırır. Belgeleri çöp kutusundan kalıcı olarak silebilirsiniz.
 

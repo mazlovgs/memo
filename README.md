@@ -276,3 +276,6 @@ Yerel Java hedefli regresyonları, kaynak kontratları ve paket/workflow bütün
 - Arşive kopyalama SHA-256 ve dosya boyutu doğrulaması yapar, başarısız kopyayı temizler ve mevcut dosyanın üzerine yazmaz.
 - 31 araç kimliği korunmuştur. Cihaz test listesi: tests/V5.0-CIHAZ-TESTI.md.
 - Yeni Java kuralları ve kaynak sözleşmesi testleri yerelde geçmiştir. Flutter/Android APK derlemesi ve fiziksel cihaz testleri GitHub Actions/telefon aşamasında yapılmalıdır.
+
+## V5.1
+Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. Gerçek ödeme kapalı, reklamlar Google test kimlikleriyle ve UMP kontrolünden sonra yalnızca ana sayfada.

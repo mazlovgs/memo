@@ -1,16 +1,18 @@
 name: tospik_pdf_app
 description: Tospik PDF donusturucu
 publish_to: "none"
-version: 1.4.18+21
+version: 1.4.19+22
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  google_mobile_ads: 6.0.0
+  in_app_purchase: 3.2.3
 
 dev_dependencies:
   flutter_test:
