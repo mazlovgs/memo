@@ -5794,7 +5794,7 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
           _UiText('Sayfa ${_count==0?0:_index+1} / $_count',style:const TextStyle(fontWeight:FontWeight.w600)),
           IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:()=>_page(_index+1),icon:const Icon(Icons.chevron_right)),
         ]),
-        if(_image!=null) Container(height:crop?370:300,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
+        if(_image!=null) Container(height:300,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
         if(_image!=null) _UiText(_previewed?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
         if(_sign)...[
           const SizedBox(height:8),
