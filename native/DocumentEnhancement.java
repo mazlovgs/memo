@@ -15,4 +15,94 @@ public final class DocumentEnhancement {
             out[x]=(p&0xff000000)|(clip(((p>>>16)&255)+delta)<<16)|(clip(((p>>>8)&255)+delta)<<8)|clip((p&255)+delta);
         }
     }
+
+    /**
+     * Estimate the local paper color from coarse high-percentile samples.
+     * The interpolated RGB white points compensate for gradual shadows and
+     * warm/cold lighting; bright-pixel estimation avoids ordinary dark text.
+     * The sampled image and three small row buffers are the only extra memory.
+     */
+    public static final class PaperModel {
+        private final int nx, ny;
+        private final float[][] white;
+
+        private PaperModel(int nx, int ny, float[][] white) {
+            this.nx=nx; this.ny=ny; this.white=white;
+        }
+
+        public static PaperModel fromSample(int[] pixels, int width, int height) {
+            if (width<1 || height<1 || pixels.length != width*height)
+                throw new IllegalArgumentException("Invalid paper sample");
+            int nx=Math.min(8,width), ny=Math.min(8,height);
+            int[][] global=new int[3][256];
+            for(int p:pixels) {
+                global[0][(p>>>16)&255]++;
+                global[1][(p>>>8)&255]++;
+                global[2][p&255]++;
+            }
+            float[][] white=new float[3][nx*ny];
+            for(int gy=0;gy<ny;gy++) for(int gx=0;gx<nx;gx++) {
+                int x0=gx*width/nx, x1=(gx+1)*width/nx;
+                int y0=gy*height/ny, y1=(gy+1)*height/ny;
+                int[][] hist=new int[3][256];
+                for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++) {
+                    int p=pixels[y*width+x];
+                    hist[0][(p>>>16)&255]++;
+                    hist[1][(p>>>8)&255]++;
+                    hist[2][p&255]++;
+                }
+                int count=(x1-x0)*(y1-y0);
+                for(int c=0;c<3;c++) {
+                    int globalWhite=percentile(global[c],pixels.length,.9);
+                    int localWhite=percentile(hist[c],count,.84);
+                    // Bound the contrast boost when a tile contains a photo,
+                    // large letters, or no visible paper.
+                    white[c][gy*nx+gx]=Math.max(Math.max(112,globalWhite*.60f),localWhite);
+                }
+            }
+            return new PaperModel(nx,ny,white);
+        }
+
+        private static int percentile(int[] hist,int count,double fraction) {
+            int target=Math.max(1,(int)Math.ceil(count*fraction));
+            int sum=0;
+            for(int i=0;i<256;i++) if((sum+=hist[i])>=target) return i;
+            return 255;
+        }
+
+        private static float lerp(float f,float t,float u) {
+            return f+(t-f)*u;
+        }
+
+        private int adjust(int value,float paper,float contrast,float brightness) {
+            float normalized=Math.min(255f,value*250f/paper);
+            // Gentle curve deepens the dark strokes without hard thresholding.
+            float tone=normalized*(.80f+.20f*normalized/255f);
+            return clip(Math.round((tone-128f)*contrast+128f+brightness*255f));
+        }
+
+        public void enhanceRow(int[] row,int y,int width,int height,
+                               boolean gray,float contrast,float brightness) {
+            if (width<1 || height<1 || row.length<width) throw new IllegalArgumentException("Invalid row");
+            float fy=Math.max(0,Math.min(ny-1,((y+.5f)*ny/height)-.5f));
+            int y0=(int)fy, y1=Math.min(ny-1,y0+1);
+            float ty=fy-y0;
+            for(int x=0;x<width;x++) {
+                float fx=Math.max(0,Math.min(nx-1,((x+.5f)*nx/width)-.5f));
+                int x0=(int)fx, x1=Math.min(nx-1,x0+1);
+                float tx=fx-x0;
+                int p=row[x];
+                int r=adjust((p>>>16)&255, interpolate(0,x0,x1,y0,y1,tx,ty),contrast,brightness);
+                int g=adjust((p>>>8)&255, interpolate(1,x0,x1,y0,y1,tx,ty),contrast,brightness);
+                int b=adjust(p&255, interpolate(2,x0,x1,y0,y1,tx,ty),contrast,brightness);
+                if(gray) r=g=b=(77*r+150*g+29*b)>>8;
+                row[x]=(p&0xff000000)|(r<<16)|(g<<8)|b;
+            }
+        }
+
+        private float interpolate(int c,int x0,int x1,int y0,int y1,float tx,float ty) {
+            return lerp(lerp(white[c][y0*nx+x0],white[c][y0*nx+x1],tx),
+                        lerp(white[c][y1*nx+x0],white[c][y1*nx+x1],tx),ty);
+        }
+    }
 }

@@ -1289,6 +1289,20 @@ class MainActivity : FlutterFragmentActivity() {
         val out = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        // The adaptive paper filters must operate on the oriented crop, not
+        // on the full frame or a previously processed preview.
+        if (filter == "paper" || filter == "paper_gray") {
+            canvas.drawBitmap(rotated, 0f, 0f, paint)
+            if (rotated !== src) rotated.recycle()
+            try {
+                enhancePaper(out, filter == "paper_gray", contrast, brightness)
+                sharpenDocument(out)
+                return out
+            } catch (e: Exception) {
+                out.recycle()
+                throw e
+            }
+        }
         val cm = ColorMatrix()
         when (filter) {
             "original" -> Unit
@@ -1350,6 +1364,26 @@ class MainActivity : FlutterFragmentActivity() {
         if (rotated !== src) rotated.recycle()
         if (filter in setOf("document", "bw", "mono", "gray")) sharpenDocument(out)
         return out
+    }
+
+    private fun enhancePaper(bitmap: Bitmap, gray: Boolean, contrast: Float, brightness: Float) {
+        val w = bitmap.width; val h = bitmap.height
+        val scale = minOf(1.0, 320.0/maxOf(w,h))
+        val sw = (w*scale).toInt().coerceAtLeast(1)
+        val sh = (h*scale).toInt().coerceAtLeast(1)
+        val sample = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+        val pixels = IntArray(sw*sh)
+        try { sample.getPixels(pixels, 0, sw, 0, 0, sw, sh) }
+        finally { if (sample !== bitmap) sample.recycle() }
+        val model = DocumentEnhancement.PaperModel.fromSample(pixels, sw, sh)
+        val row = IntArray(w)
+        val c = contrast.coerceIn(0.6f,2.0f)
+        val b = brightness.coerceIn(-0.25f,0.25f)
+        for (y in 0 until h) {
+            bitmap.getPixels(row, 0, w, 0, y, w, 1)
+            model.enhanceRow(row,y,w,h,gray,c,b)
+            bitmap.setPixels(row, 0, w, 0, y, w, 1)
+        }
     }
 
     // Three-row bounded-memory unsharp mask; leaves the original/photo filters untouched.
