@@ -22,6 +22,12 @@ public class DocumentDetectorTest {
         for(int i=0;i<4;i++) max=Math.max(max,Math.hypot(out[i][0]*(W-1)-q[i][0],out[i][1]*(H-1)-q[i][1]));
         if(max>9) throw new AssertionError(name+": corner error "+max);
         System.out.printf("%s: max corner error %.1f px%n",name,max);
+        double[][] live=DocumentDetector.detectLive(image(q,bg,fg,text),W,H);
+        if(live.length!=4) throw new AssertionError(name+": live no quad");
+        double liveMax=0;
+        for(int i=0;i<4;i++) liveMax=Math.max(liveMax,Math.hypot(live[i][0]*(W-1)-q[i][0],live[i][1]*(H-1)-q[i][1]));
+        if(liveMax>9) throw new AssertionError(name+": live corner error "+liveMax);
+        System.out.printf("%s: live corner error %.1f px%n",name,liveMax);
     }
     static void expectPaperCorrection() {
         int w=128,h=112;
@@ -111,13 +117,13 @@ public class DocumentDetectorTest {
         if(texturedError>9) throw new AssertionError("textured surface: corner error "+texturedError);
         System.out.printf("textured surface: max corner error %.1f px%n",texturedError);
         double[][] clipped={{-25,44},{201,57},{187,279},{-16,264}};
-        if(DocumentDetector.detect(image(clipped,60,225,true),W,H).length!=0)
+        if(DocumentDetector.detect(image(clipped,60,225,true),W,H).length!=0 || DocumentDetector.detectLive(image(clipped,60,225,true),W,H).length!=0)
             throw new AssertionError("clipped page detected");
         System.out.println("Clipped page rejected.");
         float[] uniform=new float[W*H]; java.util.Arrays.fill(uniform,205);
-        if(DocumentDetector.detect(uniform,W,H).length!=0) throw new AssertionError("flat scene detected");
+        if(DocumentDetector.detect(uniform,W,H).length!=0 || DocumentDetector.detectLive(uniform,W,H).length!=0) throw new AssertionError("flat scene detected");
         for(int y=0;y<H;y++)for(int x=0;x<W;x++) uniform[y*W+x]=Math.hypot(x-120,y-160)<86?230:70;
-        if(DocumentDetector.detect(uniform,W,H).length!=0) throw new AssertionError("circle detected");
+        if(DocumentDetector.detect(uniform,W,H).length!=0 || DocumentDetector.detectLive(uniform,W,H).length!=0) throw new AssertionError("circle detected");
         System.out.println("Flat and circular scenes rejected.");
     }
 }

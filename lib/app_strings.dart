@@ -1,5 +1,5 @@
 /// V4.7 shared UI catalog. Internal tool IDs always stay unchanged.
-/// V4.8 will migrate the remaining individual tool screens and native errors.
+/// V4.7.2 also translates common tool and scanner UI; full long-tail coverage remains pending.
 class AppStrings {
   static const languageNames = {'tr':'Türkçe','en':'English','de':'Deutsch'};
   static String supported(String? value) => languageNames.containsKey(value) ? value! : 'en';
@@ -32,7 +32,7 @@ class AppStrings {
     'light':['Açık','Light','Hell'],
     'dark':['Koyu','Dark','Dunkel'],
     'app_lang':['Uygulama dili','App language','App-Sprache'],
-    'language_notice':['Araç adları ve ortak ekranlar çevriliyor. Araç içi çevirilerin tamamı V4.8’de gelecek.','Tool names and shared screens are translated. Full editor translations will follow in V4.8.','Werkzeugnamen und gemeinsame Ansichten sind übersetzt. Vollständige Editorübersetzungen folgen in V4.8.'],
+    'language_notice':['Ortak ekranlar ve araç ayarları seçilen dilde gösterilir. Bazı ayrıntılı hata mesajları kaynak dilinde kalabilir.','Shared screens and tool settings follow your language. Some detailed errors may remain in their original language.','Gemeinsame Ansichten und Werkzeugeinstellungen folgen Ihrer Sprache. Einige detaillierte Fehler können in der Ausgangssprache erscheinen.'],
     'ocr_lang':['TXT OCR modeli','TXT OCR model','TXT-OCR-Modell'],
     'quality':['Varsayılan tarama kalitesi','Default scan quality','Standard-Scanqualität'],
     'quality_high':['Yüksek (3600 px)','High (3600 px)','Hoch (3600 px)'],

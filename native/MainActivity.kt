@@ -68,7 +68,8 @@ private data class LiveDocumentState(
     val corners: List<List<Double>> = emptyList(),
     val stabilityCount: Int = 0,
     val lowLight: Boolean = false,
-    val timestamp: Long = 0L
+    val timestamp: Long = 0L,
+    val stableSince: Long = 0L
 )
 
 private object CameraXBridge {
@@ -80,6 +81,9 @@ private object CameraXBridge {
     var autoCaptureEnabled: Boolean = true
     var autoEnabledAt: Long = 0L
     var lastTapAt: Long = 0L
+    var lastFocusSuccessAt: Long = 0L
+    var lastFocusX: Float = .5f
+    var lastFocusY: Float = .5f
     var tapX: Float = .5f
     var tapY: Float = .5f
     @Volatile var scanState = LiveDocumentState()
@@ -137,10 +141,12 @@ private class CameraXPreviewView(
     private var anchor: List<List<Double>> = emptyList()
     private var smoothed: List<List<Double>> = emptyList()
     private var stableCount = 0
+    private var stableSince = 0L
 
     init {
         CameraXBridge.activePreviewView = previewView
         CameraXBridge.lastTapAt = 0L
+        CameraXBridge.lastFocusSuccessAt = 0L
         CameraXBridge.lastError = null
         CameraXBridge.scanState = LiveDocumentState()
         CameraXBridge.activeImageCapture = null
@@ -178,7 +184,7 @@ private class CameraXPreviewView(
             val capture = ImageCapture.Builder()
                 .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                 .setTargetRotation(rotation)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setJpegQuality(100)
                 .setFlashMode(CameraXBridge.currentFlashMode).build()
             val analysis = ImageAnalysis.Builder()
@@ -189,26 +195,26 @@ private class CameraXPreviewView(
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (!disposed && now - lastAnalysisMs >= 130L) {
-                        if (now - lastAnalysisMs > 650L) {
-                            stableCount = 0; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
+                    if (!disposed && now - lastAnalysisMs >= 100L) {
+                        if (now - lastAnalysisMs > 850L) {
+                            stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
                         }
                         lastAnalysisMs = now
                         val (raw, lowLight) = analyzeProxyCorners(proxy)
                         if (raw.size == 4) {
-                            val consistent = cornersDelta(previousRaw, raw) < 0.022 && cornersDelta(anchor, raw) < 0.035
-                            if (!consistent) { stableCount = 1; anchor = raw; smoothed = raw }
+                            val consistent = cornersDelta(previousRaw, raw) < 0.027 && cornersDelta(anchor, raw) < 0.040
+                            if (!consistent) { stableCount = 1; stableSince = now; anchor = raw; smoothed = raw }
                             else { stableCount = (stableCount+1).coerceAtMost(10); smoothed = blendCorners(smoothed, raw) }
                             previousRaw = raw
                         } else {
-                            stableCount = 0; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
+                            stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
                         }
                         if (!disposed && CameraXBridge.activePreviewView === previewView) {
-                            CameraXBridge.scanState = LiveDocumentState(smoothed, stableCount, lowLight, now)
+                            CameraXBridge.scanState = LiveDocumentState(smoothed, stableCount, lowLight, now, stableSince)
                         }
                     }
                 } catch (e: Exception) {
-                    stableCount = 0; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
+                    stableCount = 0; stableSince = 0L; previousRaw = emptyList(); anchor = emptyList(); smoothed = emptyList()
                     if (!disposed && CameraXBridge.activePreviewView === previewView) CameraXBridge.scanState = LiveDocumentState()
                     Log.w("TospikCam", "Frame analysis failed", e)
                 } finally { proxy.close() }
@@ -223,10 +229,18 @@ private class CameraXPreviewView(
             CameraXBridge.lastError = null
             try {
                 val point = previewView.meteringPointFactory.createPoint(previewView.width/2f, previewView.height/2f)
-                cam.cameraControl.startFocusAndMetering(
+                val initialFocus = cam.cameraControl.startFocusAndMetering(
                     FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
                         .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
                 )
+                initialFocus.addListener({
+                    if (!disposed && CameraXBridge.activePreviewView === previewView &&
+                        (try { initialFocus.get().isFocusSuccessful } catch (_: Exception) { false })) {
+                        CameraXBridge.lastFocusSuccessAt = SystemClock.elapsedRealtime()
+                        CameraXBridge.lastFocusX = .5f
+                        CameraXBridge.lastFocusY = .5f
+                    }
+                }, ContextCompat.getMainExecutor(appContext))
             } catch (_: Exception) {}
         } catch (e: Exception) {
             CameraXBridge.lastError = e.message ?: e.javaClass.simpleName
@@ -253,10 +267,12 @@ private class CameraXPreviewView(
         val vBuf = vPlane?.buffer
         var sum = 0.0
         var colorSum = 0.0
+        val xs = IntArray(sw) { crop.left + it*(w-1)/(sw-1) }
+        val ys = IntArray(sh) { crop.top + it*(h-1)/(sh-1) }
         for (y in 0 until sh) {
-            val py = crop.top + (y.toDouble()*(h-1)/(sh-1)).toInt()
+            val py = ys[y]
             for (x in 0 until sw) {
-                val px = crop.left + (x.toDouble()*(w-1)/(sw-1)).toInt()
+                val px = xs[x]
                 val idx = buf.position() + py*plane.rowStride + px*plane.pixelStride
                 val v = if (idx in 0 until buf.limit()) (buf.get(idx).toInt() and 255).toFloat() else 0f
                 val k = y*sw+x
@@ -280,8 +296,8 @@ private class CameraXPreviewView(
         }
         // Neutral paper stands out against colored/textured surfaces such as wood.
         // Fall back to the original luminance for colored pages and cards.
-        val preferred = if (colorSum/(sw*sh) > 12.0) DocumentDetector.detect(neutral, sw, sh) else emptyArray<DoubleArray>()
-        val points = (if (preferred.size == 4) preferred else DocumentDetector.detect(luma, sw, sh)).map { it.toList() }
+        val preferred = if (colorSum/(sw*sh) > 12.0) DocumentDetector.detectLive(neutral, sw, sh) else emptyArray<DoubleArray>()
+        val points = (if (preferred.size == 4) preferred else DocumentDetector.detectLive(luma, sw, sh)).map { it.toList() }
         // ImageInfo rotation is clockwise. Rotate into the visible display coordinate system.
         val rotated = when (proxy.imageInfo.rotationDegrees) {
             90 -> points.map { listOf(1.0-it[1], it[0]) }
@@ -394,8 +410,8 @@ class MainActivity : FlutterFragmentActivity() {
                         val ready = CameraXBridge.activeImageCapture != null &&
                             CameraXBridge.activePreviewView?.previewStreamState?.value == PreviewView.StreamState.STREAMING
                         val detected = ready && state.corners.size == 4 && now - state.timestamp < 650L
-                        val stable = detected && state.stabilityCount >= 6
-                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 700L
+                        val stable = detected && LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, now)
+                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 450L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
@@ -608,6 +624,7 @@ class MainActivity : FlutterFragmentActivity() {
                             CameraXBridge.tapX = x
                             CameraXBridge.tapY = y
                             CameraXBridge.lastTapAt = SystemClock.elapsedRealtime()
+                                CameraXBridge.lastFocusSuccessAt = 0L
                             try {
                                 val point = view.meteringPointFactory.createPoint(x*view.width, y*view.height)
                                 val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
@@ -636,7 +653,7 @@ class MainActivity : FlutterFragmentActivity() {
                         if (call.argument<Boolean>("automatic") == true) {
                             val state = CameraXBridge.scanState
                             if (!CameraXBridge.autoCaptureEnabled || state.corners.size != 4 ||
-                                state.stabilityCount < 6 || SystemClock.elapsedRealtime()-state.timestamp >= 650L) {
+                                !LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, SystemClock.elapsedRealtime())) {
                                 result.error("SCAN_MOVED", "Belge hareket etti.", null)
                                 return@setMethodCallHandler
                             }
@@ -747,22 +764,33 @@ class MainActivity : FlutterFragmentActivity() {
                                 val point = cameraSession.meteringPointFactory.createPoint(x * cameraSession.width, y * cameraSession.height)
                                 val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
                                     .setAutoCancelDuration(5, TimeUnit.SECONDS).build()
-                                if (camera.cameraInfo.isFocusMeteringSupported(action)) {
+                                val sinceFocus = SystemClock.elapsedRealtime() - CameraXBridge.lastFocusSuccessAt
+                                if (automatic && CameraXBridge.lastFocusSuccessAt > 0L &&
+                                    sinceFocus in 0L..1800L &&
+                                    hypot((x-CameraXBridge.lastFocusX).toDouble(), (y-CameraXBridge.lastFocusY).toDouble()) <= 0.10) {
+                                    takeFocusedPicture()
+                                } else if (camera.cameraInfo.isFocusMeteringSupported(action)) {
+                                    CameraXBridge.lastFocusSuccessAt = 0L
                                     val focus = camera.cameraControl.startFocusAndMetering(action)
                                     focus.addListener({
                                             // On devices that report AF support, avoid an automatic shot when focus explicitly fails.
                                         val focused = try { focus.get().isFocusSuccessful } catch (_: Exception) { false }
+                                        if (focused && CameraXBridge.activePreviewView === cameraSession) {
+                                            CameraXBridge.lastFocusSuccessAt = SystemClock.elapsedRealtime()
+                                            CameraXBridge.lastFocusX = x
+                                            CameraXBridge.lastFocusY = y
+                                        }
                                         if (automatic && !focused &&
                                             camera.cameraInfo.isFocusMeteringSupported(FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build())) {
                                             if (!started) { started = true; result.error("SCAN_FOCUS", "Netlik sağlanamadı. Belgeye dokunup manuel çekin.", null) }
-                                        } else handler.postDelayed({ takeFocusedPicture() }, if (focused) 150L else 350L)
+                                        } else handler.postDelayed({ takeFocusedPicture() }, if (focused) 60L else 180L)
                                     }, ContextCompat.getMainExecutor(this))
                                     handler.postDelayed({
                                         if (automatic && !started) {
                                             started = true
                                             result.error("SCAN_FOCUS", "Netlik beklenenden uzun sürdü. Manuel çekimi deneyin.", null)
                                         } else takeFocusedPicture()
-                                    }, 3000L)
+                                    }, 2200L)
                                 } else takeFocusedPicture()
                             } else takeFocusedPicture()
                         } catch (_: Exception) { takeFocusedPicture() }

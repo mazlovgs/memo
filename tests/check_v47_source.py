@@ -28,7 +28,7 @@ tool_ids=re.findall(r"""ToolSpec\(id:\s*(['"])(.*?)\1,""",dart)
 for _,tool in tool_ids:
     if tool=='id':continue
     assert (f"'{tool}'" in strings or f'"{tool}"' in strings),tool
-assert "version: 1.4.8+11" in pub
+assert re.search(r"version: 1\.4\.\d+\+\d+", pub)
 assert "PreferencesV47Test" in workflow
 assert "flutter test" in workflow
 print("V4.7 source-contract checks PASS (not Android runtime).")

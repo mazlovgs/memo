@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_strings.dart';
+import 'ui_strings_v472.dart';
 
 void main() {
   runApp(const TospikPdfApp());
@@ -136,6 +137,7 @@ class _TospikPdfAppState extends State<TospikPdfApp> {
 
   @override
   Widget build(BuildContext context) {
+    UiStringsV472.language = _language;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Tospik PDF',
@@ -688,7 +690,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await Clipboard.setData(const ClipboardData(text: shareText));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Paylaşım metni panoya kopyalandı.')),
+        const SnackBar(content: _UiText('Paylaşım metni panoya kopyalandı.')),
       );
     }
   }
@@ -875,7 +877,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   void _notify(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(message)));
   }
 
   Future<void> _registerOutputs(
@@ -889,7 +891,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final all = [...paths, ...pagePreviewPaths];
     final archived = await _channel.invokeListMethod<String>('archiveDocuments', {
       'paths': all, 'names': [
-        for (final path in paths) customName ?? _fileNameFromPath(path),
+        for (var i = 0; i < paths.length; i++) customName ?? _shortOutputName(_fileNameFromPath(paths[i]), tool, i, paths.length),
         for (final path in pagePreviewPaths) _fileNameFromPath(path),
       ],
     });
@@ -912,6 +914,27 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     await _persistFileIndex();
   }
 
+  String _shortOutputName(String source, String tool, int index, int total) {
+    // Do not change original names or intentionally chosen names.
+    if (!RegExp(r'[_-]\d{10,}(?=[_.-]|$)').hasMatch(source)) return source;
+    final dot = source.lastIndexOf('.');
+    if (dot <= 0) return source;
+    final ext = source.substring(dot);
+    final now = DateTime.now();
+    String pad(int n) => n.toString().padLeft(2, '0');
+    final stamp = '${now.year}${pad(now.month)}${pad(now.day)}_${pad(now.hour)}${pad(now.minute)}${pad(now.second)}';
+    final prefix = switch (tool) {
+      'PDF Birleştir' => 'Merge',
+      'PDF Ayır' => 'Split',
+      'PDF Sıkıştır' => 'Compress',
+      'PDF Oluştur' => 'Document',
+      'Metinden DOCX' => 'Document',
+      'Belge Tara' || 'Taranan Görsel' => 'Scan',
+      _ => 'Tospik',
+    };
+    return '${prefix}_$stamp${total > 1 ? '_${index + 1}' : ''}$ext';
+  }
+
   Future<bool> _ensureCameraPermission() async {
     try {
       final granted = await _channel.invokeMethod<bool>('requestCameraPermission');
@@ -919,7 +942,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (mounted) {
         setState(() => statusMessage = 'Kamera izni verilmedi.');
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Canlı tarama için kamera izni gerekli.')),
+          const SnackBar(content: _UiText('Canlı tarama için kamera izni gerekli.')),
         );
       }
       return false;
@@ -1044,7 +1067,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if (draft != null) pages.add(draft);
       }
     } on PlatformException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(e.message ?? e.code)));
     }
     return pages;
   }
@@ -1071,7 +1094,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<bool> _saveScanDraftWithDialog(List<ScanPageDraft> drafts) async {
-    final defaultName = 'Belge ${processedItems.length + 1}';
+    final defaultName = '${_ui('Belge')} ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:_scanFormat, strings:_strings),
@@ -1153,13 +1176,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return false;
       _finishProgress(success: false);
       setState(() => statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusMessage)));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(statusMessage)));
       return false;
     } catch (e) {
       if (!mounted) return false;
       _finishProgress(success: false);
       setState(() => statusMessage = 'Kaydetme hatası: $e');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusMessage)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(statusMessage)));
       return false;
     }
   }
@@ -1339,9 +1362,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(hadWork){
       _leaveDialogOpen=true;
       final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:Text(_tr('discard_title')),content:Text(_tr('discard_body')),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_tr('cancel'))),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_tr('discard')))]));
+        title:_UiText(_tr('discard_title')),content:_UiText(_tr('discard_body')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:_UiText(_tr('cancel'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:_UiText(_tr('discard')))]));
       _leaveDialogOpen=false;
       if(!mounted||confirm!=true)return;
     }
@@ -1468,20 +1491,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       obscureText: secret,
       maxLines: lines,
       keyboardType: number ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      decoration: InputDecoration(labelText: _ui(label), border: const OutlineInputBorder()),
     ));
   }
 
   Widget _buildExtraToolOptions() {
     final children = <Widget>[];
     Widget flag(String key,String label,bool initial) => SwitchListTile(
-      contentPadding:EdgeInsets.zero,title:Text(label),value:(_v46Options[key] as bool?)??initial,
+      contentPadding:EdgeInsets.zero,title:_UiText(label),value:(_v46Options[key] as bool?)??initial,
       onChanged:isBusy?null:(v)=>setState(()=>_v46Options[key]=v));
     Widget choices(String key,String label,List<String> items,List<dynamic> values,dynamic initial) =>
       Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(label),const SizedBox(height:6),
+        _UiText(label),const SizedBox(height:6),
         Wrap(spacing:8,runSpacing:4,children:[
-          for(int i=0;i<items.length;i++) ChoiceChip(label:Text(items[i]),
+          for(int i=0;i<items.length;i++) ChoiceChip(label:_UiText(items[i]),
             selected:(_v46Options[key]??initial)==values[i],
             onSelected:isBusy?null:(_)=>setState(()=>_v46Options[key]=values[i])),
         ]),const SizedBox(height:12),
@@ -1489,9 +1512,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     Widget quality() {
       final q=(_v46Options['quality'] as int?)??85;
       return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Görsel kalitesi: %$q'),
+        _UiText('Görsel kalitesi: %$q'),
         Slider(min:10,max:100,divisions:18,value:q.toDouble(),onChanged:isBusy?null:(v)=>setState(()=>_v46Options['quality']=v.round())),
-        const Text('PNG kayıpsızdır; kalite ayarı JPEG ve WebP için geçerlidir.'),
+        const _UiText('PNG kayıpsızdır; kalite ayarı JPEG ve WebP için geçerlidir.'),
       ]);
     }
     Widget range()=>_extraField('range','Sayfa / slayt aralığı (boş = tümü)',initial:'');
@@ -1499,39 +1522,39 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       case 'Resim Sıkıştır':
         children.addAll([choices('format','Çıktı biçimi',['Aynı biçim','JPEG','PNG','WebP'],['ORIGINAL','JPG','PNG','WEBP'],'ORIGINAL'),
           quality(),choices('maxSide','En büyük kenar',['4096 px','2400 px','1600 px','1000 px'],[4096,2400,1600,1000],4096),
-          const Text('Her görsel ayrı kaydedilir. Aynı formatta küçük dosya zaten daha verimliyse orijinali korunur; farklı format veya boyut seçilirse çıktı büyüyebilir.')]);
+          const _UiText('Her görsel ayrı kaydedilir. Aynı formatta küçük dosya zaten daha verimliyse orijinali korunur; farklı format veya boyut seçilirse çıktı büyüyebilir.')]);
         break;
       case 'Resmi Boyutlandır':
         children.addAll([_extraField('width','Genişlik (px)',initial:'1200',number:true),
           _extraField('height','Yükseklik (px)',initial:'1600',number:true),
           flag('keepAspect','En-boy oranını koru',true),flag('allowUpscale','Küçük görselleri büyüt',false),
           choices('format','Çıktı biçimi',['Aynı biçim','JPEG','PNG','WebP'],['ORIGINAL','JPG','PNG','WEBP'],'ORIGINAL'),quality(),
-          const Text('Çıktı en fazla 4096 px; oran korunursa seçilen alana sığdırılır.')]);
+          const _UiText('Çıktı en fazla 4096 px; oran korunursa seçilen alana sığdırılır.')]);
         break;
       case "JPG'e Dönüştür":
-        children.addAll([quality(),const Text('Şeffaf alanlar beyaz olur. En büyük kenar 4096 px.')]);break;
+        children.addAll([quality(),const _UiText('Şeffaf alanlar beyaz olur. En büyük kenar 4096 px.')]);break;
       case "JPG'den Dönüştür":
-        children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const Text('En büyük kenar 4096 px.')]);break;
+        children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const _UiText('En büyük kenar 4096 px.')]);break;
       case 'PDF -> PowerPoint':
         children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],false),
           choices('wide','Slayt oranı',['Standart 4:3','Geniş 16:9'],[false,true],false),
           if(_v46Options['editable']==true) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-            const Text('Metin kutuları düzenlenebilir; özgün görseller ve düzen aktarılmaz.')]
+            const _UiText('Metin kutuları düzenlenebilir; özgün görseller ve düzen aktarılmaz.')]
           else ...[choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2200,3000],2200),
-            const Text('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
+            const _UiText('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
         break;
       case 'PDF -> Excel':
         children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
           flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
           flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-          const Text('Tablo yapısı tahmini çıkarılır; hücre içeriği ve sayısal değerleri kontrol edin.')]);break;
+          const _UiText('Tablo yapısı tahmini çıkarılır; hücre içeriği ve sayısal değerleri kontrol edin.')]);break;
       case 'PowerPoint -> PDF':
-        children.addAll([range(),const Text('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
+        children.addAll([range(),const _UiText('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
       case 'Excel -> PDF':
         children.addAll([choices('landscape','A4 sayfa yönü',['Yatay','Dikey'],[true,false],true),
           choices('columns','Sayfa başına sütun',['4','6','8','10'],[4,6,8,10],6),
           choices('fontSize','Yazı boyutu',['8','10','12','14'],[8,10,12,14],10),
-          const Text('XLSX verisi okunabilir tablolara çevrilir; özgün hücre biçimleri, grafikler ve formüllerin yeniden hesaplanması desteklenmez.')]);break;
+          const _UiText('XLSX verisi okunabilir tablolara çevrilir; özgün hücre biçimleri, grafikler ve formüllerin yeniden hesaplanması desteklenmez.')]);break;
     }
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
   }
@@ -1899,10 +1922,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> clearCache() async {
     if (isBusy) return;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(_tr('clear_cache')),
-      content: Text('${_tr('clear_confirm')} ${_tr('clear_cache_sub')}'),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_tr('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_tr('clear')))],
+      title: _UiText(_tr('clear_cache')),
+      content: _UiText('${_tr('clear_confirm')} ${_tr('clear_cache_sub')}'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: _UiText(_tr('cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: _UiText(_tr('clear')))],
     ));
     if (confirmed != true || !mounted) return;
     setState(() => isBusy = true);
@@ -1930,7 +1953,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(statusMessage)),
+          SnackBar(content: _UiText(statusMessage)),
         );
       }
     } on PlatformException catch (e) {
@@ -1951,9 +1974,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<String?> _chooseSetting(String title,Map<String,String> values,String current,{String? subtitle}) {
     return showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(
       child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        ListTile(title:Text(title,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:subtitle==null?null:Text(subtitle)),
+        ListTile(title:_UiText(title,style:const TextStyle(fontWeight:FontWeight.w700)),subtitle:subtitle==null?null:_UiText(subtitle)),
         for(final e in values.entries)
-          ListTile(title:Text(e.value),leading:Icon(e.key==current?Icons.radio_button_checked:Icons.radio_button_off,
+          ListTile(title:_UiText(e.value),leading:Icon(e.key==current?Icons.radio_button_checked:Icons.radio_button_off,
             color:e.key==current?Theme.of(ctx).colorScheme.primary:null),onTap:()=>Navigator.pop(ctx,e.key)),
         const SizedBox(height:12),
       ]))));
@@ -1989,10 +2012,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void _openOcrLanguageSheet() {
     showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
       child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const ListTile(title:Text('TXT OCR varsayılan modeli',style:TextStyle(fontWeight:FontWeight.bold)),
-          subtitle:Text('Modeller APK ile gelir. Aranabilir OCR PDF şu anda Latin alfabesini destekler.')),
+        const ListTile(title:_UiText('TXT OCR varsayılan modeli',style:TextStyle(fontWeight:FontWeight.bold)),
+          subtitle:_UiText('Modeller APK ile gelir. Aranabilir OCR PDF şu anda Latin alfabesini destekler.')),
         for(final entry in _v45Scripts.entries)
-          ListTile(title:Text(entry.value),trailing:_v45Script(selectedOcrLangs)==entry.key?const Icon(Icons.check_circle):null,
+          ListTile(title:_UiText(entry.value),trailing:_v45Script(selectedOcrLangs)==entry.key?const Icon(Icons.check_circle):null,
             onTap:()async{
               setState(()=>selectedOcrLangs={entry.key});
               await _saveSettingsPrefs();
@@ -2013,7 +2036,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           child: Column(
             children: [
               ListTile(
-                title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: _UiText(title, style: const TextStyle(fontWeight: FontWeight.bold)),
                 trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
               ),
               const Divider(height: 1),
@@ -2059,9 +2082,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ),
             ),
             const SizedBox(height: 28),
-            Text(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            _UiText(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
+            _UiText(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -2098,12 +2121,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   child: const Icon(Icons.check_rounded, size: 64, color: Color(0xFF34C759)),
                 ),
                 const SizedBox(height: 24),
-                Text(_tr('completed'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                _UiText(_tr('completed'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(count > 1 ? '$count ${_tr('file_ready')}' : firstName, style: Theme.of(context).textTheme.bodyMedium, textAlign: TextAlign.center),
-                if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:Text(_tr('rename'))),
+                if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:_UiText(_tr('rename'))),
                 if (_operationSummary != null) Padding(padding: const EdgeInsets.only(top: 10),
-                  child: Text(_operationSummary!, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
+                  child: _UiText(_operationSummary!, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
@@ -2113,7 +2136,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                       showCompleted = false;
                       _configureFileSection('processed', keepFilter: true);
                     }),
-                    child: Text(_tr('go_files'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    child: _UiText(_tr('go_files'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2121,16 +2144,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   OutlinedButton.icon(onPressed: isBusy ? null : () {
                     final item = _itemForPath(outputPaths.first);
                     if (item != null) _viewItem(item);
-                  }, icon: const Icon(Icons.visibility_outlined), label: Text(_tr('open'))),
+                  }, icon: const Icon(Icons.visibility_outlined), label: _UiText(_tr('open'))),
                 Row(
                   children: [
-                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => savePaths(outputPaths), icon: const Icon(Icons.download), label: Text(_tr('download')))),
+                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => savePaths(outputPaths), icon: const Icon(Icons.download), label: _UiText(_tr('download')))),
                     const SizedBox(width: 12),
-                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => sharePaths(outputPaths), icon: const Icon(Icons.share), label: Text(_tr('share')))),
+                    Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => sharePaths(outputPaths), icon: const Icon(Icons.share), label: _UiText(_tr('share')))),
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextButton(onPressed: isBusy?null:_leaveCompleted, child: Text(_tr('new_task'))),
+                TextButton(onPressed: isBusy?null:_leaveCompleted, child: _UiText(_tr('new_task'))),
               ],
             ),
           ),
@@ -2155,7 +2178,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const Spacer(),
             IconButton(
               visualDensity: VisualDensity.compact, padding: EdgeInsets.zero,
-              tooltip: _favoriteTools.contains(t.id) ? 'Kısayoldan kaldır' : 'Kısayola ekle',
+              tooltip: _ui(_favoriteTools.contains(t.id) ? 'Kısayoldan kaldır' : 'Kısayola ekle'),
               onPressed: isBusy ? null : () {
                 setState(() {
                   if (!_favoriteTools.remove(t.id)) _favoriteTools.add(t.id);
@@ -2167,7 +2190,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
           ]),
           const Spacer(),
-          Text(_toolLabel(t), maxLines: 3, overflow: TextOverflow.ellipsis,
+          _UiText(_toolLabel(t), maxLines: 3, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ]),
       ),
@@ -2183,22 +2206,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(24)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_tr('manage'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: colors.onPrimaryContainer)),
+          _UiText(_tr('manage'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: colors.onPrimaryContainer)),
           const SizedBox(height: 8),
-          Text('${processedItems.length} kayıtlı belge', style: TextStyle(color: colors.onPrimaryContainer)),
+          _UiText('${processedItems.length} kayıtlı belge', style: TextStyle(color: colors.onPrimaryContainer)),
           const SizedBox(height: 18),
           Wrap(spacing: 10, runSpacing: 8, children: [
-            FilledButton.icon(onPressed: isBusy ? null : openLiveCameraScanner, icon: const Icon(Icons.document_scanner_outlined), label: Text(_tr('scan'))),
-            OutlinedButton.icon(onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.file_upload_outlined), label: Text(_tr('import'))),
+            FilledButton.icon(onPressed: isBusy ? null : openLiveCameraScanner, icon: const Icon(Icons.document_scanner_outlined), label: _UiText(_tr('scan'))),
+            OutlinedButton.icon(onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.file_upload_outlined), label: _UiText(_tr('import'))),
           ]),
         ]),
       ),
       const SizedBox(height: 22),
       Row(children: [
-        Expanded(child: Text(_tr('shortcuts'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => setState(() => currentTab = 2), child: Text(_tr('all_tools'))),
+        Expanded(child: _UiText(_tr('shortcuts'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: () => setState(() => currentTab = 2), child: _UiText(_tr('all_tools'))),
       ]),
-      if (favorites.isEmpty) const Text('Araçlardaki yıldız ile kısayol ekleyebilirsin.')
+      if (favorites.isEmpty) const _UiText('Araçlardaki yıldız ile kısayol ekleyebilirsin.')
       else GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: favorites.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -2206,11 +2229,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         itemBuilder: (_, i) => _toolTile(favorites[i])),
       const SizedBox(height: 18),
       Row(children: [
-        Expanded(child: Text(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => _openFileSection('all'), child: Text(_tr('all_files'))),
+        Expanded(child: _UiText(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: () => _openFileSection('all'), child: _UiText(_tr('all_files'))),
       ]),
       if (recent.isEmpty)
-        const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
+        const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
       else for (final item in recent) _fileRow(item, selectable: false),
     ]);
   }
@@ -2258,13 +2281,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     children: [
                       Icon(Icons.document_scanner_outlined, size: 64, color: Colors.grey.shade400),
                       const SizedBox(height: 12),
-                      const Text('Dosya bulunamadı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const _UiText('Dosya bulunamadı', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
                         onPressed: openLiveCameraScanner,
                         icon: const Icon(Icons.photo_camera),
-                        label: const Text('Kamera ile Tara'),
+                        label: const _UiText('Kamera ile Tara'),
                       ),
                     ],
                   ),
@@ -2292,7 +2315,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                             : const Icon(Icons.picture_as_pdf, color: Color(0xFFE53935)),
                       ),
                       title: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: const Text('1 Bileşen'),
+                      subtitle: const _UiText('1 Bileşen'),
                       trailing: PopupMenuButton<String>(
                         onSelected: (v) {
                           if (v == 'open') openItem(item);
@@ -2301,10 +2324,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                           if (v == 'delete') _moveToTrash([item]);
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'open', child: Text('Aç')),
-                          PopupMenuItem(value: 'save', child: Text('Kaydet')),
-                          PopupMenuItem(value: 'share', child: Text('Paylaş')),
-                          PopupMenuItem(value: 'delete', child: Text('Sil')),
+                          PopupMenuItem(value: 'open', child: _UiText('Aç')),
+                          PopupMenuItem(value: 'save', child: _UiText('Kaydet')),
+                          PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+                          PopupMenuItem(value: 'delete', child: _UiText('Sil')),
                         ],
                       ),
                     );
@@ -2316,14 +2339,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Widget _settingsGroup(String title,List<Widget> items) => Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Padding(padding:const EdgeInsets.fromLTRB(2,18,2,7),child:Text(title,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w800))),
+    Padding(padding:const EdgeInsets.fromLTRB(2,18,2,7),child:_UiText(title,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w800))),
     Card(child:Column(children:[
       for(int i=0;i<items.length;i++) ...[if(i>0)const Divider(height:1,indent:56,endIndent:12),items[i]],
     ])),
   ]);
   Widget _settingTile(IconData icon,String title,{String? subtitle,VoidCallback? onTap}) => ListTile(
-    minVerticalPadding:12,leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
-    subtitle:subtitle==null?null:Text(subtitle),trailing:onTap==null?null:const Icon(Icons.chevron_right),
+    minVerticalPadding:12,leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:_UiText(title,style:const TextStyle(fontWeight:FontWeight.w600)),
+    subtitle:subtitle==null?null:_UiText(subtitle),trailing:onTap==null?null:const Icon(Icons.chevron_right),
     onTap:isBusy?null:onTap,
   );
   Future<void> _openStorageManager() async {
@@ -2341,8 +2364,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           child:Icon(Icons.shield_outlined,color:scheme.primary,size:28)),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
-          const SizedBox(height:4),Text(_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
+          _UiText(_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
+          const SizedBox(height:4),_UiText(_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
         ])),
       ]))),
       _settingsGroup(_tr('preferences'),[
@@ -2369,9 +2392,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ]),
       const SizedBox(height:24),
       Center(child:Column(children:[
-        Text('TOSPIK PDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800,letterSpacing:1)),
+        _UiText('TOSPIK PDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800,letterSpacing:1)),
         const SizedBox(height:4),
-        Text('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',
+        _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',
           style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -2388,10 +2411,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
         onChanged: (v) => setState(() => searchQuery = v)),
       const SizedBox(height: 10),
-      Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: Text(_categoryLabel(c)),
+      Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
       const SizedBox(height: 12),
-      if (visible.isEmpty) Center(child: Text(_tr('no_tools'))),
+      if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: visible.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 128),
@@ -2402,9 +2425,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Widget _pageCountLabel() => FutureBuilder<int?>(
     future: _pageToolCount,
     builder: (_, snap) {
-      if (cachedPath == null) return const Text('Bir PDF seç.');
-      if (snap.connectionState != ConnectionState.done) return const Text('Sayfa sayısı okunuyor…');
-      return Text(snap.data == null ? 'Sayfa sayısı okunamadı.' : '${snap.data} sayfa',
+      if (cachedPath == null) return const _UiText('Bir PDF seç.');
+      if (snap.connectionState != ConnectionState.done) return const _UiText('Sayfa sayısı okunuyor…');
+      return _UiText(snap.data == null ? 'Sayfa sayısı okunamadı.' : '${snap.data} sayfa',
         style: const TextStyle(fontWeight: FontWeight.w600));
     },
   );
@@ -2417,12 +2440,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Expanded(child: Text('Ayırma yöntemi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+          const Expanded(child: _UiText('Ayırma yöntemi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
           _pageCountLabel(),
         ]),
         const SizedBox(height: 8),
         Wrap(spacing: 7, runSpacing: 4, children: [
-          for (final mode in modes) ChoiceChip(label: Text(mode.$2), selected: _splitMode == mode.$1,
+          for (final mode in modes) ChoiceChip(label: _UiText(mode.$2), selected: _splitMode == mode.$1,
             onSelected: isBusy ? null : (_) => setState(() {
               _splitMode = mode.$1; _combineSplit = mode.$1 == 'extract'; statusMessage = '';
             })),
@@ -2431,32 +2454,32 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if (_splitMode == 'ranges') ...[
           TextField(controller: _splitController, enabled: !isBusy,
             keyboardType: TextInputType.text,
-            decoration: const InputDecoration(labelText: 'Sayfa aralıkları', hintText: '1-3,5,7-9',
-              helperText: 'Virgülle ayır; ör. 1-3,5-7.', border: OutlineInputBorder()),
+            decoration: InputDecoration(labelText: _ui('Sayfa aralıkları'), hintText: '1-3,5,7-9',
+              helperText: _ui('Virgülle ayır; ör. 1-3,5-7.'), border: OutlineInputBorder()),
             onChanged: (v) => splitRange = v),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Aralıkları tek PDF yap'),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const _UiText('Aralıkları tek PDF yap'),
             value: _combineSplit, onChanged: isBusy ? null : (v) => setState(() => _combineSplit = v)),
         ],
         if (_splitMode == 'fixed') TextFormField(key: const ValueKey('split-chunk'), initialValue: _splitChunk,
           enabled: !isBusy, keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Her dosyada kaç sayfa?', border: OutlineInputBorder()),
+          decoration: InputDecoration(labelText: _ui('Her dosyada kaç sayfa?'), border: OutlineInputBorder()),
           onChanged: (v) => _splitChunk = v),
-        if (_splitMode == 'all') const Text('Her sayfa ayrı bir PDF dosyası olur.'),
+        if (_splitMode == 'all') const _UiText('Her sayfa ayrı bir PDF dosyası olur.'),
         if (_splitMode == 'extract' || _splitMode == 'remove') ...[
           OutlinedButton.icon(onPressed: isBusy || cachedPath == null ? null : _selectSplitPages,
-            icon: const Icon(Icons.grid_view), label: Text('${_splitSelectedPages.length} sayfa seçili — sayfaları seç')),
-          Text(_splitMode == 'remove' ? 'Seçilen sayfalar yeni PDF’ye alınmaz. Orijinal dosya korunur.' : 'Yalnızca seçtiğin sayfalar dışa aktarılır.'),
+            icon: const Icon(Icons.grid_view), label: _UiText('${_splitSelectedPages.length} sayfa seçili — sayfaları seç')),
+          _UiText(_splitMode == 'remove' ? 'Seçilen sayfalar yeni PDF’ye alınmaz. Orijinal dosya korunur.' : 'Yalnızca seçtiğin sayfalar dışa aktarılır.'),
           if (_splitMode == 'extract') SwitchListTile(contentPadding: EdgeInsets.zero,
-            title: const Text('Seçili sayfaları tek PDF yap'), value: _combineSplit,
+            title: const _UiText('Seçili sayfaları tek PDF yap'), value: _combineSplit,
             onChanged: isBusy ? null : (v) => setState(() => _combineSplit = v)),
         ],
         if (_splitMode == 'size') ...[
           TextFormField(key: const ValueKey('split-size'), initialValue: _splitLimitMb, enabled: !isBusy,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'En fazla boyut (MB)', border: OutlineInputBorder()),
+            decoration: InputDecoration(labelText: _ui('En fazla boyut (MB)'), border: OutlineInputBorder()),
             onChanged: (v) => _splitLimitMb = v),
           const SizedBox(height: 7),
-          const Text('Her parçanın gerçek dosya boyutu ölçülür. Tek bir sayfa hedefi aşarsa hedefi büyütmen veya PDF’yi önce sıkıştırman gerekir.'),
+          const _UiText('Her parçanın gerçek dosya boyutu ölçülür. Tek bir sayfa hedefi aşarsa hedefi büyütmen veya PDF’yi önce sıkıştırman gerekir.'),
         ],
       ],
     )));
@@ -2470,7 +2493,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ];
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Sıkıştırma seviyesi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const _UiText('Sıkıştırma seviyesi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         for (final item in levels) Padding(padding: const EdgeInsets.only(top: 8),
           child: InkWell(borderRadius: BorderRadius.circular(12),
             onTap: isBusy ? null : () => setState(() => compressLevel = item.$1),
@@ -2483,26 +2506,26 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(item.$2, style: const TextStyle(fontWeight: FontWeight.bold)), Text(item.$3),
+                  _UiText(item.$2, style: const TextStyle(fontWeight: FontWeight.bold)), _UiText(item.$3),
                 ])),
               ]),
             ),
           )),
         const SizedBox(height: 10),
-        const Text('Metin ve vektörler görüntüye çevrilmez. Uygun fotoğraflar sıkıştırılır; zaten küçük olan PDF büyütülmez.'),
+        const _UiText('Metin ve vektörler görüntüye çevrilmez. Uygun fotoğraflar sıkıştırılır; zaten küçük olan PDF büyütülmez.'),
       ],
     )));
   }
 
   Widget _buildOrganizeOptions() => Card(child: Padding(padding: const EdgeInsets.all(14),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Sayfa düzeni', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const _UiText('Sayfa düzeni', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
-      if (_organizeEntries != null) Text('${_organizeEntries!.length} sayfa yeni belgeye alınacak.') else _pageCountLabel(),
+      if (_organizeEntries != null) _UiText('${_organizeEntries!.length} sayfa yeni belgeye alınacak.') else _pageCountLabel(),
       const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: isBusy || cachedPath == null ? null : _openOrganizeEditor,
-        icon: const Icon(Icons.view_agenda_outlined), label: const Text('Sayfaları düzenle')),
-      const Text('Sırala, döndür, çoğalt, sil veya başka bir PDF’den sayfa ekle.'),
+        icon: const Icon(Icons.view_agenda_outlined), label: const _UiText('Sayfaları düzenle')),
+      const _UiText('Sırala, döndür, çoğalt, sil veya başka bir PDF’den sayfa ekle.'),
     ]),
   ));
 
@@ -2518,12 +2541,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if(!create||_toolInputs.isNotEmpty) ...[
             Card(child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[
-                Expanded(child:Text('${_toolInputs.length} ${_tr('selected')}',style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16))),
+                Expanded(child:_UiText('${_toolInputs.length} ${_tr('selected')}',style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16))),
                 TextButton.icon(onPressed:isBusy?null:()=>pickFileNative(append:_multiPick&&_toolInputs.isNotEmpty),
                   icon:Icon(_multiPick||_toolInputs.isEmpty?Icons.add:Icons.swap_horiz),
-                  label:Text(_toolInputs.isEmpty?_tr('file_pick'):_multiPick?_tr('add'):_tr('change'))),
+                  label:_UiText(_toolInputs.isEmpty?_tr('file_pick'):_multiPick?_tr('add'):_tr('change'))),
               ]),
-              if(_toolInputs.isEmpty) Padding(padding:const EdgeInsets.all(8),child:Text(_tr('empty'))),
+              if(_toolInputs.isEmpty) Padding(padding:const EdgeInsets.all(8),child:_UiText(_tr('empty'))),
               if(_toolInputs.isNotEmpty) ReorderableListView.builder(
                 shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),buildDefaultDragHandles:false,
                 itemCount:_toolInputs.length,onReorder:(oldIndex,newIndex){
@@ -2542,7 +2565,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         isPdf&&index<12?_InputPdfThumb(key:ValueKey(input.path),path:input.path,channel:_channel):
                         Icon(isPdf?Icons.picture_as_pdf_outlined:Icons.description_outlined,color:Theme.of(context).colorScheme.primary,size:32))),
                     title:Text(input.name,maxLines:2,overflow:TextOverflow.ellipsis),
-                    subtitle:Text(_formatSize(input.size)),
+                    subtitle:_UiText(_formatSize(input.size)),
                     onTap:isPdf&&!isBusy?()=>_openPdfReader(input.path,input.name):null,
                     trailing:Row(mainAxisSize:MainAxisSize.min,children:[
                       if(isPdf)IconButton(tooltip:_tr('preview'),onPressed:isBusy?null:()=>_openPdfReader(input.path,input.name),icon:const Icon(Icons.visibility_outlined)),
@@ -2558,7 +2581,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if(create||_toolInputs.isNotEmpty) ...[
         if (selectedTool == 'PDF -> Word')
           const Card(child: Padding(padding: EdgeInsets.all(12),
-            child: Text('Tüm sayfalar tek Word dosyasına aktarılır. Büyük belgeler daha uzun sürebilir ve yeterli boş alan gerektirir.'))),
+            child: _UiText('Tüm sayfalar tek Word dosyasına aktarılır. Büyük belgeler daha uzun sürebilir ve yeterli boş alan gerektirir.'))),
         if (selectedTool == 'PDF Sıkıştır') _buildCompressionOptions(),
         if (selectedTool == 'PDF Organize Et') _buildOrganizeOptions(),
         if (_v44Operation(selectedTool) != null && cachedPath != null)
@@ -2568,15 +2591,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             onBusy: (v) { if (mounted) setState(() => isBusy = v); }),
         if (selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX') ...[
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
-            TextField(controller:_createTitleController,enabled:!isBusy,decoration:const InputDecoration(labelText:'Belge başlığı (isteğe bağlı)',border:OutlineInputBorder()),onChanged:(v)=>setState(()=>createPdfTitle=v)),
+            TextField(controller:_createTitleController,enabled:!isBusy,decoration:InputDecoration(labelText:_ui('Belge başlığı (isteğe bağlı)'),border:OutlineInputBorder()),onChanged:(v)=>setState(()=>createPdfTitle=v)),
             const SizedBox(height:10),
             TextField(controller:_createBodyController,enabled:!isBusy,minLines:5,maxLines:14,
-              decoration:const InputDecoration(labelText:'Belge metni',border:OutlineInputBorder()),
+              decoration:InputDecoration(labelText:_ui('Belge metni'),border:OutlineInputBorder()),
               onChanged:(v)=>setState(()=>createPdfBody=v)),
           ]))),
         ],
         if(selectedTool=='PDF Oluştur'&&_toolInputs.isEmpty)
-          Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.add_photo_alternate_outlined),label:Text(_tr('add_photo')))),
+          Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.add_photo_alternate_outlined),label:_UiText(_tr('add_photo')))),
         if (_v45Operation(selectedTool) != null)
           _DocumentV45Options(key:ValueKey('$selectedTool/$cachedPath'),operation:_v45Operation(selectedTool)!,
             values:_v45Settings,busy:isBusy,defaultScript:_v45Script(selectedOcrLangs)),
@@ -2594,13 +2617,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
         ],
           if (statusMessage.isNotEmpty)
-            Padding(padding: const EdgeInsets.all(12), child: Text(statusMessage)),
+            Padding(padding: const EdgeInsets.all(12), child: _UiText(statusMessage)),
         ],
       )),
       SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(16), child: SizedBox(
         width: double.infinity,
         child: FilledButton.icon(onPressed: canRun ? startFlow : null, icon: const Icon(Icons.play_arrow),
-          label: Text(selectedTool=='PDF Birleştir'?'${_toolTitle(selectedTool)} (${_toolInputs.length})':selectedTool=='PDF Organize Et'&&_organizeEntries==null?_tr('edit_pages'):_tr('start'))),
+          label: _UiText(selectedTool=='PDF Birleştir'?'${_toolTitle(selectedTool)} (${_toolInputs.length})':selectedTool=='PDF Organize Et'&&_organizeEntries==null?_tr('edit_pages'):_tr('start'))),
       ))),
     ]);
   }
@@ -2639,10 +2662,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _deleteForever(List<ProcessedItem> items) async {
     if (items.isEmpty || isBusy) return;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Kalıcı olarak sil?'),
-      content: Text('${items.length} Tospik belge kopyası kalıcı olarak silinecek. Cihaza ayrıca indirdiğin dosyalar etkilenmez.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil'))],
+      title: const _UiText('Kalıcı olarak sil?'),
+      content: _UiText('${items.length} Tospik belge kopyası kalıcı olarak silinecek. Cihaza ayrıca indirdiğin dosyalar etkilenmez.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('Sil'))],
     ));
     if (confirmed != true || !mounted) return;
     setState(() => isBusy = true);
@@ -2673,10 +2696,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     final ctrl = TextEditingController(text: item.name);
     final next = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(_tr('rename')),
+      title: _UiText(_tr('rename')),
       content: TextField(controller: ctrl, autofocus: true, decoration: InputDecoration(labelText:_tr('doc_name'))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(_tr('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(_tr('save')))],
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: _UiText(_tr('cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: _UiText(_tr('save')))],
     ));
     ctrl.dispose();
     if (next == null || next.isEmpty || !mounted || next == item.name) return;
@@ -2715,10 +2738,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       isScrollControlled: true, builder: (ctx) => SafeArea(child: SizedBox(
         height: MediaQuery.sizeOf(ctx).height * .65,
         child: Column(children: [
-          const Padding(padding: EdgeInsets.all(14), child: Text('Belgeye uygulanacak araç', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-          Expanded(child: available.isEmpty ? const Center(child: Text('Bu dosya türü için uygun araç bulunamadı.')) :
+          const Padding(padding: EdgeInsets.all(14), child: _UiText('Belgeye uygulanacak araç', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          Expanded(child: available.isEmpty ? const Center(child: _UiText('Bu dosya türü için uygun araç bulunamadı.')) :
             ListView.builder(itemCount: available.length, itemBuilder: (_, i) => ListTile(
-              leading: Icon(available[i].icon, color: available[i].color), title: Text(_toolLabel(available[i])),
+              leading: Icon(available[i].icon, color: available[i].color), title: _UiText(_toolLabel(available[i])),
               onTap: () => Navigator.pop(ctx, available[i].id)))),
         ]),
       )));
@@ -2753,22 +2776,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       onLongPress: selectable && !isBusy ? () => _toggleSelection(item) : null,
       leading: selectionMode ? Checkbox(value: checked, onChanged: (_) => _toggleSelection(item)) :
         CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-          child: Text(item.ext, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
+          child: _UiText(item.ext, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
       title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${_formatSize(bytes)} • ${_formatDate(item.createdAt)}', maxLines: 2),
+      subtitle: _UiText('${_formatSize(bytes)} • ${_formatDate(item.createdAt)}', maxLines: 2),
       trailing: selectionMode ? null : PopupMenuButton<String>(
         enabled: !isBusy, onSelected: (a) => _fileAction(a, item),
-        itemBuilder: (_) => trash ? const [PopupMenuItem(value: 'restore', child: Text('Geri yükle')), PopupMenuItem(value: 'delete', child: Text('Kalıcı sil'))] : [
-          const PopupMenuItem(value: 'open', child: Text('Önizle / aç')),
-          const PopupMenuItem(value: 'external', child: Text('Başka uygulamada aç')),
-          const PopupMenuItem(value: 'tools', child: Text('Araç uygula')),
-          if (item.tool == 'Belge Tara') const PopupMenuItem(value: 'detail', child: Text('Tarama ayrıntıları')),
-          if (item.ext == 'PDF') const PopupMenuItem(value: 'merge', child: Text('Birleştirmeye ekle')),
-          PopupMenuItem(value: 'favorite', child: Text(_favorites.contains(item.path) ? 'Favoriden çıkar' : 'Favoriye ekle')),
-          const PopupMenuItem(value: 'rename', child: Text('Yeniden adlandır')),
-          const PopupMenuItem(value: 'save', child: Text('Cihaza kaydet')),
-          const PopupMenuItem(value: 'share', child: Text('Paylaş')),
-          const PopupMenuItem(value: 'trash', child: Text('Çöp kutusuna taşı')),
+        itemBuilder: (_) => trash ? const [PopupMenuItem(value: 'restore', child: _UiText('Geri yükle')), PopupMenuItem(value: 'delete', child: _UiText('Kalıcı sil'))] : [
+          const PopupMenuItem(value: 'open', child: _UiText('Önizle / aç')),
+          const PopupMenuItem(value: 'external', child: _UiText('Başka uygulamada aç')),
+          const PopupMenuItem(value: 'tools', child: _UiText('Araç uygula')),
+          if (item.tool == 'Belge Tara') const PopupMenuItem(value: 'detail', child: _UiText('Tarama ayrıntıları')),
+          if (item.ext == 'PDF') const PopupMenuItem(value: 'merge', child: _UiText('Birleştirmeye ekle')),
+          PopupMenuItem(value: 'favorite', child: _UiText(_favorites.contains(item.path) ? 'Favoriden çıkar' : 'Favoriye ekle')),
+          const PopupMenuItem(value: 'rename', child: _UiText('Yeniden adlandır')),
+          const PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
+          const PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+          const PopupMenuItem(value: 'trash', child: _UiText('Çöp kutusuna taşı')),
         ],
       ),
     ));
@@ -2810,11 +2833,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final proceed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('$name dosyaları'),
-        content: Text('$name uygulaması cihazında kurulu ve hesabın açık ise Android dosya seçicisinin yan menüsünden $name konumunu seç. Konum görünmüyorsa sağlayıcının uygulamasında hesabını aç veya dosyayı telefonuna indir. Tospik ayrı bir bulut hesabı bağlamaz; yalnızca seçtiğin dosyayı içe aktarır.'),
+        title: _UiText('$name dosyaları'),
+        content: _UiText('$name uygulaması cihazında kurulu ve hesabın açık ise Android dosya seçicisinin yan menüsünden $name konumunu seç. Konum görünmüyorsa sağlayıcının uygulamasında hesabını aç veya dosyayı telefonuna indir. Tospik ayrı bir bulut hesabı bağlamaz; yalnızca seçtiğin dosyayı içe aktarır.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Dosya seçiciyi aç')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('Dosya seçiciyi aç')),
         ],
       ),
     );
@@ -2835,9 +2858,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               color: theme.colorScheme.primaryContainer, borderRadius: BorderRadius.circular(13)),
               child: Icon(icon, color: theme.colorScheme.onPrimaryContainer, size: 25)),
             const SizedBox(height: 12),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            _UiText(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             const SizedBox(height: 3),
-            Text('Dosya seç', style: theme.textTheme.bodySmall),
+            _UiText('Dosya seç', style: theme.textTheme.bodySmall),
           ],
         )),
       ),
@@ -2847,9 +2870,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Widget _storageListRow(String label, IconData icon, int count, String section) {
     return ListTile(
       leading: Icon(icon),
-      title: Text(label),
+      title: _UiText(label),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text('$count', style: Theme.of(context).textTheme.labelLarge),
+        _UiText('$count', style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(width: 8),
         const Icon(Icons.chevron_right, size: 20),
       ]),
@@ -2868,7 +2891,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ];
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       if (isBusy) const LinearProgressIndicator(),
-      Text('Cihazdaki dosyalar', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      _UiText('Cihazdaki dosyalar', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _storageCard('Dahili depolama', Icons.phone_android_outlined, 'internal'),
@@ -2876,7 +2899,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _storageCard('İndirmeler', Icons.download_outlined, 'downloads'),
       ]),
       const SizedBox(height: 24),
-      Text('Tospik arşivi', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      _UiText('Tospik arşivi', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       Card(margin: EdgeInsets.zero, child: Column(children: [
         _storageListRow('Tüm belgeler', Icons.folder_copy_outlined, processedItems.length, 'all'),
@@ -2888,16 +2911,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _storageListRow('Çöp kutusu', Icons.delete_outline, _trashItems.length, 'trash'),
       ])),
       const SizedBox(height: 24),
-      Text('Bulut depolama', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      _UiText('Bulut depolama', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      Text('Android’de kullanılabilen bulut sağlayıcılarından dosya seç.', style: Theme.of(context).textTheme.bodySmall),
+      _UiText('Android’de kullanılabilen bulut sağlayıcılarından dosya seç.', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 10),
       Card(margin: EdgeInsets.zero, child: Column(children: [
         for (var i = 0; i < cloudSources.length; i++) ...[
           if (i > 0) const Divider(height: 1, indent: 56),
           ListTile(
             leading: Icon(cloudSources[i].$2, color: cloudSources[i].$3),
-            title: Text(cloudSources[i].$1),
+            title: _UiText(cloudSources[i].$1),
             trailing: const Icon(Icons.open_in_new, size: 20),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
           ),
@@ -2919,27 +2942,27 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     return Column(children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Column(children: [
         Row(children: [
-          IconButton(tooltip: 'Depolama konumlarına dön', onPressed: isBusy ? null : _openStorageOverview,
+          IconButton(tooltip: _ui('Depolama konumlarına dön'), onPressed: isBusy ? null : _openStorageOverview,
             icon: const Icon(Icons.arrow_back)),
-          Expanded(child: Text(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? 'İşlem gören dosyalar' : 'Tüm belgeler',
+          Expanded(child: _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? 'İşlem gören dosyalar' : 'Tüm belgeler',
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
-          if (!_showTrash) IconButton(tooltip: 'Dosya ekle', onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.add_circle_outline)),
+          if (!_showTrash) IconButton(tooltip: _ui('Dosya ekle'), onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.add_circle_outline)),
         ]),
         const SizedBox(height: 9),
         TextFormField(key: ValueKey((_showTrash, _onlyFavorites, _onlyProcessed)), initialValue: _fileQuery, onChanged: (v) => setState(() { _fileQuery = v; _fileSelection.clear(); }),
-          decoration: InputDecoration(hintText: 'Dosya adı ara', prefixIcon: const Icon(Icons.search),
+          decoration: InputDecoration(hintText: _ui('Dosya adı ara'), prefixIcon: const Icon(Icons.search),
             isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           for (final f in filters) Padding(padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(label: Text(f), selected: filesFilter == f, onSelected: (_) => setState(() {
+            child: ChoiceChip(label: _UiText(f), selected: filesFilter == f, onSelected: (_) => setState(() {
               filesFilter = f; _fileSelection.clear();
             }))),
-          IconButton(tooltip: gridViewFiles ? 'Liste görünümü' : 'Izgara görünümü', icon: Icon(gridViewFiles ? Icons.view_list : Icons.grid_view),
+          IconButton(tooltip: _ui(gridViewFiles ? 'Liste görünümü' : 'Izgara görünümü'), icon: Icon(gridViewFiles ? Icons.view_list : Icons.grid_view),
             onPressed: () => setState(() => gridViewFiles = !gridViewFiles)),
         ])),
         if (chosen.isNotEmpty) Row(children: [
-          Expanded(child: Text('${chosen.length} seçili')),
-          IconButton(tooltip: 'Tümünü seç', onPressed: () => setState(() => _fileSelection.addAll(filtered.map((i) => i.path))), icon: const Icon(Icons.select_all)),
+          Expanded(child: _UiText('${chosen.length} seçili')),
+          IconButton(tooltip: _ui('Tümünü seç'), onPressed: () => setState(() => _fileSelection.addAll(filtered.map((i) => i.path))), icon: const Icon(Icons.select_all)),
           PopupMenuButton<String>(
             enabled: !isBusy,
             onSelected: (a) {
@@ -2953,20 +2976,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 _activateTool('PDF Birleştir', fromFiles: chosen);
               }
             },
-            itemBuilder: (_) => _showTrash ? const [PopupMenuItem(value: 'restore', child: Text('Geri yükle')), PopupMenuItem(value: 'delete', child: Text('Kalıcı sil'))] : [
+            itemBuilder: (_) => _showTrash ? const [PopupMenuItem(value: 'restore', child: _UiText('Geri yükle')), PopupMenuItem(value: 'delete', child: _UiText('Kalıcı sil'))] : [
               if (chosen.length >= 2 && chosen.every((i) => i.ext == 'PDF'))
-                const PopupMenuItem(value: 'merge', child: Text('PDF birleştir')),
-              const PopupMenuItem(value: 'save', child: Text('Cihaza kaydet')),
-              const PopupMenuItem(value: 'share', child: Text('Paylaş')),
-              const PopupMenuItem(value: 'trash', child: Text('Çöp kutusuna taşı')),
+                const PopupMenuItem(value: 'merge', child: _UiText('PDF birleştir')),
+              const PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
+              const PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+              const PopupMenuItem(value: 'trash', child: _UiText('Çöp kutusuna taşı')),
             ],
           ),
-          IconButton(tooltip: 'Seçimi iptal et', onPressed: () => setState(() => _fileSelection.clear()), icon: const Icon(Icons.close)),
+          IconButton(tooltip: _ui('Seçimi iptal et'), onPressed: () => setState(() => _fileSelection.clear()), icon: const Icon(Icons.close)),
         ]),
       ])),
       if (isBusy) const LinearProgressIndicator(),
       Expanded(child: filtered.isEmpty
-        ? Center(child: Text(_showTrash ? 'Çöp kutusu boş.' : 'Belge bulunamadı.'))
+        ? Center(child: _UiText(_showTrash ? 'Çöp kutusu boş.' : 'Belge bulunamadı.'))
         : gridViewFiles
           ? GridView.builder(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), itemCount: filtered.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, mainAxisExtent: 132),
@@ -2981,7 +3004,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 8),
                   Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-                  Text(item.ext, style: Theme.of(context).textTheme.labelSmall),
+                  _UiText(item.ext, style: Theme.of(context).textTheme.labelSmall),
                 ])),
               ));
             })
@@ -3048,7 +3071,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       child: Scaffold(
       appBar: AppBar(
         leading: showCompleted ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_leaveCompleted) : _toolSession && !showProcessing ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_closeTool) : null,
-        title: Text(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
+        title: _UiText(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
         centerTitle: false,
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
@@ -3065,9 +3088,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  FloatingActionButton.extended(heroTag: 'cam_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: openLiveCameraScanner, icon: const Icon(Icons.photo_camera), label: const Text('Kamera')),
+                  FloatingActionButton.extended(heroTag: 'cam_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: openLiveCameraScanner, icon: const Icon(Icons.photo_camera), label: const _UiText('Kamera')),
                   const SizedBox(height: 10),
-                  FloatingActionButton.extended(heroTag: 'gal_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: pickGalleryForScanner, icon: const Icon(Icons.photo_library), label: const Text('Galeri')),
+                  FloatingActionButton.extended(heroTag: 'gal_fab', backgroundColor: Colors.white, foregroundColor: Colors.black87, onPressed: pickGalleryForScanner, icon: const Icon(Icons.photo_library), label: const _UiText('Galeri')),
                 ],
               ),
             ),
@@ -3151,7 +3174,7 @@ class _ScannerTopCard extends StatelessWidget {
               children: [
                 Icon(icon, color: iconColor, size: 30),
                 const SizedBox(height: 8),
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                _UiText(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               ],
             ),
             if (count > 0)
@@ -3161,7 +3184,7 @@ class _ScannerTopCard extends StatelessWidget {
                 child: CircleAvatar(
                   radius: 12,
                   backgroundColor: const Color(0xFFE3F2FD),
-                  child: Text('$count', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1565C0))),
+                  child: _UiText('$count', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1565C0))),
                 ),
               ),
           ],
@@ -3287,11 +3310,11 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Taramayı iptal et?'),
-        content: const Text('Bu sayfadaki düzenlemeler kaydedilmeyecek.'),
+        title: const _UiText('Taramayı iptal et?'),
+        content: const _UiText('Bu sayfadaki düzenlemeler kaydedilmeyecek.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('DÜZENLEMEYE DÖN')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İPTAL ET')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('DÜZENLEMEYE DÖN')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('İPTAL ET')),
         ],
       ),
     );
@@ -3310,7 +3333,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope<List<Offset>>(
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: PopScope<List<Offset>>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _discard();
@@ -3323,7 +3346,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
               Row(
                 children: [
                   IconButton(onPressed: _discard, icon: const Icon(Icons.arrow_back, color: Colors.white)),
-                  const Text('Belge kenarlarını ayarla', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  const _UiText('Belge kenarlarını ayarla', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                 ],
               ),
               if (_detecting || _preparing)
@@ -3331,7 +3354,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
               if (_notice != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  child: Text(_notice!, style: const TextStyle(color: Colors.white70)),
+                  child: _UiText(_notice!, style: const TextStyle(color: Colors.white70)),
                 ),
               Expanded(
                 child: Padding(
@@ -3341,7 +3364,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                       final container = Size(constraints.maxWidth, constraints.maxHeight);
                       final imageSize = _imageSize;
                       if (_imageFailed) {
-                        return const Center(child: Text('Görsel açılamadı.', style: TextStyle(color: Colors.white)));
+                        return const Center(child: _UiText('Görsel açılamadı.', style: TextStyle(color: Colors.white)));
                       }
                       if (imageSize == null) return const Center(child: CircularProgressIndicator());
                       final imgRect = _containRect(container, imageSize);
@@ -3441,19 +3464,19 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Row(children: [
-                    const Text('Filtre', style: TextStyle(color: Colors.white70)),
+                    const _UiText('Filtre', style: TextStyle(color: Colors.white70)),
                     const Spacer(),
                     PopupMenuButton<ScanColorFilter>(
                       enabled: !_preparing,
                       initialValue: widget.page.colorFilterEnum,
-                      tooltip: 'Bu sayfanın filtresini seç',
+                      tooltip: _ui('Bu sayfanın filtresini seç'),
                       onSelected: (filter) => setState(() => widget.page.filter = filter.nativeKey),
                       itemBuilder: (_) => [
                         for (final filter in ScanColorFilter.values)
-                          PopupMenuItem(value: filter, child: Text(filter.label)),
+                          PopupMenuItem(value: filter, child: _UiText(filter.label)),
                       ],
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(widget.page.colorFilterEnum.label, style: const TextStyle(color: Colors.white)),
+                        _UiText(widget.page.colorFilterEnum.label, style: const TextStyle(color: Colors.white)),
                         const Icon(Icons.arrow_drop_down, color: Colors.white),
                       ]),
                     ),
@@ -3497,7 +3520,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -3584,18 +3607,18 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     final apply = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
-        title: const Text('Görüntü ayarları'),
+        title: const _UiText('Görüntü ayarları'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Kontrast: ${contrast.toStringAsFixed(2)}'),
+          _UiText('Kontrast: ${contrast.toStringAsFixed(2)}'),
           Slider(min: 0.6, max: 2.0, value: contrast, onChanged: (v) => update(() => contrast = v)),
-          Text('Parlaklık: ${(brightness * 100).round()}'),
+          _UiText('Parlaklık: ${(brightness * 100).round()}'),
           Slider(min: -0.25, max: 0.25, value: brightness, onChanged: (v) => update(() => brightness = v)),
           TextButton(onPressed: () => update(() { contrast = 1; brightness = 0; }),
-            child: const Text('Varsayılana dön')),
+            child: const _UiText('Varsayılana dön')),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Uygula')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('İptal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('Uygula')),
         ],
       )),
     );
@@ -3610,7 +3633,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     final hasCroppedPreview = previewPath != null && previewPath.isNotEmpty && File(previewPath).existsSync();
     final canConfirm = !_rendering && _renderError == null && hasCroppedPreview;
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: const Color(0xFF232428),
       body: SafeArea(
         child: Column(
@@ -3622,10 +3645,10 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
                   IconButton(onPressed: _rendering ? null : _adjustImage,
-                    tooltip: 'Kontrast ve parlaklık', icon: const Icon(Icons.tune, color: Colors.white)),
+                    tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
                   TextButton(
                     onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
-                    child: const Text('KAYDET', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    child: const _UiText('KAYDET', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ),
@@ -3641,7 +3664,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     else if (_rendering)
                       const Center(child: CircularProgressIndicator(color: Colors.white))
                     else
-                      const Center(child: Text('Önizleme yok', style: TextStyle(color: Colors.white70))),
+                      const Center(child: _UiText('Önizleme yok', style: TextStyle(color: Colors.white70))),
                     if (_rendering && hasCroppedPreview)
                       const Positioned(
                         top: 8,
@@ -3660,8 +3683,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Flexible(child: Text(_renderError!, style: const TextStyle(color: Colors.white70))),
-                  TextButton(onPressed: _refreshPreview, child: const Text('Tekrar dene')),
+                  Flexible(child: _UiText(_renderError!, style: const TextStyle(color: Colors.white70))),
+                  TextButton(onPressed: _refreshPreview, child: const _UiText('Tekrar dene')),
                 ],
               ),
             SizedBox(
@@ -3703,7 +3726,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(f.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11)),
+                        _UiText(f.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11)),
                       ],
                     ),
                   );
@@ -3765,7 +3788,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -3790,7 +3813,7 @@ class _BottomBarBtn extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 2),
-            Text(label, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 10.5, height: 1.1)),
+            _UiText(label, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 10.5, height: 1.1)),
           ],
         ),
       ),
@@ -3954,6 +3977,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   late bool _awaitingNext = widget.waitForNext;
   DateTime? _readySince;
   int _nextEvidence = 0;
+  int _focusRetries = 0;
+  DateTime? _retryAfter;
   bool _docFound = false;
   bool _stable = false;
   bool _polling = false;
@@ -3995,7 +4020,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
   void _startLiveStatePolling() {
     _livePollTimer?.cancel();
-    _livePollTimer = Timer.periodic(const Duration(milliseconds: 220), (_) async {
+    _livePollTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
       if (!mounted || _capturing || _polling || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       _polling = true;
       try {
@@ -4031,12 +4056,12 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             // Do not immediately scan the same page after remount. A removed
             // or moved document (or the explicit ready action) rearms auto.
             _nextEvidence = (!valid || moved) ? _nextEvidence + 1 : 0;
-            if (_nextEvidence >= 3) _awaitingNext = false;
+            if (_nextEvidence >= 5) _awaitingNext = false;
           }
         }
         setState(() {
           _ready = ready;
-          if (!_ready && state['error'] is String) _error = state['error'] as String;
+          if (!_ready && state['error'] is String) _error = 'Kamera hazir degil.';
           _docFound = valid;
           _stable = _docFound && stable;
           _liveCorners = _docFound ? parsed : const [];
@@ -4045,7 +4070,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
         });
 
-        if (_autoScan && !_awaitingNext && shouldAuto && _docFound && !_capturing) {
+        if (_autoScan && !_awaitingNext && shouldAuto && _docFound && !_capturing &&
+            (_retryAfter == null || DateTime.now().isAfter(_retryAfter!))) {
           await _capture(automatic: true);
         }
       } catch (_) {
@@ -4086,6 +4112,16 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       }
     } on PlatformException catch (e) {
       if (!mounted || _leaving) return;
+      if (automatic && e.code == 'SCAN_FOCUS' && _focusRetries < 1) {
+        _focusRetries++;
+        _retryAfter = DateTime.now().add(const Duration(milliseconds: 450));
+        setState(() {
+          _capturing = false;
+          _hintText = 'Netleme tekrar deneniyor, sabit tutun.';
+        });
+        _startLiveStatePolling();
+        return;
+      }
       if (e.code == 'SCAN_MOVED') {
         setState(() {
           _capturing = false;
@@ -4097,13 +4133,13 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       setState(() {
         _capturing = false;
         _autoScan = false;
-        _error = e.message ?? e.code;
+        _error = _cameraError(e);
       });
       _syncAutoCaptureFlag();
       _startLiveStatePolling();
     } catch (e) {
       if (!mounted || _leaving) return;
-      setState(() { _capturing = false; _autoScan = false; _error = 'Fotoğraf işlenemedi: $e'; });
+      setState(() { _capturing = false; _autoScan = false; _error = 'Fotoğraf işlenemedi.'; });
       _syncAutoCaptureFlag();
       _startLiveStatePolling();
     }
@@ -4111,7 +4147,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope<_CapturedScan>(
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: PopScope<_CapturedScan>(
       canPop: !_capturing,
       child: Scaffold(
       backgroundColor: const Color(0xFF1E1F24),
@@ -4124,7 +4160,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white),
                     onPressed: _capturing ? null : () { _leaving = true; Navigator.pop(context); }),
-                  const Text('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
+                  const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
                   Container(
                     padding: const EdgeInsets.all(8),
@@ -4137,7 +4173,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Material(color: Colors.red.shade700, borderRadius: BorderRadius.circular(10), child: Padding(padding: const EdgeInsets.all(10), child: Text(_error!, style: const TextStyle(color: Colors.white)))),
+                child: Material(color: Colors.red.shade700, borderRadius: BorderRadius.circular(10), child: Padding(padding: const EdgeInsets.all(10), child: _UiText(_error!, style: const TextStyle(color: Colors.white)))),
               ),
             Expanded(
               child: Center(
@@ -4176,8 +4212,9 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               ),
             ),
             const SizedBox(height: 10),
-            Text(
+            _UiText(
               _hintText,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: _docFound ? Colors.white : Colors.white70,
                 fontSize: 13.5,
@@ -4186,7 +4223,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             ),
             if (_autoScan && _awaitingNext && _ready && !_capturing)
               TextButton(onPressed: () => setState(() { _awaitingNext = false; _nextEvidence = 0; }),
-                child: const Text('Yeni sayfa hazır', style: TextStyle(color: Colors.white))),
+                child: const _UiText('Yeni sayfa hazır', style: TextStyle(color: Colors.white))),
             if (widget.pages.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -4198,11 +4235,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                       errorBuilder: (_, __, ___) => const Icon(Icons.description, color: Colors.white)),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text('${widget.pages.length} sayfa hazır',
+                  Expanded(child: _UiText('${widget.pages.length} sayfa hazır',
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
                   FilledButton.icon(
                     onPressed: _capturing ? null : () { _leaving = true; Navigator.pop(context); },
-                    icon: const Icon(Icons.check_rounded), label: const Text('Bitir')),
+                    icon: const Icon(Icons.check_rounded), label: const _UiText('Bitir')),
                 ]),
               ),
             const SizedBox(height: 16),
@@ -4220,7 +4257,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                           _syncFlashMode();
                         },
                       ),
-                      Text(_flashOff ? 'Flaş kapalı' : 'Otomatik', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      _UiText(_flashOff ? 'Flaş kapalı' : 'Otomatik', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                   GestureDetector(
@@ -4246,13 +4283,14 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                         onPressed: _capturing ? null : () {
                           setState(() {
                             _autoScan = !_autoScan;
+                            _focusRetries = 0; _retryAfter = null;
                             if (_autoScan) _awaitingNext = false;
                             _hintText = _autoScan ? 'Belge aranıyor...' : 'Belgeyi çerçeveye hizalayın ve çekin.';
                           });
                           _syncAutoCaptureFlag();
                         },
                       ),
-                      Text(_autoScan ? 'Otomatik tarama' : 'Manuel çekim', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      _UiText(_autoScan ? 'Otomatik tarama' : 'Manuel çekim', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                 ],
@@ -4261,7 +4299,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           ],
         ),
       ),
-    ));
+    )));
   }
 }
 
@@ -4290,7 +4328,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     if (mounted && updated != null) setState(() => _pages[index] = updated);
   }
   Widget _pageReview() {
-    if (_pages.isEmpty) return const Center(child: Text('Yeni sayfa ekleyin.'));
+    if (_pages.isEmpty) return const Center(child: _UiText('Yeni sayfa ekleyin.'));
     final index = _selected.clamp(0, _pages.length - 1).toInt();
     final page = _pages[index];
     return Column(children: [
@@ -4305,18 +4343,18 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
           child: Center(child: Image.file(File(page.processedPreviewPath ?? page.sourcePath),
             key: ValueKey(page.processedPreviewPath ?? page.sourcePath),
             fit: BoxFit.contain, cacheWidth: 1300,
-            errorBuilder: (_, __, ___) => const Text('Sayfa önizlemesi açılamadı.'))),
+            errorBuilder: (_, __, ___) => const _UiText('Sayfa önizlemesi açılamadı.'))),
         ),
       )),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         IconButton(onPressed: index > 0 && !_busy ? () => _movePage(-1) : null,
-          icon: const Icon(Icons.chevron_left), tooltip: 'Önceki sayfa'),
-        Text('${index + 1} / ${_pages.length}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          icon: const Icon(Icons.chevron_left), tooltip: _ui('Önceki sayfa')),
+        _UiText('${index + 1} / ${_pages.length}', style: const TextStyle(fontWeight: FontWeight.w600)),
         IconButton(onPressed: index < _pages.length - 1 && !_busy ? () => _movePage(1) : null,
-          icon: const Icon(Icons.chevron_right), tooltip: 'Sonraki sayfa'),
+          icon: const Icon(Icons.chevron_right), tooltip: _ui('Sonraki sayfa')),
       ]),
       TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
-        icon: const Icon(Icons.tune), label: const Text('Sayfayı düzenle')),
+        icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
     ]);
   }
   bool _confirmingClose = false;
@@ -4325,11 +4363,11 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     if (_pages.isEmpty) { Navigator.pop(context); return; }
     _confirmingClose = true;
     final discard = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Taramayı bırak?'),
-      content:Text('${_pages.length} kaydedilmemiş sayfa silinecek.'),
+      title:const _UiText('Taramayı bırak?'),
+      content:_UiText('${_pages.length} kaydedilmemiş sayfa silinecek.'),
       actions:[
-        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Devam et')),
-        TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Taramayı bırak')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Devam et')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Taramayı bırak')),
       ],
     ));
     _confirmingClose = false;
@@ -4339,7 +4377,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try { await action(); }
-    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sayfa hatası: $e'))); }
+    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText('Sayfa hatası: $e'))); }
     finally { if (mounted) setState(() => _busy = false); }
   }
   @override
@@ -4350,15 +4388,15 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       child: Scaffold(
       appBar: AppBar(
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _busy ? null : _confirmDiscard),
-        title: Text('Tarama • ${_pages.length} sayfa'),
+        title: _UiText('Tarama • ${_pages.length} sayfa'),
         actions: [IconButton(
           onPressed: _busy ? null : () => setState(() => _organize = !_organize),
           icon: Icon(_organize ? Icons.description_outlined : Icons.format_list_numbered),
-          tooltip: _organize ? 'Sayfa önizlemesi' : 'Sayfaları sırala ve sil',
+          tooltip: _ui(_organize ? 'Sayfa önizlemesi' : 'Sayfaları sırala ve sil'),
         )]),
       body: Column(children: [
         if (_organize)
-          const Padding(padding: EdgeInsets.all(14), child: Text('Sayfaları sürükleyerek sırala.')),
+          const Padding(padding: EdgeInsets.all(14), child: _UiText('Sayfaları sürükleyerek sırala.')),
         Expanded(child: !_organize ? _pageReview() : ReorderableListView.builder(
           itemCount: _pages.length,
           buildDefaultDragHandles: false,
@@ -4371,11 +4409,11 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             return Card(key: ValueKey(page.id), margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: ListTile(
                 leading: Image.file(File(page.processedPreviewPath ?? page.sourcePath), width: 52, height: 66, fit: BoxFit.contain, cacheWidth: 200, errorBuilder: (_, __, ___) => const Icon(Icons.description)),
-                title: Text('Sayfa ${i+1}'),
+                title: _UiText('Sayfa ${i+1}'),
                 subtitle: TextButton(onPressed: _busy ? null : () => _act(() => _editPage(i)),
-                  child: const Text('Düzenle / yeniden kırp')),
+                  child: const _UiText('Düzenle / yeniden kırp')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(onPressed: _busy ? null : () => setState(() { _pages.removeAt(i); _selected = _pages.isEmpty ? 0 : _selected.clamp(0, _pages.length - 1).toInt(); }), icon: const Icon(Icons.delete_outline), tooltip: 'Sil'),
+                  IconButton(onPressed: _busy ? null : () => setState(() { _pages.removeAt(i); _selected = _pages.isEmpty ? 0 : _selected.clamp(0, _pages.length - 1).toInt(); }), icon: const Icon(Icons.delete_outline), tooltip: _ui('Sil')),
                   if (!_busy) ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                 ]),
               ));
@@ -4386,15 +4424,15 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _act(() async {
               final pages = await widget.capture(List<ScanPageDraft>.of(_pages));
               if (mounted) setState(() => _pages.addAll(pages));
-            }), icon: const Icon(Icons.add_a_photo), label: const Text('Taramaya devam'))),
+            }), icon: const Icon(Icons.add_a_photo), label: const _UiText('Taramaya devam'))),
             const SizedBox(width: 8),
             Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _act(() async {
               final pages = await widget.gallery();
               if (mounted) setState(() => _pages.addAll(pages));
-            }), icon: const Icon(Icons.photo_library), label: const Text('Galeri'))),
+            }), icon: const Icon(Icons.photo_library), label: const _UiText('Galeri'))),
           ]),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: Text('${_pages.length} sayfayı kaydet'))),
+          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: _UiText('${_pages.length} sayfayı kaydet'))),
         ]))),
       ]),
     ));
@@ -4432,7 +4470,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('${widget.pageCount} ${widget.strings.get('pages_ready')}'),
+      title: _UiText('${widget.pageCount} ${widget.strings.get('pages_ready')}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -4440,20 +4478,20 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           const SizedBox(height: 10),
           Wrap(spacing:8,children:[
             for(final format in ['PDF','JPG','PNG']) ChoiceChip(
-              label:Text(format),selected:_format==format,onSelected:(_)=>setState(()=>_format=format)),
+              label:_UiText(format),selected:_format==format,onSelected:(_)=>setState(()=>_format=format)),
           ]),
           const SizedBox(height:8),
-          Text(widget.strings.get(_format=='PDF'?'save_pdf_note':'save_image_note')),
+          _UiText(widget.strings.get(_format=='PDF'?'save_pdf_note':'save_image_note')),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(widget.strings.get('cancel'))),
+        TextButton(onPressed: () => Navigator.pop(context), child: _UiText(widget.strings.get('cancel'))),
         TextButton(
           onPressed: () {
             final name = _ctrl.text.trim();
             Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format));
           },
-          child: Text(widget.strings.get('save'),style:const TextStyle(fontWeight:FontWeight.bold)),
+          child: _UiText(widget.strings.get('save'),style:const TextStyle(fontWeight:FontWeight.bold)),
         ),
       ],
     );
@@ -4499,11 +4537,11 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Yeniden adlandır'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Belge adı')),
+        title: const _UiText('Yeniden adlandır'),
+        content: TextField(controller: ctrl, decoration: InputDecoration(labelText: _ui('Belge adı'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Tamam')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const _UiText('İptal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const _UiText('Tamam')),
         ],
       ),
     );
@@ -4512,14 +4550,14 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
     final file = File(_docPath);
     if (!await file.exists()) return;
     if (next.contains('/') || next.contains('\\') || next == '.' || next == '..') {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçersiz belge adı.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: _UiText('Geçersiz belge adı.')));
       return;
     }
     final cleanPdf = next.toLowerCase().endsWith('.pdf') ? next : '$next.pdf';
     final target = '${file.parent.path}/$cleanPdf';
     if (target == _docPath) return;
     if (await File(target).exists()) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu ad zaten kullanılıyor.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: _UiText('Bu ad zaten kullanılıyor.')));
       return;
     }
     final renamed = await file.rename(target);
@@ -4545,11 +4583,11 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Image to Text (OCR)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const _UiText('Image to Text (OCR)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
-              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: SingleChildScrollView(child: SelectableText(text.isEmpty ? 'Metin bulunamadı.' : text))),
+              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: SingleChildScrollView(child: SelectableText(text.isEmpty ? _ui('Metin bulunamadı.') : text))),
               const SizedBox(height: 12),
-              FilledButton(onPressed: () { Clipboard.setData(ClipboardData(text: text)); Navigator.pop(ctx); }, child: const Text('Metni Kopyala')),
+              FilledButton(onPressed: () { Clipboard.setData(ClipboardData(text: text)); Navigator.pop(ctx); }, child: const _UiText('Metni Kopyala')),
             ],
           ),
         ),
@@ -4569,7 +4607,7 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
           Navigator.pop(context);
           widget.onAddPageFromCamera();
         },
-        tooltip: 'Yeni tarama',
+        tooltip: _ui('Yeni tarama'),
         child: const Icon(Icons.document_scanner),
       ),
       body: ListView(
@@ -4596,7 +4634,7 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w500)),
+                      _UiText('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w500)),
                       PopupMenuButton<String>(
                         icon: const Icon(Icons.more_vert),
                         onSelected: (v) {
@@ -4607,11 +4645,11 @@ class _ScanDocumentDetailPageState extends State<_ScanDocumentDetailPage> {
                           if (v == 'rename') _rename();
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'open', child: Text('PDF aç')),
-                          PopupMenuItem(value: 'share', child: Text('Paylaş')),
-                          PopupMenuItem(value: 'save', child: Text('Kaydet')),
-                          PopupMenuItem(value: 'ocr', child: Text('Image to Text')),
-                          PopupMenuItem(value: 'rename', child: Text('Yeniden adla')),
+                          PopupMenuItem(value: 'open', child: _UiText('PDF aç')),
+                          PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+                          PopupMenuItem(value: 'save', child: _UiText('Kaydet')),
+                          PopupMenuItem(value: 'ocr', child: _UiText('Image to Text')),
+                          PopupMenuItem(value: 'rename', child: _UiText('Yeniden adla')),
                         ],
                       ),
                     ],
@@ -4683,7 +4721,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('İmza Çiz'),
+      title: const _UiText('İmza Çiz'),
       content: SizedBox(
         width: 340,
         height: 180,
@@ -4697,10 +4735,10 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast()), child: const Text('Geri al')),
-        TextButton(onPressed: () => setState(() => _strokes.clear()), child: const Text('Temizle')),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')),
-        FilledButton(onPressed: _strokes.isEmpty ? null : _exportPng, child: const Text('Ekle')),
+        TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast()), child: const _UiText('Geri al')),
+        TextButton(onPressed: () => setState(() => _strokes.clear()), child: const _UiText('Temizle')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const _UiText('İptal')),
+        FilledButton(onPressed: _strokes.isEmpty ? null : _exportPng, child: const _UiText('Ekle')),
       ],
     );
   }
@@ -4793,7 +4831,7 @@ class _SupportFormPageState extends State<_SupportFormPage> {
     final email = _emailCtrl.text.trim();
     final msg = _msgCtrl.text.trim();
     if (msg.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lütfen mesaj alanını doldurun.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: _UiText('Lütfen mesaj alanını doldurun.')));
       return;
     }
 
@@ -4805,7 +4843,7 @@ class _SupportFormPageState extends State<_SupportFormPage> {
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: 'Alıcı: mazlovgs@gmail.com\nKonu: $subject\n\n$body'));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: _UiText('E-posta bilgileri mazlovgs@gmail.com için panoya kopyalandı.')));
     }
   }
 
@@ -4813,22 +4851,22 @@ class _SupportFormPageState extends State<_SupportFormPage> {
   Widget build(BuildContext context) {
     final topics = const ['Genel bilgi / İletişim', 'Bize özellik tavsiye et', 'Problem bildir'];
     return Scaffold(
-      appBar: AppBar(title: const Text('Yardım / İletişim')),
+      appBar: AppBar(title: const _UiText('Yardım / İletişim')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'İsim', border: OutlineInputBorder())),
+          TextField(controller: _nameCtrl, decoration: InputDecoration(labelText: _ui('İsim'), border: OutlineInputBorder())),
           const SizedBox(height: 14),
-          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
+          TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: _ui('E-posta'), border: OutlineInputBorder())),
           const SizedBox(height: 20),
-          const Text('BİR KONU SEÇ...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const _UiText('BİR KONU SEÇ...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
           const SizedBox(height: 6),
           for (final t in topics)
-            RadioListTile<String>(contentPadding: EdgeInsets.zero, activeColor: const Color(0xFFE53935), title: Text(t), value: t, groupValue: _topic, onChanged: (v) { if (v != null) setState(() => _topic = v); }),
+            RadioListTile<String>(contentPadding: EdgeInsets.zero, activeColor: const Color(0xFFE53935), title: _UiText(t), value: t, groupValue: _topic, onChanged: (v) { if (v != null) setState(() => _topic = v); }),
           const SizedBox(height: 10),
-          TextField(controller: _msgCtrl, maxLines: 5, decoration: const InputDecoration(labelText: 'Mesaj', alignLabelWithHint: true, border: OutlineInputBorder())),
+          TextField(controller: _msgCtrl, maxLines: 5, decoration: InputDecoration(labelText: _ui('Mesaj'), alignLabelWithHint: true, border: OutlineInputBorder())),
           const SizedBox(height: 20),
-          SizedBox(width: double.infinity, height: 50, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))), onPressed: _sendSupportMail, child: const Text('Gönder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+          SizedBox(width: double.infinity, height: 50, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE53935), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))), onPressed: _sendSupportMail, child: const _UiText('Gönder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
         ],
       ),
     );
@@ -4841,7 +4879,7 @@ class _SettingsSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)));
+    return Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: _UiText(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)));
   }
 }
 
@@ -4925,16 +4963,16 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   Future<void> _jump() async {
     final ctrl = TextEditingController(text: '${_index + 1}');
     final next = await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
-      title: Text('Sayfaya git (1–$_count)'),
+      title: _UiText('Sayfaya git (1–$_count)'),
       content: TextField(controller: ctrl, keyboardType: TextInputType.number, autofocus: true,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)), child: const Text('Git'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const _UiText('İptal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)), child: const _UiText('Git'))],
     ));
     ctrl.dispose();
     if (next != null && mounted) {
       if (next < 1 || next > _count) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir sayfa numarası yazın.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: _UiText('Geçerli bir sayfa numarası yazın.')));
       } else {
         _go(next - 1);
       }
@@ -4944,11 +4982,11 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   Future<void> _search() async {
     final ctrl = TextEditingController();
     final query = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('PDF içinde ara'),
-      content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(hintText: 'Sözcük veya cümle'),
+      title: const _UiText('PDF içinde ara'),
+      content: TextField(controller: ctrl, autofocus: true, decoration: InputDecoration(hintText: _ui('Sözcük veya cümle')),
         onSubmitted: (v) => Navigator.pop(ctx, v.trim())),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Ara'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const _UiText('İptal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const _UiText('Ara'))],
     ));
     ctrl.dispose();
     if (!mounted || query == null || query.isEmpty) return;
@@ -4976,7 +5014,7 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
       builder: (ctx) => SafeArea(child: SizedBox(
         height: MediaQuery.sizeOf(ctx).height * .72,
         child: Column(children: [
-          const Padding(padding: EdgeInsets.all(14), child: Text('Sayfalar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          const Padding(padding: EdgeInsets.all(14), child: _UiText('Sayfalar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
           Expanded(child: GridView.builder(
             padding: const EdgeInsets.all(12),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -5001,46 +5039,46 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.name, overflow: TextOverflow.ellipsis), actions: [
-        IconButton(tooltip: 'Metin ara', onPressed: _count > 0 && !_searching ? _search : null, icon: const Icon(Icons.search)),
+        IconButton(tooltip: _ui('Metin ara'), onPressed: _count > 0 && !_searching ? _search : null, icon: const Icon(Icons.search)),
         PopupMenuButton<String>(onSelected: (a) {
           if (a == 'share') widget.onShare();
           if (a == 'save') widget.onSave();
         }, itemBuilder: (_) => const [
-          PopupMenuItem(value: 'save', child: Text('Cihaza kaydet')),
-          PopupMenuItem(value: 'share', child: Text('Paylaş')),
+          PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
+          PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
         ]),
       ]),
       body: Column(children: [
         if (_searching) const LinearProgressIndicator(),
         if (_searchStatus != null) Padding(padding: const EdgeInsets.all(8), child: Column(children: [
           Row(children: [
-            Expanded(child: Text(_searchStatus!)),
-            IconButton(tooltip: 'Aramayı kapat', onPressed: () => setState(() { _searchStatus = null; _matches = []; }),
+            Expanded(child: _UiText(_searchStatus!)),
+            IconButton(tooltip: _ui('Aramayı kapat'), onPressed: () => setState(() { _searchStatus = null; _matches = []; }),
               icon: const Icon(Icons.close)),
           ]),
           if (_matches.isNotEmpty) SizedBox(height: 40, child: ListView.separated(
             scrollDirection: Axis.horizontal, itemCount: _matches.length,
             separatorBuilder: (_, __) => const SizedBox(width: 6),
-            itemBuilder: (_, i) => ChoiceChip(label: Text('Sayfa ${_matches[i] + 1}'),
+            itemBuilder: (_, i) => ChoiceChip(label: _UiText('Sayfa ${_matches[i] + 1}'),
               selected: _matches[i] == _index, onSelected: (_) => _go(_matches[i])),
           )),
         ])),
         Expanded(child: _loading ? const Center(child: CircularProgressIndicator()) :
           _error != null ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(
             mainAxisSize: MainAxisSize.min,children:[
-              Text(_error!,textAlign:TextAlign.center),
+              _UiText(_error!,textAlign:TextAlign.center),
               const SizedBox(height:12),
               OutlinedButton.icon(onPressed:() async {
                 try { await widget.channel.invokeMethod<void>('openFile', {'sourcePath':widget.path,'mimeType':'application/pdf'}); }
-                catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Dosya açılamadı: $e')));}
-              },icon:const Icon(Icons.open_in_new),label:const Text('Başka PDF okuyucuda aç')),
+                catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Dosya açılamadı: $e')));}
+              },icon:const Icon(Icons.open_in_new),label:const _UiText('Başka PDF okuyucuda aç')),
             ]))) :
           ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: Center(
             child: FutureBuilder<Uint8List?>(
               key: ValueKey(_index), future: _page,
               builder: (_, snap) {
                 if (snap.connectionState != ConnectionState.done) return const CircularProgressIndicator();
-                if (snap.hasError || !snap.hasData) return const Text('Sayfa görüntülenemedi.');
+                if (snap.hasError || !snap.hasData) return const _UiText('Sayfa görüntülenemedi.');
                 return InteractiveViewer(
                   transformationController: _zoom, minScale: 1, maxScale: 5,
                   child: SizedBox.expand(child: Image.memory(snap.data!, fit: BoxFit.contain)),
@@ -5051,11 +5089,11 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
         ),
         if (_count > 0) SafeArea(top: false, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            IconButton(tooltip: 'Küçük önizlemeler', onPressed: _thumbnails, icon: const Icon(Icons.grid_view)),
-            IconButton(tooltip: 'Önceki sayfa', onPressed: _index > 0 ? () => _go(_index - 1) : null, icon: const Icon(Icons.chevron_left)),
-            TextButton(onPressed: _jump, child: Text('${_index + 1} / $_count')),
-            IconButton(tooltip: 'Sonraki sayfa', onPressed: _index + 1 < _count ? () => _go(_index + 1) : null, icon: const Icon(Icons.chevron_right)),
-            IconButton(tooltip: 'Yakınlaştırmayı sıfırla', onPressed: () => _zoom.value = Matrix4.identity(), icon: const Icon(Icons.fit_screen)),
+            IconButton(tooltip: _ui('Küçük önizlemeler'), onPressed: _thumbnails, icon: const Icon(Icons.grid_view)),
+            IconButton(tooltip: _ui('Önceki sayfa'), onPressed: _index > 0 ? () => _go(_index - 1) : null, icon: const Icon(Icons.chevron_left)),
+            TextButton(onPressed: _jump, child: _UiText('${_index + 1} / $_count')),
+            IconButton(tooltip: _ui('Sonraki sayfa'), onPressed: _index + 1 < _count ? () => _go(_index + 1) : null, icon: const Icon(Icons.chevron_right)),
+            IconButton(tooltip: _ui('Yakınlaştırmayı sıfırla'), onPressed: () => _zoom.value = Matrix4.identity(), icon: const Icon(Icons.fit_screen)),
           ]))),
       ]),
     );
@@ -5087,7 +5125,7 @@ class _ReaderThumbnailState extends State<_ReaderThumbnail> {
         if (snap.hasError || !snap.hasData) return const Icon(Icons.picture_as_pdf_outlined);
         return Image.memory(snap.data!, fit: BoxFit.contain);
       })),
-      Text('${widget.index + 1}'),
+      _UiText('${widget.index + 1}'),
     ]),
   );
 }
@@ -5150,11 +5188,11 @@ class _SplitPagePickerState extends State<_SplitPagePicker> {
     final theme = Theme.of(context);
     final cannotRemoveAll = widget.removing && _selected.length == widget.count;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.removing ? 'Silinecek sayfalar' : 'Çıkarılacak sayfalar'), actions: [
-        IconButton(tooltip: 'Tümünü seç', onPressed: () => setState(() {
+      appBar: AppBar(title: _UiText(widget.removing ? 'Silinecek sayfalar' : 'Çıkarılacak sayfalar'), actions: [
+        IconButton(tooltip: _ui('Tümünü seç'), onPressed: () => setState(() {
           _selected.addAll(List<int>.generate(widget.count, (i) => i));
         }), icon: const Icon(Icons.select_all)),
-        IconButton(tooltip: 'Seçimi temizle', onPressed: () => setState(_selected.clear), icon: const Icon(Icons.deselect)),
+        IconButton(tooltip: _ui('Seçimi temizle'), onPressed: () => setState(_selected.clear), icon: const Icon(Icons.deselect)),
       ]),
       body: GridView.builder(padding: const EdgeInsets.all(14), itemCount: widget.count,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3,
@@ -5170,18 +5208,18 @@ class _SplitPagePickerState extends State<_SplitPagePicker> {
             child: Column(children: [
               Expanded(child: _PdfPageThumb(key: ValueKey(i), channel: widget.channel, path: widget.path, index: i)),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Text('${i + 1}'), Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                _UiText('${i + 1}'), Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
                   color: theme.colorScheme.primary, size: 20),
               ]),
             ])));
         }),
       bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(14), child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (cannotRemoveAll) const Text('En az bir sayfa kalmalıdır.', textAlign: TextAlign.center),
+          if (cannotRemoveAll) const _UiText('En az bir sayfa kalmalıdır.', textAlign: TextAlign.center),
           FilledButton(onPressed: cannotRemoveAll ? null : () {
             final pages = _selected.toList()..sort();
             Navigator.pop(context, pages);
-          }, child: Text('Uygula (${_selected.length}/${widget.count})')),
+          }, child: _UiText('Uygula (${_selected.length}/${widget.count})')),
         ],
       ))),
     );
@@ -5218,7 +5256,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
         _change(() => _entries.addAll(result.map((e) => e.copy(id: _nextId++))));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(e.toString())));
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -5226,14 +5264,14 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sayfaları organize et'), actions: [
-        IconButton(tooltip: 'Geri al', icon: const Icon(Icons.undo),
+      appBar: AppBar(title: const _UiText('Sayfaları organize et'), actions: [
+        IconButton(tooltip: _ui('Geri al'), icon: const Icon(Icons.undo),
           onPressed: _adding || _undo.isEmpty ? null : () => setState(() => _entries = _undo.removeLast())),
-        IconButton(tooltip: 'Başlangıca dön', icon: const Icon(Icons.restart_alt),
+        IconButton(tooltip: _ui('Başlangıca dön'), icon: const Icon(Icons.restart_alt),
           onPressed: _adding ? null : () => _change(() => _entries = List.of(widget.initial))),
       ]),
       body: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: Text(
+        Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: _UiText(
           '${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
           style: Theme.of(context).textTheme.bodyMedium)),
         Expanded(child: ReorderableListView.builder(
@@ -5255,15 +5293,15 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
                   index: entry.index, rotation: entry.rotation)),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text(entry.blank ? 'Boş A4 sayfası' : '${entry.name} • ${entry.index + 1}',
+                  _UiText('Sayfa ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  _UiText(entry.blank ? 'Boş A4 sayfası' : '${entry.name} • ${entry.index + 1}',
                     maxLines: 1, overflow: TextOverflow.ellipsis),
                   Wrap(spacing: 2, children: [
-                    IconButton(tooltip: '90° döndür', icon: const Icon(Icons.rotate_right), iconSize: 21,
+                    IconButton(tooltip: _ui('90° döndür'), icon: const Icon(Icons.rotate_right), iconSize: 21,
                       onPressed: _adding ? null : () => _change(() => _entries[i] = entry.copy(rotation: (entry.rotation + 90) % 360))),
-                    IconButton(tooltip: 'Çoğalt', icon: const Icon(Icons.copy), iconSize: 20,
+                    IconButton(tooltip: _ui('Çoğalt'), icon: const Icon(Icons.copy), iconSize: 20,
                       onPressed: _adding ? null : () => _change(() => _entries.insert(i + 1, entry.copy(id: _nextId++)))),
-                    IconButton(tooltip: 'Sayfayı sil', icon: const Icon(Icons.delete_outline), iconSize: 21,
+                    IconButton(tooltip: _ui('Sayfayı sil'), icon: const Icon(Icons.delete_outline), iconSize: 21,
                       onPressed: _adding || _entries.length == 1 ? null : () => _change(() => _entries.removeAt(i))),
                   ]),
                 ])),
@@ -5278,15 +5316,15 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
           if (_adding) const LinearProgressIndicator(),
           Row(children: [
             Expanded(child: OutlinedButton.icon(onPressed: _adding ? null : _addPdf,
-              icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF ekle'))),
+              icon: const Icon(Icons.picture_as_pdf_outlined), label: const _UiText('PDF ekle'))),
             const SizedBox(width: 8),
             Expanded(child: OutlinedButton.icon(onPressed: _adding ? null : () => _change(() {
               _entries.add(_PdfEditEntry(id: _nextId++, name: 'Boş sayfa'));
-            }), icon: const Icon(Icons.note_add_outlined), label: const Text('Boş sayfa'))),
+            }), icon: const Icon(Icons.note_add_outlined), label: const _UiText('Boş sayfa'))),
           ]),
           const SizedBox(height: 8),
           FilledButton(onPressed: _adding ? null : () => Navigator.pop(context, List<_PdfEditEntry>.of(_entries)),
-            child: Text('Uygula (${_entries.length} sayfa)')),
+            child: _UiText('Uygula (${_entries.length} sayfa)')),
         ],
       ))),
     );
@@ -5385,7 +5423,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
   Widget _slider(String key, String title, int initial, int min, int max, {String unit = ''}) {
     final value = (v[key] as int? ?? initial).clamp(min,max).toInt();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('$title: $value$unit'),
+      _UiText('$title: $value$unit'),
       Slider(value: value.toDouble(), min: min.toDouble(), max: max.toDouble(), divisions: max-min,
         label:'$value$unit', onChanged: disabled ? null : (n) => _set(key,n.round())),
     ]);
@@ -5398,10 +5436,10 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     const colLabels = ['sol','orta','sağ'];
     final chosen = v['position'] ?? fallback;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Konum',style: TextStyle(fontWeight: FontWeight.w600)),
+      const _UiText('Konum',style: TextStyle(fontWeight: FontWeight.w600)),
       for (var y=0;y<3;y++) Row(children: [
         for(var x=0;x<3;x++) Expanded(child: Padding(padding:const EdgeInsets.all(3),child:
-          ChoiceChip(label:Text('${rowLabels[y]} ${colLabels[x]}',style:const TextStyle(fontSize:11)),
+          ChoiceChip(label:_UiText('${rowLabels[y]} ${colLabels[x]}',style:const TextStyle(fontSize:11)),
             selected:chosen=='${rows[y]}_${cols[x]}',
             onSelected:disabled?null:(_)=>_set('position','${rows[y]}_${cols[x]}')))),
       ]),
@@ -5417,45 +5455,45 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     final image = v['kind']=='image';
     return Card(child: Padding(padding:const EdgeInsets.all(14),child:Column(
       crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Ayarlar • ${_count>0?'$_count sayfa':'PDF'}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        _UiText('Ayarlar • ${_count>0?'$_count sayfa':'PDF'}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
         const SizedBox(height:12),
         TextFormField(key:const ValueKey('v43-range'), initialValue:v['range'] as String? ?? '',
           enabled:!disabled, onChanged:(s)=>_set('range',s),
-          decoration:const InputDecoration(labelText:'Sayfa aralıkları',hintText:'1-3,5,7',helperText:'Boş bırakılırsa tüm sayfalar.',border:OutlineInputBorder())),
+          decoration:InputDecoration(labelText:_ui('Sayfa aralıkları'),hintText:'1-3,5,7',helperText:_ui('Boş bırakılırsa tüm sayfalar.'),border:OutlineInputBorder())),
         const SizedBox(height:12),
         if(number)...[
           TextFormField(initialValue:'${v['start'] ?? 1}',keyboardType:TextInputType.number,
-            enabled:!disabled,decoration:const InputDecoration(labelText:'Başlangıç numarası',border:OutlineInputBorder()),
+            enabled:!disabled,decoration:InputDecoration(labelText:_ui('Başlangıç numarası'),border:OutlineInputBorder()),
             onChanged:(s)=>_set('start',int.tryParse(s)??0)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Toplam belge sayfasını göster (1 / 8)'),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('Toplam belge sayfasını göster (1 / 8)'),
             value:v['total']==true,onChanged:disabled?null:(s)=>_set('total',s)),
           _positions('bottom_center'),
           _slider('size','Yazı boyutu',14,8,36,unit:' pt'),
         ],
         if(watermark)...[
           SegmentedButton<String>(segments:const [
-            ButtonSegment(value:'text',label:Text('Metin'),icon:Icon(Icons.text_fields)),
-            ButtonSegment(value:'image',label:Text('Resim'),icon:Icon(Icons.image_outlined)),
+            ButtonSegment(value:'text',label:_UiText('Metin'),icon:Icon(Icons.text_fields)),
+            ButtonSegment(value:'image',label:_UiText('Resim'),icon:Icon(Icons.image_outlined)),
           ],selected:{image?'image':'text'},onSelectionChanged:disabled?null:(s)=>_set('kind',s.first)),
           const SizedBox(height:10),
           if(image)...[
             OutlinedButton.icon(onPressed:disabled?null:_chooseImage,icon:const Icon(Icons.image),
-              label:Text(v['imageName'] as String? ?? 'Filigran resmi seç')),
+              label:_UiText(v['imageName'] as String? ?? 'Filigran resmi seç')),
             _slider('imageSize','Resim boyutu',40,10,95,unit:'%'),
           ] else ...[
             TextFormField(initialValue:v['text'] as String? ?? 'TOSPİK',enabled:!disabled,maxLength:180,
-              onChanged:(s)=>_set('text',s),decoration:const InputDecoration(labelText:'Filigran metni',border:OutlineInputBorder())),
+              onChanged:(s)=>_set('text',s),decoration:InputDecoration(labelText:_ui('Filigran metni'),border:OutlineInputBorder())),
             _slider('size','Yazı boyutu',40,8,120,unit:' pt'),
           ],
           _positions('middle_center'),
           _slider('opacity','Opaklık',30,5,100,unit:'%'),
           _slider('angle','Açı',35,-90,90,unit:'°'),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('İçeriğin arkasına yerleştir'),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('İçeriğin arkasına yerleştir'),
             value:v['behind']==true,onChanged:disabled?null:(s)=>_set('behind',s)),
-          if(v['behind']==true) const Text('Sayfada opak bir arka plan varsa filigran görünmeyebilir.'),
+          if(v['behind']==true) const _UiText('Sayfada opak bir arka plan varsa filigran görünmeyebilir.'),
         ],
         if(number || (watermark&&!image)) ...[
-          const Text('Renk'),
+          const _UiText('Renk'),
           Wrap(spacing:8,children:[
             for(final color in [0x333333,0x000000,0x6834B6,0xC62828,0x1565C0,0x2E7D32])
               ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|color),shape:BoxShape.circle)),
@@ -5463,7 +5501,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           ]),
         ],
         if(rotate) Wrap(spacing:8,children:[
-          for(final degrees in [90,180,270]) ChoiceChip(label:Text('$degrees°'),
+          for(final degrees in [90,180,270]) ChoiceChip(label:_UiText('$degrees°'),
             selected:(v['degrees']??90)==degrees,onSelected:disabled?null:(_)=>_set('degrees',degrees)),
         ]),
         if(crop)...[
@@ -5471,21 +5509,21 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           _slider('top','Üst kenar',0,0,45,unit:'%'),
           _slider('right','Sağ kenar',0,0,45,unit:'%'),
           _slider('bottom','Alt kenar',0,0,45,unit:'%'),
-          const Text('Kırpma sayfanın görünür alanını değiştirir. Gizlenen içerik PDF’de kalabilir; güvenli sansür değildir.'),
+          const _UiText('Kırpma sayfanın görünür alanını değiştirir. Gizlenen içerik PDF’de kalabilir; güvenli sansür değildir.'),
         ],
         const SizedBox(height:12),
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          IconButton(tooltip:'Önceki sayfa',onPressed:disabled||_index<=0?null:(){setState((){_index--;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_left)),
-          Text('Sayfa ${_count==0?0:_index+1} / $_count'),
-          IconButton(tooltip:'Sonraki sayfa',onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
+          IconButton(tooltip:_ui('Önceki sayfa'),onPressed:disabled||_index<=0?null:(){setState((){_index--;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_left)),
+          _UiText('Sayfa ${_count==0?0:_index+1} / $_count'),
+          IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
         ]),
         if(_working) const LinearProgressIndicator(),
         if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,
           child:Image.memory(_image!,fit:BoxFit.contain)),
-        if(_image!=null) Text(_modified?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
+        if(_image!=null) _UiText(_modified?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
         OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),
-          label:const Text('Önizlemeyi oluştur')),
-        if(_error!=null) Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+          label:const _UiText('Önizlemeyi oluştur')),
+        if(_error!=null) _UiText(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       ],
     )));
   }
@@ -5581,7 +5619,7 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
   Widget _slider(String key,String label,int defaultValue,int min,int max,{String unit='%'}) {
     final value=(v[key] as int? ?? defaultValue).clamp(min,max).toInt();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('$label: $value$unit'),
+      _UiText('$label: $value$unit'),
       Slider(value:value.toDouble(),min:min.toDouble(),max:max.toDouble(),divisions:max-min,
         onChanged:disabled?null:(n)=>_update(key,n.round())),
     ]);
@@ -5589,7 +5627,7 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
   Widget _field(String key,String label,{bool secret=false,int lines=1,int? maxLength}) => TextFormField(
     key:ValueKey(key),initialValue:v[key] as String? ?? '',obscureText:secret&&!_showPassword,
     enableSuggestions:!secret,autocorrect:!secret,maxLines:lines,maxLength:maxLength,enabled:!disabled,
-    decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()),
+    decoration:InputDecoration(labelText:_ui(label),border:const OutlineInputBorder()),
     onChanged:(s)=>_update(key,s),
   );
 
@@ -5599,59 +5637,59 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
     final edit=widget.operation=='edit',replace=v['mode']=='replace';
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(protect||unlock)...[
-        Text(protect?'PDF’yi parola ile koru':'Belge sahibi parolası',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+        _UiText(protect?'PDF’yi parola ile koru':'Belge sahibi parolası',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
         const SizedBox(height:12),_field('password',protect?'Yeni parola (en az 8 karakter)':'Belge sahibi parolası',secret:true),
         if(protect)...[const SizedBox(height:10),_field('confirmation','Parolayı tekrar gir',secret:true)],
-        SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Parolayı göster'),value:_showPassword,onChanged:disabled?null:(s)=>setState(()=>_showPassword=s)),
-        Text(protect?'AES-256 ile açılış parolası uygulanır. Parolanı güvenli bir yerde sakla; geri alınamaz.':'Yalnızca doğru belge sahibi parolasıyla kilit kaldırılır. Parola kırma yapılmaz.'),
-        const Text('Parola yalnızca bu işlem için kullanılır.'),
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('Parolayı göster'),value:_showPassword,onChanged:disabled?null:(s)=>setState(()=>_showPassword=s)),
+        _UiText(protect?'AES-256 ile açılış parolası uygulanır. Parolanı güvenli bir yerde sakla; geri alınamaz.':'Yalnızca doğru belge sahibi parolasıyla kilit kaldırılır. Parola kırma yapılmaz.'),
+        const _UiText('Parola yalnızca bu işlem için kullanılır.'),
       ] else if(repair)...[
-        const Text('PDF yeniden oluşturma',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        const _UiText('PDF yeniden oluşturma',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
         const SizedBox(height:8),
-        const Text('Okunabilen PDF nesneleri ve çapraz başvuru tablosu yeniden kaydedilir. Çıktı tekrar açılır ve sayfa içerikleri kontrol edilir. Ağır hasarlı veya eksik belgeler kurtarılamayabilir. Orijinal dosya korunur.'),
+        const _UiText('Okunabilen PDF nesneleri ve çapraz başvuru tablosu yeniden kaydedilir. Çıktı tekrar açılır ve sayfa içerikleri kontrol edilir. Ağır hasarlı veya eksik belgeler kurtarılamayabilir. Orijinal dosya korunur.'),
       ] else ...[
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          IconButton(tooltip:'Önceki sayfa',onPressed:disabled||_index<=0?null:()=>_page(_index-1),icon:const Icon(Icons.chevron_left)),
-          Text('Sayfa ${_count==0?0:_index+1} / $_count',style:const TextStyle(fontWeight:FontWeight.w600)),
-          IconButton(tooltip:'Sonraki sayfa',onPressed:disabled||_index>=_count-1?null:()=>_page(_index+1),icon:const Icon(Icons.chevron_right)),
+          IconButton(tooltip:_ui('Önceki sayfa'),onPressed:disabled||_index<=0?null:()=>_page(_index-1),icon:const Icon(Icons.chevron_left)),
+          _UiText('Sayfa ${_count==0?0:_index+1} / $_count',style:const TextStyle(fontWeight:FontWeight.w600)),
+          IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:()=>_page(_index+1),icon:const Icon(Icons.chevron_right)),
         ]),
         if(_image!=null) Container(height:280,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Image.memory(_image!,fit:BoxFit.contain)),
-        if(_image!=null) Text(_previewed?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
+        if(_image!=null) _UiText(_previewed?'PDF çıktı önizlemesi':'Kaynak sayfa',textAlign:TextAlign.center),
         if(_sign)...[
           const SizedBox(height:8),
-          const Text('El yazısı imza görselidir; sertifikalı dijital imza değildir.'),
-          OutlinedButton.icon(onPressed:disabled?null:_draw,icon:const Icon(Icons.gesture),label:Text(_signature==null?'İmza çiz':'Yeni imza çiz')),
+          const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.'),
+          OutlinedButton.icon(onPressed:disabled?null:_draw,icon:const Icon(Icons.gesture),label:_UiText(_signature==null?'İmza çiz':'Yeni imza çiz')),
           if(_signature!=null) SizedBox(height:70,child:Image.file(File(_signature!),fit:BoxFit.contain)),
           _slider('x','Yatay konum',75,0,100),
           _slider('y','Dikey konum',85,0,100),
           _slider('width','İmza genişliği',28,5,90),
-          FilledButton.tonalIcon(onPressed:disabled||_signature==null||_count==0?null:_add,icon:const Icon(Icons.add),label:const Text('Bu sayfaya imza ekle')),
+          FilledButton.tonalIcon(onPressed:disabled||_signature==null||_count==0?null:_add,icon:const Icon(Icons.add),label:const _UiText('Bu sayfaya imza ekle')),
           const SizedBox(height:8),
-          Text('${_placements.length} yerleştirilen imza',style:const TextStyle(fontWeight:FontWeight.w600)),
+          _UiText('${_placements.length} yerleştirilen imza',style:const TextStyle(fontWeight:FontWeight.w600)),
           for(var i=0;i<_placements.length;i++)
             ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:const Icon(Icons.gesture),
-              title:Text('Sayfa ${(_placements[i]['page'] as int)+1}'),
-              subtitle:Text('Konum: ${_placements[i]['x']}%, ${_placements[i]['y']}% • Genişlik: ${_placements[i]['width']}%'),
+              title:_UiText('Sayfa ${(_placements[i]['page'] as int)+1}'),
+              subtitle:_UiText('Konum: ${_placements[i]['x']}%, ${_placements[i]['y']}% • Genişlik: ${_placements[i]['width']}%'),
               onTap:disabled?null:()=>_page(_placements[i]['page'] as int),
-              trailing:IconButton(tooltip:'İmzayı kaldır',onPressed:disabled?null:()=>setState((){_placements.removeAt(i);_image=null;_previewed=false;}),icon:const Icon(Icons.delete_outline))),
+              trailing:IconButton(tooltip:_ui('İmzayı kaldır'),onPressed:disabled?null:()=>setState((){_placements.removeAt(i);_image=null;_previewed=false;}),icon:const Icon(Icons.delete_outline))),
         ],
         if(edit)...[
           const SizedBox(height:12),
           SegmentedButton<String>(segments:const [
-            ButtonSegment(value:'add',label:Text('Metin ekle')),
-            ButtonSegment(value:'replace',label:Text('Metni değiştir')),
+            ButtonSegment(value:'add',label:_UiText('Metin ekle')),
+            ButtonSegment(value:'replace',label:_UiText('Metni değiştir')),
           ],selected:{replace?'replace':'add'},onSelectionChanged:disabled?null:(s)=>_update('mode',s.first)),
           const SizedBox(height:12),
           if(replace)...[
             _field('find','Mevcut tam metin (tek parça)',maxLength:300),
             const SizedBox(height:8),_field('replacement','Yeni metin (boşsa sil)',maxLength:300),
-            const Text('Yalnızca tek, benzersiz ve desteklenen yazı tipiyle yazılmış metin parçaları değiştirilebilir. Yeni metin eski alandan geniş olamaz. Taranmış, parçalı veya özel fontlu PDF desteklenmeyebilir.'),
+            const _UiText('Yalnızca tek, benzersiz ve desteklenen yazı tipiyle yazılmış metin parçaları değiştirilebilir. Yeni metin eski alandan geniş olamaz. Taranmış, parçalı veya özel fontlu PDF desteklenmeyebilir.'),
           ]else...[
             _field('text','Eklenecek metin',lines:3,maxLength:4000),
             _slider('x','Soldan konum',10,0,95),
             _slider('y','Üstten konum',10,0,95),
             _slider('size','Yazı boyutu',14,8,72,unit:' pt'),
-            const Text('Renk'),
+            const _UiText('Renk'),
             Wrap(spacing:8,children:[
               for(final c in [0x000000,0x333333,0x6834B6,0xC62828,0x1565C0,0x2E7D32])
                 ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|c),shape:BoxShape.circle)),
@@ -5660,8 +5698,8 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
           ],
         ],
         if(_working)const LinearProgressIndicator(),
-        OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),label:const Text('Önizlemeyi oluştur')),
-        if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        OutlinedButton.icon(onPressed:disabled||_count==0?null:_preview,icon:const Icon(Icons.visibility_outlined),label:const _UiText('Önizlemeyi oluştur')),
+        if(_error!=null)_UiText(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       ],
     ])));
   }
@@ -5706,18 +5744,18 @@ class _DocumentV45OptionsState extends State<_DocumentV45Options>{
   Widget _slider(String key,String label,int def,int min,int max,{String unit=''}) {
     final value=(v[key] as int? ?? def).clamp(min,max).toInt();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('$label: $value$unit'),
+      _UiText('$label: $value$unit'),
       Slider(value:value.toDouble(),min:min.toDouble(),max:max.toDouble(),divisions:max-min,
         onChanged:widget.busy?null:(n)=>_set(key,n.round())),
     ]);
   }
   Widget _toggle(String key,String title,{bool def=false})=>SwitchListTile(contentPadding:EdgeInsets.zero,
-    title:Text(title),value:v[key] as bool? ?? def,onChanged:widget.busy?null:(n)=>_set(key,n));
+    title:_UiText(title),value:v[key] as bool? ?? def,onChanged:widget.busy?null:(n)=>_set(key,n));
   Widget _quality()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('Görüntü işleme çözünürlüğü',style:TextStyle(fontWeight:FontWeight.w600)),
+    const _UiText('Görüntü işleme çözünürlüğü',style:TextStyle(fontWeight:FontWeight.w600)),
     Wrap(spacing:8,children:[
       for(final entry in [(150,'Hızlı'),(220,'Dengeli'),(300,'Ayrıntılı')])
-        ChoiceChip(label:Text(entry.$2),selected:(v['dpi']??220)==entry.$1,onSelected:widget.busy?null:(_)=>_set('dpi',entry.$1)),
+        ChoiceChip(label:_UiText(entry.$2),selected:(v['dpi']??220)==entry.$1,onSelected:widget.busy?null:(_)=>_set('dpi',entry.$1)),
     ]),
   ]);
   @override
@@ -5726,25 +5764,25 @@ class _DocumentV45OptionsState extends State<_DocumentV45Options>{
     final create=op=='create'||op=='docx';
     final txt=op=='txt';
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text(create?'Belge biçimi':op=='pdfa'?'Arşiv PDF ayarları':'Metin algılama ayarları',
+      _UiText(create?'Belge biçimi':op=='pdfa'?'Arşiv PDF ayarları':'Metin algılama ayarları',
         style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
       const SizedBox(height:12),
       if(create)...[
-        const Text('Kağıt boyutu'),
+        const _UiText('Kağıt boyutu'),
         Wrap(spacing:8,children:[
           for(final size in ['A4','A5','Letter'])
-            ChoiceChip(label:Text(size),selected:(v['paper']??'A4')==size,onSelected:widget.busy?null:(_)=>_set('paper',size)),
+            ChoiceChip(label:_UiText(size),selected:(v['paper']??'A4')==size,onSelected:widget.busy?null:(_)=>_set('paper',size)),
         ]),
         _toggle('landscape','Yatay sayfa'),
         _slider('margin','Kenar boşluğu',36,18,72,unit:' pt'),
         _slider('size','Yazı boyutu',14,8,32,unit:' pt'),
         _slider('spacing','Satır aralığı',130,100,200,unit:'%'),
-        const Text('Hizalama'),
+        const _UiText('Hizalama'),
         Wrap(spacing:8,children:[
           for(final entry in [('left','Sol'),('center','Orta'),('right','Sağ')])
-            ChoiceChip(label:Text(entry.$2), selected:(v['align']??'left')==entry.$1,onSelected:widget.busy?null:(_)=>_set('align',entry.$1)),
+            ChoiceChip(label:_UiText(entry.$2), selected:(v['align']??'left')==entry.$1,onSelected:widget.busy?null:(_)=>_set('align',entry.$1)),
         ]),
-        const Text('Yazı rengi'),
+        const _UiText('Yazı rengi'),
         Wrap(spacing:8,children:[
           for(final c in [0x222222,0x000000,0x673AB7,0xC62828,0x1565C0,0x2E7D32])
             ChoiceChip(label:Container(width:22,height:22,decoration:BoxDecoration(color:Color(0xFF000000|c),shape:BoxShape.circle)),
@@ -5752,31 +5790,31 @@ class _DocumentV45OptionsState extends State<_DocumentV45Options>{
         ]),
         _toggle('bold','Kalın metin'),
         _toggle('numbers','Sayfa numarası ekle'),
-        Text(op=='docx'?'Word belgesi düzenlenebilir metin olarak oluşturulur.':'Metin sayfaları ve seçilen fotoğraflar tek PDF’de; büyük metinler otomatik sayfalara bölünür.'),
+        _UiText(op=='docx'?'Word belgesi düzenlenebilir metin olarak oluşturulur.':'Metin sayfaları ve seçilen fotoğraflar tek PDF’de; büyük metinler otomatik sayfalara bölünür.'),
       ]else if(op=='pdfa')...[
-        const Text('PDF/A-2b adayı — sRGB renk profili ve arşiv meta verisi eklenir. Sayfalar görsel tabanlı yeniden oluşturulur; etkileşimli öğeler korunmaz. Standart uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'),
+        const _UiText('PDF/A-2b adayı — sRGB renk profili ve arşiv meta verisi eklenir. Sayfalar görsel tabanlı yeniden oluşturulur; etkileşimli öğeler korunmaz. Standart uygunluğu harici doğrulayıcı ile kontrol edilmelidir.'),
         const SizedBox(height:12),_quality(),
         _toggle('searchable','Latin OCR ile aranabilir metin ekle'),
       ]else...[
         if(txt)...[
-          const Text('OCR modeli'),
+          const _UiText('OCR modeli'),
           DropdownButtonFormField<String>(value:v['script'] as String? ?? widget.defaultScript,
-            isExpanded:true,items:[for(final entry in _v45Scripts.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value,overflow:TextOverflow.ellipsis))],
+            isExpanded:true,items:[for(final entry in _v45Scripts.entries)DropdownMenuItem(value:entry.key,child:_UiText(entry.value,overflow:TextOverflow.ellipsis))],
             onChanged:widget.busy?null:(value){if(value!=null)_set('script',value);}),
           const SizedBox(height:10),
-          const Text('Metin kaynağı'),
+          const _UiText('Metin kaynağı'),
           for(final entry in [('auto','Mevcut metin + taranan sayfalarda OCR'),('native','Yalnızca mevcut PDF metni'),('force','Tüm seçili sayfalarda OCR')])
-            RadioListTile<String>(contentPadding:EdgeInsets.zero,title:Text(entry.$2),value:entry.$1,
+            RadioListTile<String>(contentPadding:EdgeInsets.zero,title:_UiText(entry.$2),value:entry.$1,
               groupValue:v['mode'] as String? ?? 'auto',onChanged:widget.busy?null:(s)=>_set('mode',s)),
           _toggle('headers','Sayfa başlıkları ekle',def:true),
-          const Text('Çevrimdışı modeller tek alfabe ailesi seçer; Arapça, Rusça gibi diğer alfabeler OCR kapsamında değildir. Mevcut PDF metni varsa yine dışa aktarılabilir.'),
-        ]else const Text('Latin OCR — Türkçe, Almanca, İngilizce ve diğer Latin alfabeli diller. Metni olmayan sayfalara görünmez aranabilir metin katmanı eklenir. Mevcut PDF metni ve görsel içerik korunur. Diğer OCR alfabeleri TXT aracında kullanılabilir.'),
+          const _UiText('Çevrimdışı modeller tek alfabe ailesi seçer; Arapça, Rusça gibi diğer alfabeler OCR kapsamında değildir. Mevcut PDF metni varsa yine dışa aktarılabilir.'),
+        ]else const _UiText('Latin OCR — Türkçe, Almanca, İngilizce ve diğer Latin alfabeli diller. Metni olmayan sayfalara görünmez aranabilir metin katmanı eklenir. Mevcut PDF metni ve görsel içerik korunur. Diğer OCR alfabeleri TXT aracında kullanılabilir.'),
         const SizedBox(height:12),
         TextFormField(initialValue:v['range'] as String? ?? '',enabled:!widget.busy,
-          decoration:const InputDecoration(labelText:'Sayfa aralığı',hintText:'1-3,5',helperText:'Boş bırakılırsa tüm sayfalar.',border:OutlineInputBorder()),
+          decoration:InputDecoration(labelText:_ui('Sayfa aralığı'),hintText:'1-3,5',helperText:_ui('Boş bırakılırsa tüm sayfalar.'),border:OutlineInputBorder()),
           onChanged:(s)=>_set('range',s)),
         const SizedBox(height:12),_quality(),
-        const Text('Karışık sayfalarda mevcut metin varsa otomatik OCR atlanır; tüm sayfayı yeniden okumak için TXT aracındaki OCR seçeneğini kullan.'),
+        const _UiText('Karışık sayfalarda mevcut metin varsa otomatik OCR atlanır; tüm sayfayı yeniden okumak için TXT aracındaki OCR seçeneğini kullan.'),
       ],
     ])));
   }
@@ -5807,11 +5845,11 @@ class _StorageV47PageState extends State<_StorageV47Page> {
   @override
   Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
-    return Scaffold(appBar:AppBar(title:Text(t('storage')),actions:[
+    return Scaffold(appBar:AppBar(title:_UiText(t('storage')),actions:[
       IconButton(tooltip:t('refresh'),onPressed:_busy?null:_reload,icon:const Icon(Icons.refresh))]),
       body:FutureBuilder<Map<String,dynamic>?>(future:_data,builder:(ctx,snap){
         if(snap.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-        if(snap.hasError||snap.data==null)return Center(child:OutlinedButton.icon(onPressed:_reload,icon:const Icon(Icons.refresh),label:Text(t('refresh'))));
+        if(snap.hasError||snap.data==null)return Center(child:OutlinedButton.icon(onPressed:_reload,icon:const Icon(Icons.refresh),label:_UiText(t('refresh'))));
         final data=snap.data!;
         final saved=(data['documents'] as num?)?.toInt()??0;
         final temp=(data['temporary'] as num?)?.toInt()??0;
@@ -5819,18 +5857,18 @@ class _StorageV47PageState extends State<_StorageV47Page> {
         final total=saved+temp;
         return ListView(padding:const EdgeInsets.all(16),children:[
           Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(widget.formatSize(total),style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
+            _UiText(widget.formatSize(total),style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
             const SizedBox(height:12),
             ClipRRect(borderRadius:BorderRadius.circular(20),child:LinearProgressIndicator(
               value:total==0?0:saved/total,minHeight:12,color:colors.primary,backgroundColor:colors.tertiaryContainer)),
             const SizedBox(height:16),
-            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.folder_copy_outlined,color:colors.primary),title:Text(t('saved')),subtitle:Text(widget.formatSize(saved))),
-            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.timelapse,color:colors.tertiary),title:Text(t('temporary')),subtitle:Text(widget.formatSize(temp))),
+            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.folder_copy_outlined,color:colors.primary),title:_UiText(t('saved')),subtitle:_UiText(widget.formatSize(saved))),
+            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.timelapse,color:colors.tertiary),title:_UiText(t('temporary')),subtitle:_UiText(widget.formatSize(temp))),
           ]))),
-          Card(child:ListTile(leading:const Icon(Icons.storage_outlined),title:Text(t('free_space')),subtitle:Text(widget.formatSize(free)))),
+          Card(child:ListTile(leading:const Icon(Icons.storage_outlined),title:_UiText(t('free_space')),subtitle:_UiText(widget.formatSize(free)))),
           const SizedBox(height:12),
-          FilledButton.icon(onPressed:_busy?null:_clear,icon:const Icon(Icons.cleaning_services_outlined),label:Text(t('clear_cache'))),
-          const SizedBox(height:8),Text(t('clear_cache_sub'),textAlign:TextAlign.center),
+          FilledButton.icon(onPressed:_busy?null:_clear,icon:const Icon(Icons.cleaning_services_outlined),label:_UiText(t('clear_cache'))),
+          const SizedBox(height:8),_UiText(t('clear_cache_sub'),textAlign:TextAlign.center),
           if(_busy)const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
         ]);
       }));
@@ -5873,7 +5911,7 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
         for(final file in files){if(!_has(file))_selected.add(file);}
       });
     }catch(e){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${t('file_error')} $e')));
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('${t('file_error')} $e')));
     }finally{if(mounted)setState(()=>_busy=false);}
   }
   @override
@@ -5882,19 +5920,19 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
     final files=all.where((v)=>v.name.toLowerCase().contains(_query.toLowerCase().trim())).toList();
     final colors=Theme.of(context).colorScheme;
     return PopScope(canPop:!_busy,child:Scaffold(
-      appBar:AppBar(title:Text(widget.title),leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:t('back'),onPressed:_busy?null:()=>Navigator.pop(context))),
+      appBar:AppBar(title:_UiText(widget.title),leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:t('back'),onPressed:_busy?null:()=>Navigator.pop(context))),
       body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Padding(padding:const EdgeInsets.fromLTRB(16,12,16,6),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text(t('file_pick'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w700)),
+          _UiText(t('file_pick'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w700)),
           const SizedBox(height:12),
-          FilledButton.icon(onPressed:_busy?null:_browse,icon:const Icon(Icons.folder_open_outlined),label:Text(t('browse'))),
+          FilledButton.icon(onPressed:_busy?null:_browse,icon:const Icon(Icons.folder_open_outlined),label:_UiText(t('browse'))),
           const SizedBox(height:14),
           TextField(enabled:!_busy,onChanged:(value)=>setState(()=>_query=value),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:t('search'))),
           const SizedBox(height:12),
-          Text(t('saved_files'),style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+          _UiText(t('saved_files'),style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
         ])),
         if(_busy)const LinearProgressIndicator(),
-        Expanded(child:files.isEmpty?Center(child:Text(t('empty'))):ListView.separated(
+        Expanded(child:files.isEmpty?Center(child:_UiText(t('empty'))):ListView.separated(
           padding:const EdgeInsets.fromLTRB(16,4,16,18),itemCount:files.length,
           separatorBuilder:(_,__)=>const Divider(height:1),
           itemBuilder:(ctx,index){
@@ -5906,14 +5944,14 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
                 child:image?ClipRRect(borderRadius:BorderRadius.circular(9),child:Image.file(File(file.path),fit:BoxFit.cover,cacheWidth:120,errorBuilder:(_,__,___)=>const Icon(Icons.image_outlined))):
                   Icon(ext=='PDF'?Icons.picture_as_pdf_outlined:Icons.description_outlined,color:colors.primary)),
               title:Text(file.name,maxLines:2,overflow:TextOverflow.ellipsis),
-              subtitle:Text('$ext${file.size==null?'':' • ${(file.size!/1024).toStringAsFixed(1)} KB'}'),
+              subtitle:_UiText('$ext${file.size==null?'':' • ${(file.size!/1024).toStringAsFixed(1)} KB'}'),
               selected:chosen,onTap:_busy?null:()=>_toggle(file),
               trailing:Icon(widget.multiple?(chosen?Icons.check_circle:Icons.radio_button_unchecked):Icons.chevron_right,color:chosen?colors.primary:null),
             );
           })),
         if(widget.multiple)SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(
           onPressed:_busy||_selected.isEmpty?null:()=>Navigator.pop(context,List<_ToolInput>.of(_selected)),
-          child:Text('${t('select')} (${_selected.length})')))),
+          child:_UiText('${t('select')} (${_selected.length})')))),
       ]),
     ));
   }
@@ -5932,4 +5970,31 @@ class _InputPdfThumbState extends State<_InputPdfThumb>{
   Widget build(BuildContext context)=>FutureBuilder<Uint8List?>(future:_image,builder:(ctx,snap)=>
     snap.hasData?Image.memory(snap.data!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Icon(Icons.picture_as_pdf_outlined)):
     Icon(Icons.picture_as_pdf_outlined,color:Theme.of(context).colorScheme.primary));
+}
+
+String _ui(String text) => UiStringsV472.translate(text);
+
+class _UiText extends StatelessWidget {
+  final String data;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  const _UiText(this.data, {this.style, this.textAlign, this.maxLines, this.overflow});
+  @override
+  Widget build(BuildContext context) => Text(
+    UiStringsV472.translate(data, Localizations.localeOf(context).languageCode),
+    style: style, textAlign: textAlign, maxLines: maxLines, overflow: overflow,
+  );
+}
+
+String _cameraError(PlatformException e) {
+  debugPrint('Camera error: ${e.code}: ${e.message}');
+  return switch (e.code) {
+    'SCAN_FOCUS' => 'Netlik sağlanamadı. Belgeye dokunup manuel çekin.',
+    'CAM_PERM' => 'Kamera izni istendi, tekrar dene.',
+    'CAM_NOT_READY' => 'Kamera hazir degil.',
+    'CAM_CAPTURE' => 'Fotoğraf çekilemedi.',
+    _ => 'Fotoğraf işlenemedi.',
+  };
 }

@@ -174,6 +174,14 @@ public final class DocumentDetector {
     }
 
     public static double[][] detect(float[] luma,int w,int h) {
+        return detectInternal(luma,w,h,false);
+    }
+    /** Live-only early exit on a high-scoring four-edge candidate.
+     * Full-resolution gallery / captured image search remains unchanged. */
+    public static double[][] detectLive(float[] luma,int w,int h) {
+        return detectInternal(luma,w,h,true);
+    }
+    private static double[][] detectInternal(float[] luma,int w,int h,boolean live) {
         if(w<32||h<32||luma.length!=w*h) return new double[0][];
         int n=w*h;
         float[] smooth=new float[n], grad=new float[n];
@@ -200,6 +208,7 @@ public final class DocumentDetector {
                     ||(grad[k-w]>=threshold&&grad[k+w]>=threshold)) edge[k]=true;
             }
             evaluate(edge, false, smooth, w, h, queue, result);
+            if(live && result.score>=1.55) return normalized(result,w,h);
         }
         // Edge contours can join with wood grain or table seams. Independently
         // propose solid bright/dark regions, but still verify all four boundaries.
@@ -236,8 +245,13 @@ public final class DocumentDetector {
                     mask[k]=votes>=6;
                 }
                 evaluate(mask, true, smooth, w, h, queue, result);
+                if(live && result.score>=1.55) return normalized(result,w,h);
             }
         }
+        return normalized(result,w,h);
+    }
+
+    private static double[][] normalized(Candidate result,int w,int h) {
         List<P> winner=result.quad;
         if(winner==null) return new double[0][];
         int at=0;

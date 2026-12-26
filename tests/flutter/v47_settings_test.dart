@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tospik_pdf_app/main.dart';
 import 'package:tospik_pdf_app/app_strings.dart';
+import 'package:tospik_pdf_app/ui_strings_v472.dart';
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel=MethodChannel('tospik/saf_picker');
@@ -12,6 +13,14 @@ void main(){
     expect(const AppStrings('en').get('completed'),'Task completed');
     expect(AppStrings.supported('fr'),'en');
   });
+  test('scanner and file labels follow the selected language',(){
+    expect(UiStringsV472.translate('Belge aranıyor...', 'de'),'Dokument wird gesucht…');
+    expect(UiStringsV472.translate('Cihazdaki dosyalar', 'de'),'Dateien auf dem Gerät');
+    expect(UiStringsV472.translate('3 sayfayı kaydet', 'de'),'3 Seiten speichern');
+    expect(UiStringsV472.translate('Belge metni', 'en'),'Document text');
+    expect(UiStringsV472.translate('Belge metni', 'tr'),'Belge metni');
+    expect(UiStringsV472.translate('sample.pdf', 'de'),'sample.pdf');
+  });
   testWidgets('language and theme are applied and passed to native preferences',(tester)async{
     Map<dynamic,dynamic>? saved;
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -19,7 +28,7 @@ void main(){
       switch(call.method){
         case 'loadSettingsPrefs':return {'appLang':'tr','theme':'system','scanQuality':'high','scanFormat':'PDF','ocrLangs':['latin']};
         case 'loadFileIndex':return '';
-        case 'appInfoV47':return {'version':'1.4.8','build':11};
+        case 'appInfoV47':return {'version':'1.4.9','build':12};
         case 'saveSettingsPrefs':saved=Map<dynamic,dynamic>.from(call.arguments as Map);return null;
         default:return null;
       }
@@ -42,6 +51,15 @@ void main(){
     await tester.pumpAndSettle();
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,ThemeMode.dark);
     expect(saved?['theme'],'dark');
+    await tester.tap(find.text('Dateien'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dateien auf dem Gerät'),findsOneWidget);
+    expect(find.text('Cihazdaki dosyalar'),findsNothing);
+    await tester.tap(find.text('Scanner'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gescannte Bilder'),findsOneWidget);
+    expect(find.text('Keine Dateien gefunden'),findsOneWidget);
+    expect(find.text('Kamera ile Tara'),findsNothing);
     expect(tester.takeException(),isNull);
   });
 
@@ -52,12 +70,15 @@ void main(){
       switch(call.method){
         case 'loadSettingsPrefs':return {'appLang':'tr','theme':'light'};
         case 'loadFileIndex':return '';
-        case 'appInfoV47':return {'version':'1.4.8','build':11};
+        case 'appInfoV47':return {'version':'1.4.9','build':12};
         case 'documentV45':
           expect((call.arguments as Map)['operation'], 'docx');
           expect((call.arguments as Map)['body'], 'Arşiv testi için örnek metin.');
-          return {'path':'/mock/generated.docx'};
-        case 'archiveDocuments':return ['/mock/archive/generated.docx'];
+          return {'path':'/mock/tospik_866244130470554.docx'};
+        case 'archiveDocuments':
+          final names=(call.arguments as Map)['names'] as List;
+          expect(names.single,matches(RegExp(r'^Document_\d{8}_\d{6}\.docx$')));
+          return ['/mock/archive/generated.docx'];
         case 'saveFileIndex':index=(call.arguments as Map)['index'] as String;return null;
         default:return null;
       }
