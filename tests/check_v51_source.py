@@ -4,7 +4,9 @@ s=(r/'lib/commerce_v51.dart').read_text()
 m=(r/'lib/main.dart').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
 p=(r/'pubspec.yaml').read_text()
-assert 'version: 1.4.19+22' in p
+import re
+v = re.search(r'version: 1\.4\.(\d+)\+(\d+)', p)
+assert v and int(v.group(1)) >= 19 and int(v.group(2)) >= 22
 assert 'google_mobile_ads: 7.0.0' in p and 'in_app_purchase: 3.2.3' in p
 assert 'ca-app-pub-3940256099942544/6300978111' in s
 assert 'ca-app-pub-3940256099942544~3347511713' in w

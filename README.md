@@ -279,3 +279,12 @@ Yerel Java hedefli regresyonları, kaynak kontratları ve paket/workflow bütün
 
 ## V5.1
 Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. Gerçek ödeme kapalı, reklamlar Google test kimlikleriyle ve UMP kontrolünden sonra yalnızca ana sayfada.
+
+## V5.2 — Profesyonel dosya yönetimi
+- Ana sayfada son belgelerin küçük görselleri; PDF ve resim önizlemeleri, liste/ızgara görünümü.
+- Tospik arşivinde klasör oluşturma, tekli/toplu taşıma, güvenli klasör kaldırma. Fiziksel belgeler taşınmaz veya silinmez.
+- Tarihe, ada ve boyuta göre sıralama; seçimler ve klasörler mevcut yerel dosya indeksinde saklanır.
+- Araçlara ait liste/ızgara görünümü, dosya seçicide klasör filtresi ve çoklu seçimin görünür özeti.
+- PDF ayırmada önce yöntem seçimi ve gerektiğinde görsel sayfa seçimi.
+- V5.1.1 çalışan native tarayıcı, belge editörü, reklam ve bağımlılık zinciri korunur.
+- Ayrıntılar: V5.2-GUNCELLEME.md.

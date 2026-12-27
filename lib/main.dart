@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_strings.dart';
 import 'ui_strings_v472.dart';
 import 'commerce_v51.dart';
+import 'file_library_v52.dart';
 
 part 'workspace_v48.dart';
 
@@ -515,6 +516,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool _onlyProcessed = false;
   bool _filesOverview = true;
   String _fileQuery = '';
+  final _folders = FileFoldersV52();
+  String? _activeFolder;
+  String _fileSort = 'recent';
+  bool _toolsList = false;
   bool _toolSession = false;
   int _workspaceTab = 0;
   bool _indexReady = false;
@@ -860,6 +865,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         setState(() {
           processedItems = [...processedItems, ..._readItems(data['files'])];
           _trashItems = _readItems(data['trash']);
+          _folders.load(data['foldersV52'], {...processedItems.map((i)=>i.path), ..._trashItems.map((i)=>i.path)});
+          if (['recent','oldest','name','size'].contains(data['sortV52'])) _fileSort = data['sortV52'] as String;
+          gridViewFiles = data['gridV52'] == true;
+          _toolsList = data['toolsListV52'] == true;
           _favorites.addAll(((data['favorites'] as List?) ?? []).whereType<String>());
           if (data['favoriteTools'] is List) {
             _favoriteTools
@@ -883,6 +892,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'trash': _trashItems.map(_itemJson).toList(),
         'favorites': _favorites.toList(),
         'favoriteTools': _favoriteTools.toList(),
+        'foldersV52': _folders.toJson(), 'sortV52': _fileSort, 'gridV52': gridViewFiles, 'toolsListV52': _toolsList,
       })});
     } catch (e) {
       if (mounted) _notify('Dosya listesi kaydedilemedi: $e');
@@ -1329,7 +1339,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(_toolInputs.isEmpty)return;
     if(selectedTool=='PDF Organize Et'){await _openOrganizeEditor();}
     else if(selectedTool=='PDF Birleştir'&&_toolInputs.length>=2){await _openMergeEditor();}
-    else if(selectedTool=='PDF Ayır'){await _selectSplitPages();}
+    else if(selectedTool=='PDF Ayır'&&mounted){setState(()=>_workspaceTab=1);}
     else if(_v43Operation(selectedTool)!=null&&mounted){setState(()=>_workspaceTab=1);}
   }
 
@@ -1465,7 +1475,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         inputs=await _pickInputs(mime,multiple);
       }else{
         inputs=await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_ToolFilePickerV47(
-          title:_toolTitle(selectedTool),strings:_strings,files:available,multiple:multiple,
+          title:_toolTitle(selectedTool),strings:_strings,files:available,multiple:multiple,folders:_folders,channel:_channel,
           onBrowse:()=>_pickInputs(mime,multiple))))??const <_ToolInput>[];
       }
       if(!mounted)return;
@@ -1507,7 +1517,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             mimeType: _mimeForPath(inputs[i].name), createdAt: DateTime.now()),
           ...processedItems,
         ];
+        final folder = currentTab==1 && !_filesOverview ? _activeFolder : null;
+        _folders.move(paths, folder);
         _configureFileSection('all');
+        _activeFolder = folder;
       });
       await _persistFileIndex();
       _notify('${inputs.length} dosya eklendi.');
@@ -2270,6 +2283,23 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ]),
       ),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
+      const SizedBox(height: 18),
+      Row(children: [
+        Expanded(child: _UiText(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: () => _openFileSection('all'), child: _UiText(_tr('all_files'))),
+      ]),
+      if (recent.isEmpty)
+        const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
+      else SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
+        separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
+          final item=recent[i];
+          return SizedBox(width:122,child:Card(margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,child:InkWell(
+            onTap:isBusy?null:()=>_viewItem(item),onLongPress:isBusy?null:()=>_chooseToolForFile(item),
+            child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Expanded(child:_archiveThumb(item)),const SizedBox(height:6),
+              Text(item.name,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
+            ])))));
+        })),
       const SizedBox(height: 22),
       Row(children: [
         Expanded(child: _UiText(_tr('shortcuts'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
@@ -2281,14 +2311,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 128),
         itemBuilder: (_, i) => _toolTile(favorites[i])),
-      const SizedBox(height: 18),
-      Row(children: [
-        Expanded(child: _UiText(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => _openFileSection('all'), child: _UiText(_tr('all_files'))),
-      ]),
-      if (recent.isEmpty)
-        const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
-      else for (final item in recent) _fileRow(item, selectable: false),
+
     ]);
   }
 
@@ -2475,9 +2498,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 10),
       Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
-      const SizedBox(height: 12),
+      Row(children:[Expanded(child:Text('${visible.length} ${_tr('tools')}',style:Theme.of(context).textTheme.labelLarge)),
+        IconButton(tooltip:_tr(_toolsList?'grid_layout':'list_layout'),icon:Icon(_toolsList?Icons.grid_view:Icons.view_list),onPressed:(){setState(()=>_toolsList=!_toolsList);_persistFileIndex();})]),
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
-      GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
+        key:ValueKey('tool-tile:${t.id}'),leading:Icon(t.icon,color:t.color),title:Text(_toolLabel(t)),
+        trailing:IconButton(tooltip:_ui(_favoriteTools.contains(t.id)?'Kısayoldan kaldır':'Kısayola ekle'),
+          icon:Icon(_favoriteTools.contains(t.id)?Icons.star_rounded:Icons.star_border_rounded),
+          onPressed:isBusy?null:(){setState((){if(!_favoriteTools.remove(t.id))_favoriteTools.add(t.id);});_persistFileIndex();}),
+        onTap:isBusy?null:()=>_activateTool(t.id))) ]
+      else GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: visible.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 128),
         itemBuilder: (_, i) => _toolTile(visible[i])),
@@ -2506,12 +2536,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           _pageCountLabel(),
         ]),
         const SizedBox(height: 8),
-        Wrap(spacing: 7, runSpacing: 4, children: [
-          for (final mode in modes) ChoiceChip(label: _UiText(mode.$2), selected: _splitMode == mode.$1,
-            onSelected: isBusy ? null : (_) => setState(() {
-              _splitMode = mode.$1; _combineSplit = mode.$1 == 'extract'; statusMessage = '';
-            })),
-        ]),
+        for(final mode in modes) RadioListTile<String>(
+          contentPadding:EdgeInsets.zero, dense:true, value:mode.$1, groupValue:_splitMode,
+          title:_UiText(mode.$2),subtitle:Text(_tr('split_desc_${mode.$1}')),
+          onChanged:isBusy?null:(value){
+            if(value==null||value==_splitMode)return;
+            setState((){_splitMode=value;_splitSelectedPages=[];_combineSplit=value=='extract';statusMessage='';});
+          },
+        ),
         const SizedBox(height: 14),
         if (_splitMode == 'ranges') ...[
           TextField(controller: _splitController, enabled: !isBusy,
@@ -2776,6 +2808,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       setState(() {
         _trashItems.removeWhere((i) => deleted.contains(i.path));
         _favorites.removeAll(deleted);
+        _folders.move(deleted, null);
         _fileSelection.clear();
       });
       await _persistFileIndex();
@@ -2821,6 +2854,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           tool: item.tool, mimeType: item.mimeType, createdAt: item.createdAt,
           pagePreviewPaths: item.pagePreviewPaths, isImageScan: item.isImageScan);
         if (_favorites.remove(item.path)) _favorites.add(moved.path);
+        _folders.renamePath(item.path, moved.path);
         _fileSelection.remove(item.path);
         outputPaths=outputPaths.map((p)=>p==item.path?moved.path:p).toList();
       });
@@ -2855,6 +2889,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       case 'share': sharePaths([item.path]); break;
       case 'favorite': _toggleFavorite(item); break;
       case 'rename': _renameItem(item); break;
+      case 'folder': _moveIntoFolder([item]); break;
       case 'trash': _moveToTrash([item]); break;
       case 'restore': _restoreFiles([item]); break;
       case 'delete': _deleteForever([item]); break;
@@ -2873,8 +2908,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       onTap: selectionMode ? () => _toggleSelection(item) : trash ? () => _toggleSelection(item) : () => _viewItem(item),
       onLongPress: selectable && !isBusy ? () => _toggleSelection(item) : null,
       leading: selectionMode ? Checkbox(value: checked, onChanged: (_) => _toggleSelection(item)) :
-        CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-          child: _UiText(item.ext, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
+        SizedBox(width:44,height:54,child:_archiveThumb(item)),
       title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: _UiText('${_formatSize(bytes)} • ${_formatDate(item.createdAt)}', maxLines: 2),
       trailing: selectionMode ? null : PopupMenuButton<String>(
@@ -2887,6 +2921,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if (item.ext == 'PDF') const PopupMenuItem(value: 'merge', child: _UiText('Birleştirmeye ekle')),
           PopupMenuItem(value: 'favorite', child: _UiText(_favorites.contains(item.path) ? 'Favoriden çıkar' : 'Favoriye ekle')),
           const PopupMenuItem(value: 'rename', child: _UiText('Yeniden adlandır')),
+          const PopupMenuItem(value: 'folder', child: _UiText('Klasöre taşı')),
           const PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
           const PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
           const PopupMenuItem(value: 'trash', child: _UiText('Çöp kutusuna taşı')),
@@ -2900,6 +2935,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void _configureFileSection(String section, {bool keepFilter = false}) {
     currentTab = 1;
     _filesOverview = false;
+    _activeFolder = null;
     _showTrash = section == 'trash';
     _onlyFavorites = section == 'favorites';
     _onlyProcessed = section == 'processed';
@@ -2917,6 +2953,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (isBusy) return;
     setState(() {
       _filesOverview = true;
+      _activeFolder = null;
       _showTrash = false;
       _onlyFavorites = false;
       _onlyProcessed = false;
@@ -2941,6 +2978,84 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     );
     if (proceed == true && mounted) await _importFiles();
   }
+
+  Widget _archiveThumb(ProcessedItem item) {
+    final colors = Theme.of(context).colorScheme;
+    return ClipRRect(borderRadius: BorderRadius.circular(8), child:ColoredBox(
+      color:colors.surfaceContainerHighest, child: item.mimeType.startsWith('image/')
+        ? Image.file(File(item.path),fit:BoxFit.contain,cacheWidth:220,errorBuilder:(_,__,___)=>const Icon(Icons.image_outlined))
+        : item.ext=='PDF' ? _InputPdfThumb(key:ValueKey(item.path),path:item.path,channel:_channel)
+        : Center(child:Text(item.ext,style:TextStyle(color:colors.primary,fontWeight:FontWeight.bold,fontSize:12)))));
+  }
+
+  List<ProcessedItem> _sortFiles(List<ProcessedItem> files) {
+    final sizes=<String,int>{};
+    int size(ProcessedItem item)=>sizes.putIfAbsent(item.path,(){
+      try{return File(item.path).lengthSync();}catch(_){return -1;}
+    });
+    files.sort((a,b){
+      final order=switch(_fileSort){
+        'name'=>FileFoldersV52.fold(a.name).compareTo(FileFoldersV52.fold(b.name)),
+        'oldest'=>a.createdAt.compareTo(b.createdAt),
+        'size'=>size(b).compareTo(size(a)),
+        _=>b.createdAt.compareTo(a.createdAt),
+      };
+      return order==0?a.path.compareTo(b.path):order;
+    });
+    return files;
+  }
+
+  Future<String?> _newFolder() async {
+    String name='';
+    final value=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:_UiText(_tr('new_folder')),content:TextField(autofocus:true,maxLength:60,
+        onChanged:(v)=>name=v,decoration:InputDecoration(labelText:_tr('folder_name'))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:_UiText(_tr('cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,name.trim()),child:_UiText(_tr('save')))]));
+    if(!mounted||value==null)return null;
+    if(!_folders.create(value)){_notify(_tr('folder_invalid'));return null;}
+    setState((){});
+    await _persistFileIndex();
+    return value;
+  }
+
+  Future<void> _moveIntoFolder(List<ProcessedItem> items) async {
+    if(items.isEmpty||isBusy)return;
+    final options=_folders.names.toList()..sort();
+    final selected=await showModalBottomSheet<String>(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(
+      child: SizedBox(height:MediaQuery.sizeOf(ctx).height*.55,child:Column(children:[
+        Padding(padding:const EdgeInsets.all(14),child:Text(_tr('move_folder'),style:Theme.of(ctx).textTheme.titleLarge)),
+        ListTile(leading:const Icon(Icons.create_new_folder_outlined),title:Text(_tr('new_folder')),
+          onTap:()=>Navigator.pop(ctx,'/new')),
+        ListTile(leading:const Icon(Icons.folder_off_outlined),title:Text(_tr('no_folder')),
+          onTap:()=>Navigator.pop(ctx,'')),
+        Expanded(child:ListView.builder(itemCount:options.length,itemBuilder:(_,i)=>ListTile(
+          leading:const Icon(Icons.folder_outlined),title:Text(options[i]),onTap:()=>Navigator.pop(ctx,options[i])))),
+      ]))));
+    if(!mounted||selected==null)return;
+    final folder=selected=='/new'?await _newFolder():selected;
+    if(!mounted||folder==null)return;
+    setState((){_folders.move(items.map((i)=>i.path),folder.isEmpty?null:folder);_fileSelection.clear();});
+    await _persistFileIndex();
+  }
+
+  Future<void> _removeFolder(String name) async {
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_tr('remove_folder')),content:Text(_tr('remove_folder_body')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_tr('cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_tr('remove')))]));
+    if(!mounted||ok!=true)return;
+    setState(()=>_folders.removeFolder(name));
+    await _persistFileIndex();
+  }
+
+  Widget _fileSortMenu() => PopupMenuButton<String>(
+    tooltip:_tr('sort_files'),icon:const Icon(Icons.sort),enabled:!isBusy,
+    onSelected:(value){setState(()=>_fileSort=value);_persistFileIndex();},
+    itemBuilder:(_)=>[
+      for(final mode in ['recent','oldest','name','size'])
+        CheckedPopupMenuItem(value:mode,checked:_fileSort==mode,child:Text(_tr('sort_$mode'))),
+    ]);
 
   Widget _storageCard(String title, IconData icon, String location) {
     final theme = Theme.of(context);
@@ -3008,8 +3123,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         const Divider(height: 1, indent: 56),
         _storageListRow('Çöp kutusu', Icons.delete_outline, _trashItems.length, 'trash'),
       ])),
+      const SizedBox(height: 18),
+      Row(children:[
+        Expanded(child:Text(_tr('folders'),style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700))),
+        IconButton(tooltip:_tr('new_folder'),onPressed:isBusy?null:_newFolder,icon:const Icon(Icons.create_new_folder_outlined)),
+      ]),
+      if(_folders.names.isEmpty) Text(_tr('folders_empty'),style:Theme.of(context).textTheme.bodySmall),
+      for(final folder in (_folders.names.toList()..sort())) Card(margin:const EdgeInsets.only(top:6),child:ListTile(
+        leading:const Icon(Icons.folder_outlined),title:Text(folder,maxLines:1,overflow:TextOverflow.ellipsis),
+        subtitle:Text('${processedItems.where((i)=>_folders.folderOf(i.path)==folder).length} ${_tr('files')}'),
+        onTap:isBusy?null:()=>setState((){_configureFileSection('all');_activeFolder=folder;}),
+        trailing:IconButton(tooltip:_tr('remove_folder'),onPressed:isBusy?null:()=>_removeFolder(folder),icon:const Icon(Icons.delete_outline)),
+      )),
       const SizedBox(height: 24),
-      _UiText('Bulut depolama', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      _UiText('Bulut depolama' , style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
       _UiText('Android’de kullanılabilen bulut sağlayıcılarından dosya seç.', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 10),
@@ -3031,23 +3158,26 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (_filesOverview) return _buildStorageOverview();
     const filters = ['Tümü', 'PDF', 'DOCX', 'JPG', 'PNG', 'WEBP', 'TXT', 'PPTX', 'XLSX'];
     final base = _showTrash ? _trashItems : processedItems;
-    final filtered = base.where((e) =>
+    final filtered = _sortFiles(base.where((e) =>
+      (_activeFolder==null || _folders.folderOf(e.path)==_activeFolder) &&
       (_showTrash || !_onlyFavorites || _favorites.contains(e.path)) &&
       (!_onlyProcessed || e.tool != 'İçe aktarıldı') &&
       (filesFilter == 'Tümü' || e.ext == filesFilter) &&
-      e.name.toLowerCase().contains(_fileQuery.trim().toLowerCase())).toList();
-    final chosen = base.where((i) => _fileSelection.contains(i.path)).toList();
+      FileFoldersV52.fold(e.name).contains(FileFoldersV52.fold(_fileQuery.trim()))).toList());
+    final chosen = filtered.where((i) => _fileSelection.contains(i.path)).toList();
     return Column(children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Column(children: [
         Row(children: [
           IconButton(tooltip: _ui('Depolama konumlarına dön'), onPressed: isBusy ? null : _openStorageOverview,
             icon: const Icon(Icons.arrow_back)),
-          Expanded(child: _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? 'İşlem gören dosyalar' : 'Tüm belgeler',
+          Expanded(child: _activeFolder!=null ? Text(_activeFolder!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)) : _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? 'İşlem gören dosyalar' : 'Tüm belgeler',
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          _fileSortMenu(),
+          IconButton(tooltip:_ui(gridViewFiles?'Liste görünümü':'Izgara görünümü'),icon:Icon(gridViewFiles?Icons.view_list:Icons.grid_view),onPressed:(){setState(()=>gridViewFiles=!gridViewFiles);_persistFileIndex();}),
           if (!_showTrash) IconButton(tooltip: _ui('Dosya ekle'), onPressed: isBusy ? null : _importFiles, icon: const Icon(Icons.add_circle_outline)),
         ]),
         const SizedBox(height: 9),
-        TextFormField(key: ValueKey((_showTrash, _onlyFavorites, _onlyProcessed)), initialValue: _fileQuery, onChanged: (v) => setState(() { _fileQuery = v; _fileSelection.clear(); }),
+        TextFormField(key: ValueKey((_showTrash, _onlyFavorites, _onlyProcessed,_activeFolder)), initialValue: _fileQuery, onChanged: (v) => setState(() { _fileQuery = v; _fileSelection.clear(); }),
           decoration: InputDecoration(hintText: _ui('Dosya adı ara'), prefixIcon: const Icon(Icons.search),
             isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
@@ -3055,8 +3185,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             child: ChoiceChip(label: _UiText(f), selected: filesFilter == f, onSelected: (_) => setState(() {
               filesFilter = f; _fileSelection.clear();
             }))),
-          IconButton(tooltip: _ui(gridViewFiles ? 'Liste görünümü' : 'Izgara görünümü'), icon: Icon(gridViewFiles ? Icons.view_list : Icons.grid_view),
-            onPressed: () => setState(() => gridViewFiles = !gridViewFiles)),
+
         ])),
         if (chosen.isNotEmpty) Row(children: [
           Expanded(child: _UiText('${chosen.length} seçili')),
@@ -3067,6 +3196,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               if (a == 'share') sharePaths(chosen.map((i) => i.path).toList());
               if (a == 'save') savePaths(chosen.map((i) => i.path).toList());
               if (a == 'trash') _moveToTrash(chosen);
+              if (a == 'folder') _moveIntoFolder(chosen);
               if (a == 'restore') _restoreFiles(chosen);
               if (a == 'delete') _deleteForever(chosen);
               if (a == 'merge') {
@@ -3080,6 +3210,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               const PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
               const PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
               const PopupMenuItem(value: 'trash', child: _UiText('Çöp kutusuna taşı')),
+              const PopupMenuItem(value: 'folder', child: _UiText('Klasöre taşı')),
             ],
           ),
           IconButton(tooltip: _ui('Seçimi iptal et'), onPressed: () => setState(() => _fileSelection.clear()), icon: const Icon(Icons.close)),
@@ -3090,7 +3221,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ? Center(child: _UiText(_showTrash ? 'Çöp kutusu boş.' : 'Belge bulunamadı.'))
         : gridViewFiles
           ? GridView.builder(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), itemCount: filtered.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, mainAxisExtent: 132),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, mainAxisExtent: 184),
             itemBuilder: (_, i) {
               final item = filtered[i];
               final chosen = _fileSelection.contains(item.path);
@@ -3098,8 +3229,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 onTap: _fileSelection.isNotEmpty || _showTrash ? () => _toggleSelection(item) : () => _viewItem(item),
                 onLongPress: isBusy ? null : () => _toggleSelection(item),
                 child: Padding(padding: const EdgeInsets.all(10), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(chosen ? Icons.check_circle : Icons.insert_drive_file_outlined, size: 36,
-                    color: Theme.of(context).colorScheme.primary),
+                  Expanded(child:Stack(fit:StackFit.expand,children:[_archiveThumb(item),if(chosen) const Align(alignment:Alignment.topRight,child:Icon(Icons.check_circle))])),
                   const SizedBox(height: 8),
                   Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                   _UiText(item.ext, style: Theme.of(context).textTheme.labelSmall),
@@ -3214,6 +3344,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   _fileSelection.clear();
                   if (i == 1) {
                     _filesOverview = true;
+                    _activeFolder = null;
                     _showTrash = false;
                     _onlyFavorites = false;
                     _onlyProcessed = false;
@@ -6099,15 +6230,18 @@ class _ToolFilePickerV47 extends StatefulWidget {
   final AppStrings strings;
   final List<_ToolInput> files;
   final bool multiple;
+  final FileFoldersV52 folders;
+  final MethodChannel channel;
   final Future<List<_ToolInput>> Function() onBrowse;
   const _ToolFilePickerV47({required this.title,required this.strings,required this.files,
-    required this.multiple,required this.onBrowse});
+    required this.multiple,required this.onBrowse,required this.folders,required this.channel});
   @override
   State<_ToolFilePickerV47> createState()=>_ToolFilePickerV47State();
 }
 class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
   final List<_ToolInput> _selected=[];
   String _query='';
+  String _folder='';
   bool _busy=false;
   String t(String key)=>widget.strings.get(key);
   bool _has(_ToolInput file)=>_selected.any((v)=>v.path==file.path);
@@ -6134,7 +6268,7 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
   @override
   Widget build(BuildContext context){
     final all=[...widget.files,..._selected.where((v)=>!widget.files.any((f)=>f.path==v.path))];
-    final files=all.where((v)=>v.name.toLowerCase().contains(_query.toLowerCase().trim())).toList();
+    final files=all.where((v)=>(_folder.isEmpty||widget.folders.folderOf(v.path)==_folder)&&FileFoldersV52.fold(v.name).contains(FileFoldersV52.fold(_query.trim()))).toList();
     final colors=Theme.of(context).colorScheme;
     return PopScope(canPop:!_busy,child:Scaffold(
       appBar:AppBar(title:_UiText(widget.title),leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:t('back'),onPressed:_busy?null:()=>Navigator.pop(context))),
@@ -6147,6 +6281,10 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
           TextField(enabled:!_busy,onChanged:(value)=>setState(()=>_query=value),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:t('search'))),
           const SizedBox(height:12),
           _UiText(t('saved_files'),style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+          if(widget.folders.names.isNotEmpty) DropdownButton<String>(isExpanded:true,value:_folder,items:[
+            DropdownMenuItem(value:'',child:Text(t('all'))),
+            for(final folder in(widget.folders.names.toList()..sort())) DropdownMenuItem(value:folder,child:Text(folder,overflow:TextOverflow.ellipsis)),
+          ],onChanged:_busy?null:(v)=>setState(()=>_folder=v??'')),
         ])),
         if(_busy)const LinearProgressIndicator(),
         Expanded(child:files.isEmpty?Center(child:_UiText(t('empty'))):ListView.separated(
@@ -6159,13 +6297,14 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
             return ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:3),
               leading:Container(width:45,height:49,decoration:BoxDecoration(color:colors.surfaceContainer,borderRadius:BorderRadius.circular(9)),
                 child:image?ClipRRect(borderRadius:BorderRadius.circular(9),child:Image.file(File(file.path),fit:BoxFit.cover,cacheWidth:120,errorBuilder:(_,__,___)=>const Icon(Icons.image_outlined))):
-                  Icon(ext=='PDF'?Icons.picture_as_pdf_outlined:Icons.description_outlined,color:colors.primary)),
+                  ext=='PDF'?_InputPdfThumb(key:ValueKey(file.path),path:file.path,channel:widget.channel):Icon(Icons.description_outlined,color:colors.primary)),
               title:Text(file.name,maxLines:2,overflow:TextOverflow.ellipsis),
               subtitle:_UiText('$ext${file.size==null?'':' • ${(file.size!/1024).toStringAsFixed(1)} KB'}'),
               selected:chosen,onTap:_busy?null:()=>_toggle(file),
               trailing:Icon(widget.multiple?(chosen?Icons.check_circle:Icons.radio_button_unchecked):Icons.chevron_right,color:chosen?colors.primary:null),
             );
           })),
+        if(widget.multiple && _selected.isNotEmpty) SizedBox(height:50,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:16),itemCount:_selected.length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i){final file=_selected[i];return InputChip(label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:145),child:Text(file.name,overflow:TextOverflow.ellipsis)),onDeleted:_busy?null:()=>_toggle(file));})),
         if(widget.multiple)SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(
           onPressed:_busy||_selected.isEmpty?null:()=>Navigator.pop(context,List<_ToolInput>.of(_selected)),
           child:_UiText('${t('select')} (${_selected.length})')))),
