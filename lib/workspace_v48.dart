@@ -47,6 +47,30 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   bool _zoomMode=false,_rotateMode=false,_ocrMode=false;
   List<Map<String,dynamic>> _ocrRegions=[];
   Offset? _tapPosition;
+  String? _drawMode;
+  List<Offset> _draft=[];
+  bool _wordMode=false;
+  static const _marks={'ink','highlight','box'};
+  void _startDraw(String mode){
+    setState((){_drawMode=mode;_draft=[];_selected=null;_ocrMode=false;
+      _zoomMode=false;_zoom.value=Matrix4.identity();});
+  }
+  Offset _markPoint(Offset p,double w,double h)=>Offset(
+    (p.dx/w).clamp(0.0,1.0).toDouble(),(p.dy/h).clamp(0.0,1.0).toDouble());
+  Map<String,dynamic> _mark(String mode,List<Offset> points)=> {
+    'kind':mode,'page':_page,
+    'points':points.map((p)=>[p.dx,p.dy]).toList(growable:false),
+    'color':mode=='highlight'?0xffdf35:0x1565c0,
+  };
+  void _finishMark(){
+    final mode=_drawMode;
+    if(mode==null||_draft.length<2){setState(()=>_draft=[]);return;}
+    final item=_mark(mode,_draft);
+    if(_entries.length>=200){setState((){_draft=[];_error=_ui('En fazla 200 düzenleme eklenebilir.');});return;}
+    _checkpoint();
+    setState((){_entries.add(item);_draft=[];_error=null;});
+  }
+
   // Capture the original pointer and normalized position before drag slop.
   // A single movement crossing the gesture threshold must not be discarded.
   Offset? _dragPointer,_dragAnchor;
@@ -83,7 +107,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Future<void> _load(int page) async {
     final seq=++_sequence;
-    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_zoom.value=Matrix4.identity();});
+    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_draft=[];_drawMode=null;_zoom.value=Matrix4.identity();});
     try {
       final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
         {'path':widget.path,'page':page,'maxSide':1600});
@@ -111,7 +135,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     _checkpoint();
     setState((){
       _entries.add(item);
-      _selected=item;_error=null;_rotateMode=false;_ocrMode=false;
+      _selected=item;_error=null;_rotateMode=false;_ocrMode=false;_drawMode=null;_draft=[];
     });
   }
   Future<String?> _textDialog(String initial) async {
@@ -146,14 +170,14 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,[before,after]),child:const _UiText('Ekle'))]));
     if(!mounted||pair==null||pair[0].trim().isEmpty||pair[0]==pair[1])return;
-    _add({'kind':'replace','page':_page,'find':pair[0],'replacement':pair[1]});
+    await _replaceOriginal({'text':pair[0]},pair[1]);
   }
-  Future<void> _recognize({bool detail=false}) async {
+  Future<void> _recognize({bool detail=false,bool? words}) async {
     if(_blocked||_bytes==null)return;
-    if(_ocrMode&&!detail){setState(()=>_ocrMode=false);return;}
-    setState((){_working=true;_error=null;_selected=null;});widget.onBusy(true);
+    if(_ocrMode&&!detail&&words==null){setState(()=>_ocrMode=false);return;}
+    setState((){_working=true;_error=null;_selected=null;_drawMode=null;_draft=[];_wordMode=words??_wordMode;});widget.onBusy(true);
     try{
-      final regions=await widget.channel.invokeListMethod<dynamic>('pdfCanvasOcrV49',{'path':widget.path,'page':_page,'detail':detail});
+      final regions=await widget.channel.invokeListMethod<dynamic>('pdfCanvasOcrV49',{'path':widget.path,'page':_page,'detail':detail,'words':_wordMode});
       if(!mounted)return;
       final valid=<Map<String,dynamic>>[];
       for(final raw in regions??const <dynamic>[]){
@@ -421,9 +445,23 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
                   (d.localPosition.dx/w).clamp(0.0,1.0).toDouble(),(d.localPosition.dy/h).clamp(0.0,1.0).toDouble()),
                 onDoubleTap:_blocked||_signOnly||_zoomMode||_ocrMode?null:()=>_text(at:_tapPosition),
                 child:Image.memory(_bytes!,fit:BoxFit.fill,gaplessPlayback:true))),
-              for(final entry in pageEntries.where((e)=>e['kind']!='replace'))_element(entry,w,h),
+              for(final entry in pageEntries)
+                if(_marks.contains(entry['kind']))
+                  Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_PdfMarkV53([entry]))))
+                else if(entry['kind']!='replace')_element(entry,w,h),
               if(_ocrMode)for(final region in _ocrRegions)_ocrBox(region,w,h),
               if(selected!=null&&selected['page']==_page)..._handles(selected,w,h),
+              if(_drawMode!=null&&!_blocked)Positioned.fill(child:GestureDetector(
+                key:const ValueKey('v53-draw-surface'),behavior:HitTestBehavior.opaque,
+                onPanDown:(d)=>setState(()=>_draft=[_markPoint(d.localPosition,w,h)]),
+                onPanUpdate:(d)=>setState((){
+                  final next=_markPoint(d.localPosition,w,h);
+                  if(_drawMode=='ink'&&_draft.length<512){_draft=[..._draft,next];}
+                  else if(_draft.isNotEmpty){_draft=[..._draft.take(_drawMode=='ink'?511:1),next];}
+                }),
+                onPanEnd:(_)=>_finishMark(),onPanCancel:()=>setState(()=>_draft=[]),
+                child:CustomPaint(painter:_PdfMarkV53(_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
+
             ])));
           return _zoomMode
             ? InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,child:page)
@@ -435,8 +473,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(Icons.chevron_right,'Sonraki sayfa',_blocked||_page+1>=_count?null:()=>_load(_page+1)),
         _action(Icons.undo,'Geri al',_blocked||_undo.isEmpty?null:_restore),
         _action(Icons.redo,'Yinele',_blocked||_redo.isEmpty?null:_restoreRedo),
-        _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
+        _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
+      ]),
+      if(_drawMode!=null) Row(children:[
+        Expanded(child:Padding(padding:const EdgeInsets.only(left:12),child:_UiText(
+          _drawMode=='ink'?'Kalem':_drawMode=='highlight'?'Vurgula':'Dikdörtgen'))),
+        TextButton(onPressed:()=>setState((){_drawMode=null;_draft=[];}),child:const _UiText('Kapat')),
       ]),
       if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
         const Expanded(child:_UiText('Düzenlemek için mavi satıra dokun.',style:TextStyle(fontSize:12))),
@@ -488,7 +531,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           _tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
           if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:()=>_recognize()),
           if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
-            onSelected:(v){if(v=='exact')_replace();if(v=='detail')_recognize(detail:true);},itemBuilder:(_)=>[
+            onSelected:(v){if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
+              else if(v=='words')_recognize(detail:true,words:!_wordMode);
+              else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
+              PopupMenuItem(value:'ink',child:_UiText('Kalem')),
+              PopupMenuItem(value:'highlight',child:_UiText('Vurgula')),
+              PopupMenuItem(value:'box',child:_UiText('Dikdörtgen')),
+              PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
               PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
               PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
             ]),
@@ -500,6 +549,32 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       ]))),
     ]);
   }
+}
+
+class _PdfMarkV53 extends CustomPainter {
+  final List<Map<String,dynamic>> marks;
+  _PdfMarkV53(this.marks);
+  @override
+  void paint(Canvas canvas,Size size){
+    for(final mark in marks){
+      final points=(mark['points'] as List).map((p)=>Offset(
+        (p[0] as num).toDouble()*size.width,(p[1] as num).toDouble()*size.height)).toList();
+      if(points.length<2)continue;
+      final paint=Paint()..color=Color(0xff000000|(mark['color'] as int))
+        ..strokeWidth=size.width*.003..style=PaintingStyle.stroke
+        ..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+      if(mark['kind']=='ink'){
+        final path=Path()..moveTo(points.first.dx,points.first.dy);
+        for(final point in points.skip(1))path.lineTo(point.dx,point.dy);
+        canvas.drawPath(path,paint);
+      }else{
+        if(mark['kind']=='highlight'){paint.style=PaintingStyle.fill;paint.color=paint.color.withValues(alpha:.28);}
+        canvas.drawRect(Rect.fromPoints(points.first,points.last),paint);
+      }
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _PdfMarkV53 oldDelegate)=>true;
 }
 
 /// Document preview used for file-based tools. Only the visible page is decoded.

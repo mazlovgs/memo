@@ -887,7 +887,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val detail = call.argument<Boolean>("detail") ?: false
                         ioExecutor.execute {
                             try {
-                                val regions = canvasOcrV49(path,index,detail)
+                                val regions = canvasOcrV49(path,index,detail,call.argument<Boolean>("words") ?: false)
                                 runOnUiThread { result.success(regions) }
                             } catch(e: Exception) {
                                 runOnUiThread { result.error("PDF_OCR",e.message ?: e.javaClass.simpleName,null) }
@@ -1750,7 +1750,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
-    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false):List<Map<String,Any>> {
+    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false):List<Map<String,Any>> {
         val png=renderReaderPage(path,index,2200)
         val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -1769,17 +1769,17 @@ class MainActivity : FlutterFragmentActivity() {
                     task.addOnCompleteListener { input.recycle(); recognizer.close() }
                     throw e
                 }
-                for(block in recognized.textBlocks) for(line in block.lines){
-                    val rect=line.boundingBox ?: continue
-                    val value=line.text.trim()
-                    if(value.isEmpty()||regions.size>=600)continue
+                fun addRegion(rect:android.graphics.Rect?,rawValue:String){
+                    if(rect==null)return
+                    val value=rawValue.trim()
+                    if(value.isEmpty()||regions.size>=600)return
                     val pad=(rect.height()/12).coerceIn(1,4)
                     val left=(ox+rect.left-pad).coerceIn(0,w-1)
                     val top=(oy+rect.top-pad).coerceIn(0,h-1)
                     val right=(ox+rect.right+pad).coerceIn(left+1,w)
                     val bottom=(oy+rect.bottom+pad).coerceIn(top+1,h)
                     val box=intArrayOf(left,top,right,bottom)
-                    if(boxes.any{PdfEditorV50Rules.overlaps(it,box)})continue
+                    if(boxes.any{PdfEditorV50Rules.overlaps(it,box)})return
                     val samples=mutableListOf<Int>()
                     for(i in 0..8){
                         val x=(left+(right-left-1)*i/8).coerceIn(0,w-1)
@@ -1794,6 +1794,10 @@ class MainActivity : FlutterFragmentActivity() {
                         "y" to top.toDouble()/h,"width" to (right-left).toDouble()/w,
                         "height" to (bottom-top).toDouble()/h,
                         "background" to ((red shl 16) or (green shl 8) or blue)))
+                }
+                for(block in recognized.textBlocks) for(line in block.lines){
+                    if(words) line.elements.forEach{addRegion(it.boundingBox,it.text)}
+                    else addRegion(line.boundingBox,line.text)
                 }
             }
             read(bmp,0,0,25)

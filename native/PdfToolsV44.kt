@@ -23,6 +23,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -126,6 +127,38 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             val x=PdfCanvasRulesV48.fraction(e["x"],0.1)*w
             val top=PdfCanvasRulesV48.fraction(e["y"],0.1)*h
             when(kind) {
+                "ink","highlight","box" -> {
+                    val rawPoints=e["points"] as? List<*> ?: error("Geçersiz çizim.")
+                    require(rawPoints.size in 2..512) {"Geçersiz çizim."}
+                    val points=rawPoints.map { raw ->
+                        val xy=raw as? List<*> ?: error("Geçersiz çizim.")
+                        require(xy.size==2)
+                        val px=(xy[0] as? Number)?.toFloat() ?: error("Geçersiz çizim.")
+                        val py=(xy[1] as? Number)?.toFloat() ?: error("Geçersiz çizim.")
+                        require(px.isFinite()&&py.isFinite()&&px in 0f..1f&&py in 0f..1f)
+                        floatArrayOf(px*w,h-py*h)
+                    }
+                    val c=e.num("color",0x1565c0)
+                    visualStream(doc,page){cs->
+                        cs.setStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
+                        cs.setLineWidth((w*.003f).coerceAtLeast(.4f))
+                        cs.setLineCapStyle(1);cs.setLineJoinStyle(1)
+                        if(kind=="ink"){
+                            cs.moveTo(points.first()[0],points.first()[1])
+                            points.drop(1).forEach{cs.lineTo(it[0],it[1])}
+                            cs.stroke()
+                        }else{
+                            val a=points.first();val b=points.last()
+                            if(kind=="highlight"){
+                                val state=PDExtendedGraphicsState()
+                                state.setNonStrokingAlphaConstant(.28f)
+                                cs.setGraphicsStateParameters(state);color(cs,c)
+                            }
+                            cs.addRect(min(a[0],b[0]),min(a[1],b[1]),abs(a[0]-b[0]),abs(a[1]-b[1]))
+                            if(kind=="highlight")cs.fill() else cs.stroke()
+                        }
+                    }
+                }
                 "text" -> {
                     val text=e.str("text").trim()
                     require(text.isNotBlank() && text.length<=1000 && !text.contains('\u0000')){"Geçersiz metin."}

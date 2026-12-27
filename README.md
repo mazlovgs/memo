@@ -288,3 +288,8 @@ Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. G
 - PDF ayırmada önce yöntem seçimi ve gerektiğinde görsel sayfa seçimi.
 - V5.1.1 çalışan native tarayıcı, belge editörü, reklam ve bağımlılık zinciri korunur.
 - Ayrıntılar: V5.2-GUNCELLEME.md.
+
+## V5.3 — Belge üzerinde çalışma
+- Kalem, yarı saydam vurgulama ve dikdörtgen; kelime/satır OCR seçimi.
+- Ana sayfada seçilen indirmeler, açılan ve işlenen dosyalar; sayfa sıralama ızgarası.
+- Ayrıntılar: V5.3-GUNCELLEME.md.

@@ -24,6 +24,9 @@ class UiStringsV472 {
     return input;
   }
   static final patterns = <(RegExp, String Function(RegExpMatch,int))>[
+    (RegExp(r'^(\d+) araç$'), (m,i)=>i==1?'${m[1]} ${m[1]=="1"?"Werkzeug":"Werkzeuge"}':'${m[1]} ${m[1]=="1"?"tool":"tools"}'),
+    (RegExp(r'^(\d+) işlev • Tarayıcı ayrı sekmede$'), (m,i)=>i==1?'${m[1]} Funktionen • Scanner im eigenen Tab':'${m[1]} functions • Scanner in its own tab'),
+
     (RegExp(r'^(\d+) kayıtlı belge$'), (m,i)=>i==1?'${m[1]} gespeicherte Dokumente':'${m[1]} saved documents'),
     (RegExp(r'^(\d+) sayfa hazır$'), (m,i)=>i==1?'${m[1]} Seiten bereit':'${m[1]} pages ready'),
     (RegExp(r'^(\d+) sayfayı kaydet$'), (m,i)=>i==1?'${m[1]} Seiten speichern':'Save ${m[1]} pages'),
@@ -37,6 +40,23 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const catalog = <String,List<String>>{
+    "Daha fazla": ["More", "Mehr"],
+    "Arkaya taşı": ["Move later", "Nach hinten verschieben"],
+    "Öne taşı": ["Move earlier", "Nach vorne verschieben"],
+    "Sayfaları oklarla sırala.": ["Reorder pages with the arrows.", "Seiten mit den Pfeilen sortieren."],
+    "1 kayıtlı belge": ["1 saved document", "1 gespeichertes Dokument"],
+    "Açıldı": ["Opened", "Geöffnet"],
+    "İşlendi": ["Processed", "Bearbeitet"],
+    "İndirmelerden dosya seç": ["Choose files from Downloads", "Dateien aus Downloads auswählen"],
+    "Seçtiğin indirilen dosyalar burada görünür.": ["Selected downloads appear here.", "Ausgewählte Downloads erscheinen hier."],
+    "Açtığın kayıtlı belgeler burada görünür.": ["Opened saved documents appear here.", "Geöffnete gespeicherte Dokumente erscheinen hier."],
+    "Henüz işlenen belge yok.": ["No processed documents yet.", "Noch keine bearbeiteten Dokumente."],
+    "Kalem": ["Pen", "Stift"],
+    "Vurgula": ["Highlight", "Hervorheben"],
+    "Dikdörtgen": ["Rectangle", "Rechteck"],
+    "Kelime bazında tara": ["Recognize words", "Wörter erkennen"],
+    "Satır bazında tara": ["Recognize lines", "Zeilen erkennen"],
+
     "Görsel ayar önizlemesi": ["Visual settings preview", "Visuelle Einstellungsvorschau"],
     "Sayfaları görüntü olarak aktarır.": ["Exports pages as images.", "Exportiert Seiten als Bilder."],
     "Metin aktarılır; özgün düzen korunmayabilir.": ["Exports text; original layout may change.", "Text wird exportiert; das Layout kann sich ändern."],

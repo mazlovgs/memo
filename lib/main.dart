@@ -123,6 +123,11 @@ class _TospikPdfAppState extends State<TospikPdfApp> {
       cardTheme:CardThemeData(color:scheme.surface,elevation:0,margin:const EdgeInsets.symmetric(vertical:5),
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:scheme.outlineVariant.withValues(alpha:.65)))),
       appBarTheme:AppBarTheme(backgroundColor:scheme.surface,foregroundColor:scheme.onSurface,
+        systemOverlayStyle:SystemUiOverlayStyle(
+          statusBarColor:Colors.transparent,
+          statusBarIconBrightness:dark?Brightness.light:Brightness.dark,
+          systemNavigationBarColor:scheme.surface,
+          systemNavigationBarIconBrightness:dark?Brightness.light:Brightness.dark),
         surfaceTintColor:Colors.transparent,elevation:0,scrolledUnderElevation:0,
         titleTextStyle:base.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700,color:scheme.onSurface)),
       navigationBarTheme:NavigationBarThemeData(backgroundColor:scheme.surface,indicatorColor:scheme.primaryContainer,
@@ -519,6 +524,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final _folders = FileFoldersV52();
   String? _activeFolder;
   String _fileSort = 'recent';
+  String _homeHistory='processed';
+  final List<String> _openedV53=[];
+  final Set<String> _downloadsV53={};
+  void _rememberOpened(String path){
+    if(!mounted||!processedItems.any((i)=>i.path==path))return;
+    setState((){
+      _openedV53.remove(path);_openedV53.insert(0,path);
+      if(_openedV53.length>30)_openedV53.removeLast();
+    });
+    _persistFileIndex();
+  }
+
   bool _toolsList = false;
   bool _toolSession = false;
   int _workspaceTab = 0;
@@ -865,6 +882,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         setState(() {
           processedItems = [...processedItems, ..._readItems(data['files'])];
           _trashItems = _readItems(data['trash']);
+          _openedV53.addAll(((data['openedV53'] as List?)??[]).whereType<String>().take(30));
+          _downloadsV53.addAll(((data['downloadsV53'] as List?)??[]).whereType<String>());
+
           _folders.load(data['foldersV52'], {...processedItems.map((i)=>i.path), ..._trashItems.map((i)=>i.path)});
           if (['recent','oldest','name','size'].contains(data['sortV52'])) _fileSort = data['sortV52'] as String;
           gridViewFiles = data['gridV52'] == true;
@@ -891,6 +911,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'files': processedItems.map(_itemJson).toList(),
         'trash': _trashItems.map(_itemJson).toList(),
         'favorites': _favorites.toList(),
+        'openedV53': _openedV53.where((p)=>processedItems.any((i)=>i.path==p)).toList(),
+        'downloadsV53': _downloadsV53.where((p)=>processedItems.any((i)=>i.path==p)).toList(),
+
         'favoriteTools': _favoriteTools.toList(),
         'foldersV52': _folders.toJson(), 'sortV52': _fileSort, 'gridV52': gridViewFiles, 'toolsListV52': _toolsList,
       })});
@@ -1252,6 +1275,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'openFile',
         {'sourcePath': item.path, 'mimeType': item.mimeType},
       );
+      _rememberOpened(item.path);
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1500,7 +1524,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     await pickFileNative(append:_multiPick&&_toolInputs.isNotEmpty);
   }
 
-  Future<void> _importFiles({String startLocation = 'default'}) async {
+  Future<void> _importFiles({String startLocation = 'default',bool stayHome=false}) async {
     if (isBusy || !_indexReady) return;
     setState(() => isBusy = true);
     try {
@@ -1519,8 +1543,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ];
         final folder = currentTab==1 && !_filesOverview ? _activeFolder : null;
         _folders.move(paths, folder);
-        _configureFileSection('all');
-        _activeFolder = folder;
+        if(startLocation=='downloads')_downloadsV53.addAll(paths);
+        if(!stayHome){_configureFileSection('all');_activeFolder = folder;}
+        else {_homeHistory='downloads';currentTab=0;}
       });
       await _persistFileIndex();
       _notify('${inputs.length} dosya eklendi.');
@@ -1530,6 +1555,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> _openPdfReader(String path, String name) async {
     if (!mounted) return;
+    _rememberOpened(path);
     await Navigator.push<void>(context, MaterialPageRoute(
       builder: (_) => _PdfReaderPage(path: path, name: name, channel: _channel,
         onShare: () => sharePaths([path]), onSave: () => savePaths([path]))));
@@ -1539,6 +1565,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (item.ext == 'PDF') {
       _openPdfReader(item.path, item.name);
     } else if (item.isImageScan || item.mimeType.startsWith('image/')) {
+      _rememberOpened(item.path);
       Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
         _FullScreenPageViewer(path: item.path, pdfPath: item.path)));
     } else {
@@ -2264,7 +2291,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   );
 
   Widget _buildHomeTab() {
-    final recent = processedItems.take(5).toList();
+    final byPath={for(final item in processedItems)item.path:item};
+    final recent=(_homeHistory=='opened'
+      ?_openedV53.map((p)=>byPath[p]).whereType<ProcessedItem>()
+      :_homeHistory=='downloads'
+        ?processedItems.where((i)=>_downloadsV53.contains(i.path))
+        :processedItems.where((i)=>i.tool!='İçe aktarıldı')).take(10).toList();
     final favorites = tools.where((t) => _favoriteTools.contains(t.id)).toList();
     final colors = Theme.of(context).colorScheme;
     return ListView(padding: const EdgeInsets.all(16), children: [
@@ -2286,10 +2318,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 18),
       Row(children: [
         Expanded(child: _UiText(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        TextButton(onPressed: () => _openFileSection('all'), child: _UiText(_tr('all_files'))),
+        TextButton(onPressed: () => _openFileSection(_homeHistory=='processed'?'processed':'all'), child: _UiText(_tr('all_files'))),
       ]),
+      Wrap(spacing:6,children:[
+        for(final tab in const {'downloads':'İndirmeler','opened':'Açıldı','processed':'İşlendi'}.entries)
+          ChoiceChip(label:_UiText(tab.value),selected:_homeHistory==tab.key,
+            onSelected:(_)=>setState(()=>_homeHistory=tab.key)),
+      ]),
+      if(_homeHistory=='downloads')Align(alignment:Alignment.centerLeft,child:
+        TextButton.icon(onPressed:isBusy?null:()=>_importFiles(startLocation:'downloads',stayHome:true),
+          icon:const Icon(Icons.folder_open),label:const _UiText('İndirmelerden dosya seç'))),
       if (recent.isEmpty)
-        const Card(child: Padding(padding: EdgeInsets.all(20), child: _UiText('Henüz kayıtlı belge yok. Bir dosya ekleyebilir veya belge tarayabilirsin.')))
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: _UiText(
+          _homeHistory=='downloads'?'Seçtiğin indirilen dosyalar burada görünür.':
+          _homeHistory=='opened'?'Açtığın kayıtlı belgeler burada görünür.':'Henüz işlenen belge yok.')))
       else SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
         separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
           final item=recent[i];
@@ -2309,7 +2351,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       else GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: favorites.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 128),
+          crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 114),
         itemBuilder: (_, i) => _toolTile(favorites[i])),
 
     ]);
@@ -2498,8 +2540,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 10),
       Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
-      Row(children:[Expanded(child:Text('${visible.length} ${_tr('tools')}',style:Theme.of(context).textTheme.labelLarge)),
+      Row(children:[Expanded(child:Text(_ui('${visible.length} araç'),style:Theme.of(context).textTheme.labelLarge)),
         IconButton(tooltip:_tr(_toolsList?'grid_layout':'list_layout'),icon:Icon(_toolsList?Icons.grid_view:Icons.view_list),onPressed:(){setState(()=>_toolsList=!_toolsList);_persistFileIndex();})]),
+      if(toolCategory=='Tümü'&&searchQuery.trim().isEmpty)
+        Padding(padding:const EdgeInsets.only(bottom:8),child:_UiText(
+          '${tools.length+1} işlev • Tarayıcı ayrı sekmede',style:Theme.of(context).textTheme.bodySmall)),
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
         key:ValueKey('tool-tile:${t.id}'),leading:Icon(t.icon,color:t.color),title:Text(_toolLabel(t)),
@@ -2509,7 +2554,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         onTap:isBusy?null:()=>_activateTool(t.id))) ]
       else GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         itemCount: visible.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 128),
+          crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 114),
         itemBuilder: (_, i) => _toolTile(visible[i])),
     ]);
   }
@@ -2855,6 +2900,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           pagePreviewPaths: item.pagePreviewPaths, isImageScan: item.isImageScan);
         if (_favorites.remove(item.path)) _favorites.add(moved.path);
         _folders.renamePath(item.path, moved.path);
+        final openedIndex=_openedV53.indexOf(item.path);
+        if(openedIndex>=0)_openedV53[openedIndex]=moved.path;
+        if(_downloadsV53.remove(item.path))_downloadsV53.add(moved.path);
         _fileSelection.remove(item.path);
         outputPaths=outputPaths.map((p)=>p==item.path?moved.path:p).toList();
       });
@@ -5477,6 +5525,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
   late int _nextId = widget.initial.fold<int>(0, (m, e) => e.id > m ? e.id : m) + 1;
   final List<List<_PdfEditEntry>> _undo = [];
   bool _adding = false;
+  bool _grid=false;
   void _change(void Function() action) {
     setState(() {
       _undo.add(List.of(_entries));
@@ -5502,6 +5551,9 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: _UiText(widget.mergeOnly?'Sayfaları sırala':'Sayfaları organize et'), actions: [
+        IconButton(tooltip:_ui(_grid?'Liste görünümü':'Izgara görünümü'),
+          icon:Icon(_grid?Icons.view_list:Icons.grid_view),
+          onPressed:_adding?null:()=>setState(()=>_grid=!_grid)),
         IconButton(tooltip: _ui('Geri al'), icon: const Icon(Icons.undo),
           onPressed: _adding || _undo.isEmpty ? null : () => setState(() => _entries = _undo.removeLast())),
         IconButton(tooltip: _ui('Başlangıca dön'), icon: const Icon(Icons.restart_alt),
@@ -5509,9 +5561,37 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
       ]),
       body: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: _UiText(
-          '${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
+          _grid?_ui('Sayfaları oklarla sırala.'):'${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
           style: Theme.of(context).textTheme.bodyMedium)),
-        Expanded(child: ReorderableListView.builder(
+        Expanded(child: _grid?GridView.builder(
+          padding:const EdgeInsets.all(10),itemCount:_entries.length,
+          gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:210,
+            mainAxisExtent:236,mainAxisSpacing:8,crossAxisSpacing:8),
+          itemBuilder:(_,i){
+            final entry=_entries[i];
+            return Card(key:ValueKey(entry.id),margin:EdgeInsets.zero,child:Padding(
+              padding:const EdgeInsets.all(8),child:Column(children:[
+              Expanded(child:_PdfPageThumb(key:ValueKey(entry.id),channel:widget.channel,path:entry.path,
+                index:entry.index,rotation:entry.rotation)),
+              _UiText('Sayfa ${i+1}',style:const TextStyle(fontWeight:FontWeight.w700)),
+              Text(entry.blank?_ui('Boş A4 sayfası'):'${entry.name} • ${entry.index+1}',maxLines:1,
+                overflow:TextOverflow.ellipsis),
+              Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+                IconButton(visualDensity:VisualDensity.compact,tooltip:_ui('Öne taşı'),icon:const Icon(Icons.arrow_back),
+                  onPressed:_adding||i==0?null:()=>_change(()=>_entries.insert(i-1,_entries.removeAt(i)))),
+                IconButton(visualDensity:VisualDensity.compact,tooltip:_ui('90° döndür'),icon:const Icon(Icons.rotate_right),
+                  onPressed:_adding?null:()=>_change(()=>_entries[i]=entry.copy(rotation:(entry.rotation+90)%360))),
+                IconButton(visualDensity:VisualDensity.compact,tooltip:_ui('Arkaya taşı'),icon:const Icon(Icons.arrow_forward),
+                  onPressed:_adding||i==_entries.length-1?null:()=>_change(()=>_entries.insert(i+1,_entries.removeAt(i)))),
+              ]),
+              if(!widget.mergeOnly)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                IconButton(visualDensity:VisualDensity.compact,tooltip:_ui('Çoğalt'),icon:const Icon(Icons.copy),
+                  onPressed:_adding?null:()=>_change(()=>_entries.insert(i+1,entry.copy(id:_nextId++)))),
+                IconButton(visualDensity:VisualDensity.compact,tooltip:_ui('Sayfayı sil'),icon:const Icon(Icons.delete_outline),
+                  onPressed:_adding||_entries.length==1?null:()=>_change(()=>_entries.removeAt(i))),
+              ]),
+            ])));
+          }):ReorderableListView.builder(
           buildDefaultDragHandles: false, padding: const EdgeInsets.all(10),
           itemCount: _entries.length,
           onReorder: (oldIndex, newIndex) {

@@ -5,7 +5,8 @@ s = (r/'lib/main.dart').read_text()
 m = (r/'lib/file_library_v52.dart').read_text()
 w = (r/'.github/workflows/build-apk.yml').read_text()
 p = (r/'pubspec.yaml').read_text()
-assert 'version: 1.4.20+23' in p
+v=re.search(r'version: 1\.4\.(\d+)\+(\d+)',p)
+assert v and int(v.group(1))>=20 and int(v.group(2))>=23
 assert "import 'file_library_v52.dart';" in s
 assert len(re.findall(r'^\s*ToolSpec\(id:',s,re.M)) == 30
 assert 'void main()' in s and 'Belge Tara' in s and '_buildScannerTab()' in s
