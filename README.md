@@ -293,3 +293,8 @@ Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. G
 - Kalem, yarı saydam vurgulama ve dikdörtgen; kelime/satır OCR seçimi.
 - Ana sayfada seçilen indirmeler, açılan ve işlenen dosyalar; sayfa sıralama ızgarası.
 - Ayrıntılar: V5.3-GUNCELLEME.md.
+
+## V5.4 — Belge keşfi ve kullanım
+- İzinli cihaz dosyaları ve bağlı klasörler otomatik listelenir; sistem dosya seçicisi üzerinden bulut kaynakları.
+- Üç dilde 15 sayfa kullanım kılavuzu, not ve kontrol listesi şablonları; kalem renk/kalınlık, ızgara sürükle-bırak.
+- Ayrıntılar: V5.4-GUNCELLEME.md.

@@ -141,7 +141,8 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val c=e.num("color",0x1565c0)
                     visualStream(doc,page){cs->
                         cs.setStrokingColor(((c shr 16) and 255)/255f,((c shr 8) and 255)/255f,(c and 255)/255f)
-                        cs.setLineWidth((w*.003f).coerceAtLeast(.4f))
+                        val thickness=(e["stroke"] as? Number)?.toFloat()?.takeIf{it.isFinite()}?.coerceIn(.001f,.02f) ?: .003f
+                        cs.setLineWidth((w*thickness).coerceAtLeast(.4f))
                         cs.setLineCapStyle(1);cs.setLineJoinStyle(1)
                         if(kind=="ink"){
                             cs.moveTo(points.first()[0],points.first()[1])

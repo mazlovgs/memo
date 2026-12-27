@@ -48,11 +48,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   List<Map<String,dynamic>> _ocrRegions=[];
   Offset? _tapPosition;
   String? _drawMode;
+  int _drawColor=0x1565c0;
+  double _drawStroke=.003;
   List<Offset> _draft=[];
   bool _wordMode=false;
   static const _marks={'ink','highlight','box'};
   void _startDraw(String mode){
-    setState((){_drawMode=mode;_draft=[];_selected=null;_ocrMode=false;
+    setState((){_drawMode=mode;_drawColor=mode=='highlight'?0xffdf35:0x1565c0;_draft=[];_selected=null;_ocrMode=false;
       _zoomMode=false;_zoom.value=Matrix4.identity();});
   }
   Offset _markPoint(Offset p,double w,double h)=>Offset(
@@ -60,7 +62,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Map<String,dynamic> _mark(String mode,List<Offset> points)=> {
     'kind':mode,'page':_page,
     'points':points.map((p)=>[p.dx,p.dy]).toList(growable:false),
-    'color':mode=='highlight'?0xffdf35:0x1565c0,
+    'color':_drawColor,'stroke':_drawStroke,
   };
   void _finishMark(){
     final mode=_drawMode;
@@ -476,11 +478,18 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ]),
-      if(_drawMode!=null) Row(children:[
-        Expanded(child:Padding(padding:const EdgeInsets.only(left:12),child:_UiText(
-          _drawMode=='ink'?'Kalem':_drawMode=='highlight'?'Vurgula':'Dikdörtgen'))),
+      if(_drawMode!=null) SizedBox(height:44,child:Row(children:[
+        Expanded(child:ListView(scrollDirection:Axis.horizontal,children:[
+          for(final color in [0x111111,0x1565c0,0xc62828,0xffdf35,0x2e7d32])
+            IconButton(tooltip:_ui('Renk'),onPressed:_blocked?null:()=>setState(()=>_drawColor=color),
+              icon:Icon(_drawColor==color?Icons.check_circle:Icons.circle,color:Color(0xff000000|color))),
+          if(_drawMode!='highlight')PopupMenuButton<double>(tooltip:_ui('Kalem kalınlığı'),
+            icon:const Icon(Icons.line_weight),onSelected:(v)=>setState(()=>_drawStroke=v),
+            itemBuilder:(_)=>[for(final width in [.003,.005,.009,.015])
+              CheckedPopupMenuItem(value:width,checked:_drawStroke==width,child:Container(width:50,height:width*850,color:Theme.of(context).colorScheme.onSurface))]),
+        ])),
         TextButton(onPressed:()=>setState((){_drawMode=null;_draft=[];}),child:const _UiText('Kapat')),
-      ]),
+      ])),
       if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
         const Expanded(child:_UiText('Düzenlemek için mavi satıra dokun.',style:TextStyle(fontSize:12))),
         TextButton(onPressed:_blocked?null:()=>_recognize(detail:true),child:const _UiText('Ayrıntılı tara')),
@@ -534,14 +543,18 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
             onSelected:(v){if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
               else if(v=='words')_recognize(detail:true,words:!_wordMode);
               else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
-              PopupMenuItem(value:'ink',child:_UiText('Kalem')),
-              PopupMenuItem(value:'highlight',child:_UiText('Vurgula')),
-              PopupMenuItem(value:'box',child:_UiText('Dikdörtgen')),
               PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
               PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
               PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
             ]),
         ]),
+        if(!_signOnly)SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,children:[
+          for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('box','Dikdörtgen',Icons.crop_square)])
+            Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:ChoiceChip(
+              key:ValueKey('v54-mark-${mode.$1}'),avatar:Icon(mode.$3,size:18),
+              label:_UiText(mode.$2),selected:_drawMode==mode.$1,
+              onSelected:_blocked||_bytes==null?null:(_)=>_startDraw(mode.$1))),
+        ])),
         if(_signOnly) const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.',style:TextStyle(fontSize:11)),
         SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const ValueKey('v48-canvas-save'),onPressed:_blocked||_entries.isEmpty?null:widget.save,
@@ -561,7 +574,7 @@ class _PdfMarkV53 extends CustomPainter {
         (p[0] as num).toDouble()*size.width,(p[1] as num).toDouble()*size.height)).toList();
       if(points.length<2)continue;
       final paint=Paint()..color=Color(0xff000000|(mark['color'] as int))
-        ..strokeWidth=size.width*.003..style=PaintingStyle.stroke
+        ..strokeWidth=size.width*((mark['stroke'] as num?)?.toDouble()??.003).clamp(.001,.02).toDouble()..style=PaintingStyle.stroke
         ..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
       if(mark['kind']=='ink'){
         final path=Path()..moveTo(points.first.dx,points.first.dy);

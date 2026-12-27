@@ -69,13 +69,14 @@ jobs:
           python3 tests/check_v51_source.py
           python3 tests/check_v52_source.py
           python3 tests/check_v53_source.py
+          python3 tests/check_v54_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
         run: |
           set -euo pipefail
 
-          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart lib/commerce_v51.dart tests/check_v51_source.py tests/flutter/v51_commerce_test.dart lib/file_library_v52.dart tests/check_v52_source.py tests/flutter/v52_library_test.dart tests/flutter/v53_canvas_test.dart tests/check_v53_source.py; do
+          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart lib/commerce_v51.dart tests/check_v51_source.py tests/flutter/v51_commerce_test.dart lib/file_library_v52.dart tests/check_v52_source.py tests/flutter/v52_library_test.dart tests/flutter/v53_canvas_test.dart tests/check_v53_source.py native/DeviceFilesV54.kt tests/check_v54_source.py tests/flutter/v54_device_test.dart native/tospik_v54/guide_tr.pdf native/tospik_v54/guide_en.pdf native/tospik_v54/guide_de.pdf; do
             if [ ! -f "$source" ]; then
               echo "::error::Repo içinde gerekli dosya eksik: $source"
               exit 1
@@ -195,6 +196,12 @@ jobs:
               if permission not in existing_perms:
                   root.insert(0, ET.Element("uses-permission", {uses_perm_tag: permission}))
 
+          for permission, maximum in (("android.permission.READ_EXTERNAL_STORAGE", "32"), ("android.permission.READ_MEDIA_IMAGES", None), ("android.permission.READ_MEDIA_VISUAL_USER_SELECTED", None)):
+              if permission not in existing_perms:
+                  attrs = {uses_perm_tag: permission}
+                  if maximum: attrs[f"{{{ANDROID_NS}}}maxSdkVersion"] = maximum
+                  root.insert(0, ET.Element("uses-permission", attrs))
+
           app_el = root.find("application")
           if app_el is not None:
               # Google sample application ID: test APK only.
@@ -230,6 +237,8 @@ jobs:
                   (main_kt.parent / kotlin.name).write_text(pkg + "\n\n" + kotlin.read_text(encoding="utf-8"), encoding="utf-8")
           assets = app_main / "assets"
           assets.mkdir(parents=True, exist_ok=True)
+          import shutil
+          shutil.copytree(native_dir / "tospik_v54", assets / "tospik_v54", dirs_exist_ok=True)
           profile = native_dir / "srgb.icc"
           # Some GitHub web uploads omit a binary asset. Keep the exact same
           # generated sRGB profile available as a fallback.

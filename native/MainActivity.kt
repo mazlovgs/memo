@@ -296,7 +296,11 @@ class MainActivity : FlutterFragmentActivity() {
     private val reqSaveFile = 4092
     private val reqCamPerm = 4094
     private val reqGoogleAccount = 4095
+    private val reqFolderV54 = 4096
+    private val reqMediaV54 = 4097
+    private var pendingMediaV54: MethodChannel.Result? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val discoveryExecutorV54 = Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermResult: MethodChannel.Result? = null
     private var pendingSaveSourcePath: String? = null
@@ -307,6 +311,10 @@ class MainActivity : FlutterFragmentActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == reqMediaV54) {
+            pendingMediaV54?.success(grantResults.any { it == PackageManager.PERMISSION_GRANTED })
+            pendingMediaV54=null
+        }
         if (requestCode == reqCamPerm) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingPermResult?.success(granted)
@@ -547,6 +555,50 @@ class MainActivity : FlutterFragmentActivity() {
                                     "available" to filesDir.usableSpace)
                                 runOnUiThread { result.success(storage) }
                             } catch(e: Exception) { runOnUiThread { result.error("STORAGE_ERR",e.message,null) } }
+                        }
+                    }
+                    "listDeviceV54" -> {
+                        discoveryExecutorV54.execute {
+                            try { val rows=DeviceFilesV54(this).list(); runOnUiThread { result.success(rows) } }
+                            catch(e:Exception){runOnUiThread{result.error("DEVICE_FILES",e.message,null)}}
+                        }
+                    }
+                    "grantMediaV54" -> {
+                        if(pendingMediaV54!=null){result.error("BUSY","Permission request active",null);return@setMethodCallHandler}
+                        val permissions=if(Build.VERSION.SDK_INT>=34)arrayOf("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+                            else if(Build.VERSION.SDK_INT>=33)arrayOf("android.permission.READ_MEDIA_IMAGES")
+                            else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        if(permissions.any{ContextCompat.checkSelfPermission(this,it)==PackageManager.PERMISSION_GRANTED})result.success(true)
+                        else {pendingMediaV54=result;try{ActivityCompat.requestPermissions(this,permissions,reqMediaV54)}
+                            catch(e:Exception){pendingMediaV54=null;result.error("PERMISSION",e.message,null)}}
+                    }
+                    "connectFolderV54" -> {
+                        if(pendingResult!=null){result.error("BUSY","Picker active",null);return@setMethodCallHandler}
+                        pendingResult=result
+                        try{
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                            },reqFolderV54)
+                        }catch(e:Exception){pendingResult=null;result.error("FOLDER",e.message,null)}
+                    }
+                    "builtinPdfV54" -> {
+                        val kind=call.argument<String>("kind")?:"guide"
+                        val lang=call.argument<String>("lang")?:"tr"
+                        ioExecutor.execute {
+                            try {
+                                require(kind in setOf("guide","notes","checklist") && lang in setOf("tr","en","de"))
+                                val directory=File(cacheDir,"builtin_v54").apply{mkdirs()}
+                                val asset="tospik_v54/${kind}_$lang.pdf"
+                                val out=File(directory,"${kind}_$lang.pdf")
+                                if(!out.exists()||out.length()==0L){
+                                    val tmp=File(directory,"${kind}_$lang.tmp")
+                                    try{
+                                        assets.open(asset).use{input->FileOutputStream(tmp).use{input.copyTo(it)}}
+                                        require(tmp.length()>0&&tmp.renameTo(out))
+                                    }finally{tmp.delete()}
+                                }
+                                runOnUiThread{result.success(out.absolutePath)}
+                            }catch(e:Exception){runOnUiThread{result.error("BUILTIN",e.message,null)}}
                         }
                     }
                     "pickFiles" -> {
@@ -1943,6 +1995,16 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            reqFolderV54 -> {
+                val cb=pendingResult;pendingResult=null
+                val uri=data?.data
+                if(resultCode==Activity.RESULT_OK&&uri!=null){
+                    try{
+                        contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        cb?.success(true)
+                    }catch(e:Exception){cb?.error("FOLDER",e.message,null)}
+                }else cb?.success(false)
+            }
             reqGoogleAccount -> {
                 val cb = pendingResult
                 pendingResult = null

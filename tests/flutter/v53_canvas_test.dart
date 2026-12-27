@@ -30,8 +30,7 @@ void main(){
       values:values,pickImage:()async=>null,save:()async{},changeFile:()async{},
       onBusy:(_){},busy:false,error:''))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Daha fazla'));await tester.pumpAndSettle();
-    await tester.tap(find.text('Kalem'));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('v54-mark-ink')));await tester.pumpAndSettle();
     final surface=find.byKey(const ValueKey('v53-draw-surface'));
     expect(surface,findsOneWidget);
     final start=tester.getCenter(surface)-const Offset(40,40);
@@ -42,6 +41,7 @@ void main(){
     final entries=values['canvas'] as List;
     expect(entries.single['kind'],'ink');
     expect(entries.single['page'],0);
+    expect(entries.single['stroke'],.003);
     for(final point in entries.single['points'] as List){
       expect(point[0],inInclusiveRange(0,1));expect(point[1],inInclusiveRange(0,1));
     }

@@ -449,7 +449,7 @@ class ConverterHomePage extends StatefulWidget {
 }
 
 class _ConverterHomePageState extends State<ConverterHomePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
   late final CommerceV51 _commerce;
 
@@ -524,7 +524,97 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final _folders = FileFoldersV52();
   String? _activeFolder;
   String _fileSort = 'recent';
-  String _homeHistory='processed';
+  String _homeHistory='downloads';
+  List<Map<String,dynamic>> _deviceV54=[];
+  bool _discoveringV54=false;
+  final Map<String,String> _deviceCopiesV54={};
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed)_refreshDeviceV54();
+  }
+  Future<void> _refreshDeviceV54() async {
+    if(_discoveringV54||!mounted)return;
+    setState(()=>_discoveringV54=true);
+    try{
+      final rows=await _channel.invokeListMethod<dynamic>('listDeviceV54')??[];
+      if(!mounted)return;
+      setState(()=>_deviceV54=rows.whereType<Map>().map((r)=>Map<String,dynamic>.from(r))
+        .where((r)=>r['uri'] is String&&r['name'] is String).toList());
+    }catch(_){/* Optional device provider; existing archive remains available. */}
+    finally{if(mounted)setState(()=>_discoveringV54=false);}
+  }
+  Future<void> _grantV54(String method) async{
+    if(isBusy)return;
+    try{await _channel.invokeMethod<bool>(method);await _refreshDeviceV54();}
+    catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
+  }
+  Future<void> _openDeviceV54(Map<String,dynamic> row,{bool toolsMenu=false}) async {
+    if(isBusy||!_indexReady)return;
+    final uri=row['uri'] as String;
+    final existing=_deviceCopiesV54[uri];
+    final matches=processedItems.where((i)=>i.path==existing&&File(i.path).existsSync());
+    if(matches.isNotEmpty){if(toolsMenu)await _chooseToolForFile(matches.first);else _viewItem(matches.first);return;}
+    setState(()=>isBusy=true);
+    ProcessedItem? added;
+    try{
+      final meta=await _channel.invokeMapMethod<String,dynamic>('getFileMeta',{'uri':uri});
+      final path=meta?['cachedPath'] as String?;
+      if(path==null)throw StateError('File unavailable');
+      final name=row['name'] as String;
+      final paths=await _channel.invokeListMethod<String>('archiveDocuments',{'paths':[path],'names':[name]});
+      if(!mounted||paths==null||paths.isEmpty)return;
+      final item=ProcessedItem(path:paths.first,name:name,tool:'İçe aktarıldı',mimeType:_mimeForPath(name),createdAt:DateTime.now());
+      setState((){processedItems.insert(0,item);_downloadsV53.add(item.path);_deviceCopiesV54[uri]=item.path;});
+      added=item;await _persistFileIndex();
+    }catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
+    finally{if(mounted)setState(()=>isBusy=false);}
+    if(added!=null&&mounted){if(toolsMenu)await _chooseToolForFile(added);else _viewItem(added);}
+  }
+  Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
+    if(isBusy||!_indexReady)return;
+    final lang=selectedAppLang;
+    final title=kind=='guide'?'Tospik PDF – ${_ui('Kullanım kılavuzu')}':kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    if(kind=='guide'){
+      final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
+      if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
+    }
+    setState(()=>isBusy=true);
+    ProcessedItem? item;
+    try{
+      final path=await _channel.invokeMethod<String>('builtinPdfV54',{'kind':kind,'lang':lang});
+      if(path==null||!mounted)return;
+      final paths=await _channel.invokeListMethod<String>('archiveDocuments',{'paths':[path],'names':['$title.pdf']});
+      if(paths==null||paths.isEmpty||!mounted)return;
+      final created=ProcessedItem(path:paths.first,name:'$title.pdf',tool:'İçe aktarıldı',mimeType:'application/pdf',createdAt:DateTime.now());
+      setState((){processedItems.insert(0,created);});item=created;await _persistFileIndex();
+    }catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
+    finally{if(mounted)setState(()=>isBusy=false);}
+    if(item!=null&&mounted){if(toolsMenu)await _chooseToolForFile(item);else _viewItem(item);}
+  }
+  Widget _deviceTileV54(Map<String,dynamic> item)=>ListTile(
+    dense:true,leading:Icon(_mimeForPath(item['name'] as String).startsWith('image/')?Icons.image_outlined:Icons.description_outlined),
+    title:Text(item['name'] as String,maxLines:1,overflow:TextOverflow.ellipsis),
+    subtitle:_UiText(item['source']=='folder'?'Bağlı klasör':'Cihazdaki dosya'),
+    trailing:const Icon(Icons.chevron_right),
+    onTap:isBusy?null:()=>_openDeviceV54(item),onLongPress:isBusy?null:()=>_openDeviceV54(item,toolsMenu:true));
+  Future<void> _allDeviceV54() async {
+    final row=await showModalBottomSheet<Map<String,dynamic>>(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SizedBox(
+      height:MediaQuery.sizeOf(ctx).height*.8,child:Column(children:[
+        Padding(padding:const EdgeInsets.all(14),child:_UiText('Cihazdaki belgeler',style:Theme.of(ctx).textTheme.titleLarge)),
+        Expanded(child:ListView.builder(itemCount:_deviceV54.length,itemBuilder:(_,i)=>ListTile(
+          leading:const Icon(Icons.description_outlined),title:Text(_deviceV54[i]['name'] as String),
+          onTap:()=>Navigator.pop(ctx,_deviceV54[i])))),
+      ]))));
+    if(row!=null&&mounted)await _openDeviceV54(row);
+  }
+  Future<void> _templatesV54() async{
+    final type=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const Icon(Icons.notes),title:const _UiText('Not sayfası'),onTap:()=>Navigator.pop(ctx,'notes')),
+      ListTile(leading:const Icon(Icons.checklist),title:const _UiText('Kontrol listesi'),onTap:()=>Navigator.pop(ctx,'checklist')),
+    ])));
+    if(type!=null&&mounted)await _openBuiltinV54(type,toolsMenu:true);
+  }
+
   final List<String> _openedV53=[];
   final Set<String> _downloadsV53={};
   void _rememberOpened(String path){
@@ -669,8 +759,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       );
     });
     _loadSettingsPrefs();
+    WidgetsBinding.instance.addObserver(this);
     _loadFileIndex();
     _loadAppInfo();
+    _refreshDeviceV54();
   }
 
   ThemeMode _themeModeFor(String key)=>key=='dark'?ThemeMode.dark:key=='light'?ThemeMode.light:ThemeMode.system;
@@ -745,6 +837,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _commerce.dispose();
     _confettiController.dispose();
@@ -884,6 +977,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           _trashItems = _readItems(data['trash']);
           _openedV53.addAll(((data['openedV53'] as List?)??[]).whereType<String>().take(30));
           _downloadsV53.addAll(((data['downloadsV53'] as List?)??[]).whereType<String>());
+          final copies=data['deviceCopiesV54'];
+          if(copies is Map)for(final e in copies.entries){if(e.key is String&&e.value is String)_deviceCopiesV54[e.key as String]=e.value as String;}
 
           _folders.load(data['foldersV52'], {...processedItems.map((i)=>i.path), ..._trashItems.map((i)=>i.path)});
           if (['recent','oldest','name','size'].contains(data['sortV52'])) _fileSort = data['sortV52'] as String;
@@ -913,6 +1008,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'favorites': _favorites.toList(),
         'openedV53': _openedV53.where((p)=>processedItems.any((i)=>i.path==p)).toList(),
         'downloadsV53': _downloadsV53.where((p)=>processedItems.any((i)=>i.path==p)).toList(),
+        'deviceCopiesV54':{for(final e in _deviceCopiesV54.entries)if(processedItems.any((i)=>i.path==e.value))e.key:e.value},
 
         'favoriteTools': _favoriteTools.toList(),
         'foldersV52': _folders.toJson(), 'sortV52': _fileSort, 'gridV52': gridViewFiles, 'toolsListV52': _toolsList,
@@ -1543,7 +1639,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ];
         final folder = currentTab==1 && !_filesOverview ? _activeFolder : null;
         _folders.move(paths, folder);
-        if(startLocation=='downloads')_downloadsV53.addAll(paths);
+        if(startLocation=='downloads'||stayHome)_downloadsV53.addAll(paths);
         if(!stayHome){_configureFileSection('all');_activeFolder = folder;}
         else {_homeHistory='downloads';currentTab=0;}
       });
@@ -2315,7 +2411,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ]),
       ),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
-      const SizedBox(height: 18),
+      const SizedBox(height: 12),
+      Card(child:ListTile(
+        leading:const Icon(Icons.menu_book_outlined),title:const _UiText('Tospik PDF – Kullanım kılavuzu'),
+        subtitle:const _UiText('15 sayfa • Öğren ve dene'),trailing:const Icon(Icons.chevron_right),
+        onTap:isBusy?null:()=>_openBuiltinV54('guide'),onLongPress:isBusy?null:()=>_openBuiltinV54('guide',toolsMenu:true))),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:_templatesV54,icon:const Icon(Icons.dashboard_customize_outlined),label:const _UiText('Hazır şablonlar'))),
       Row(children: [
         Expanded(child: _UiText(_tr('recent'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         TextButton(onPressed: () => _openFileSection(_homeHistory=='processed'?'processed':'all'), child: _UiText(_tr('all_files'))),
@@ -2325,14 +2426,27 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ChoiceChip(label:_UiText(tab.value),selected:_homeHistory==tab.key,
             onSelected:(_)=>setState(()=>_homeHistory=tab.key)),
       ]),
-      if(_homeHistory=='downloads')Align(alignment:Alignment.centerLeft,child:
-        TextButton.icon(onPressed:isBusy?null:()=>_importFiles(startLocation:'downloads',stayHome:true),
+      if(_homeHistory=='downloads')...[
+        Wrap(spacing:4,children:[
+          TextButton.icon(onPressed:isBusy?null:()=>_grantV54('connectFolderV54'),icon:const Icon(Icons.create_new_folder_outlined),label:const _UiText('Klasör bağla')),
+          TextButton.icon(onPressed:isBusy?null:()=>_grantV54('grantMediaV54'),icon:const Icon(Icons.photo_library_outlined),label:const _UiText('Fotoğraf erişimi')),
+          IconButton(onPressed:_discoveringV54?null:_refreshDeviceV54,icon:const Icon(Icons.refresh),tooltip:_ui('Yenile')),
+        ]),
+        if(_discoveringV54)const LinearProgressIndicator(),
+        if(_deviceV54.isEmpty&&!_discoveringV54)const Padding(padding:EdgeInsets.all(8),child:_UiText('Cihazın izin verdiği dosyalar otomatik görünür. Daha fazla belge için bir klasör bağla.')),
+        if(_deviceV54.isNotEmpty)Card(child:Column(children:[
+          for(final item in _deviceV54.take(5))_deviceTileV54(item),
+          if(_deviceV54.length>5)TextButton(onPressed:_allDeviceV54,child:const _UiText('Cihazdaki belgeler')),
+        ])),
+        Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:()=>_importFiles(startLocation:'downloads',stayHome:true),
           icon:const Icon(Icons.folder_open),label:const _UiText('İndirmelerden dosya seç'))),
-      if (recent.isEmpty)
+        Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:isBusy?null:()=>_importFiles(stayHome:true),icon:const Icon(Icons.cloud_outlined),label:const _UiText('Buluttan dosya seç'))),
+      ],
+      if (recent.isEmpty && (_homeHistory!='downloads'||_deviceV54.isEmpty))
         Card(child: Padding(padding: const EdgeInsets.all(14), child: _UiText(
           _homeHistory=='downloads'?'Seçtiğin indirilen dosyalar burada görünür.':
           _homeHistory=='opened'?'Açtığın kayıtlı belgeler burada görünür.':'Henüz işlenen belge yok.')))
-      else SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
+      else if(recent.isNotEmpty) SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
         separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
           final item=recent[i];
           return SizedBox(width:122,child:Card(margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,child:InkWell(
@@ -2903,6 +3017,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final openedIndex=_openedV53.indexOf(item.path);
         if(openedIndex>=0)_openedV53[openedIndex]=moved.path;
         if(_downloadsV53.remove(item.path))_downloadsV53.add(moved.path);
+        _deviceCopiesV54.updateAll((k,v)=>v==item.path?moved.path:v);
         _fileSelection.remove(item.path);
         outputPaths=outputPaths.map((p)=>p==item.path?moved.path:p).toList();
       });
@@ -5561,7 +5676,7 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
       ]),
       body: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), child: _UiText(
-          _grid?_ui('Sayfaları oklarla sırala.'):'${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
+          _grid?_ui('Sayfayı basılı tut ve sürükle.'):'${_entries.length} sayfa • Sıralamak için tutamacı sürükle.',
           style: Theme.of(context).textTheme.bodyMedium)),
         Expanded(child: _grid?GridView.builder(
           padding:const EdgeInsets.all(10),itemCount:_entries.length,
@@ -5571,8 +5686,20 @@ class _OrganizePdfEditorState extends State<_OrganizePdfEditor> {
             final entry=_entries[i];
             return Card(key:ValueKey(entry.id),margin:EdgeInsets.zero,child:Padding(
               padding:const EdgeInsets.all(8),child:Column(children:[
-              Expanded(child:_PdfPageThumb(key:ValueKey(entry.id),channel:widget.channel,path:entry.path,
-                index:entry.index,rotation:entry.rotation)),
+              Expanded(child:DragTarget<int>(
+                onWillAcceptWithDetails:(d)=>!_adding&&d.data!=entry.id,
+                onAcceptWithDetails:(d){
+                  final from=_entries.indexWhere((e)=>e.id==d.data);
+                  final to=_entries.indexWhere((e)=>e.id==entry.id);
+                  if(from>=0&&to>=0&&from!=to)_change(()=>_entries.insert(to,_entries.removeAt(from)));
+                },
+                builder:(ctx,candidates,rejected)=>DecoratedBox(
+                  decoration:BoxDecoration(border:Border.all(color:candidates.isNotEmpty?Theme.of(ctx).colorScheme.primary:Colors.transparent,width:2)),
+                  child:LongPressDraggable<int>(data:entry.id,maxSimultaneousDrags:_adding?0:1,
+                    feedback:Material(elevation:6,child:SizedBox(width:96,height:132,
+                      child:_PdfPageThumb(channel:widget.channel,path:entry.path,index:entry.index,rotation:entry.rotation))),
+                    childWhenDragging:const Center(child:Icon(Icons.drag_indicator)),
+                    child:_PdfPageThumb(key:ValueKey(entry.id),channel:widget.channel,path:entry.path,index:entry.index,rotation:entry.rotation))))),
               _UiText('Sayfa ${i+1}',style:const TextStyle(fontWeight:FontWeight.w700)),
               Text(entry.blank?_ui('Boş A4 sayfası'):'${entry.name} • ${entry.index+1}',maxLines:1,
                 overflow:TextOverflow.ellipsis),
