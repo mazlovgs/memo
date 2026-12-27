@@ -12,5 +12,5 @@ assert 'assets/google_g.png' in a and (r/'assets/google_g.png').read_bytes().sta
 assert 'secrets.TOSPIK_FIREBASE_CONFIG' in w and 'secrets.TOSPIK_KEYSTORE_BASE64' in w
 assert 'secrets.TOSPIK_KEYSTORE_PASSWORD' in w and '"$signer" sign' in w and 'env:TOSPIK_KEYSTORE_PASSWORD' in w
 assert 'google-services.json' in (r/'.gitignore').read_text()
-assert '1.4.28+31' in (r/'pubspec.yaml').read_text()
+assert int((r/'pubspec.yaml').read_text().split('version: ')[1].split('+')[1].splitlines()[0]) >= 31
 print('V5.9.1 source contracts PASS: isolated photos, registration, verification, Firebase config and permanent signing. Not Android runtime.')

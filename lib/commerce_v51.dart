@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'showcase_v592.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
@@ -275,8 +276,7 @@ class PremiumPageV51 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
-    return Scaffold(appBar: AppBar(title: const Text('Tospik Premium')),
-      body: ListenableBuilder(listenable: commerce, builder: (context,_) {
+    return ListenableBuilder(listenable: commerce, builder: (context,_) {
         final status = switch(commerce.storeStatus) {
           'checking' => t('Mağaza kontrol ediliyor…','Checking store…','Store wird geprüft…'),
           'unavailable' => t('Google Play bağlantısı yok.','Google Play unavailable.','Google Play nicht verfügbar.'),
@@ -289,17 +289,16 @@ class PremiumPageV51 extends StatelessWidget {
           'restore_requested' => t('Geri yükleme istendi.','Restore requested.','Wiederherstellung angefordert.'),
           _ => t('Mağaza henüz kontrol edilmedi.','Store not checked yet.','Store noch nicht geprüft.'),
         };
-        return ListView(padding: const EdgeInsets.all(20),children: [
-          Icon(Icons.workspace_premium_outlined,size: 56,color: Theme.of(context).colorScheme.primary),
+        return Scaffold(appBar:AppBar(title:const Text('Tospik Premium')),
+          bottomNavigationBar:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,8,20,12),child:FilledButton(
+            style:FilledButton.styleFrom(backgroundColor:const Color(0xffe6bc67),foregroundColor:const Color(0xff103f38)),
+            onPressed:commerce.storeBusy?null:commerce.checkStore,
+            child:Text(t('Planları ve fiyatları gör','See plans and prices','Tarife und Preise ansehen'))))),
+          body:ListView(padding:const EdgeInsets.all(20),children:[
+          DocumentSceneV592(kind:6,height:118),
           const SizedBox(height:12),
           Text(t('Belgelerine odaklan.','Focus on your documents.','Konzentriere dich auf deine Dokumente.'),
-            textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height:20),
-          Card(child:Column(children:[
-            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 araç ücretsiz','31 free tools','31 kostenlose Werkzeuge'))),
-            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
-            ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
-          ])),
+            style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
           const SizedBox(height:12),
           if (commerce.verifyPurchase == null) ...[
             Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -315,8 +314,6 @@ class PremiumPageV51 extends StatelessWidget {
             ]))),
           ],
           const SizedBox(height:12),
-          OutlinedButton(onPressed:commerce.storeBusy?null:commerce.checkStore,
-            child:Text(t('Planları ve fiyatları gör','See plans and prices','Tarife und Preise ansehen'))),
           Text(status,textAlign:TextAlign.center),
           if(commerce.verifyPurchase!=null&&commerce.canBuy?.call()==false)
             TextButton(onPressed:onAccount,child:Text(t('Satın almak için hesabını doğrula','Verify your account to subscribe','Zum Abonnieren Konto bestätigen'))),
@@ -325,8 +322,24 @@ class PremiumPageV51 extends StatelessWidget {
           if (commerce.verifyPurchase != null)
             TextButton(onPressed:commerce.storeBusy?null:commerce.restore,child:Text(t('Satın alımları geri yükle','Restore purchases','Käufe wiederherstellen'))),
           const SizedBox(height:12),
+          Card(child:Column(children:[
+            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 araç ücretsiz','31 free tools','31 kostenlose Werkzeuge'))),
+            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
+            ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
+          ])),
+          const SizedBox(height:12),
+          Text(t('TospikPDF ile yapabileceklerin','What you can do with TospikPDF','Was TospikPDF kann'),style:Theme.of(context).textTheme.titleLarge),
+          for(final item in [
+            (0,t('Kâğıttan PDF’ye','Paper to PDF','Vom Papier zum PDF'),t('Köşeleri kontrol et, filtreyi seç ve belgeyi sakla.','Review corners, select a filter and save.','Ecken prüfen, Filter wählen und speichern.')),
+            (1,t('Belge üzerinde düzenle','Edit on the page','Auf der Seite bearbeiten'),t('Metin, imza ve çizim ekle.','Add text, signatures and drawings.','Text, Unterschriften und Zeichnungen ergänzen.')),
+            (2,t('Metni keşfet','Find text','Text finden'),t('OCR ile tanınan metinleri incele.','Review text recognized by OCR.','Per OCR erkannten Text prüfen.')),
+            (3,t('Sayfaları yönet','Manage pages','Seiten verwalten'),t('Birleştir, ayır ve yeniden sırala.','Merge, split and reorder.','Verbinden, trennen und neu ordnen.')),
+            (5,t('Belge oluştur','Create a document','Dokument erstellen'),t('Hazır şablonlarını seç.','Choose a document template.','Dokumentvorlage wählen.')),
+          ]) Padding(padding:const EdgeInsets.only(top:16,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            DocumentSceneV592(kind:item.$1),const SizedBox(height:10),Text(item.$2,style:Theme.of(context).textTheme.titleLarge),Text(item.$3),
+          ])),
           OutlinedButton(onPressed:commerce.privacyOptions,child:Text(t('Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen'))),
-        ]);
-      }));
+        ]));
+      });
   }
 }

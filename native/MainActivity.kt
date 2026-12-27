@@ -692,7 +692,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v58").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v592").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -796,6 +796,12 @@ class MainActivity : FlutterFragmentActivity() {
                         val initialState = CameraXBridge.scanState
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
+                        if (automatic && (!CameraXBridge.autoCaptureEnabled || !initialState.fresh ||
+                            initialCorners.size != 4 || !LiveScanRulesV472.stable(initialState.stabilityCount,
+                                initialState.stableSince, initialState.timestamp, SystemClock.elapsedRealtime()))) {
+                            result.error("SCAN_MOVED", "Belgeyi sabit tutun.", null)
+                            return@setMethodCallHandler
+                        }
                         val handler = Handler(Looper.getMainLooper())
                         var started = false
                         fun takeFocusedPicture() {
@@ -808,10 +814,10 @@ class MainActivity : FlutterFragmentActivity() {
                             val shutterState = CameraXBridge.scanState
                             val shutterAge = SystemClock.elapsedRealtime() - shutterState.timestamp
                             if (automatic) {
-                                if (!CameraXBridge.autoCaptureEnabled || !shutterState.fresh || shutterState.corners.size != 4 ||
-                                    cornersDelta(initialCorners, shutterState.corners) > 0.040 ||
-                                    !LiveScanRulesV472.stable(shutterState.stabilityCount, shutterState.stableSince,
-                                        shutterState.timestamp, SystemClock.elapsedRealtime())) {
+                                if (!shutterState.fresh || !LiveScanRulesV472.shutterAfterLock(CameraXBridge.autoCaptureEnabled,
+                                    shutterState.fresh, shutterState.corners.size, shutterState.timestamp,
+                                    SystemClock.elapsedRealtime(), if (shutterState.corners.size == 4)
+                                        cornersDelta(initialCorners, shutterState.corners) else Double.POSITIVE_INFINITY)) {
                                     result.error("SCAN_MOVED", "Netlerken belge hareket etti.", null)
                                     return
                                 }
@@ -899,23 +905,18 @@ class MainActivity : FlutterFragmentActivity() {
                                     CameraXBridge.lastFocusSuccessAt = 0L
                                     val focus = camera.cameraControl.startFocusAndMetering(action)
                                     focus.addListener({
-                                            // On devices that report AF support, avoid an automatic shot when focus explicitly fails.
                                         val focused = try { focus.get().isFocusSuccessful } catch (_: Exception) { false }
                                         if (focused && !started && CameraXBridge.activePreviewView === cameraSession) {
                                             CameraXBridge.lastFocusSuccessAt = SystemClock.elapsedRealtime()
                                             CameraXBridge.lastFocusX = x
                                             CameraXBridge.lastFocusY = y
                                         }
-                                        if (automatic && !focused &&
-                                            camera.cameraInfo.isFocusMeteringSupported(FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build())) {
-                                            if (!started) { started = true; result.error("SCAN_FOCUS", "Netlik sağlanamadı. Belgeye dokunup manuel çekin.", null) }
-                                        } else handler.postDelayed({ takeFocusedPicture() }, if (focused) 60L else 180L)
+                                        // Some CameraX devices report AF failure even with a usable image.
+                                        // Recheck the locked geometry at shutter; crop review remains available.
+                                        handler.postDelayed({ takeFocusedPicture() }, if (focused) 60L else 180L)
                                     }, ContextCompat.getMainExecutor(this))
                                     handler.postDelayed({
-                                        if (automatic && !started) {
-                                            started = true
-                                            result.error("SCAN_FOCUS", "Netlik beklenenden uzun sürdü. Manuel çekimi deneyin.", null)
-                                        } else takeFocusedPicture()
+                                        takeFocusedPicture()
                                     }, 2200L)
                                 } else takeFocusedPicture()
                             } else takeFocusedPicture()

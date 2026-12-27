@@ -175,6 +175,7 @@ class UiStringsV472 {
     "Dikey konum": ["Vertical position", "Vertikale Position"],
     "İmza genişliği": ["Signature width", "Unterschriftsbreite"],
     "Görsel kalitesi": ["Image quality", "Bildqualität"],
+    "Otomatik çekim sabitlenemedi. Manuel çekim hazır.": ["Automatic capture could not lock. Manual capture is ready.", "Automatische Aufnahme konnte nicht fixieren. Manuelle Aufnahme ist bereit."],
     "Netleme tekrar deneniyor, sabit tutun.": ["Retrying focus, hold still.", "Fokus wird erneut versucht, bitte ruhig halten."],
     "Fotoğraf işlenemedi.": ["Could not process photo.", "Foto konnte nicht verarbeitet werden."],
 

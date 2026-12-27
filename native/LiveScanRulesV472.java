@@ -5,4 +5,12 @@ public final class LiveScanRulesV472 {
         return count >= 3 && since > 0 && frame >= since
             && frame-since >= 350 && now >= frame && now-frame < 650;
     }
+    // A verified, fresh frame matching the already locked quad is enough at
+    // shutter time. AF can briefly reset consecutive-frame counting.
+    public static boolean shutterAfterLock(boolean enabled, boolean fresh,
+            int corners, long frame, long now, double drift) {
+        return enabled && fresh && corners == 4 && frame > 0 && now >= frame
+            && now-frame < 650 && Double.isFinite(drift) && drift <= .040;
+    }
 }
+

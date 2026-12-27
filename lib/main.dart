@@ -12,6 +12,7 @@ import 'app_strings.dart';
 import 'ui_strings_v472.dart';
 import 'commerce_v51.dart';
 import 'file_library_v52.dart';
+import 'showcase_v592.dart';
 
 import 'ink_v56.dart';
 
@@ -161,12 +162,12 @@ class _TospikPdfAppState extends State<TospikPdfApp> {
       locale:Locale(_language),
       supportedLocales:const [Locale('tr'),Locale('en'),Locale('de')],
       localizationsDelegates:GlobalMaterialLocalizations.delegates,
-      home: ConverterHomePage(
+      home: LaunchRevealV592(enabled:widget.enableCommerce,child:ConverterHomePage(
         initialLanguage:_language,
         enableCommerce:widget.enableCommerce,
         onLanguageChanged:(value)=>setState(()=>_language=value),
         onThemeChanged:(value)=>setState(()=>_themeMode=value),
-      ),
+      )),
     );
   }
 }
@@ -658,7 +659,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.8 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.8 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.9.2 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.2 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(kind=='guide'||kind=='quick'){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -2533,7 +2534,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ?processedItems.where((i)=>_downloadsV53.contains(i.path))
         :processedItems.where((i)=>i.tool!='İçe aktarıldı')).take(10).toList();
     final favorites = tools.where((t) => _favoriteTools.contains(t.id)).toList();
-    final colors = Theme.of(context).colorScheme;
     return RefreshIndicator(onRefresh:()=>_refreshDeviceV54(force:true),child:ListView(
       physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
       Row(children:[
@@ -2573,17 +2573,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Expanded(child:OutlinedButton.icon(onPressed:isBusy?null:_importFiles,icon:const Icon(Icons.add),label:_UiText(_tr('import'),maxLines:1,overflow:TextOverflow.ellipsis))),
       ]),
       const SizedBox(height:14),
-      if(widget.enableCommerce&&!_commerce.premium) Card(color:colors.primaryContainer,child:ListTile(
-        leading:Icon(Icons.workspace_premium_outlined,color:colors.onPrimaryContainer),
-        title:Text('Tospik Premium',style:TextStyle(fontWeight:FontWeight.w700,color:colors.onPrimaryContainer)),
-        subtitle:Text(commerceTextV51(context,'Reklamsız belge deneyimi','Work without ads','Werbefrei arbeiten')),
-        trailing:const Icon(Icons.chevron_right),
-        onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58))))),
-      Card(child:ListTile(
-        leading:Container(padding:const EdgeInsets.all(9),decoration:BoxDecoration(color:colors.secondaryContainer,borderRadius:BorderRadius.circular(13)),child:Icon(Icons.auto_stories_outlined,color:colors.onSecondaryContainer)),
-        title:Text(commerceTextV51(context,'TospikPDF ile neler yapabilirsin?','Explore TospikPDF','TospikPDF entdecken')),
-        subtitle:Text(commerceTextV51(context,'Kısa tur ve uygulamalı rehber','Quick tour and hands-on guide','Kurztour und Praxisanleitung')),
-        trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick')))))),
+      if(widget.enableCommerce&&!_commerce.premium) ShowcaseCardV592(
+        title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
+        action:commerceTextV51(context,'Üyeliği keşfet','Explore membership','Mitgliedschaft entdecken'),kind:6,premium:true,
+        onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
+      ShowcaseCardV592(
+        title:commerceTextV51(context,'Belgelerinle tanış','Meet your workspace','Dein Arbeitsbereich'),
+        subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
+        action:commerceTextV51(context,'TospikPDF’yi keşfet','Explore TospikPDF','TospikPDF entdecken'),kind:1,
+        onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
       const SizedBox(height:14),
       Row(children:[
@@ -4540,6 +4538,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   int _nextEvidence = 0;
   int _lastEvidenceFrame = 0;
   int _focusRetries = 0;
+  int _movedRetries = 0;
   DateTime? _retryAfter;
   bool _docFound = false;
   bool _stable = false;
@@ -4688,6 +4687,10 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         return;
       }
       if (e.code == 'SCAN_MOVED') {
+        if(++_movedRetries >= 4){
+          setState((){_capturing=false;_autoScan=false;_error='Otomatik çekim sabitlenemedi. Manuel çekim hazır.';});
+          _syncAutoCaptureFlag();_startLiveStatePolling();return;
+        }
         _retryAfter = DateTime.now().add(const Duration(milliseconds: 220));
         setState(() {
           _capturing = false;
@@ -4849,6 +4852,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                         onPressed: _capturing ? null : () {
                           setState(() {
                             _autoScan = !_autoScan;
+                            _movedRetries=0;_focusRetries=0;_retryAfter=null;
                             _focusRetries = 0; _retryAfter = null;
                             if (_autoScan) _awaitingNext = false;
                             _hintText = _autoScan ? 'Belge aranıyor...' : 'Belgeyi çerçeveye hizalayın ve çekin.';

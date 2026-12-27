@@ -22,6 +22,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:PremiumPageV51(commerce:service)));
     expect(find.text('Test build – no charges'),findsOneWidget);
     expect(find.text('Buy'),findsNothing);
+    await tester.scrollUntilVisible(find.byType(Switch), 100);
+    await tester.ensureVisible(find.byType(Switch));
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(service.preview,isTrue);
