@@ -53,6 +53,44 @@ public final class LivePageGateV593 {
             // Weak seams must be more continuous than high-contrast seams.
             if(compact ? (hits<24 || strongHits<22) : (hits<20 || (strongHits<20 && hits<23)))return false;
         }
-        return true;
+        return surfaceV598(y,cb,cr,w,h,q);
+    }
+    // A real page generally has a coherent perimeter. Rough carpet/wood has
+    // short-distance texture across multiple edge strips; a composite outline
+    // crossing two colored sheets has inconsistent inward perimeter colors.
+    static boolean surfaceV598(float[] y,float[] cb,float[] cr,int w,int h,double[][] q){
+        double[] meanCb=new double[4], meanCr=new double[4],spread=new double[4];
+        int roughSides=0;
+        for(int i=0;i<4;i++){
+            double[] a=q[i],b=q[(i+1)%4];
+            double cx=0,cy=0;
+            for(double[] p:q){cx+=p[0]/4;cy+=p[1]/4;}
+            int rough=0,valid=0;
+            double sumB=0,sumR=0,sq=0;
+            for(int j=0;j<20;j++){
+                double t=.12+.76*(j+.5)/20;
+                double ex=a[0]+(b[0]-a[0])*t,ey=a[1]+(b[1]-a[1])*t;
+                double x=(ex*.94+cx*.06)*(w-1),z=(ey*.94+cy*.06)*(h-1);
+                double l=px(y,w,h,x,z), bl=px(cb,w,h,x,z),rl=px(cr,w,h,x,z);
+                if(!Double.isFinite(l+bl+rl))continue;
+                double variation=Math.abs(px(y,w,h,x+2,z)-px(y,w,h,x-2,z))+
+                    Math.abs(px(y,w,h,x,z+2)-px(y,w,h,x,z-2));
+                if(variation>65)rough++;
+                sumB+=bl;sumR+=rl;sq+=bl*bl+rl*rl;valid++;
+            }
+            if(valid<16)return false;
+            if(rough>=valid*.60)roughSides++;
+            meanCb[i]=sumB/valid;meanCr[i]=sumR/valid;
+            spread[i]=Math.sqrt(Math.max(0,sq/valid-meanCb[i]*meanCb[i]-meanCr[i]*meanCr[i]));
+        }
+        if(roughSides>=3)return false;
+        int split=0;double maxGap=0;
+        for(int i=0;i<4;i++){
+            if(spread[i]>19)split++;
+            for(int j=i+1;j<4;j++)maxGap=Math.max(maxGap,Math.hypot(meanCb[i]-meanCb[j],meanCr[i]-meanCr[j]));
+        }
+        // Do not reject a photo/screen merely because it has different colors:
+        // require both uneven edge strips and a large cross-side chroma gap.
+        return !(split>=2 && maxGap>48);
     }
 }

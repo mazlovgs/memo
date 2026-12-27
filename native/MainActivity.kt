@@ -79,7 +79,9 @@ private object CameraXBridge {
     var activeCamera: Camera? = null
     var lastError: String? = null
     var currentFlashMode: Int = ImageCapture.FLASH_MODE_AUTO
-    var autoCaptureEnabled: Boolean = true
+    var autoCaptureEnabled: Boolean = false
+    @Volatile var scanPausedV598 = false
+    @Volatile var scanEpochV598 = 0L
     var autoEnabledAt: Long = 0L
     var lastTapAt: Long = 0L
     var lastFocusSuccessAt: Long = 0L
@@ -176,15 +178,22 @@ private class CameraXPreviewView(
                 .setTargetRotation(rotation)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
+            var analysisEpochV598 = -1L
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (!disposed && now - lastAnalysisMs >= 60L) {
+                    val epoch = CameraXBridge.scanEpochV598
+                    if (analysisEpochV598 != epoch) {
+                        tracker.reset()
+                        previousVerified = emptyArray()
+                        analysisEpochV598 = epoch
+                    }
+                    if (!disposed && !CameraXBridge.scanPausedV598 && now - lastAnalysisMs >= 60L) {
                         lastAnalysisMs = now
                         val (raw, lowLight, verified) = analyzeProxyCorners(proxy)
                         val tracked = tracker.update(
                             if (verified) raw.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>(), now)
-                        if (!disposed && CameraXBridge.activePreviewView === previewView) {
+                        if (!disposed && !CameraXBridge.scanPausedV598 && epoch == CameraXBridge.scanEpochV598 && CameraXBridge.activePreviewView === previewView) {
                             CameraXBridge.scanState = LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
                                 tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
@@ -431,10 +440,16 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "setAutoCaptureEnabled" -> {
-                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        val enabled = call.argument<Boolean>("enabled") == true
                         CameraXBridge.autoCaptureEnabled = enabled
                         CameraXBridge.autoEnabledAt = SystemClock.elapsedRealtime()
                         result.success(true)
+                    }
+                    "setLiveScanPausedV598" -> {
+                        CameraXBridge.scanPausedV598 = call.argument<Boolean>("paused") == true
+                        CameraXBridge.scanEpochV598++
+                        CameraXBridge.scanState = LiveDocumentState()
+                        result.success(null)
                     }
                     "getLiveScanState" -> {
                         val state = CameraXBridge.scanState
@@ -444,7 +459,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val detected = ready && state.corners.size == 4 && now >= state.timestamp &&
                             now - state.timestamp < (if (state.fresh) 650L else LiveQuadTrackerV475.HOLD_MS)
                         val stable = detected && state.fresh && LiveScanRulesV472.stableV594(state.stabilityCount, state.stableSince, state.timestamp, now)
-                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 170L
+                        val autoOk = !CameraXBridge.scanPausedV598 && CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 170L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
@@ -787,7 +802,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val initialState = CameraXBridge.scanState
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
-                        if (automatic && (!CameraXBridge.autoCaptureEnabled || !initialState.fresh ||
+                        if (automatic && (CameraXBridge.scanPausedV598 || !CameraXBridge.autoCaptureEnabled || !initialState.fresh ||
                             initialCorners.size != 4 || !LiveScanRulesV472.stableV594(initialState.stabilityCount,
                                 initialState.stableSince, initialState.timestamp, SystemClock.elapsedRealtime()))) {
                             result.error("SCAN_MOVED", "Belgeyi sabit tutun.", null)
@@ -806,7 +821,7 @@ class MainActivity : FlutterFragmentActivity() {
                             val shutterState = CameraXBridge.scanState
                             val shutterAge = SystemClock.elapsedRealtime() - shutterState.timestamp
                             if (automatic) {
-                                if (!shutterState.fresh || !LiveScanRulesV472.shutterAfterLockV594(CameraXBridge.autoCaptureEnabled,
+                                if (CameraXBridge.scanPausedV598 || !shutterState.fresh || !LiveScanRulesV472.shutterAfterLockV594(CameraXBridge.autoCaptureEnabled,
                                     shutterState.fresh, shutterState.corners.size, shutterState.timestamp,
                                     SystemClock.elapsedRealtime(), if (shutterState.corners.size == 4)
                                         cornersDelta(initialCorners, shutterState.corners) else Double.POSITIVE_INFINITY)) {
@@ -1037,6 +1052,20 @@ class MainActivity : FlutterFragmentActivity() {
                                 }
                                 runOnUiThread { result.success(size) }
                             }catch(e:Exception){runOnUiThread{result.error("PDF_READER",e.message,null)}}
+                        }
+                    }
+                    "pdfCanvasTextV598", "pdfCanvasImagesV598" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        val index=call.argument<Int>("page") ?: 0
+                        val images=call.method=="pdfCanvasImagesV598"
+                        ioExecutor.execute {
+                            try {
+                                val engine=PdfToolsV44(this,::decodeOrientedBitmap)
+                                val regions=if(images)engine.nativeImagesV598(path,index) else engine.nativeTextV598(path,index)
+                                runOnUiThread { result.success(regions) }
+                            } catch(e:Exception) {
+                                runOnUiThread { result.error("PDF_OBJECT",e.message ?: e.javaClass.simpleName,null) }
+                            }
                         }
                     }
                     "pdfCanvasOcrV49" -> {

@@ -301,11 +301,11 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
           const SizedBox(height:12),
           FilledButton(onPressed:busy||a.busy||!a.configured?null:submit,child:Text(register?t('Kaydol','Create account','Registrieren'):t('Giriş yap','Sign in','Anmelden'))),
           if(!register)TextButton(onPressed:busy||a.busy||!a.configured?null:()=>run(()=>a.reset(email.text.trim()),success:t('Şifre sıfırlama isteği gönderildi. Gelen kutunu kontrol et.','Password reset requested. Check your inbox.','Passwort-Reset angefordert. Prüfe deinen Posteingang.')),child:Text(t('Şifremi unuttum','Forgot password','Passwort vergessen'))),
-          TextButton(onPressed:busy||a.busy?null:()=>switchMode(!register),child:Text(register?t('Zaten hesabım var','I have an account','Ich habe ein Konto'):t('Yeni hesap oluştur','Create an account','Konto erstellen'))),
+          OutlinedButton(onPressed:busy||a.busy?null:()=>switchMode(!register),child:Text(register?t('Zaten hesabım var','I have an account','Ich habe ein Konto'):t('Yeni hesap oluştur','Create an account','Konto erstellen'))),
           if(!register)const Divider(),
           if(!register)for(final provider in ['Google','Facebook'])OutlinedButton.icon(
-            icon:provider=='Google'?Image.asset('assets/google_g.png',width:20,height:20):const Icon(Icons.facebook),
-            onPressed:busy||a.busy||!a.configured?null:provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?null:()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
+            icon:provider=='Google'?Image.asset('assets/google_g.png',width:20,height:20):const Icon(Icons.facebook,color:Color(0xff1877f2)),
+            onPressed:busy||a.busy||!a.configured?null:provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?()=>setState(()=>status=t('Facebook girişi için sunucu bağlantısı henüz etkin değil.','Facebook sign-in is not configured yet.','Facebook-Anmeldung ist noch nicht eingerichtet.')):()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
               if(!mounted)return false;
               return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(provider),content:Text(t('Tarayıcıdaki kod bununla aynı olmalı: ','Match this code in your browser: ','Der Browsercode muss übereinstimmen: ')+code),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Devam','Continue','Weiter')))]))==true;
             })),
@@ -370,7 +370,7 @@ class _TourV58State extends State<_TourV58>{
     final colors=Theme.of(context).colorScheme;
     return Scaffold(appBar:AppBar(title:const Text('TospikPDF')),body:SafeArea(child:Column(children:[
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(20,12,20,20),children:[
-        const SceneV597(asset:'intro',height:260,brand:true),
+        const SceneV597(asset:'intro',height:260),
         const SizedBox(height:20),
         Text(t('Belgelerinin kontrolü sende','Take control of your documents','Deine Dokumente im Griff'),
           style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),

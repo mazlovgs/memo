@@ -461,6 +461,20 @@ public final class PageOutlineV476 {
                 }
             }
             winning=selected;
+            // Do not settle on an apparent rectangle that mixes several
+            // surfaces. Try a bounded number of other fully verified
+            // candidates from this same edge search before declaring no page.
+            double[][] refined=EdgeRefineV477.refine(y,cb,cr,w,h,ordered(winning.p,w,h),true);
+            if(!LivePageGateV593.accepts(y,cb,cr,w,h,refined)){
+                alternatives.sort(Comparator.comparingDouble((Quad z)->z.value).reversed());
+                int tries=0;
+                for(Quad q:alternatives){
+                    if(q==winning||q.area<.205||q.value<winning.value-.80)continue;
+                    if(++tries>12)break;
+                    double[][] alt=EdgeRefineV477.refine(y,cb,cr,w,h,ordered(q.p,w,h),true);
+                    if(LivePageGateV593.accepts(y,cb,cr,w,h,alt)){winning=q;break;}
+                }
+            }
         }
         P[] winner=winning.p;
         boolean extended=false;

@@ -38,7 +38,7 @@ void main(){
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ayarlar'));
     await tester.pumpAndSettle();
-    expect(find.text('Misafir kullanımı'),findsOneWidget);
+    expect(find.text('Oturum aç veya kaydol'),findsOneWidget);
     await tester.tap(find.text('Uygulama dili'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Deutsch'));

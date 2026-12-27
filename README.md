@@ -319,3 +319,6 @@ Tarayıcı köşe iyileştirmeleri, özgün görseller ve yeni rehberler: [V5.9.
 
 ## V5.9.7
 64 özgün görsel, hareketli tanıtım alanları, yeni marka görseli, üst üste belge algılama ve PDF okuyucu önbelleği: [V5.9.7-GUNCELLEME.md](V5.9.7-GUNCELLEME.md).
+
+## V5.9.8
+Manuel tarama kilidi, yüzey/kenar adayları, yerleşik PDF metni ve bağımsız görsel hareketi, daha büyük Android başlatıcı simgesi, yeşil tasarım, bulut marka simgeleri ve sade hesap/dosya düzeni: [V5.9.8-GUNCELLEME.md](V5.9.8-GUNCELLEME.md).

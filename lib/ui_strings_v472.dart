@@ -504,5 +504,18 @@ class UiStringsV472 {
     "Canlı önizleme (yaklaşık)": ["Live preview (approximate)", "Live-Vorschau (ungefähr)"],
     "Hazır konumlar": ["Preset positions", "Vordefinierte Positionen"],
     "Düzenlemeye dön": ["Back to editing", "Zurück zur Bearbeitung"],
+    "Otomatik flaş": ["Auto flash", "Automatischer Blitz"],
+    "PDF metnini düzenle": ["Edit PDF text", "PDF-Text bearbeiten"],
+    "Özgün yazı tipi, boyutu, rengi ve konumu korunur. Desteklenmeyen metinler değiştirilmez.": ["Keeps original typeface, size, color and position. Unsupported text is not changed.", "Originalschrift, Größe, Farbe und Position bleiben erhalten. Nicht unterstützter Text bleibt unverändert."],
+    "Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.": ["This creates a visual patch; original scanned content may remain.", "Dies erzeugt eine visuelle Überlagerung; der ursprüngliche Scaninhalt kann erhalten bleiben."],
+    "PDF görsellerini taşı": ["Move PDF images", "PDF-Bilder verschieben"],
+    "PDF görselini taşı": ["Move PDF image", "PDF-Bild verschieben"],
+    "Bağımsız PDF görseli; özgün görüntü yeniden kodlanmaz.": ["Independent PDF image; the original image is not re-encoded.", "Eigenständiges PDF-Bild; das Originalbild wird nicht neu kodiert."],
+    "Bu sayfada bağımsız taşınabilir görsel bulunamadı.": ["No independently movable image was found on this page.", "Auf dieser Seite wurde kein eigenständig verschiebbares Bild gefunden."],
+    "Taşımak için mavi kutuya dokun.": ["Tap a blue box to move the image.", "Blaue Box antippen, um das Bild zu verschieben."],
+    "Görsel taşındı": ["Image moved", "Bild verschoben"],
+    "Boyut": ["Size", "Größe"],
+    "Metin kutuya sığmıyor. Yazı boyutunu azaltın veya daha kısa metin kullanın.": ["Text does not fit. Reduce the font size or use shorter text.", "Text passt nicht. Schriftgröße reduzieren oder kürzeren Text verwenden."],
+    "Oturum aç veya kaydol": ["Sign in or register", "Anmelden oder registrieren"],
   };
 }

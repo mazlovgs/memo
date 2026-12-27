@@ -68,6 +68,11 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         val entries=args["placements"] as? List<*> ?: emptyList<Any>()
         require(entries.isNotEmpty()) {"En az bir sayfaya imza yerleştirin."}
         val images=mutableMapOf<String,PDImageXObject>()
+        val moves=entries.filterIsInstance<Map<*,*>>().filter{it["kind"]=="moveImageV598"}.groupBy{it.num("page",-1)}
+        for((idx,edits) in moves){
+            require(idx in 0 until doc.numberOfPages)
+            if(preview==null||preview==idx)moveImagesV598(doc,doc.getPage(idx),edits)
+        }
         for(raw in entries) {
             val entry=raw as? Map<*,*> ?: error("İmza bilgisi geçersiz.")
             val idx=entry.num("page",-1)
@@ -108,6 +113,105 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             cs.endText()
         }
     }
+    /** Native text geometry from PDF glyph positions, not OCR pixels.
+     * Rotated or displaced crop boxes fall back to OCR rather than misaligning.
+     */
+    fun nativeTextV598(path:String,index:Int):List<Map<String,Any>> {
+        PDFBoxResourceLoader.init(context.applicationContext)
+        require(File(path).isFile)
+        PDDocument.load(File(path),"",memory()).use { doc ->
+            require(index in 0 until doc.numberOfPages)
+            val page=doc.getPage(index);val b=page.cropBox
+            if(page.rotation%360!=0||abs(b.lowerLeftX)>.01f||abs(b.lowerLeftY)>.01f)return emptyList()
+            val out=mutableListOf<Map<String,Any>>()
+            val stripper=object:com.tom_roush.pdfbox.text.PDFTextStripper(){
+                override fun writeString(text:String,positions:MutableList<com.tom_roush.pdfbox.text.TextPosition>){
+                    if(text.isBlank()||text.length>300||positions.isEmpty()||out.size>=600)return
+                    if(positions.any{abs(it.dir)>0.01f})return
+                    val left=positions.minOf{it.xDirAdj}.coerceIn(0f,b.width)
+                    val right=positions.maxOf{it.xDirAdj+it.widthDirAdj}.coerceIn(left,b.width)
+                    val top=positions.minOf{it.yDirAdj-it.heightDir}.coerceIn(0f,b.height)
+                    val bottom=positions.maxOf{it.yDirAdj+it.heightDir*.25f}.coerceIn(top,b.height)
+                    if(right-left<=.1f||bottom-top<=.1f)return
+                    out.add(mapOf("text" to text,"native" to true,
+                        "x" to (left/b.width).toDouble(),"y" to (top/b.height).toDouble(),
+                        "width" to ((right-left)/b.width).toDouble(),"height" to ((bottom-top)/b.height).toDouble()))
+                }
+            }
+            stripper.startPage=index+1;stripper.endPage=index+1;stripper.sortByPosition=true
+            stripper.getText(doc)
+            return out
+        }
+    }
+
+    private fun imageTokensV598(page:PDPage):MutableList<Any> {
+        val bytes=ByteArrayOutputStream()
+        page.contents?.use { input ->
+            val chunk=ByteArray(8192)
+            while(true){val n=input.read(chunk);if(n<0)break;require(bytes.size()+n<=16*1024*1024);bytes.write(chunk,0,n)}
+        }
+        val parser=PDFStreamParser(bytes.toByteArray());parser.parse()
+        return parser.tokens.toMutableList()
+    }
+    /** Only independent, axis-aligned image XObjects with their own q/cm/Do/Q.
+     * Nested forms, rotated, clipped and shared transformation contexts are
+     * deliberately unsupported. Never paint a white box over the old image.
+     */
+    private fun imageRegionsV598(page:PDPage,tokens:List<Any>):List<Map<String,Any>> {
+        val b=page.cropBox
+        if(page.rotation%360!=0||abs(b.lowerLeftX)>.01f||abs(b.lowerLeftY)>.01f)return emptyList()
+        val out=mutableListOf<Map<String,Any>>()
+        var depth=0;var baseTransform=false
+        for(i in tokens.indices){
+            when((tokens[i] as? Operator)?.name){
+                "q"->depth++
+                "Q"->depth--
+                "cm","W","W*"->if(depth==0)baseTransform=true
+                "Do"->{
+                    if(baseTransform||depth!=1||i<9||(tokens[i-9] as? Operator)?.name!="q"||
+                        (tokens[i-2] as? Operator)?.name!="cm"||(tokens.getOrNull(i+1) as? Operator)?.name!="Q")continue
+                    val name=tokens[i-1] as? COSName?:continue
+                    if(page.resources?.getXObject(name) !is PDImageXObject)continue
+                    val m=(i-8..i-3).map{(tokens[it] as? COSNumber)?.floatValue()?:Float.NaN}
+                    if(m.any{!it.isFinite()}||m[0]<=0||m[3]<=0||abs(m[1])>.001f||abs(m[2])>.001f)continue
+                    val x=m[4]/b.width;val y=1f-(m[5]+m[3])/b.height
+                    val w=m[0]/b.width;val h=m[3]/b.height
+                    if(x<0||y<0||x+w>1.00001f||y+h>1.00001f||w<.02f||h<.02f)continue
+                    out.add(mapOf("imageOp" to i,"imageName" to name.name,"text" to "Görsel",
+                        "x" to x.toDouble(),"y" to y.toDouble(),"width" to w.toDouble(),"height" to h.toDouble()))
+                    if(out.size>=100)break
+                }
+            }
+        }
+        return out
+    }
+    fun nativeImagesV598(path:String,index:Int):List<Map<String,Any>> {
+        PDFBoxResourceLoader.init(context.applicationContext)
+        PDDocument.load(File(path),"",memory()).use { doc ->
+            require(index in 0 until doc.numberOfPages)
+            val page=doc.getPage(index)
+            return imageRegionsV598(page,imageTokensV598(page))
+        }
+    }
+    private fun moveImagesV598(doc:PDDocument,page:PDPage,edits:List<Map<*,*>>) {
+        val tokens=imageTokensV598(page);val candidates=imageRegionsV598(page,tokens)
+        val seen=mutableSetOf<Int>();val b=page.cropBox
+        for(e in edits){
+            val i=e.num("imageOp",-1)
+            require(seen.add(i))
+            val old=candidates.singleOrNull{it["imageOp"]==i&&it["imageName"]==e["imageName"]}
+                ?:error("Görsel bağımsız düzenlenebilir PDF nesnesi değil.")
+            val box=PdfCanvasRulesV49.rectangle(b.width,b.height,e["x"],e["y"],e["width"],e["height"])
+            val ratio=(old["width"] as Number).toDouble()/(old["height"] as Number).toDouble()
+            require(abs((box[2]/b.width)/(box[3]/b.height)-ratio)<.03){"Görsel en-boy oranı korunmalı."}
+            tokens[i-8]=COSFloat(box[2]);tokens[i-5]=COSFloat(box[3])
+            tokens[i-4]=COSFloat(box[0]);tokens[i-3]=COSFloat(b.height-box[1]-box[3])
+        }
+        val stream=PDStream(doc)
+        stream.createOutputStream(COSName.FLATE_DECODE).use{ContentStreamWriter(it).writeTokens(tokens)}
+        page.setContents(stream)
+    }
+
     /** Canvas positions are top-left fractions of the displayed crop box.
      * Content is appended as native PDF text/images, never a screenshot of the PDF. */
     private fun canvas(doc:PDDocument,args:Map<*,*>,preview:Int?) {
@@ -115,6 +219,11 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         require(entries.isNotEmpty() && entries.size<=200) {"1–200 düzenleme ekleyin."}
         val fontCache=mutableMapOf<String,PDType0Font>()
         val images=mutableMapOf<String,PDImageXObject>()
+        val moves=entries.filterIsInstance<Map<*,*>>().filter{it["kind"]=="moveImageV598"}.groupBy{it.num("page",-1)}
+        for((idx,edits) in moves){
+            require(idx in 0 until doc.numberOfPages)
+            if(preview==null||preview==idx)moveImagesV598(doc,doc.getPage(idx),edits)
+        }
         for(raw in entries) {
             val e=raw as? Map<*,*> ?: error("Geçersiz düzenleme.")
             val idx=e.num("page",-1)
@@ -123,6 +232,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             val page=doc.getPage(idx); val size=pageSize(page)
             val w=size[0]; val h=size[1]
             val kind=e.str("kind")
+            if(kind=="moveImageV598")continue
             if(kind=="replace") { replaceText(doc,page,e); continue }
             val x=PdfCanvasRulesV48.fraction(e["x"],0.1)*w
             val top=PdfCanvasRulesV48.fraction(e["y"],0.1)*h
@@ -186,7 +296,9 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     require(text.length<=500&&!text.contains('\u0000')&&!text.contains('\n')){"Geçersiz OCR metni."}
                     val f=fontCache.getOrPut("regular"){font(doc)}
                     val widthAtOne=if(text.isEmpty())1f else (f.getStringWidth(text)/1000f).coerceAtLeast(.1f)
-                    val fs=min(box[3]*.78f,box[2]*.94f/widthAtOne).coerceAtLeast(.1f)
+                    val multiplier=(e["fontFactor"] as? Number)?.toFloat()?.coerceIn(.50f,1.05f)?:.78f
+                    val fs=(box[3]*multiplier).coerceAtLeast(.1f)
+                    require(text.isEmpty()||widthAtOne*fs<=box[2]*.96f){"Metin kutuya sığmıyor. Yazı boyutunu azaltın veya daha kısa metin kullanın."}
                     visualStream(doc,page){cs->
                         color(cs,e.num("background",0xffffff))
                         cs.addRect(box[0],h-box[1]-box[3],box[2],box[3]);cs.fill()

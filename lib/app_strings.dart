@@ -46,7 +46,7 @@ class AppStrings {
     'account':['Hesap','Account','Konto'],
     'free':['Ücretsiz','Free','Kostenlos'],
     'guest':['Misafir kullanımı','Guest access','Gastzugang'],
-    'guest_sub':['Hesap gerekmez. Tüm araçlar ücretsiz.','No account needed. All tools are free.','Kein Konto nötig. Alle Werkzeuge sind kostenlos.'],
+    'guest_sub':['Hesap açmadan da devam edebilirsin.','You can continue without an account.','Du kannst ohne Konto fortfahren.'],
     'local_only':['Bulut ve hesap bağlantıları henüz etkin değil.','Cloud and account connections are not enabled yet.','Cloud- und Kontoverbindungen sind noch nicht aktiv.'],
     'preferences':['Tercihler','Preferences','Einstellungen'],
     'appearance':['Görünüm','Appearance','Darstellung'],

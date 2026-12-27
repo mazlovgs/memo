@@ -245,8 +245,15 @@ class LaunchRevealV592 extends StatelessWidget{
       builder:(context,v,home)=>Stack(fit:StackFit.expand,children:[
         home!,
         if(v<1)IgnorePointer(child:Opacity(opacity:(1-v).clamp(0.0,1.0).toDouble(),child:ColoredBox(
-          color:Theme.of(context).colorScheme.surface,child:Center(child:Transform.scale(scale:.82+.18*v,
-            child:Image.asset('assets/tospik_brand_v592.png',width:108,height:108)))))),
+          color:Theme.of(context).colorScheme.surface,child:Center(child:SizedBox(width:240,height:240,
+            child:Stack(alignment:Alignment.center,children:[
+              for(int i=0;i<8;i++) Transform.translate(
+                offset:Offset(math.cos(i*math.pi/4+v*1.6)*91,math.sin(i*math.pi/4+v*1.6)*91),
+                child:Icon(const [Icons.picture_as_pdf,Icons.document_scanner,Icons.image_outlined,Icons.edit_outlined,Icons.folder_open,Icons.compress,Icons.text_fields,Icons.lock_outline][i],
+                  color:const Color(0xff6ab69a),size:26)),
+              Transform.scale(scale:.86+.14*v,child:Image.asset('assets/tospik_brand_v592.png',width:116,height:116)),
+            ])))))),
+
       ]));
   }
 }
@@ -256,7 +263,7 @@ class LaunchRevealV592 extends StatelessWidget{
 class PremiumHeroV593 extends StatelessWidget {
   const PremiumHeroV593({super.key,this.height=220});
   final double height;
-  @override Widget build(BuildContext context)=>SceneV597(asset:'premium',height:height,brand:true);
+  @override Widget build(BuildContext context)=>SizedBox(height:height,child:Stack(fit:StackFit.expand,children:[SceneV597(asset:'premium',height:height),Align(alignment:Alignment.centerRight,child:BrandMedallionV598(size:height*.65))]));
 }
 class _GoldRibbonV593 extends CustomPainter {
   const _GoldRibbonV593(this.progress);
@@ -291,9 +298,10 @@ class CompactShowcaseV593 extends StatelessWidget {
       if(premium)return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
         color:const Color(0xff112e26),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
         child:SizedBox(height:116,child:Stack(fit:StackFit.expand,children:[
-          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:SceneV597(asset:'premium',height:116,brand:true))),
+          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:SceneV597(asset:'premium',height:116))),
           const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xff112e26),Color(0xff112e26),Color(0x00112e26)],stops:[0,.48,1]))),
-          Padding(padding:const EdgeInsets.fromLTRB(17,12,104,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Align(alignment:Alignment.centerRight,child:Padding(padding:EdgeInsets.only(right:8),child:BrandMedallionV598(size:102))),
+          Padding(padding:const EdgeInsets.fromLTRB(17,12,112,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:19)),
             const SizedBox(height:5),Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:12)),
             const SizedBox(height:5),const Icon(Icons.arrow_forward_rounded,color:Color(0xffffe3a4),size:18),
@@ -302,7 +310,7 @@ class CompactShowcaseV593 extends StatelessWidget {
       return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
         color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          const Padding(padding:EdgeInsets.all(8),child:SceneV597(asset:'intro',height:226,brand:true)),
+          const Padding(padding:EdgeInsets.all(8),child:SceneV597(asset:'intro',height:226)),
           Padding(padding:const EdgeInsets.fromLTRB(18,6,16,16),child:Row(children:[
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(title,style:TextStyle(color:foreground,fontSize:22,fontWeight:FontWeight.w800)),
@@ -316,13 +324,12 @@ class CompactShowcaseV593 extends StatelessWidget {
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:premium?const Color(0xff806337):colors.outlineVariant)),
       clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Padding(padding:const EdgeInsets.all(12),
         child:Row(children:[
-          SizedBox(width:expanded?118:92,child:premium?PremiumHeroV593(height:expanded?104:82):DocumentSceneV592(kind:1,height:expanded?104:82)),
-          const SizedBox(width:14),
+          if(!premium)...[SizedBox(width:92,child:DocumentSceneV592(kind:1,height:82)),const SizedBox(width:14)],
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(title,style:TextStyle(color:foreground,fontSize:16,fontWeight:FontWeight.w800)),
             const SizedBox(height:5),Text(subtitle,style:TextStyle(color:foreground,fontSize:12.5),maxLines:3,overflow:TextOverflow.ellipsis),
           ])),
-          const SizedBox(width:8),Icon(Icons.chevron_right,color:foreground),
+          const SizedBox(width:8),if(premium)const BrandMedallionV598(size:80) else Icon(Icons.chevron_right,color:foreground),
         ])))));
   }
 }
@@ -428,4 +435,50 @@ class _SceneLightV597 extends CustomPainter{
     canvas.drawRect(rect,paint);
   }
   @override bool shouldRepaint(covariant _SceneLightV597 old)=>old.value!=value;
+}
+
+/// Subtle original geometric motif, never a bitmap from another application.
+class MintBackdropV598 extends CustomPainter {
+  const MintBackdropV598();
+  @override void paint(Canvas canvas, Size size) {
+    final p=Paint()..color=const Color(0x0B168A68);
+    final w=size.width,h=size.height;
+    canvas.drawCircle(Offset(w*.93,h*.10),w*.36,p);
+    canvas.drawCircle(Offset(w*.03,h*.72),w*.29,p);
+    canvas.drawPath(Path()..moveTo(w*.68,0)..lineTo(w,0)..lineTo(w,h*.34)..close(),p);
+    p..style=PaintingStyle.stroke..strokeWidth=1.2..color=const Color(0x12168A68);
+    for(int i=0;i<4;i++){canvas.drawCircle(Offset(w*.92,h*.12),w*(.18+i*.06),p);}
+  }
+  @override bool shouldRepaint(covariant MintBackdropV598 old)=>false;
+}
+
+class BrandMedallionV598 extends StatelessWidget {
+  const BrandMedallionV598({super.key,required this.size,this.gold=true});
+  final double size; final bool gold;
+  @override Widget build(BuildContext context)=>_SceneMotionV595(
+    duration:const Duration(milliseconds:1700),
+    builder:(ctx,t,_) {
+      final wave=math.sin(t*math.pi);
+      return SizedBox(width:size,height:size,child:Center(child:Transform.rotate(
+        angle:wave*.14,child:Transform.scale(scale:1+wave*.045,child:Container(
+          width:size*.88,height:size*.88,padding:EdgeInsets.all(size*.09),
+          decoration:BoxDecoration(shape:BoxShape.circle,
+            gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+              colors:gold?const [Color(0xfffff2b1),Color(0xffc99132),Color(0xffffe19a),Color(0xff8a601d)]:const [Color(0xffe6faef),Color(0xff8bc4a7),Color(0xffdcf6e8)]),
+            border:Border.all(color:gold?const Color(0xffffe5a5):const Color(0xffb6e4cc),width:2),
+            boxShadow:const [BoxShadow(color:Color(0x30000000),blurRadius:9,offset:Offset(0,4))]),
+          child:Image.asset('assets/tospik_brand_v592.png',fit:BoxFit.contain),
+        )))));
+    });
+}
+
+/// Raised, static icon treatment for compact storage and scan categories.
+class RaisedIconV598 extends StatelessWidget {
+  const RaisedIconV598({super.key,required this.icon,this.size=46});
+  final IconData icon; final double size;
+  @override Widget build(BuildContext context)=>Container(width:size,height:size,
+    decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.28),
+      gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xffd5f5e4),Color(0xff5eb897)]),
+      border:Border.all(color:const Color(0xffa3e4c3)),boxShadow:const [BoxShadow(color:Color(0x29156145),blurRadius:5,offset:Offset(1,3))]),
+    child:Icon(icon,color:const Color(0xff125642),size:size*.58));
 }
