@@ -54,8 +54,53 @@ class DeviceFilesV55(private val context: Context) {
         }
         // Keep explicitly connected cloud/document trees available; local MediaStore
         // duplicates are intentionally excluded while full access is enabled.
-        rows.addAll(DeviceFilesV54(context).list().filter{it["source"]=="folder"})
+        rows.addAll(DeviceFilesV54(context).list(includeMedia=false))
         return rows.distinctBy{it["uri"]}.sortedByDescending{it["modified"] as Long}.take(2000)
+    }
+
+    /** Fast indexed metadata for the first paint. No per-document decode or open. */
+    fun recent():List<Map<String,Any>> {
+        if(!granted())return emptyList()
+        val rows=mutableListOf<Map<String,Any>>()
+        val resolver=context.contentResolver
+        try {
+            for(volume in android.provider.MediaStore.getExternalVolumeNames(context)){
+                val base=android.provider.MediaStore.Files.getContentUri(volume)
+                resolver.query(base,arrayOf("_data","_display_name","_size","date_modified"),null,null,"date_modified DESC")?.use { cursor ->
+                    var checked=0
+                    while(cursor.moveToNext()&&checked++<1800&&rows.size<180){
+                        val raw=cursor.getString(0)?:continue
+                        val file=File(raw)
+                        if(file.extension.lowercase() !in extensions)continue
+                        if(raw.split('/').any{it.startsWith(".")}||raw.contains("/Android/data/")||raw.contains("/Android/obb/"))continue
+                        val safe=try{file.canonicalFile}catch(_:Exception){continue}
+                        if(safe.path.split('/').any{it.startsWith(".")}||safe.path.contains("/Android/data/")||safe.path.contains("/Android/obb/"))continue
+                        if(!safe.isFile||!safe.canRead())continue
+                        rows.add(mapOf("uri" to Uri.fromFile(safe).toString(),"name" to safe.name,"size" to safe.length(),"modified" to safe.lastModified(),"source" to "device"))
+                    }
+                }
+            }
+        }catch(_:Exception){}
+        return rows.distinctBy{it["uri"]}.sortedByDescending{it["modified"] as Long}
+    }
+    private val cache get()=context.getSharedPreferences("device_metadata_v56",Context.MODE_PRIVATE)
+    fun cached():List<Map<String,Any>> {
+        if(!granted()){cache.edit().clear().apply();return emptyList()}
+        return try{
+            val json=org.json.JSONArray(cache.getString("rows","[]"))
+            (0 until json.length()).mapNotNull{ i ->
+                val o=json.getJSONObject(i)
+                val raw=o.getString("uri")
+                if(!raw.startsWith("file:"))null else
+                  mapOf("uri" to raw,"name" to o.getString("name"),"size" to o.getLong("size"),"modified" to o.getLong("modified"),"source" to "device")
+            }
+        }catch(_:Exception){emptyList()}
+    }
+    fun saveCache(rows:List<Map<String,Any>>){
+        if(!granted())return
+        val array=org.json.JSONArray()
+        rows.filter{(it["uri"] as? String)?.startsWith("file:")==true}.take(400).forEach{array.put(org.json.JSONObject(it))}
+        cache.edit().putString("rows",array.toString()).apply()
     }
 
     /** Bounded preview only; never imports or modifies the user's document. */

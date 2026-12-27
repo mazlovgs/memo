@@ -6,7 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:tospik_pdf_app/main.dart';
 
 void main(){
-  testWidgets('eraser removes current-page marks only; undo and reset work',(tester)async{
+  testWidgets('eraser clips current-page marks only; undo and reset work',(tester)async{
     const channel=MethodChannel('tospik/v55_test');
     final bytes=base64Decode('iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAIAAAB8wupbAAAAHUlEQVR4nGP8//8/AymAiSTVoxpGNYxqGNVAsgYAJ+gDLaR+vkEAAAAASUVORK5CYII=');
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -26,7 +26,11 @@ void main(){
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('v54-mark-eraser')));await tester.pumpAndSettle();
     await tester.tapAt(tester.getCenter(find.byKey(const ValueKey('v53-draw-surface'))));await tester.pumpAndSettle();
-    expect(entries.length,1);expect(entries.single['page'],1);
+    expect(entries.length,3);
+    final fragments=entries.where((e)=>e['page']==0).toList();
+    expect(fragments.length,2);expect(entries.where((e)=>e['page']==1).length,1);
+    expect((fragments[0]['points'] as List).last[0],lessThan(.5));
+    expect((fragments[1]['points'] as List).first[0],greaterThan(.5));
     await tester.tap(find.byTooltip('Geri al'));await tester.pumpAndSettle();expect(entries.length,2);
     await tester.tap(find.byTooltip('Daha fazla'));await tester.pumpAndSettle();
     await tester.tap(find.text('Tüm değişiklikleri sıfırla'));await tester.pumpAndSettle();

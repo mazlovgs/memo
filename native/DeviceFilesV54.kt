@@ -12,10 +12,10 @@ class DeviceFilesV54(private val context: Context) {
     private fun accepted(name:String)=name.substringAfterLast('.', "").lowercase() in allowed
     private fun row(uri:Uri,name:String,size:Long,modified:Long,source:String)=
         mapOf("uri" to uri.toString(),"name" to name,"size" to size.coerceAtLeast(0),"modified" to modified,"source" to source)
-    fun list():List<Map<String,Any>> {
+    fun list(includeMedia:Boolean=true):List<Map<String,Any>> {
         val result=linkedMapOf<String,Map<String,Any>>()
         // MediaStore returns only content the platform allows this app to enumerate.
-        try {
+        if(includeMedia)try {
             val volumes=if(Build.VERSION.SDK_INT>=29)MediaStore.getExternalVolumeNames(context) else setOf("external")
             for(volume in volumes){
                 val cols=arrayOf("_id","_display_name","_size","date_modified")

@@ -10,7 +10,7 @@ assert '"ink","highlight","box"' in p and 'setNonStrokingAlphaConstant(.28f)' in
 assert "'words':_wordMode" in c and 'line.elements.forEach' in n
 assert "await _replaceOriginal({'text':pair[0]},pair[1])" in c
 assert "'openedV53'" in m and "'downloadsV53'" in m and '_rememberOpened' in m
-assert "stayHome:true" in m and 'startLocation:\'downloads\'' in m
+assert "_storageCard('İndirmeler'" in m and "startLocation: location" in m
 assert "tools.length+1" in m
 assert 'GridView.builder' in m[m.index('class _OrganizePdfEditorState'):]
 for label in ['Kalem','Vurgula','Dikdörtgen','Kelime bazında tara','Açıldı','İşlendi']:

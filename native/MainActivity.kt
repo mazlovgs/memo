@@ -298,6 +298,10 @@ class MainActivity : FlutterFragmentActivity() {
     private val reqGoogleAccount = 4095
     private val reqFolderV54 = 4096
     private val reqMediaV54 = 4097
+    private val reqFilesV56 = 4098
+    private var pendingFilesV56: MethodChannel.Result?=null
+    private val previewExecutorV56=Executors.newFixedThreadPool(2)
+    private val recentExecutorV56=Executors.newSingleThreadExecutor()
     private var pendingMediaV54: MethodChannel.Result? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val discoveryExecutorV54 = Executors.newSingleThreadExecutor()
@@ -559,8 +563,20 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "listDeviceV54" -> {
                         discoveryExecutorV54.execute {
-                            try { val rows=DeviceFilesV55(this).list(); runOnUiThread { result.success(rows) } }
+                            try { val files=DeviceFilesV55(this); val rows=files.list(); files.saveCache(rows); runOnUiThread { result.success(rows) } }
                             catch(e:Exception){runOnUiThread{result.error("DEVICE_FILES",e.message,null)}}
+                        }
+                    }
+                    "cachedDeviceV56" -> {
+                        recentExecutorV56.execute {
+                            val rows=DeviceFilesV55(this).cached()
+                            runOnUiThread{result.success(rows)}
+                        }
+                    }
+                    "recentDeviceV56" -> {
+                        recentExecutorV56.execute {
+                            val rows=DeviceFilesV55(this).recent()
+                            runOnUiThread{result.success(rows)}
                         }
                     }
                     "deviceAccessV55" -> {
@@ -573,17 +589,17 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "requestDeviceAccessV55" -> {
-                        try {
-                            if(Build.VERSION.SDK_INT>=30 && !DeviceFilesV55.granted()){
-                                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:$packageName")))
-                            }
-                            result.success(true)
-                        }catch(e:Exception){result.error("DEVICE_ACCESS",e.message,null)}
+                        if(pendingFilesV56!=null){result.error("BUSY","File permission active",null);return@setMethodCallHandler}
+                        if(Build.VERSION.SDK_INT<30||DeviceFilesV55.granted()){result.success(DeviceFilesV55.granted());return@setMethodCallHandler}
+                        pendingFilesV56=result
+                        try{
+                            startActivityForResult(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:$packageName")),reqFilesV56)
+                        }catch(e:Exception){pendingFilesV56=null;result.error("DEVICE_ACCESS",e.message,null)}
                     }
                     "deviceThumbnailV55" -> {
                         val raw=call.argument<String>("uri")?:""
                         val name=call.argument<String>("name")?:""
-                        discoveryExecutorV54.execute {
+                        previewExecutorV56.execute {
                             val bytes=try{DeviceFilesV55(this).thumbnail(raw,name)}catch(_:Exception){null}
                             runOnUiThread{result.success(bytes)}
                         }
@@ -617,7 +633,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v55").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v56").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -2025,6 +2041,9 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            reqFilesV56 -> {
+                val cb=pendingFilesV56;pendingFilesV56=null;cb?.success(DeviceFilesV55.granted())
+            }
             reqFolderV54 -> {
                 val cb=pendingResult;pendingResult=null
                 val uri=data?.data
