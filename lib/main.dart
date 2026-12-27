@@ -16,6 +16,7 @@ import 'file_library_v52.dart';
 import 'ink_v56.dart';
 
 part 'workspace_v48.dart';
+part 'studio_v57.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -152,7 +153,7 @@ class _TospikPdfAppState extends State<TospikPdfApp> {
     UiStringsV472.language = _language;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Tospik PDF',
+      title: 'TospikPDF',
       themeMode: _themeMode,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
@@ -473,6 +474,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<int?>? _pageToolCount;
   String? _operationSummary;
   final Map<String, dynamic> _v43Settings = {};
+  bool _classicCreateV57=false;
   String createPdfTitle = 'Tospik Belge';
   String createPdfBody = '';
   final Map<String, dynamic> _v44Settings = {};
@@ -583,8 +585,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Expanded(child:DecoratedBox(decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(8)),
           child:_previewV55(guide?_coverV55():_thumbnailV55(item!),guide?'guide.pdf':name))),
         const SizedBox(height:6),
-        if(guide)_UiText(name,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)
-        else Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
+        if(guide)Tooltip(message:_ui(name),child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(compactFileNameV57(_ui(name)+'.pdf'),maxLines:1,style:Theme.of(context).textTheme.bodySmall)))
+        else Tooltip(message:name,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(compactFileNameV57(name),maxLines:1,style:Theme.of(context).textTheme.bodySmall))),
       ])))));
   }
   final Map<String,String> _deviceCopiesV54={};
@@ -654,7 +656,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'Tospik PDF V5.6 – ${_ui('Kullanım kılavuzu')}':kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.7 – ${_ui('Kullanım kılavuzu')}':kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(kind=='guide'){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -1588,6 +1590,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (id == 'Filigran') _v43Settings.addAll({'kind': 'text', 'text': 'TOSPİK', 'position': 'middle_center', 'size': 40, 'opacity': 30, 'angle': 35});
       _passwordRevision++;
       selectedTool = id;
+      _classicCreateV57=false;
       _operationSummary = null;
       _pageToolPath = null;
       _pageToolType = null;
@@ -2517,7 +2520,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             onTap:isBusy?null:()=>_viewItem(item),onLongPress:isBusy?null:()=>_chooseToolForFile(item),
             child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Expanded(child:_archiveThumb(item)),const SizedBox(height:6),
-              Text(item.name,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
+              Tooltip(message:item.name,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(compactFileNameV57(item.name),maxLines:1,style:Theme.of(context).textTheme.bodySmall))),
             ])))));
         })),
       const SizedBox(height:18),
@@ -2707,7 +2710,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ]),
       const SizedBox(height:24),
       Center(child:Column(children:[
-        _UiText('TOSPIK PDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800,letterSpacing:1)),
+        const _TospikBrandV56(size:72),
+        const SizedBox(height:8),
+        _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
         const SizedBox(height:4),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',
           style:Theme.of(context).textTheme.bodySmall),
@@ -2856,7 +2861,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ]),
   ));
 
+  Future<void> _createTemplateV57(Map<String,dynamic> args) async {
+    if(isBusy)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(()=>isBusy=true);
+    try{
+      final path=await _channel.invokeMethod<String>('templateV57',args);
+      if(path==null||path.isEmpty)throw StateError('PDF');
+      final raw=(args['name'] as String).replaceAll(RegExp(r'[^a-zA-Z0-9ÇĞİÖŞÜçğıöşüäöüÄÖÜß _.-]'),'_').trim();
+      final name=raw.isEmpty?'Tospik':raw;
+      await _registerOutputs([path],'PDF Oluştur',customName:name.toLowerCase().endsWith('.pdf')?name:'$name.pdf');
+      if(!mounted)return;
+      final item=processedItems.firstWhere((i)=>i.path==outputPaths.first);
+      final origin=_toolOriginTab;
+      setState(()=>isBusy=false);
+      await _activateTool("PDF'yi Düzenle",fromFiles:[item]);
+      if(mounted)setState(()=>_toolOriginTab=origin);
+    }catch(e){if(mounted)_notify('İşlem hatası: $e');}
+    finally{if(mounted)setState(()=>isBusy=false);}
+  }
+
   Widget _buildToolSession() {
+    if(selectedTool=='PDF Oluştur'&&!_classicCreateV57){
+      return TemplateStudioV57(busy:isBusy,onCreate:_createTemplateV57,onClassic:()=>setState(()=>_classicCreateV57=true));
+    }
     final canvasOperation=_v44Operation(selectedTool);
     if(cachedPath!=null&&(canvasOperation=='edit'||canvasOperation=='sign')){
       return PdfCanvasV48(key:ValueKey('canvas/$selectedTool/$cachedPath/$_passwordRevision'),channel:_channel,
@@ -2923,7 +2951,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           path:cachedPath!,pdf:_mimeForPath(selectedName??cachedPath!)=='application/pdf',
           image:_mimeForPath(selectedName??cachedPath!).startsWith('image/')),
         if (create) ...[
-          if(selectedTool=='PDF Oluştur')OutlinedButton.icon(onPressed:isBusy?null:_templatesV54,icon:const Icon(Icons.dashboard_customize_outlined),label:const _UiText('Hazır şablonlar')),
+          if(selectedTool=='PDF Oluştur')OutlinedButton.icon(onPressed:isBusy?null:()=>setState(()=>_classicCreateV57=false),icon:const Icon(Icons.dashboard_customize_outlined),label:const _UiText('Hazır şablonlar')),
           Card(color:selectedTool=='PDF Oluştur'?Theme.of(context).colorScheme.surface:null,child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
             TextField(controller:_createTitleController,enabled:!isBusy,decoration:InputDecoration(labelText:_ui('Belge başlığı (isteğe bağlı)'),border:OutlineInputBorder()),onChanged:(v)=>setState(()=>createPdfTitle=v)),
             const SizedBox(height:10),
@@ -3545,7 +3573,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       appBar: AppBar(
         leading: showCompleted ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_leaveCompleted) : _toolSession && !showProcessing ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_closeTool) : null,
         title:!_toolSession&&!showProcessing&&!showCompleted&&currentTab==0
-          ?Row(children:[const _TospikBrandV56(),const SizedBox(width:9),const Expanded(child:Text('Tospik PDF',maxLines:1,overflow:TextOverflow.ellipsis))])
+          ?Row(children:[const _TospikBrandV56(),const SizedBox(width:9),const Expanded(child:Text('TospikPDF',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800)))])
           :_UiText(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
         centerTitle: false,
         actions: [
@@ -6649,9 +6677,10 @@ String _cameraError(PlatformException e) {
 
 
 class _TospikBrandV56 extends StatelessWidget{
-  const _TospikBrandV56();
+  final double size;
+  const _TospikBrandV56({this.size=36});
   @override Widget build(BuildContext context)=>ClipRRect(borderRadius:BorderRadius.circular(9),
-    child:ColoredBox(color:const Color(0xff12695e),child:CustomPaint(size:const Size(36,36),painter:_TospikLogoV56())));
+    child:ColoredBox(color:const Color(0xff12695e),child:CustomPaint(size:Size(size,size),painter:_TospikLogoV56())));
 }
 class _TospikLogoV56 extends CustomPainter{
   @override void paint(Canvas canvas,Size size){
@@ -6663,6 +6692,8 @@ class _TospikLogoV56 extends CustomPainter{
     canvas.drawArc(const Rect.fromLTWH(12,14,12,13),math.pi,math.pi,false,stroke);
     canvas.drawLine(const Offset(12,21),const Offset(24,21),stroke);
     canvas.drawLine(const Offset(18,16),const Offset(18,21),stroke);
+    final pdf=TextPainter(text:const TextSpan(text:'PDF',style:TextStyle(color:Color(0xffc62828),fontSize:5.7,fontWeight:FontWeight.w900,height:1)),textDirection:TextDirection.ltr)..layout();
+    pdf.paint(canvas,Offset(18-pdf.width/2,23));
     canvas.restore();
   }
   @override bool shouldRepaint(covariant _TospikLogoV56 oldDelegate)=>false;

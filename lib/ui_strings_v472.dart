@@ -49,6 +49,8 @@ class UiStringsV472 {
     "Daire": ["Circle", "Kreis"],
     "Çizgi": ["Line", "Linie"],
     "Cihazdaki belgeleri otomatik göster": ["Show device documents automatically", "Gerätedokumente automatisch anzeigen"],
+    "Seçili metni düzenle": ["Edit selected text", "Ausgewählten Text bearbeiten"],
+    "Not ekle": ["Add note", "Notiz hinzufügen"],
     "Silgi": ["Eraser", "Radierer"],
     "Silmek için eklediğin çizime dokun veya sürükle.": ["Tap or drag across a drawing to erase it.", "Zum Löschen über eine Zeichnung tippen oder ziehen."],
     "Sayfadaki çizimleri temizle": ["Clear drawings on page", "Zeichnungen auf der Seite löschen"],

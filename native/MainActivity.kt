@@ -633,7 +633,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v56").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v57").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -1068,6 +1068,15 @@ class MainActivity : FlutterFragmentActivity() {
                             } catch(e: Exception) {
                                 runOnUiThread { result.error("OCR_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
+                        }
+                    }
+                    "templateV57" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        ioExecutor.execute {
+                            try {
+                                val path=TemplateStudioV57(this).create(args)
+                                runOnUiThread { result.success(path) }
+                            } catch(e:Exception){runOnUiThread { result.error("TEMPLATE_V57",e.message,null) }}
                         }
                     }
                     "documentV45" -> {

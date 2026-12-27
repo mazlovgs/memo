@@ -1,0 +1,131 @@
+part of 'main.dart';
+
+String compactFileNameV57(String name,{int limit=18}){
+  if(name.runes.length<=limit||limit<10)return name;
+  final dot=name.lastIndexOf('.');
+  final ext=dot>0&&name.length-dot<=8?name.substring(dot):'';
+  final stem=(ext.isEmpty?name:name.substring(0,dot)).runes.toList();
+  final space=limit-ext.runes.length-1,tail=math.min(4,space~/2);
+  return String.fromCharCodes(stem.take(space-tail))+'…'+String.fromCharCodes(stem.skip(stem.length-tail))+ext;
+}
+const _templateNamesV57=<String,List<String>>{
+ 'blank':['Boş','Blank','Leer'],'ruled':['Çizgili','Ruled','Liniert'],'grid':['Kareli','Grid','Kariert'],
+ 'dots':['Noktalı','Dotted','Punkte'],'notebook':['Defter','Notebook','Notizbuch'],'meeting':['Toplantı','Meeting','Besprechung'],
+ 'checklist':['Kontrol listesi','Checklist','Checkliste'],'music':['Nota defteri','Music staff','Notenblatt'],
+ 'labels':['Etiketler','Labels','Etiketten'],'invoice':['Fatura','Invoice','Rechnung'],
+ 'cv':['Özgeçmiş','Resume','Lebenslauf'],'weekly':['Haftalık plan','Weekly planner','Wochenplan'],
+};
+String _studioLangV57(BuildContext ctx,List<String> t)=>t[switch(Localizations.localeOf(ctx).languageCode){'de'=>2,'en'=>1,_=>0}];
+/// Normalized drawing instructions shared by preview and PDF export.
+List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang){
+  final result=<Map<String,dynamic>>[];
+  final ix=lang=='en'?1:lang=='de'?2:0;
+  String tr(List<String> labels)=>labels[ix];
+  const muted=0x9aaca7,ink=0x203e39;
+  void line(double x,double y,double x2,double y2,[int color=muted])=>result.add({'type':'line','x':x,'y':y,'x2':x2,'y2':y2,'color':color});
+  void rect(double x,double y,double w,double h,int color,{bool fill=false})=>result.add({'type':'rect','x':x,'y':y,'w':w,'h':h,'color':color,'fill':fill});
+  void label(double x,double y,String text,{double size=.025,int color=ink})=>result.add({'type':'text','x':x,'y':y,'text':text,'size':size,'color':color});
+  void header(String text){rect(.06,.06,.88,.075,accent,fill:true);label(.085,.108,text,size:.035,color:0xffffff);}
+  void rows(double start,double end,[double step=.05]){for(double y=start;y<=end+.0001;y+=step){line(.08,y,.92,y);}}
+  switch(kind){
+    case 'blank':break;
+    case 'ruled':rows(.1,.94,.045);break;
+    case 'grid':rows(.08,.92,.035);for(double x=.08;x<=.92;x+=.05){line(x,.08,x,.92);}break;
+    case 'dots':for(double y=.08;y<.94;y+=.035){for(double x=.08;x<.94;x+=.05){rect(x,y,.0028,.0028,muted,fill:true);}}break;
+    case 'notebook':header(tr(['NOTLAR','NOTES','NOTIZEN']));rows(.22,.94,.047);line(.17,.18,.17,.94,accent);break;
+    case 'meeting':
+      header(tr(['TOPLANTI NOTLARI','MEETING NOTES','BESPRECHUNGSNOTIZEN']));
+      label(.08,.19,tr(['Tarih / Katılımcılar','Date / Participants','Datum / Teilnehmer']));line(.08,.23,.92,.23);
+      label(.08,.29,tr(['Gündem','Agenda','Agenda']));rows(.34,.55);
+      label(.08,.62,tr(['Kararlar ve görevler','Decisions and tasks','Beschlüsse und Aufgaben']));rows(.68,.94);break;
+    case 'checklist':header(tr(['KONTROL LİSTESİ','CHECKLIST','CHECKLISTE']));for(double y=.20;y<.94;y+=.065){rect(.08,y,.035,.025,accent);line(.15,y+.027,.92,y+.027);}break;
+    case 'music':for(double y=.10;y<.89;y+=.15){for(int i=0;i<5;i++){line(.08,y+i*.013,.92,y+i*.013,ink);}}break;
+    case 'labels':for(int row=0;row<5;row++){for(int col=0;col<2;col++){rect(.07+col*.45,.09+row*.17,.40,.145,accent);}}break;
+    case 'invoice':
+      header(tr(['FATURA','INVOICE','RECHNUNG']));label(.08,.20,tr(['Gönderen','From','Absender']));label(.55,.20,tr(['Alıcı','Bill to','Empfänger']));
+      for(double y=.24;y<=.35;y+=.045){line(.08,y,.45,y);line(.55,y,.92,y);}
+      label(.08,.43,tr(['Açıklama','Description','Beschreibung']));label(.70,.43,tr(['Tutar','Amount','Betrag']));
+      rect(.08,.455,.84,.34,muted);line(.65,.455,.65,.795);rows(.51,.78,.055);
+      label(.64,.86,tr(['Toplam','Total','Gesamt']));line(.64,.90,.92,.90);break;
+    case 'cv':
+      header(tr(['AD SOYAD','FULL NAME','VOR- UND NACHNAME']));label(.08,.19,tr(['İletişim','Contact','Kontakt']));line(.08,.23,.92,.23);
+      label(.08,.30,tr(['Profil','Profile','Profil']));rows(.35,.45);label(.08,.52,tr(['Deneyim','Experience','Erfahrung']));rows(.57,.72);
+      label(.08,.79,tr(['Eğitim ve beceriler','Education and skills','Ausbildung und Fähigkeiten']));rows(.84,.94);break;
+    case 'weekly':
+      header(tr(['HAFTALIK PLAN','WEEKLY PLAN','WOCHENPLAN']));
+      final days=[['Pzt','Mon','Mo'],['Sal','Tue','Di'],['Çar','Wed','Mi'],['Per','Thu','Do'],['Cum','Fri','Fr'],['Cmt','Sat','Sa'],['Paz','Sun','So']];
+      for(int i=0;i<7;i++){final y=.17+i*.109;rect(.08,y,.84,.10,muted);rect(.08,y,.16,.10,accent,fill:true);label(.10,y+.06,tr(days[i]),color:0xffffff);}break;
+  }
+  return result;
+}
+class _TemplatePainterV57 extends CustomPainter{
+  final List<Map<String,dynamic>> commands;final int background;
+  _TemplatePainterV57(this.commands,this.background);
+  @override void paint(Canvas canvas,Size size){
+    canvas.drawRect(Offset.zero & size,Paint()..color=Color(0xff000000|background));
+    for(final cmd in commands){
+      double n(String k)=>(cmd[k] as num).toDouble();
+      final color=Color(0xff000000|(cmd['color'] as int));
+      final p=Paint()..color=color..strokeWidth=math.max(.55,size.width*.0012);
+      final x=n('x')*size.width,y=n('y')*size.height;
+      if(cmd['type']=='line')canvas.drawLine(Offset(x,y),Offset(n('x2')*size.width,n('y2')*size.height),p);
+      if(cmd['type']=='rect'){p.style=cmd['fill']==true?PaintingStyle.fill:PaintingStyle.stroke;canvas.drawRect(Rect.fromLTWH(x,y,n('w')*size.width,n('h')*size.height),p);}
+      if(cmd['type']=='text'){
+        final tp=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:n('size')*size.width,color:color,height:1)),textDirection:TextDirection.ltr,maxLines:1)..layout(maxWidth:size.width-x);
+        tp.paint(canvas,Offset(x,y-tp.height));
+      }
+    }
+  }
+  @override bool shouldRepaint(covariant _TemplatePainterV57 old)=>true;
+}
+class TemplateStudioV57 extends StatefulWidget{
+  const TemplateStudioV57({super.key,required this.onCreate,required this.onClassic,required this.busy});
+  final Future<void> Function(Map<String,dynamic>) onCreate;
+  final VoidCallback onClassic;final bool busy;
+  @override State<TemplateStudioV57> createState()=>_TemplateStudioV57State();
+}
+class _TemplateStudioV57State extends State<TemplateStudioV57>{
+  String kind='blank',paper='A4';bool landscape=false;
+  int count=1,accent=0x12695e,background=0xffffff;
+  final name=TextEditingController();
+  @override void dispose(){name.dispose();super.dispose();}
+  @override Widget build(BuildContext context){
+    String tr(List<String> t)=>_studioLangV57(context,t);
+    final lang=Localizations.localeOf(context).languageCode;
+    final ratio=switch(paper){'A5'=>148/210,'Letter'=>612/792,'Legal'=>612/1008,_=>210/297};
+    final aspect=landscape?1/ratio:ratio;
+    final commands=templateCommandsV57(kind,accent,lang);
+    return Column(children:[
+      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+        Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium)),
+        TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(tr(['Metin / fotoğraf','Text / photos','Text / Fotos']))),
+      ])),
+      Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(child:Padding(padding:const EdgeInsets.all(14),child:AspectRatio(aspectRatio:aspect,child:DecoratedBox(decoration:const BoxDecoration(boxShadow:[BoxShadow(color:Colors.black26,blurRadius:6)]),child:CustomPaint(painter:_TemplatePainterV57(commands,background)))))))),
+      SizedBox(height:100,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(8),itemCount:_templateNamesV57.length,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i){
+        final entry=_templateNamesV57.entries.elementAt(i);
+        return InkWell(onTap:widget.busy?null:()=>setState(()=>kind=entry.key),child:Container(width:86,padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),border:Border.all(color:kind==entry.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,width:kind==entry.key?2:1)),child:Column(children:[
+          Expanded(child:AspectRatio(aspectRatio:.71,child:CustomPaint(painter:_TemplatePainterV57(templateCommandsV57(entry.key,accent,lang),background)))),
+          Text(tr(entry.value),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+        ])));
+      })),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+        Expanded(child:DropdownButton<String>(isExpanded:true,value:paper,items:['A4','A5','Letter','Legal'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:widget.busy?null:(v)=>setState(()=>paper=v!))),
+        IconButton(tooltip:tr(['Yön','Orientation','Ausrichtung']),onPressed:widget.busy?null:()=>setState(()=>landscape=!landscape),icon:Icon(landscape?Icons.stay_current_landscape:Icons.stay_current_portrait)),
+        IconButton(onPressed:widget.busy||count<=1?null:()=>setState(()=>count--),icon:const Icon(Icons.remove_circle_outline)),
+        Text(count.toString()+' '+tr(['sayfa','pages','Seiten'])),
+        IconButton(onPressed:widget.busy||count>=50?null:()=>setState(()=>count++),icon:const Icon(Icons.add_circle_outline)),
+      ])),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+        Text(tr(['Zemin','Paper','Papier'])),
+        for(final v in [0xffffff,0xfff3dd,0xeaf4f1,0xe9efff]) Padding(padding:const EdgeInsets.all(3),child:InkWell(onTap:widget.busy?null:()=>setState(()=>background=v),child:CircleAvatar(radius:12,backgroundColor:Color(0xff000000|v),child:Icon(background==v?Icons.check:Icons.circle_outlined,size:16,color:Colors.black54)))),
+        const Spacer(),
+        PopupMenuButton<int>(tooltip:tr(['Şablon rengi','Template color','Vorlagenfarbe']),icon:Icon(Icons.palette,color:Color(0xff000000|accent)),onSelected:(v)=>setState(()=>accent=v),enabled:!widget.busy,itemBuilder:(_)=>[for(final v in [0x12695e,0xc62828,0x1565c0,0x555555,0xa56b29]) PopupMenuItem(value:v,child:Icon(Icons.circle,color:Color(0xff000000|v)))]),
+      ])),
+      TextButton.icon(onPressed:widget.busy?null:()async{
+        final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(tr(['Dosya adı','File name','Dateiname'])),content:TextField(controller:name,maxLength:60),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,name.text),child:const _UiText('Tamam'))]));
+        if(mounted&&result!=null)setState((){});
+      },icon:const Icon(Icons.drive_file_rename_outline),label:Text(name.text.trim().isEmpty?tr(['Dosya adı (isteğe bağlı)','File name (optional)','Dateiname (optional)']):compactFileNameV57(name.text,limit:28))),
+      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:widget.busy?null:()=>widget.onCreate({'commands':commands,'paper':paper,'landscape':landscape,'count':count,'background':background,'name':name.text.trim().isEmpty?tr(_templateNamesV57[kind]!):name.text.trim()}),icon:const Icon(Icons.note_add_outlined),label:Text(tr(['Oluştur ve düzenle','Create and edit','Erstellen und bearbeiten'])))))) ,
+    ]);
+  }
+}

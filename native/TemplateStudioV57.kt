@@ -1,0 +1,57 @@
+import android.content.Context
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
+import java.io.File
+import java.util.UUID
+
+/** Converts the preview's bounded normalized vector instructions into a real PDF. */
+class TemplateStudioV57(private val context:Context){
+    fun create(args:Map<*,*>):String{
+        val commands=(args["commands"] as? List<*>)?.map{it as? Map<*,*> ?: error("Invalid command")}?:error("Missing template")
+        require(commands.size<=1500)
+        val count=(args["count"] as? Number)?.toInt()?:1
+        require(count in 1..50)
+        val paper=args["paper"] as? String?:"A4"
+        val landscape=args["landscape"]==true
+        val dims=if(paper=="Legal") {if(landscape)floatArrayOf(1008f,612f)else floatArrayOf(612f,1008f)} else TextDocumentV45.pageSize(paper,landscape)
+        val w=dims[0];val h=dims[1]
+        val target=File(File(context.cacheDir,"exports").apply{mkdirs()},"template_"+UUID.randomUUID()+".pdf")
+        PDFBoxResourceLoader.init(context.applicationContext)
+        try{
+            PDDocument().use{doc->
+                val font=if(commands.any{it["type"]=="text"})PDType0Font.load(doc,listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf","/system/fonts/Roboto-Regular.otf").map(::File).first{it.isFile})else null
+                fun color(value:Any?):Int=(value as? Number)?.toInt()?.and(0xffffff)?:0xffffff
+                fun rgb(c:Int)=floatArrayOf(((c shr 16)and 255)/255f,((c shr 8)and 255)/255f,(c and 255)/255f)
+                repeat(count){
+                    val p=PDPage(PDRectangle(w,h));doc.addPage(p)
+                    PDPageContentStream(doc,p).use{cs->
+                        val bg=rgb(color(args["background"]));cs.setNonStrokingColor(bg[0],bg[1],bg[2]);cs.addRect(0f,0f,w,h);cs.fill()
+                        cs.setLineWidth((w*.0012f).coerceAtLeast(.4f))
+                        for(command in commands){
+                            fun n(k:String):Float{val v=(command[k] as? Number)?.toFloat()?:error("Missing coordinate");require(v.isFinite()&&v in 0f..1f);return v}
+                            val x=n("x")*w;val y=h-n("y")*h
+                            val c=rgb(color(command["color"]));cs.setStrokingColor(c[0],c[1],c[2]);cs.setNonStrokingColor(c[0],c[1],c[2])
+                            when(command["type"]){
+                                "line"->{cs.moveTo(x,y);cs.lineTo(n("x2")*w,h-n("y2")*h);cs.stroke()}
+                                "rect"->{val rw=n("w")*w;val rh=n("h")*h;cs.addRect(x,y-rh,rw,rh);if(command["fill"]==true)cs.fill()else cs.stroke()}
+                                "text"->{val text=(command["text"] as? String ?: "").take(120);val face=font?:error("Missing font")
+                                    val fs=(n("size")*w).coerceIn(5f,42f)
+                                    val width=face.getStringWidth(text)/1000f*fs
+                                    val fitted=if(width>w-x-8)fs*(w-x-8)/width else fs
+                                    cs.beginText();cs.setFont(face,fitted);cs.newLineAtOffset(x,y);cs.showText(text);cs.endText()}
+                                else->error("Unsupported drawing command")
+                            }
+                        }
+                    }
+                }
+                doc.save(target)
+            }
+            PDDocument.load(target).use{check(it.numberOfPages==count)}
+            return target.absolutePath
+        }catch(e:Exception){target.delete();throw e}
+    }
+}

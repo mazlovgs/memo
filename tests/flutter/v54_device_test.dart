@@ -26,7 +26,7 @@ void main(){
     await tester.pumpWidget(const TospikPdfApp());
     await tester.pumpAndSettle();
     expect(discoveries,greaterThanOrEqualTo(1));
-    expect(find.text('Tospik PDF – Kullanım kılavuzu'),findsOneWidget);
+    expect(find.byTooltip('Tospik PDF – Kullanım kılavuzu'),findsOneWidget);
     if(find.text('test-device.pdf').evaluate().isEmpty){
       await tester.scrollUntilVisible(find.text('test-device.pdf'),150,scrollable:find.byType(Scrollable).first);
     }

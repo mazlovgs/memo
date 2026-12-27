@@ -1,0 +1,30 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tospik_pdf_app/main.dart';
+void main(){
+  test('middle ellipsis keeps suffix and short names',(){
+    expect(compactFileNameV57('small.pdf'),'small.pdf');
+    final name=compactFileNameV57('Screenshot_2026-12-27-04-13-21.png');
+    expect(name,contains('…'));expect(name,endsWith('.png'));expect(name.runes.length,lessThanOrEqualTo(18));
+  });
+  test('all vector templates are bounded in three languages',(){
+    for(final language in ['tr','en','de']){
+      for(final type in ['blank','ruled','grid','dots','notebook','meeting','checklist','music','labels','invoice','cv','weekly']){
+        final rows=templateCommandsV57(type,0x12695e,language);
+        expect(rows.length,lessThanOrEqualTo(1500));
+        if(type!='blank')expect(rows,isNotEmpty);
+        for(final row in rows){for(final k in ['x','y','x2','y2','w','h','size']){if(row.containsKey(k))expect(row[k],inInclusiveRange(0,1));}}
+      }
+    }
+  });
+  testWidgets('studio changes template and sends page count to export',(tester)async{
+    Map<String,dynamic>? output;
+    await tester.pumpWidget(MaterialApp(locale:const Locale('tr'),supportedLocales:const [Locale('tr')],localizationsDelegates:GlobalMaterialLocalizations.delegates,home:Scaffold(body:TemplateStudioV57(busy:false,onClassic:(){},onCreate:(args)async{output=args;}))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Çizgili'));await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_circle_outline));await tester.pumpAndSettle();
+    await tester.tap(find.text('Oluştur ve düzenle'));await tester.pumpAndSettle();
+    expect(output?['count'],2);expect(output?['commands'],isNotEmpty);expect(tester.takeException(),isNull);
+  });
+}
