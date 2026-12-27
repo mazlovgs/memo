@@ -124,6 +124,8 @@ private class CameraXPreviewView(
     @Volatile private var disposed = false
     private var lastAnalysisMs = 0L
     private val tracker = LiveQuadTrackerV475()
+    private var previousVerified = emptyArray<DoubleArray>()
+    private var analysisSequence = 0
 
     init {
         CameraXBridge.activePreviewView = previewView
@@ -177,7 +179,7 @@ private class CameraXPreviewView(
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (!disposed && now - lastAnalysisMs >= 100L) {
+                    if (!disposed && now - lastAnalysisMs >= 75L) {
                         lastAnalysisMs = now
                         val (raw, lowLight, verified) = analyzeProxyCorners(proxy)
                         val tracked = tracker.update(
@@ -190,6 +192,7 @@ private class CameraXPreviewView(
                     }
                 } catch (e: Exception) {
                     tracker.reset()
+                    previousVerified = emptyArray()
                     if (!disposed && CameraXBridge.activePreviewView === previewView) CameraXBridge.scanState = LiveDocumentState()
                     Log.w("TospikCam", "Frame analysis failed", e)
                 } finally { proxy.close() }
@@ -202,21 +205,7 @@ private class CameraXPreviewView(
             CameraXBridge.activeImageCapture = capture
             CameraXBridge.activeCamera = cam
             CameraXBridge.lastError = null
-            try {
-                val point = previewView.meteringPointFactory.createPoint(previewView.width/2f, previewView.height/2f)
-                val initialFocus = cam.cameraControl.startFocusAndMetering(
-                    FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                        .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                )
-                initialFocus.addListener({
-                    if (!disposed && CameraXBridge.activePreviewView === previewView &&
-                        (try { initialFocus.get().isFocusSuccessful } catch (_: Exception) { false })) {
-                        CameraXBridge.lastFocusSuccessAt = SystemClock.elapsedRealtime()
-                        CameraXBridge.lastFocusX = .5f
-                        CameraXBridge.lastFocusY = .5f
-                    }
-                }, ContextCompat.getMainExecutor(appContext))
-            } catch (_: Exception) {}
+            // CameraX continuous AF remains active during automatic scanning.
         } catch (e: Exception) {
             CameraXBridge.lastError = e.message ?: e.javaClass.simpleName
             CameraXBridge.activeImageCapture = null
@@ -230,7 +219,7 @@ private class CameraXPreviewView(
         val crop = proxy.cropRect
         val w = crop.width(); val h = crop.height()
         if (w < 32 || h < 32) return Triple(emptyList(), false, false)
-        val scale = minOf(1.0, 320.0/maxOf(w,h))
+        val scale = minOf(1.0, 288.0/maxOf(w,h))
         val sw = (w*scale).toInt().coerceAtLeast(32)
         val sh = (h*scale).toInt().coerceAtLeast(32)
         val luma = FloatArray(sw*sh)
@@ -264,7 +253,12 @@ private class CameraXPreviewView(
         }
         // Keep colour differences, rather than treating white as the only
         // possible document colour. Orient the planes BEFORE ranking edges.
-        val found = PageOutlineV476.analyzeLiveOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
+        val orientation = proxy.imageInfo.rotationDegrees
+        val tracked = if (++analysisSequence % 3 != 0 && previousVerified.size == 4)
+            PageOutlineV476.trackLiveOriented(luma, blue, red, sw, sh, orientation, previousVerified) else null
+        val found = if (tracked?.verified == true) tracked
+            else PageOutlineV476.analyzeLiveOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
+        previousVerified = if (found.verified) found.corners else emptyArray()
         return Triple(found.corners.map { it.toList() }, sum/(sw*sh) < 58.0, found.verified)
     }
 
@@ -443,7 +437,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val detected = ready && state.corners.size == 4 && now >= state.timestamp &&
                             now - state.timestamp < (if (state.fresh) 650L else LiveQuadTrackerV475.HOLD_MS)
                         val stable = detected && state.fresh && LiveScanRulesV472.stableV594(state.stabilityCount, state.stableSince, state.timestamp, now)
-                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 450L
+                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 230L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
@@ -690,7 +684,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v594").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v595").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -889,19 +883,17 @@ class MainActivity : FlutterFragmentActivity() {
                         ) } catch (e: Exception) { result.error("CAM_CAPTURE", e.message ?: "Fotoğraf çekilemedi.", null) }
                         }
                         try {
-                            if (camera != null && cameraSession != null) {
+                            if (automatic) {
+                                // Continuous preview autofocus: no new blocking AF cycle on each auto shutter.
+                                takeFocusedPicture()
+                            } else if (camera != null && cameraSession != null) {
                                 val tapped = !automatic && CameraXBridge.lastTapAt > 0 && SystemClock.elapsedRealtime() - CameraXBridge.lastTapAt < 5000L
                                 val x = if (tapped) CameraXBridge.tapX else if (initialCorners.size == 4) initialCorners.map { it[0] }.average().toFloat() else .5f
                                 val y = if (tapped) CameraXBridge.tapY else if (initialCorners.size == 4) initialCorners.map { it[1] }.average().toFloat() else .5f
                                 val point = cameraSession.meteringPointFactory.createPoint(x * cameraSession.width, y * cameraSession.height)
                                 val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
                                     .setAutoCancelDuration(5, TimeUnit.SECONDS).build()
-                                val sinceFocus = SystemClock.elapsedRealtime() - CameraXBridge.lastFocusSuccessAt
-                                if (automatic && CameraXBridge.lastFocusSuccessAt > 0L &&
-                                    sinceFocus in 0L..3500L &&
-                                    hypot((x-CameraXBridge.lastFocusX).toDouble(), (y-CameraXBridge.lastFocusY).toDouble()) <= 0.10) {
-                                    takeFocusedPicture()
-                                } else if (camera.cameraInfo.isFocusMeteringSupported(action)) {
+                                if (camera.cameraInfo.isFocusMeteringSupported(action)) {
                                     CameraXBridge.lastFocusSuccessAt = 0L
                                     val focus = camera.cameraControl.startFocusAndMetering(action)
                                     focus.addListener({
@@ -917,7 +909,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     }, ContextCompat.getMainExecutor(this))
                                     handler.postDelayed({
                                         takeFocusedPicture()
-                                    }, if (automatic) 650L else 1800L)
+                                    }, 1800L)
                                 } else takeFocusedPicture()
                             } else takeFocusedPicture()
                         } catch (_: Exception) {
@@ -1478,7 +1470,7 @@ class MainActivity : FlutterFragmentActivity() {
         val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
             if (CaptureGeometry.valid(it)) it else emptyArray()
         }
-        // Keep live CameraX at 320 for responsiveness; use finer sampling
+        // Keep live CameraX at 288 for responsiveness; use finer sampling
         // only after capture, while preserving the trusted live outline check.
         val bitmap = decodeOrientedBitmap(path, 480)
         try {
@@ -1728,7 +1720,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun enhancePaper(bitmap: Bitmap, gray: Boolean, contrast: Float, brightness: Float, fillOnly: Boolean = false) {
         val w = bitmap.width; val h = bitmap.height
-        val scale = minOf(1.0, 320.0/maxOf(w,h))
+        val scale = minOf(1.0, 288.0/maxOf(w,h))
         val sw = (w*scale).toInt().coerceAtLeast(1)
         val sh = (h*scale).toInt().coerceAtLeast(1)
         val sample = Bitmap.createScaledBitmap(bitmap, sw, sh, true)

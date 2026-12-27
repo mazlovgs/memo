@@ -9,7 +9,7 @@ assert 'Environment.isExternalStorageManager()' in d and 'if (!granted()) return
 assert 'Android/data' in d and 'Android/obb' in d and 'canonicalFile' in d
 assert 'ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION' in n and 'rememberDevicePromptV55' in m
 assert 'deviceThumbnailV55' in m and 'deviceThumbnailV55' in n and 'PdfRenderer(fd)' in d
-assert 'guideCoverV55' in m and 'guideCoverV55' in n and 'builtin_v594' in n and 'TospikPDF V5.9.4' in m
+assert 'guideCoverV55' in m and 'guideCoverV55' in n and 'builtin_v595' in n and 'TospikPDF V5.9.5' in m
 assert '_eraseV55' in c and "mark['page']!=_page" in c and "_marks.contains(mark['kind'])" in c
 assert '_clearV55(all:false)' not in c and '_clearV55(all:true)' in c and '_checkpoint();setState' in c
 assert '"Silgi"' in t and '"Tüm değişiklikleri sıfırla"' in t

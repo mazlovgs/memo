@@ -177,7 +177,25 @@ public final class PageOutlineV476 {
                 rotation==180?w:h,rotation==180?h:w,0);
         }
         Result found=analyze(y,cb,cr,w,h);
-        return found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners)?found:new Result(EMPTY,false);
+        if(found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners))return found;
+        // A small light patch on packing or a monitor must not hide a larger edge outline.
+        if(CaptureGeometry.valid(UniformPageV477.candidate(y,cb,cr,w,h))){
+            Result edge=analyzeInternal(y,cb,cr,w,h,true);
+            if(edge.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,edge.corners))return edge;
+        }
+        return new Result(EMPTY,false);
+    }
+    // Fast inter-frame path: fit four edges in the CURRENT frame, not a held overlay.
+    // Periodic full-frame search in the camera bridge finds newly placed documents.
+    public static Result trackLiveOriented(float[] y,float[] cb,float[] cr,int w,int h,int rotation,double[][] previous){
+        if(!CaptureGeometry.valid(previous))return new Result(EMPTY,false);
+        if(rotation==90||rotation==180||rotation==270)
+            return trackLiveOriented(rotate(y,w,h,rotation),rotate(cb,w,h,rotation),rotate(cr,w,h,rotation),
+                rotation==180?w:h,rotation==180?h:w,0,previous);
+        double[][] fitted=EdgeRefineV477.refine(y,cb,cr,w,h,previous,false);
+        if(CaptureGeometry.valid(fitted)&&CaptureGeometry.maxDelta(fitted,previous)<=.060
+            &&LivePageGateV593.accepts(y,cb,cr,w,h,fitted))return new Result(fitted,true);
+        return new Result(EMPTY,false);
     }
     public static double[][] detect(float[] y,float[] cb,float[] cr,int w,int h){
         return analyze(y,cb,cr,w,h).corners;
@@ -221,8 +239,11 @@ public final class PageOutlineV476 {
         return new Result(legacy,monochrome(cb,cr));
     }
     public static Result analyze(float[] y,float[] cb,float[] cr,int w,int h){
+        return analyzeInternal(y,cb,cr,w,h,false);
+    }
+    private static Result analyzeInternal(float[] y,float[] cb,float[] cr,int w,int h,boolean skipUniform){
         if(w<32||h<32||y==null||y.length!=w*h||(cb!=null&&cb.length!=y.length)||(cr!=null&&cr.length!=y.length))return new Result(EMPTY,false);
-        double[][] uniform=UniformPageV477.candidate(y,cb,cr,w,h);
+        double[][] uniform=skipUniform?EMPTY:UniformPageV477.candidate(y,cb,cr,w,h);
         if(CaptureGeometry.valid(uniform))return new Result(EdgeRefineV477.refine(y,cb,cr,w,h,uniform,false),true);
         // A bounded exposure normalization keeps a weak seam detectable
         // when the camera exposure drops. The image itself is never changed.

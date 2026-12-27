@@ -3,9 +3,9 @@
 public final class LiveQuadTrackerV475 {
     public static final long HOLD_MS = 420;
     private static final long MAX_GAP_MS = 650;
-    private static final double SWITCH_DISTANCE = .064;
-    private static final double STABLE_STEP = .047;
-    private static final double STABLE_DRIFT = .040;
+    private static final double SWITCH_DISTANCE = .075;
+    private static final double STABLE_STEP = .058;
+    private static final double STABLE_DRIFT = .055;
     private static final double DEAD_BAND = .004;
     private static final double[][] EMPTY = new double[0][];
     public static final class State {

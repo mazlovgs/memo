@@ -578,14 +578,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ]));
     });
   }
-  Widget _deviceCardV55(Map<String,dynamic>? item,{VoidCallback? onTap}){
+  Widget _deviceCardV55(Map<String,dynamic>? item,{VoidCallback? onTap,bool borderless=false}){
     final guide=item==null;
     final name=guide?'Tospik PDF – Kullanım kılavuzu':item!['name'] as String;
-    return SizedBox(width:126,child:Card(clipBehavior:Clip.antiAlias,margin:EdgeInsets.zero,child:InkWell(
+    return SizedBox(width:126,child:Card(elevation:borderless?0:null,color:borderless?Colors.transparent:null,shape:borderless?const RoundedRectangleBorder():null,clipBehavior:Clip.antiAlias,margin:EdgeInsets.zero,child:InkWell(
       onTap:isBusy?null:onTap??(guide?()=>_openBuiltinV54('guide'):()=>_openDeviceV54(item!)),
       onLongPress:isBusy?null:guide?()=>_openBuiltinV54('guide',toolsMenu:true):()=>_openDeviceV54(item!,toolsMenu:true),
-      child:Padding(padding:const EdgeInsets.all(7),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Expanded(child:DecoratedBox(decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(8)),
+      child:Padding(padding:EdgeInsets.all(borderless?0:7),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Expanded(child:DecoratedBox(decoration:BoxDecoration(color:borderless?Colors.transparent:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(8)),
           child:_previewV55(guide?_coverV55():_thumbnailV55(item!),guide?'guide.pdf':name))),
         const SizedBox(height:6),
         if(guide)Tooltip(message:_ui(name),child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(compactFileNameV57(_ui(name)+'.pdf'),maxLines:1,style:Theme.of(context).textTheme.bodySmall)))
@@ -659,8 +659,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.9.4 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.4 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
-    if(kind=='guide'||kind=='quick'){
+    final title=kind=='guide'?'TospikPDF V5.9.5 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.5 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    if(toolsMenu&&(kind=='guide'||kind=='quick')){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
     }
@@ -669,6 +669,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try{
       final path=await _channel.invokeMethod<String>('builtinPdfV54',{'kind':kind,'lang':lang});
       if(path==null||!mounted)return;
+      if(!toolsMenu&&(kind=='guide'||kind=='quick')){
+        setState(()=>isBusy=false);
+        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(key:ValueKey('$kind-$lang-v595'),path:path,name:'$title.pdf',channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
+        return;
+      }
       final paths=await _channel.invokeListMethod<String>('archiveDocuments',{'paths':[path],'names':['$title.pdf']});
       if(paths==null||paths.isEmpty||!mounted)return;
       final created=ProcessedItem(path:paths.first,name:'$title.pdf',tool:'İçe aktarıldı',mimeType:'application/pdf',createdAt:DateTime.now());
@@ -2548,7 +2553,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height:10),
       if(_homeHistory=='downloads')...[
         SizedBox(height:184,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:1+math.min(30,_deviceV54.length),
-          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>_deviceCardV55(i==0?null:_deviceV54[i-1]))),
+          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>_deviceCardV55(i==0?null:_deviceV54[i-1],borderless:true))),
         if(_accessSupportedV55&&!_accessV55)TextButton.icon(
           onPressed:isBusy?null:()=>_grantV54('requestDeviceAccessV55'),icon:const Icon(Icons.folder_shared_outlined),label:const _UiText('Cihaz belgelerine erişim')),
       ],
@@ -2556,10 +2561,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Card(child: Padding(padding: const EdgeInsets.all(14), child: _UiText(
           _homeHistory=='downloads'?'Seçtiğin indirilen dosyalar burada görünür.':
           _homeHistory=='opened'?'Açtığın kayıtlı belgeler burada görünür.':'Henüz işlenen belge yok.')))
-      else if(recent.isNotEmpty) SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
+      else if(_homeHistory!='downloads'&&recent.isNotEmpty) SizedBox(height:172,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:recent.length,
         separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
           final item=recent[i];
-          return SizedBox(width:122,child:Card(margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,child:InkWell(
+          return SizedBox(width:122,child:Card(elevation:0,color:Colors.transparent,shape:const RoundedRectangleBorder(),margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,child:InkWell(
             onTap:isBusy?null:()=>_viewItem(item),onLongPress:isBusy?null:()=>_chooseToolForFile(item),
             child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Expanded(child:_archiveThumb(item)),const SizedBox(height:6),
@@ -4586,7 +4591,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
   void _startLiveStatePolling() {
     _livePollTimer?.cancel();
-    _livePollTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
+    _livePollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) async {
       if (!mounted || _capturing || _polling || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       _polling = true;
       try {
@@ -4618,7 +4623,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         if (ready) {
           _readySince ??= DateTime.now();
           if (_awaitingNext && frameTimestamp > _lastEvidenceFrame &&
-              DateTime.now().difference(_readySince!).inMilliseconds >= 900) {
+              DateTime.now().difference(_readySince!).inMilliseconds >= 420) {
             _lastEvidenceFrame = frameTimestamp;
             final last = widget.previousLiveCorners;
             final moved = valid && freshDetection && _validScanQuad(last) &&
@@ -4626,7 +4631,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             // Do not immediately scan the same page after remount. A removed
             // or moved document (or the explicit ready action) rearms auto.
             _nextEvidence = (!valid || moved) ? _nextEvidence + 1 : 0;
-            if (_nextEvidence >= 3) _awaitingNext = false;
+            if (_nextEvidence >= 2) _awaitingNext = false;
           }
         }
         setState(() {
@@ -4694,7 +4699,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       if (e.code == 'SCAN_MOVED') {
         if(++_movedRetries >= 4){
           _movedRetries=0;
-          _retryAfter=DateTime.now().add(const Duration(milliseconds:900));
+          _retryAfter=DateTime.now().add(const Duration(milliseconds:450));
           setState((){_capturing=false;_hintText='Belge yeniden aranıyor...';});
           _startLiveStatePolling();return;
         }
@@ -5488,7 +5493,7 @@ class _PdfReaderPage extends StatefulWidget {
   final MethodChannel channel;
   final VoidCallback onShare;
   final VoidCallback onSave;
-  const _PdfReaderPage({required this.path, required this.name, required this.channel,
+  const _PdfReaderPage({super.key,required this.path, required this.name, required this.channel,
     required this.onShare, required this.onSave});
 
   @override

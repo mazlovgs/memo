@@ -1,5 +1,59 @@
 import 'package:flutter/material.dart';
 
+// Finite motion replays when a scene comes back into view, and when scrolling reverses.
+class _SceneMotionV595 extends StatefulWidget {
+  const _SceneMotionV595({required this.builder,required this.duration,super.key});
+  final Widget Function(BuildContext,double,Widget?) builder;
+  final Duration duration;
+  @override State<_SceneMotionV595> createState()=>_SceneMotionV595State();
+}
+class _SceneMotionV595State extends State<_SceneMotionV595> with SingleTickerProviderStateMixin {
+  late final AnimationController _motion=AnimationController(vsync:this,duration:widget.duration);
+  ScrollPosition? _scroll;
+  double? _lastOffset;
+  int _direction=0;
+  bool _visible=false,_queued=false,_reversed=false,_reduced=false;
+  @override void didChangeDependencies(){
+    super.didChangeDependencies();
+    final reduce=MediaQuery.disableAnimationsOf(context);
+    final next=Scrollable.maybeOf(context)?.position;
+    if(next!=_scroll){
+      _scroll?.removeListener(_onScroll);
+      _scroll=next;_lastOffset=next!=null&&next.hasPixels?next.pixels:null;_direction=0;
+      _scroll?.addListener(_onScroll);
+    }
+    _reduced=reduce;
+    if(reduce){_motion.stop();_motion.value=1;}
+    _schedule();
+  }
+  void _onScroll(){
+    final position=_scroll;if(position==null||!position.hasPixels)return;
+    final value=position.pixels,previous=_lastOffset??value;
+    final delta=value-previous;_lastOffset=value;
+    if(delta.abs()>.5){
+      final dir=delta>0?1:-1;
+      if(_direction!=0&&dir!=_direction)_reversed=true;
+      _direction=dir;
+    }
+    _schedule();
+  }
+  void _schedule(){
+    if(_queued)return;_queued=true;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      _queued=false;if(!mounted)return;
+      final render=context.findRenderObject();
+      if(render is! RenderBox||!render.hasSize)return;
+      final rect=render.localToGlobal(Offset.zero)&render.size;
+      final viewport=MediaQuery.sizeOf(context);
+      final visible=rect.bottom>0&&rect.top<viewport.height&&rect.right>0&&rect.left<viewport.width;
+      if(!_reduced&&visible&&(!_visible||_reversed))_motion.forward(from:0);
+      if(!visible){_motion.stop();_motion.value=0;}
+      _visible=visible;_reversed=false;
+    });
+  }
+  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:_motion,builder:(ctx,child)=>widget.builder(ctx,_reduced?1:Curves.easeInOutCubic.transform(_motion.value),child));
+  @override void dispose(){_scroll?.removeListener(_onScroll);_motion.dispose();super.dispose();}
+}
 // Original, intentionally illustrative document scenes. No imported competitor art.
 class DocumentSceneV592 extends StatelessWidget {
   const DocumentSceneV592({super.key,required this.kind,this.height=170});
@@ -8,10 +62,8 @@ class DocumentSceneV592 extends StatelessWidget {
   @override Widget build(BuildContext context) => ClipRRect(
     borderRadius:BorderRadius.circular(20),
     child: SizedBox(height:height,width:double.infinity,
-      child: TweenAnimationBuilder<double>(
-        key:ValueKey(kind),tween:Tween<double>(begin:0,end:1),
-        duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:1500),
-        curve:Curves.easeOutCubic,
+      child: _SceneMotionV595(
+        key:ValueKey(kind),duration:const Duration(milliseconds:1500),
         builder:(context,v,_)=>CustomPaint(painter:_DocumentScenePainter(kind,v)),
       )));
 }
@@ -171,10 +223,8 @@ class PremiumHeroV593 extends StatelessWidget {
   const PremiumHeroV593({super.key,this.height=220});
   final double height;
   @override Widget build(BuildContext context) => SizedBox(width:double.infinity,height:height,
-    child:ClipRRect(borderRadius:BorderRadius.circular(24),child:TweenAnimationBuilder<double>(
-      tween:Tween<double>(begin:0,end:1),
-      duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:1100),
-      curve:Curves.easeOutCubic,
+    child:ClipRRect(borderRadius:BorderRadius.circular(24),child:_SceneMotionV595(
+      duration:const Duration(milliseconds:1100),
       builder:(context,v,_)=>Stack(fit:StackFit.expand,children:[
         CustomPaint(painter:_GoldRibbonV593(v)),
         Center(child:Transform.translate(offset:Offset(0,24*(1-v)),child:Transform.rotate(

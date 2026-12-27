@@ -15,7 +15,7 @@ public final class LiveScanRulesV472 {
     // V5.9.4: shorter lock, but still requires three verified observations
     // and a current frame; an overlay held while tracking is never enough.
     public static boolean stableV594(int count,long since,long frame,long now) {
-        return count>=3 && since>0 && frame>=since && frame-since>=240
+        return count>=3 && since>0 && frame>=since && frame-since>=150
             && now>=frame && now-frame<650;
     }
     public static boolean shutterAfterLockV594(boolean enabled,boolean fresh,int corners,

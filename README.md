@@ -310,3 +310,6 @@ Yeni sürüm kurulumu ve cihaz test listesi: [V5.9.3-GUNCELLEME.md](V5.9.3-GUNCE
 
 ## V5.9.4
 Tarayıcı, Premium plan paneli ve rehber güncellemesi: [V5.9.4-GUNCELLEME.md](V5.9.4-GUNCELLEME.md).
+
+## V5.9.5
+Tarayıcı hızlandırma, tek dosya şeridi, çift yönlü Premium animasyonları ve ayrı kılavuzlar: [V5.9.5-GUNCELLEME.md](V5.9.5-GUNCELLEME.md).

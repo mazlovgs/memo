@@ -382,7 +382,7 @@ class _TourV58State extends State<_TourV58>{
       Row(mainAxisAlignment:MainAxisAlignment.center,children:[for(var i=0;i<items.length;i++)AnimatedContainer(duration:const Duration(milliseconds:180),margin:const EdgeInsets.all(4),height:8,width:i==index?24:8,decoration:BoxDecoration(color:i==index?colors.primary:colors.outlineVariant,borderRadius:BorderRadius.circular(10)))]),
       Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(index<items.length-1)FilledButton(onPressed:()=>controller.nextPage(duration:const Duration(milliseconds:200),curve:Curves.easeOut),child:Text(t('Devam','Next','Weiter'))),
-        OutlinedButton.icon(onPressed:widget.openQuick,icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(t('7 sayfalık hızlı rehberi aç','Open 7-page quick guide','7-seitigen Schnellstart öffnen'))),
+        OutlinedButton.icon(onPressed:() async {await widget.openQuick();},icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(t('7 sayfalık hızlı rehberi aç','Open 7-page quick guide','7-seitigen Schnellstart öffnen'))),
       ])),
     ])));
   }

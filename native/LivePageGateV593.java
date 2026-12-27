@@ -24,7 +24,10 @@ public final class LivePageGateV593 {
             lens[i]=Math.hypot((a[0]-b[0])*(w-1),(a[1]-b[1])*(h-1));
         }
         // Tiny labels, elongated fragments and incomplete sheets should not auto-lock.
-        if(Math.abs(area)*.5<.28||maxX-minX<.36||maxY-minY<.36||minX<.018||minY<.018||maxX>.982||maxY>.982)return false;
+        double size=Math.abs(area)*.5;
+        if(size<.205||maxX-minX<.34||maxY-minY<.34||minX<.012||minY<.012||maxX>.988||maxY>.988)return false;
+        // A smaller screen or package needs stronger continuous edge evidence.
+        boolean compact=size<.28;
         double a=(lens[0]+lens[2])/2,b=(lens[1]+lens[3])/2;
         if(Math.max(a/b,b/a)>3.2)return false;
         for(int i=0;i<4;i++){
@@ -45,10 +48,10 @@ public final class LivePageGateV593 {
                     if(near>=6&&far>=8&&near>=far*.22){supported=true;strong=true;break;}
                 }
                 if(supported){hits++;quarter++;}if(strong)strongHits++;
-                if(j%7==6){if(quarter<3)return false;quarter=0;}
+                if(j%7==6){if(quarter<(compact?4:3))return false;quarter=0;}
             }
             // Weak seams must be more continuous than high-contrast seams.
-            if(hits<20 || (strongHits<20 && hits<23))return false;
+            if(compact ? (hits<24 || strongHits<22) : (hits<20 || (strongHits<20 && hits<23)))return false;
         }
         return true;
     }
