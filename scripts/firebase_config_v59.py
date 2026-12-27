@@ -28,7 +28,7 @@ def load_config(path):
 
 
 if __name__ == '__main__':
-    config = load_config(Path(__file__).resolve().parents[1] / 'google-services.json')
+    config = load_config(os.environ['TOSPIK_FIREBASE_CONFIG_PATH'])
     print('::add-mask::' + config['TOSPIK_FIREBASE_API_KEY'])
     with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
         for name, value in config.items():

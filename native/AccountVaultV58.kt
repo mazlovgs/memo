@@ -9,8 +9,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Device-bound encrypted auth session; never writes credentials as plaintext. */
-class AccountVaultV58(context:Context){
-    private val prefs=context.getSharedPreferences("tospik_account_v58",Context.MODE_PRIVATE)
+class AccountVaultV58(context:Context, slot:String="session"){
+    private val prefs=context.getSharedPreferences(if(slot=="session") "tospik_account_v58" else "tospik_photo_v591_"+slot,Context.MODE_PRIVATE)
     private val alias="tospik_account_session_v58"
     private fun store()=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
     private fun key():SecretKey{

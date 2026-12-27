@@ -362,6 +362,20 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "googleSignInV59" -> googleAccountV59.signIn(call.argument<String>("clientId") ?: "", result)
                     "googleClearV59" -> googleAccountV59.clear(result)
+                    "accountPhotoV591" -> {
+                        val owner=call.argument<String>("owner") ?: ""
+                        val action=call.argument<String>("action") ?: ""
+                        val value=call.argument<String>("value") ?: ""
+                        ioExecutor.execute{
+                            try{
+                                require(owner.isNotBlank() && owner.length<=512)
+                                val slot=java.security.MessageDigest.getInstance("SHA-256").digest(owner.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+                                val vault=AccountVaultV58(this,slot)
+                                val out=when(action){"read"->vault.read();"write"->{require(value.length<=1000000);vault.write(value);null};"clear"->{vault.clear();null};else->error("Invalid action")}
+                                runOnUiThread{result.success(out)}
+                            }catch(_:Exception){runOnUiThread{result.error("PHOTO_VAULT","Photo storage unavailable",null)}}
+                        }
+                    }
                     "accountVaultV58" -> {
                         val action=call.argument<String>("action") ?: ""
                         val value=call.argument<String>("value") ?: ""
