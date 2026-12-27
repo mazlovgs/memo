@@ -298,3 +298,9 @@ Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. G
 - İzinli cihaz dosyaları ve bağlı klasörler otomatik listelenir; sistem dosya seçicisi üzerinden bulut kaynakları.
 - Üç dilde 15 sayfa kullanım kılavuzu, not ve kontrol listesi şablonları; kalem renk/kalınlık, ızgara sürükle-bırak.
 - Ayrıntılar: V5.4-GUNCELLEME.md.
+
+## V5.5 — Otomatik belge erişimi ve editör
+- İsteğe bağlı Android geniş dosya erişimi ve gerçek PDF/resim önizlemeleri.
+- Üç dilde özgün kılavuz ve deneme belgesi; 31 işlev dizini.
+- Nesne silgisi, sayfa temizleme ve geri alınabilir tüm değişiklikleri sıfırlama.
+- Ayrıntılar: V5.5-GUNCELLEME.md.

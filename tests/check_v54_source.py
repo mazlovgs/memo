@@ -7,7 +7,7 @@ w=(r/'.github/workflows/build-apk.yml').read_text()
 assert 'listDeviceV54' in m and 'listDeviceV54' in n
 assert 'ACTION_OPEN_DOCUMENT_TREE' in n and 'takePersistableUriPermission' in n
 assert 'persistedUriPermissions' in d and 'MediaStore.Files' in d
-assert 'MANAGE_EXTERNAL_STORAGE' not in n+d+w
+assert 'MANAGE_EXTERNAL_STORAGE' not in d  # V5.4 fallback remains restricted; V5.5 adds an explicit grant
 assert 'builtinPdfV54' in m and 'builtinPdfV54' in n and 'shutil.copytree(native_dir / "tospik_v54"' in w
 assert 'v54-mark-' in c and "'stroke':_drawStroke" in c and 'LongPressDraggable<int>' in m
 assert "GlobalMaterialLocalizations.delegates" in (r/'tests/flutter/v53_canvas_test.dart').read_text()

@@ -40,6 +40,17 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const catalog = <String,List<String>>{
+    "Cihaz belgelerine erişim": ["Access device documents", "Zugriff auf Gerätedokumente"],
+    "PDF, resim ve Office dosyalarını otomatik göstermek için Android dosya erişimine izin verebilirsin. Belgeler telefonunda kalır. İzin vermeden de dosya seçebilirsin.": ["Allow Android file access to show PDFs, images and Office files automatically. Documents stay on your phone. You can also select files without granting access.", "Erlaube den Android-Dateizugriff, um PDFs, Bilder und Office-Dateien automatisch anzuzeigen. Dokumente bleiben auf deinem Gerät. Du kannst Dateien auch ohne diese Berechtigung auswählen."],
+    "Şimdi değil": ["Not now", "Nicht jetzt"],
+    "İzin ver": ["Allow", "Erlauben"],
+    "Görünümü değiştir": ["Change view", "Ansicht wechseln"],
+    "Silgi": ["Eraser", "Radierer"],
+    "Silmek için eklediğin çizime dokun veya sürükle.": ["Tap or drag across a drawing to erase it.", "Zum Löschen über eine Zeichnung tippen oder ziehen."],
+    "Sayfadaki çizimleri temizle": ["Clear drawings on page", "Zeichnungen auf der Seite löschen"],
+    "Tüm değişiklikleri sıfırla": ["Reset all changes", "Alle Änderungen zurücksetzen"],
+    "Orijinal PDF değişmez. Bu işlemi geri alabilirsin.": ["The original PDF is unchanged. You can undo this action.", "Die Original-PDF bleibt unverändert. Du kannst dies rückgängig machen."],
+
     "Buluttan dosya seç": ["Choose cloud file", "Cloud-Datei auswählen"],
     "Tospik PDF – Kullanım kılavuzu": ["Tospik PDF – User guide", "Tospik PDF – Benutzerhandbuch"],
     "Kullanım kılavuzu": ["User guide", "Benutzerhandbuch"],

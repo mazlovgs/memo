@@ -559,9 +559,39 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "listDeviceV54" -> {
                         discoveryExecutorV54.execute {
-                            try { val rows=DeviceFilesV54(this).list(); runOnUiThread { result.success(rows) } }
+                            try { val rows=DeviceFilesV55(this).list(); runOnUiThread { result.success(rows) } }
                             catch(e:Exception){runOnUiThread{result.error("DEVICE_FILES",e.message,null)}}
                         }
+                    }
+                    "deviceAccessV55" -> {
+                        val prefs=getSharedPreferences("tospik_prefs",Context.MODE_PRIVATE)
+                        result.success(mapOf("supported" to (Build.VERSION.SDK_INT>=30),
+                            "granted" to DeviceFilesV55.granted(),"prompted" to prefs.getBoolean("device_prompt_v55",false)))
+                    }
+                    "rememberDevicePromptV55" -> {
+                        getSharedPreferences("tospik_prefs",Context.MODE_PRIVATE).edit().putBoolean("device_prompt_v55",true).apply()
+                        result.success(true)
+                    }
+                    "requestDeviceAccessV55" -> {
+                        try {
+                            if(Build.VERSION.SDK_INT>=30 && !DeviceFilesV55.granted()){
+                                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:$packageName")))
+                            }
+                            result.success(true)
+                        }catch(e:Exception){result.error("DEVICE_ACCESS",e.message,null)}
+                    }
+                    "deviceThumbnailV55" -> {
+                        val raw=call.argument<String>("uri")?:""
+                        val name=call.argument<String>("name")?:""
+                        discoveryExecutorV54.execute {
+                            val bytes=try{DeviceFilesV55(this).thumbnail(raw,name)}catch(_:Exception){null}
+                            runOnUiThread{result.success(bytes)}
+                        }
+                    }
+                    "guideCoverV55" -> {
+                        val lang=call.argument<String>("lang")?:"tr"
+                        try{require(lang in setOf("tr","en","de"));result.success(assets.open("tospik_v54/cover_$lang.jpg").use{it.readBytes()})}
+                        catch(_:Exception){result.success(null)}
                     }
                     "grantMediaV54" -> {
                         if(pendingMediaV54!=null){result.error("BUSY","Permission request active",null);return@setMethodCallHandler}
@@ -587,7 +617,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v54").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v55").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){

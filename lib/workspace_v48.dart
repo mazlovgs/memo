@@ -64,6 +64,56 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     'points':points.map((p)=>[p.dx,p.dy]).toList(growable:false),
     'color':_drawColor,'stroke':_drawStroke,
   };
+  // Object eraser: removes only annotations added in this editing session.
+  // Distance is measured on the displayed page, not raw normalized axes.
+  bool _eraserHitsV55(Map<String,dynamic> mark,List<Offset> path,double w,double h){
+    if(!_marks.contains(mark['kind'])||mark['page']!=_page||path.isEmpty)return false;
+    final points=(mark['points'] as List).map((p)=>Offset((p[0] as num).toDouble()*w,(p[1] as num).toDouble()*h)).toList();
+    if(points.length<2)return false;
+    final radius=14.0+((mark['stroke'] as num?)?.toDouble()??.003)*w/2;
+    double distance(Offset p,Offset a,Offset b){
+      final v=b-a;final d=v.distanceSquared;
+      if(d==0)return (p-a).distance;
+      final t=(((p.dx-a.dx)*v.dx+(p.dy-a.dy)*v.dy)/d).clamp(0.0,1.0).toDouble();
+      return (p-a-v*t).distance;
+    }
+    bool hit(Offset p){
+      if(mark['kind']=='highlight')return Rect.fromPoints(points.first,points.last).inflate(radius).contains(p);
+      if(mark['kind']=='box'){
+        final r=Rect.fromPoints(points.first,points.last);
+        final corners=[r.topLeft,r.topRight,r.bottomRight,r.bottomLeft,r.topLeft];
+        for(var i=1;i<corners.length;i++){if(distance(p,corners[i-1],corners[i])<=radius)return true;}
+      }else{
+        for(var i=1;i<points.length;i++){if(distance(p,points[i-1],points[i])<=radius)return true;}
+      }
+      return false;
+    }
+    final pixels=path.map((p)=>Offset(p.dx*w,p.dy*h)).toList();
+    if(hit(pixels.first))return true;
+    for(var i=1;i<pixels.length;i++){
+      final a=pixels[i-1],b=pixels[i];
+      final steps=math.max(1,((b-a).distance/(radius/2)).ceil());
+      for(var j=1;j<=steps;j++){if(hit(Offset.lerp(a,b,j/steps)!))return true;}
+    }
+    return false;
+  }
+  void _eraseV55(List<Offset> path,double w,double h){
+    final hit=_entries.where((e)=>_eraserHitsV55(e,path,w,h)).toList();
+    if(hit.isNotEmpty)_checkpoint();
+    setState((){_entries.removeWhere((e)=>hit.contains(e));_draft=[];_selected=null;});
+  }
+  Future<void> _clearV55({required bool all}) async {
+    if(_blocked)return;
+    final matches=_entries.where((e)=>all||e['page']==_page&&_marks.contains(e['kind'])).toList();
+    if(matches.isEmpty)return;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:_UiText(all?'Tüm değişiklikleri sıfırla':'Sayfadaki çizimleri temizle'),
+      content:const _UiText('Orijinal PDF değişmez. Bu işlemi geri alabilirsin.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Temizle'))]));
+    if(!mounted||yes!=true)return;
+    _checkpoint();setState((){_entries.removeWhere((e)=>matches.contains(e));_selected=null;_draft=[];_ocrMode=false;_error=null;});
+  }
   void _finishMark(){
     final mode=_drawMode;
     if(mode==null||_draft.length<2){setState(()=>_draft=[]);return;}
@@ -458,11 +508,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
                 onPanDown:(d)=>setState(()=>_draft=[_markPoint(d.localPosition,w,h)]),
                 onPanUpdate:(d)=>setState((){
                   final next=_markPoint(d.localPosition,w,h);
-                  if(_drawMode=='ink'&&_draft.length<512){_draft=[..._draft,next];}
-                  else if(_draft.isNotEmpty){_draft=[..._draft.take(_drawMode=='ink'?511:1),next];}
+                  if((_drawMode=='ink'||_drawMode=='eraser')&&_draft.length<512){_draft=[..._draft,next];}
+                  else if(_draft.isNotEmpty){_draft=[..._draft.take((_drawMode=='ink'||_drawMode=='eraser')?511:1),next];}
                 }),
-                onPanEnd:(_)=>_finishMark(),onPanCancel:()=>setState(()=>_draft=[]),
-                child:CustomPaint(painter:_PdfMarkV53(_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
+                onTapUp:_drawMode=='eraser'?(d)=>_eraseV55([_markPoint(d.localPosition,w,h)],w,h):null,
+                onPanEnd:(_){if(_drawMode=='eraser'){_eraseV55(_draft,w,h);}else{_finishMark();}},
+                onPanCancel:()=>setState(()=>_draft=[]),
+                child:CustomPaint(painter:_PdfMarkV53(_drawMode=='eraser'||_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
 
             ])));
           return _zoomMode
@@ -479,7 +531,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ]),
       if(_drawMode!=null) SizedBox(height:44,child:Row(children:[
-        Expanded(child:ListView(scrollDirection:Axis.horizontal,children:[
+        if(_drawMode=='eraser')const Expanded(child:Padding(padding:EdgeInsets.symmetric(horizontal:10),child:_UiText('Silmek için eklediğin çizime dokun veya sürükle.',style:TextStyle(fontSize:12))))
+        else Expanded(child:ListView(scrollDirection:Axis.horizontal,children:[
           for(final color in [0x111111,0x1565c0,0xc62828,0xffdf35,0x2e7d32])
             IconButton(tooltip:_ui('Renk'),onPressed:_blocked?null:()=>setState(()=>_drawColor=color),
               icon:Icon(_drawColor==color?Icons.check_circle:Icons.circle,color:Color(0xff000000|color))),
@@ -542,18 +595,27 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
             onSelected:(v){if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
               else if(v=='words')_recognize(detail:true,words:!_wordMode);
-              else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
+              else if(v=='clearPage')_clearV55(all:false);else if(v=='clearAll')_clearV55(all:true);else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
+              PopupMenuItem(value:'clearPage',enabled:pageEntries.any((e)=>_marks.contains(e['kind'])),child:const _UiText('Sayfadaki çizimleri temizle')),
+              PopupMenuItem(value:'clearAll',enabled:_entries.isNotEmpty,child:const _UiText('Tüm değişiklikleri sıfırla')),
               PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
               PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
               PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
             ]),
         ]),
-        if(!_signOnly)SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('box','Dikdörtgen',Icons.crop_square)])
-            Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:ChoiceChip(
-              key:ValueKey('v54-mark-${mode.$1}'),avatar:Icon(mode.$3,size:18),
-              label:_UiText(mode.$2),selected:_drawMode==mode.$1,
-              onSelected:_blocked||_bytes==null?null:(_)=>_startDraw(mode.$1))),
+        if(!_signOnly)SizedBox(height:46,child:Row(children:[
+          Expanded(child:ListView(scrollDirection:Axis.horizontal,children:[
+            for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('box','Dikdörtgen',Icons.crop_square)])
+              Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:ChoiceChip(
+                key:ValueKey('v54-mark-${mode.$1}'),avatar:Icon(mode.$3,size:18),
+                label:_UiText(mode.$2),selected:_drawMode==mode.$1,
+                onSelected:_blocked||_bytes==null?null:(_)=>_startDraw(mode.$1))),
+          ])),
+          const SizedBox(width:4),
+          ChoiceChip(key:const ValueKey('v54-mark-eraser'),avatar:const Icon(Icons.auto_fix_normal,size:18),
+            label:const _UiText('Silgi'),selected:_drawMode=='eraser',
+            onSelected:_blocked||_bytes==null?null:(_)=>_startDraw('eraser')),
+          IconButton(tooltip:_ui('Sayfadaki çizimleri temizle'),onPressed:_blocked||!pageEntries.any((e)=>_marks.contains(e['kind']))?null:()=>_clearV55(all:false),icon:const Icon(Icons.cleaning_services_outlined)),
         ])),
         if(_signOnly) const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.',style:TextStyle(fontSize:11)),
         SizedBox(width:double.infinity,child:FilledButton.icon(
