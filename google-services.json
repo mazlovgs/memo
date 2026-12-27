@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "833655040097",
+    "project_id": "tospikpdf",
+    "storage_bucket": "tospikpdf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:833655040097:android:b5b3b8356783365053a220",
+        "android_client_info": {
+          "package_name": "com.tospik.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "833655040097-ir0h1t0iqau8jfn72od75jv83g6sc87d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.tospik.app",
+            "certificate_hash": "a0840363111eb36ac028a029fdac1a097452176f"
+          }
+        },
+        {
+          "client_id": "833655040097-avcsbfpvd6qv4gmvts1ssc3hoa5h75u8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAcJ3_vv6OqUocfXFQkKVEavk5UJJTGb2E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "833655040097-avcsbfpvd6qv4gmvts1ssc3hoa5h75u8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

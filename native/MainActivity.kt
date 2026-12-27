@@ -292,6 +292,7 @@ private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
 
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "tospik/saf_picker"
+    private val googleAccountV59 by lazy { GoogleAccountV59(this) }
     private val reqPickFiles = 4091
     private val reqProfileV58 = 4581
     private val reqSaveFile = 4092
@@ -359,6 +360,8 @@ class MainActivity : FlutterFragmentActivity() {
                             }finally{bitmap.recycle()}
                         }catch(_:Exception){result.success(null)}
                     }
+                    "googleSignInV59" -> googleAccountV59.signIn(call.argument<String>("clientId") ?: "", result)
+                    "googleClearV59" -> googleAccountV59.clear(result)
                     "accountVaultV58" -> {
                         val action=call.argument<String>("action") ?: ""
                         val value=call.argument<String>("value") ?: ""

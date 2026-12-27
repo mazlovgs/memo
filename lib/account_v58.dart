@@ -5,6 +5,9 @@ part of 'main.dart';
 class _AccountV58 extends ChangeNotifier {
   static const apiKey=String.fromEnvironment('TOSPIK_FIREBASE_API_KEY');
   static const backend=String.fromEnvironment('TOSPIK_ACCOUNT_API');
+  static const googleClientId=String.fromEnvironment('TOSPIK_GOOGLE_WEB_CLIENT_ID');
+  static const firebaseProject=String.fromEnvironment('TOSPIK_FIREBASE_PROJECT');
+  bool get googleConfigured=>configured&&googleClientId.endsWith('.apps.googleusercontent.com')&&firebaseProject.isNotEmpty;
   String? _token, _refresh;
   DateTime? _expires;
   String? uid;
@@ -23,7 +26,8 @@ class _AccountV58 extends ChangeNotifier {
     })});}catch(_){}
   }
   Future<void> hydrate() async{
-    if(!configured||signedIn)return;
+    if(!configured||signedIn||busy)return;
+    busy=true;_changed();
     try{
       final raw=await _vault.invokeMethod<String>('accountVaultV58',{'action':'read'});
       if(raw==null||_closed)return;
@@ -32,7 +36,7 @@ class _AccountV58 extends ChangeNotifier {
       _token=r['idToken'] as String;_refresh=r['refreshToken'] as String;_expires=DateTime.tryParse(r['expires']?.toString()??'');
       localPhoto=r['photo'] is String?base64Decode(r['photo'] as String):null;
       await reload();await persist();
-    }catch(_){logout();}
+    }catch(_){logout();}finally{busy=false;_changed();}
   }
   void _changed(){if(!_closed)notifyListeners();}
   Future<Map<String,dynamic>> _post(Uri uri,Map<String,dynamic> data,{String? bearer,bool form=false}) async {
@@ -87,11 +91,28 @@ class _AccountV58 extends ChangeNotifier {
     await _accept(r);
   }
   Future<void> delete() async{await _firebase('delete',{'idToken':await token()});logout();}
-  void logout(){unawaited(_vault.invokeMethod<void>('accountVaultV58',{'action':'clear'}).catchError((Object _){}));_token=null;_refresh=null;_expires=null;uid=null;name='';email='';photoUrl='';localPhoto=null;verified=false;_changed();}
+  void logout(){if(googleConfigured)unawaited(_vault.invokeMethod<void>('googleClearV59').catchError((Object _){}));unawaited(_vault.invokeMethod<void>('accountVaultV58',{'action':'clear'}).catchError((Object _){}));_token=null;_refresh=null;_expires=null;uid=null;name='';email='';photoUrl='';localPhoto=null;verified=false;_changed();}
   Future<Map<String,dynamic>> server(String path,Map<String,dynamic> body,{bool auth=true}) async{
     if(!serverConfigured)throw StateError('Server not configured');
     final uri=Uri.parse(backend);
     return _post(uri.replace(path:uri.path.replaceFirst(RegExp(r'/+$'),'')+path,query:null,fragment:null),body,bearer:auth?await token():null);
+  }
+  Future<bool> googleLogin(MethodChannel channel) async {
+    if(!googleConfigured||busy||signedIn)throw StateError("Google not configured or account busy");
+    busy=true;_changed();
+    try{
+      final idToken=await channel.invokeMethod<String>("googleSignInV59",{"clientId":googleClientId});
+      if(idToken==null)return false;
+      if(_closed)throw StateError("Account closed");
+      final r=await _firebase("signInWithIdp",{
+        "postBody":Uri(queryParameters:{"id_token":idToken,"providerId":"google.com"}).query,
+        "requestUri":"https://$firebaseProject.firebaseapp.com",
+        "returnSecureToken":true,
+        "returnIdpCredential":true,
+      });
+      if(_closed)throw StateError("Account closed");
+      await _accept(r);return true;
+    }finally{busy=false;_changed();}
   }
   Future<void> social(String provider,MethodChannel channel,Future<bool> Function(String) confirm) async{
     if(!configured||!serverConfigured)throw StateError('Provider not configured');
@@ -131,11 +152,23 @@ class _AccountPageV58State extends State<_AccountPageV58>{
   bool busy=false,register=false;String? status;
   String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
   Future<void> run(Future<void> Function() task) async{
-    if(busy)return;
+    if(busy||widget.account.busy)return;
     setState((){busy=true;status=null;});
     try{await task();if(mounted)setState(()=>status=t('İşlem tamamlandı.','Action completed.','Vorgang abgeschlossen.'));}
     catch(_){if(mounted)setState(()=>status=t('İşlem tamamlanamadı. Bağlantını, bilgilerini veya yeniden giriş gerekip gerekmediğini kontrol et.','Action failed. Check your connection, details or whether you need to sign in again.','Vorgang fehlgeschlagen. Prüfe Verbindung, Daten oder erneute Anmeldung.'));}
     finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> google() async {
+    if(busy||widget.account.busy)return;
+    setState((){busy=true;status=null;});
+    try{
+      final ok=await widget.account.googleLogin(widget.channel);
+      if(mounted&&ok)setState(()=>status=t('Google ile giriş başarılı.','Signed in with Google.','Mit Google angemeldet.'));
+    }on PlatformException catch(e){
+      if(mounted)setState(()=>status=t('Google girişi açılamadı. APK imzasını ve Google Play Hizmetlerini kontrol et.','Google sign-in failed. Check the APK signing certificate and Google Play services.','Google-Anmeldung fehlgeschlagen. APK-Signatur und Google Play-Dienste prüfen.')+' ('+e.code+')');
+    }catch(_){
+      if(mounted)setState(()=>status=t('Firebase girişi tamamlanamadı. Bağlantıyı ve hesap ayarlarını kontrol et.','Firebase sign-in failed. Check the connection and account settings.','Firebase-Anmeldung fehlgeschlagen. Verbindung und Kontoeinstellungen prüfen.'));
+    }finally{if(mounted)setState(()=>busy=false);}
   }
   @override void dispose(){email.dispose();password.dispose();super.dispose();}
   @override Widget build(BuildContext context){
@@ -149,17 +182,17 @@ class _AccountPageV58State extends State<_AccountPageV58>{
         const SizedBox(height:16),
         if(!a.signedIn)...[
           if(!a.configured)Card(child:Padding(padding:const EdgeInsets.all(14),child:Text(t('Hesap hizmeti henüz yapılandırılmadı. Misafir olarak kullanabilirsin.','Account service is not configured. You can continue as a guest.','Kontodienst noch nicht eingerichtet. Gastnutzung möglich.')))),
-          TextField(controller:email,enabled:!busy&&a.configured,keyboardType:TextInputType.emailAddress,autofillHints:const [AutofillHints.email],decoration:InputDecoration(labelText:t('E-posta','Email','E-Mail'),border:const OutlineInputBorder())),
+          TextField(controller:email,enabled:!busy&&!a.busy&&a.configured,keyboardType:TextInputType.emailAddress,autofillHints:const [AutofillHints.email],decoration:InputDecoration(labelText:t('E-posta','Email','E-Mail'),border:const OutlineInputBorder())),
           const SizedBox(height:12),
-          TextField(controller:password,enabled:!busy&&a.configured,obscureText:true,autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],decoration:InputDecoration(labelText:t('Şifre','Password','Passwort'),border:const OutlineInputBorder())),
+          TextField(controller:password,enabled:!busy&&!a.busy&&a.configured,obscureText:true,autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],decoration:InputDecoration(labelText:t('Şifre','Password','Passwort'),border:const OutlineInputBorder())),
           const SizedBox(height:12),
-          FilledButton(onPressed:busy||!a.configured?null:()=>run(()async{await a.emailLogin(email.text.trim(),password.text,register:register);password.clear();}),child:Text(register?t('Kaydol','Create account','Registrieren'):t('Giriş yap','Sign in','Anmelden'))),
-          TextButton(onPressed:busy||!a.configured?null:()=>run(()=>a.reset(email.text.trim())),child:Text(t('Şifremi unuttum','Forgot password','Passwort vergessen'))),
-          TextButton(onPressed:busy?null:()=>setState(()=>register=!register),child:Text(register?t('Zaten hesabım var','I have an account','Ich habe ein Konto'):t('Yeni hesap oluştur','Create an account','Konto erstellen'))),
+          FilledButton(onPressed:busy||a.busy||!a.configured?null:()=>run(()async{await a.emailLogin(email.text.trim(),password.text,register:register);password.clear();}),child:Text(register?t('Kaydol','Create account','Registrieren'):t('Giriş yap','Sign in','Anmelden'))),
+          TextButton(onPressed:busy||a.busy||!a.configured?null:()=>run(()=>a.reset(email.text.trim())),child:Text(t('Şifremi unuttum','Forgot password','Passwort vergessen'))),
+          TextButton(onPressed:busy||a.busy?null:()=>setState(()=>register=!register),child:Text(register?t('Zaten hesabım var','I have an account','Ich habe ein Konto'):t('Yeni hesap oluştur','Create an account','Konto erstellen'))),
           const Divider(),
           for(final provider in ['Google','Facebook'])OutlinedButton.icon(
             icon:Icon(provider=='Google'?Icons.account_circle_outlined:Icons.facebook),
-            onPressed:busy||!a.configured||!a.serverConfigured?null:()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
+            onPressed:busy||a.busy||!a.configured?null:provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?null:()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
               if(!mounted)return false;
               return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(provider),content:Text(t('Tarayıcıdaki kod bununla aynı olmalı: ','Match this code in your browser: ','Der Browsercode muss übereinstimmen: ')+code),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Devam','Continue','Weiter')))]))==true;
             })),
@@ -167,23 +200,23 @@ class _AccountPageV58State extends State<_AccountPageV58>{
         ]else...[
           ListTile(title:Text(a.email),subtitle:Text(a.verified?t('E-posta doğrulandı','Email verified','E-Mail bestätigt'):t('E-posta doğrulanmalı','Verify email','E-Mail bestätigen')),leading:Icon(a.verified?Icons.verified_user:Icons.mail_outline,color:colors.primary)),
           if(!a.verified)...[
-            OutlinedButton(onPressed:busy?null:()=>run(a.sendVerification),child:Text(t('Doğrulama e-postası gönder','Send verification email','Bestätigung senden'))),
-            TextButton(onPressed:busy?null:()=>run(()async{a._expires=DateTime.fromMillisecondsSinceEpoch(0);await a.reload();await a.persist();}),child:Text(t('Durumu yenile','Refresh status','Status aktualisieren'))),
+            OutlinedButton(onPressed:busy||a.busy?null:()=>run(a.sendVerification),child:Text(t('Doğrulama e-postası gönder','Send verification email','Bestätigung senden'))),
+            TextButton(onPressed:busy||a.busy?null:()=>run(()async{a._expires=DateTime.fromMillisecondsSinceEpoch(0);await a.reload();await a.persist();}),child:Text(t('Durumu yenile','Refresh status','Status aktualisieren'))),
           ],
-          ListTile(leading:const Icon(Icons.photo_camera_outlined),title:Text(t('Profil fotoğrafı (cihazda)','Profile photo (on device)','Profilfoto (auf Gerät)')),onTap:busy?null:()=>run(()async{final b=await widget.pickPhoto();if(b!=null){a.localPhoto=b;a._changed();await a.persist();}})),
-          ListTile(leading:const Icon(Icons.edit_outlined),title:Text(t('Adı düzenle','Edit name','Namen ändern')),onTap:busy?null:()async{
+          ListTile(leading:const Icon(Icons.photo_camera_outlined),title:Text(t('Profil fotoğrafı (cihazda)','Profile photo (on device)','Profilfoto (auf Gerät)')),onTap:busy||a.busy?null:()=>run(()async{final b=await widget.pickPhoto();if(b!=null){a.localPhoto=b;a._changed();await a.persist();}})),
+          ListTile(leading:const Icon(Icons.edit_outlined),title:Text(t('Adı düzenle','Edit name','Namen ändern')),onTap:busy||a.busy?null:()async{
             String value=a.name;
             final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Ad','Name','Name')),content:TextFormField(initialValue:value,maxLength:80,onChanged:(v)=>value=v),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:Text(t('Kaydet','Save','Speichern')))]));
             if(result!=null&&mounted)await run(()=>a.changeName(result));
           }),
           if(c.premium)ListTile(leading:const Icon(Icons.workspace_premium),title:const Text('Tospik Premium'),subtitle:Text(t('Aktif üyelik','Active membership','Aktive Mitgliedschaft')),onTap:()=>widget.channel.invokeMethod<void>('openHttpsV58',{'url':'https://play.google.com/store/account/subscriptions'})),
-          OutlinedButton(onPressed:busy?null:(){a.logout();c.clearEntitlementV58();},child:Text(t('Çıkış yap','Sign out','Abmelden'))),
-          TextButton(onPressed:busy?null:()async{
+          OutlinedButton(onPressed:busy||a.busy?null:(){a.logout();c.clearEntitlementV58();},child:Text(t('Çıkış yap','Sign out','Abmelden'))),
+          TextButton(onPressed:busy||a.busy?null:()async{
             final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Hesabı sil?','Delete account?','Konto löschen?')),content:Text(t('Hesabın silinir. Cihazdaki belgeler ve Google Play aboneliği otomatik silinmez.','Your account is deleted. Local files and Play subscriptions are not automatically deleted.','Das Konto wird gelöscht. Lokale Dateien und Play-Abos bleiben bestehen.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Hesabı sil','Delete account','Konto löschen')))]));
             if(yes==true&&mounted)await run(()async{await a.delete();c.clearEntitlementV58();});
           },child:Text(t('Hesabı sil','Delete account','Konto löschen'),style:TextStyle(color:colors.error))),
         ],
-        if(busy)const LinearProgressIndicator(),
+        if(busy||a.busy)const LinearProgressIndicator(),
         if(status!=null)Padding(padding:const EdgeInsets.all(10),child:Text(status!)),
       ]);
     }));
