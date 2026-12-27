@@ -4456,7 +4456,7 @@ List<Offset> _smoothLiveQuadV596(List<Offset> old,List<Offset> next){
   final delta=List.generate(4,(i)=>(old[i]-next[i]).distance).reduce(math.max);
   if(delta>.060)return next; // don't blend different documents
   if(delta<.003)return old;
-  return List.generate(4,(i)=>Offset.lerp(old[i],next[i],delta>.02?.80:.50)!);
+  return List.generate(4,(i)=>Offset.lerp(old[i],next[i],delta > 0.02 ? 0.80 : 0.50)!);
 }
 
 class _AutoScanFramePainter extends CustomPainter {
