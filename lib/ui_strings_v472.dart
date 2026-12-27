@@ -263,6 +263,7 @@ class UiStringsV472 {
     "Belgeyi çerçeveye hizalayın ve çekin.": ["Align the document and capture.", "Dokument ausrichten und aufnehmen."],
     "Sonraki sayfayı yerleştirin.": ["Position the next page.", "Nächste Seite positionieren."],
     "Netleniyor, sabit tutun...": ["Focusing, hold still…", "Fokussierung, bitte ruhig halten…"],
+    "Dört köşesi görünen belgeyi yaklaştırın.": ["Move closer to a document with all four corners visible.", "Dokument mit vier sichtbaren Ecken näher heranbringen."],
     "Belgeyi sabit tutun.": ["Hold the document steady.", "Dokument ruhig halten."],
     "Kare yakalanamadı. Manuel çekimi deneyin.": ["Capture failed. Try manual capture.", "Aufnahme fehlgeschlagen. Manuell versuchen."],
     "Netlik sağlanamadı. Belgeye dokunup manuel çekin.": ["Focus failed. Tap the document and capture manually.", "Fokus fehlgeschlagen. Dokument antippen und manuell aufnehmen."],

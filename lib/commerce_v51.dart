@@ -38,6 +38,8 @@ class CommerceV51 extends ChangeNotifier {
   bool get adsAllowed => enabled && _adsReady && !_consentBusy && !premium && !_preview;
   bool get premium => _expires?.isAfter(DateTime.now()) ?? false;
   bool get preview => _preview;
+  // UI only: entitlement and billing still depend exclusively on premium.
+  bool get premiumAppearance => premium || preview;
   bool get privacyRequired => _privacyRequired;
   bool get storeBusy => _storeBusy || _purchaseBusy;
   bool get canPurchase => enabled && verifyPurchase != null && (canBuy?.call() ?? true) && _storeAvailable && !storeBusy;
@@ -277,28 +279,16 @@ class PremiumPageV51 extends StatelessWidget {
   Widget build(BuildContext context) {
     String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
     return ListenableBuilder(listenable: commerce, builder: (context,_) {
-        final status = switch(commerce.storeStatus) {
-          'checking' => t('Mağaza kontrol ediliyor…','Checking store…','Store wird geprüft…'),
-          'unavailable' => t('Google Play bağlantısı yok.','Google Play unavailable.','Google Play nicht verfügbar.'),
-          'not_configured' => t('Ürünler henüz mağazada tanımlı değil.','Products not configured yet.','Produkte noch nicht eingerichtet.'),
-          'ready' => t('Mağaza ürünleri bulundu.','Store products found.','Store-Produkte gefunden.'),
-          'error' => t('Mağaza işlemi tamamlanamadı.','Store action could not finish.','Store-Vorgang fehlgeschlagen.'),
-          'verified' => t('Premium doğrulandı.','Premium verified.','Premium bestätigt.'),
-          'pending' => t('Ödeme bekleniyor.','Payment pending.','Zahlung ausstehend.'),
-          'not_verified' => t('Ödeme doğrulanamadı.','Payment not verified.','Zahlung nicht bestätigt.'),
-          'restore_requested' => t('Geri yükleme istendi.','Restore requested.','Wiederherstellung angefordert.'),
-          _ => t('Mağaza henüz kontrol edilmedi.','Store not checked yet.','Store noch nicht geprüft.'),
-        };
-        return Scaffold(appBar:AppBar(title:const Text('Tospik Premium')),
+        return Theme(data:ThemeData.dark(useMaterial3:true).copyWith(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffd5ab60),brightness:Brightness.dark)),child:Scaffold(backgroundColor:const Color(0xff191d1b),appBar:AppBar(backgroundColor:const Color(0xff191d1b),foregroundColor:const Color(0xffffe3a4),title:const Text('Tospik Premium')),
           bottomNavigationBar:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,8,20,12),child:FilledButton(
             style:FilledButton.styleFrom(backgroundColor:const Color(0xffe6bc67),foregroundColor:const Color(0xff103f38)),
-            onPressed:commerce.storeBusy?null:commerce.checkStore,
+            onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPlansV593(commerce:commerce,onAccount:onAccount))),
             child:Text(t('Planları ve fiyatları gör','See plans and prices','Tarife und Preise ansehen'))))),
           body:ListView(padding:const EdgeInsets.all(20),children:[
-          DocumentSceneV592(kind:6,height:118),
+          const PremiumHeroV593(),
           const SizedBox(height:12),
           Text(t('Belgelerine odaklan.','Focus on your documents.','Konzentriere dich auf deine Dokumente.'),
-            style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
+            style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:28)),
           const SizedBox(height:12),
           if (commerce.verifyPurchase == null) ...[
             Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -314,21 +304,15 @@ class PremiumPageV51 extends StatelessWidget {
             ]))),
           ],
           const SizedBox(height:12),
-          Text(status,textAlign:TextAlign.center),
-          if(commerce.verifyPurchase!=null&&commerce.canBuy?.call()==false)
-            TextButton(onPressed:onAccount,child:Text(t('Satın almak için hesabını doğrula','Verify your account to subscribe','Zum Abonnieren Konto bestätigen'))),
-          for(final p in commerce.products) ListTile(title:Text(p.title),subtitle:Text(p.price),
-              trailing:FilledButton(onPressed:commerce.canPurchase?()=>commerce.buy(p):null,child:Text(t('Satın al','Buy','Kaufen')))),
-          if (commerce.verifyPurchase != null)
-            TextButton(onPressed:commerce.storeBusy?null:commerce.restore,child:Text(t('Satın alımları geri yükle','Restore purchases','Käufe wiederherstellen'))),
+          if(commerce.preview) Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(t('Premium görünüm testi açık','Premium appearance preview is on','Premium-Ansichtstest aktiv'),style:const TextStyle(color:Color(0xffffe3a4)))),
           const SizedBox(height:12),
           Card(child:Column(children:[
-            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 araç ücretsiz','31 free tools','31 kostenlose Werkzeuge'))),
+            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 belge aracı','31 document tools','31 Dokumentwerkzeuge'))),
             ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
             ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
           ])),
           const SizedBox(height:12),
-          Text(t('TospikPDF ile yapabileceklerin','What you can do with TospikPDF','Was TospikPDF kann'),style:Theme.of(context).textTheme.titleLarge),
+          Text(t('TospikPDF ile yapabileceklerin','What you can do with TospikPDF','Was TospikPDF kann'),style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w700)),
           for(final item in [
             (0,t('Kâğıttan PDF’ye','Paper to PDF','Vom Papier zum PDF'),t('Köşeleri kontrol et, filtreyi seç ve belgeyi sakla.','Review corners, select a filter and save.','Ecken prüfen, Filter wählen und speichern.')),
             (1,t('Belge üzerinde düzenle','Edit on the page','Auf der Seite bearbeiten'),t('Metin, imza ve çizim ekle.','Add text, signatures and drawings.','Text, Unterschriften und Zeichnungen ergänzen.')),
@@ -336,10 +320,52 @@ class PremiumPageV51 extends StatelessWidget {
             (3,t('Sayfaları yönet','Manage pages','Seiten verwalten'),t('Birleştir, ayır ve yeniden sırala.','Merge, split and reorder.','Verbinden, trennen und neu ordnen.')),
             (5,t('Belge oluştur','Create a document','Dokument erstellen'),t('Hazır şablonlarını seç.','Choose a document template.','Dokumentvorlage wählen.')),
           ]) Padding(padding:const EdgeInsets.only(top:16,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            DocumentSceneV592(kind:item.$1),const SizedBox(height:10),Text(item.$2,style:Theme.of(context).textTheme.titleLarge),Text(item.$3),
+            DocumentSceneV592(kind:item.$1),const SizedBox(height:10),Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w700)),Text(item.$3),
           ])),
-          OutlinedButton(onPressed:commerce.privacyOptions,child:Text(t('Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen'))),
-        ]));
+        ])));
       });
+  }
+}
+
+/// Prices in the live shop always come from Google Play. In a development
+/// build, the agreed EUR target is clearly marked as a non-purchasable example.
+class PremiumPlansV593 extends StatefulWidget {
+  const PremiumPlansV593({super.key,required this.commerce,this.onAccount});
+  final CommerceV51 commerce;
+  final VoidCallback? onAccount;
+  @override State<PremiumPlansV593> createState()=>_PremiumPlansV593State();
+}
+class _PremiumPlansV593State extends State<PremiumPlansV593>{
+  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&widget.commerce.verifyPurchase!=null)widget.commerce.checkStore();});}
+  @override Widget build(BuildContext context){
+    String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
+    final c=widget.commerce;
+    return ListenableBuilder(listenable:c,builder:(context,_){
+      final live=c.verifyPurchase!=null;
+      final products=c.products;
+      return Theme(data:ThemeData.dark(useMaterial3:true).copyWith(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffd5ab60),brightness:Brightness.dark)),child:Scaffold(backgroundColor:const Color(0xff191d1b),appBar:AppBar(backgroundColor:const Color(0xff191d1b),foregroundColor:const Color(0xffffe3a4),title:Text(t('Premium planları','Premium plans','Premium-Tarife'))),
+        body:ListView(padding:const EdgeInsets.all(20),children:[
+          const PremiumHeroV593(height:190),const SizedBox(height:16),
+          Text(t('Belgelerine daha fazla alan aç','Make more room for your documents','Mehr Raum für deine Dokumente'),
+            style:const TextStyle(fontSize:24,color:Color(0xffffe3a4),fontWeight:FontWeight.bold)),
+          const SizedBox(height:14),
+          if(!live)...[
+            Text(t('Planlanan fiyatlar • test önizlemesi','Planned prices • test preview','Geplante Preise • Testvorschau'),style:const TextStyle(color:Color(0xffffe3a4))),
+            for(final item in [(t('Yıllık','Yearly','Jährlich'),'14,99 €'),(t('Aylık','Monthly','Monatlich'),'1,49 €')])
+              Card(child:ListTile(leading:const Icon(Icons.workspace_premium),title:Text(item.$1),subtitle:Text(t('Planlanan 7 günlük deneme','Planned 7-day trial','Geplante 7 Tage Testzeit')),trailing:Text(item.$2,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)))),
+            const SizedBox(height:12),
+            Text(t('Henüz satın alma veya ücretsiz deneme başlatılmaz. Gerçek tutar ve uygunluk Google Play’de gösterilecektir.','Purchases and trials are not active yet. Actual price and eligibility will be shown by Google Play.','Käufe und Testzeiträume sind noch nicht aktiv. Preis und Berechtigung zeigt Google Play.'),style:const TextStyle(color:Colors.white70)),
+            const SizedBox(height:8),
+            FilledButton(onPressed:()=>c.setPreview(!c.preview),child:Text(c.preview?t('Görünüm testini bitir','End appearance preview','Ansichtstest beenden'):t('Premium görünümünü test et','Preview Premium appearance','Premium-Ansicht testen'))),
+          ]else...[
+            if(c.storeBusy)const LinearProgressIndicator(),
+            if(c.canBuy?.call()==false)TextButton(onPressed:widget.onAccount,child:Text(t('Hesabını doğrula','Verify your account','Konto bestätigen'))),
+            if(products.isEmpty&&!c.storeBusy)Text(t('Mağazada kullanılabilir plan bulunamadı.','No plans available in the store.','Keine verfügbaren Tarife im Store.')),
+            for(final p in products)Card(child:ListTile(title:Text(p.title),subtitle:Text(p.price),trailing:FilledButton(onPressed:c.canPurchase?()=>c.buy(p):null,child:Text(t('Satın al','Buy','Kaufen'))))),
+            TextButton(onPressed:c.storeBusy?null:c.checkStore,child:Text(t('Planları yenile','Refresh plans','Tarife aktualisieren'))),
+            TextButton(onPressed:c.storeBusy?null:c.restore,child:Text(t('Satın alımları geri yükle','Restore purchases','Käufe wiederherstellen'))),
+          ],
+        ])));
+    });
   }
 }

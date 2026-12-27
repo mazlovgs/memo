@@ -27,10 +27,17 @@ class _DocumentScenePainter extends CustomPainter {
   void line(Canvas c,Offset a,Offset b,Color color,[double width=2]){
     c.drawLine(a,b,Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
   }
+  void caption(Canvas c,String text,Offset at,Color color,double size){
+    final painter=TextPainter(text:TextSpan(text:text,style:TextStyle(color:color,fontSize:size,fontWeight:FontWeight.w700)),textDirection:TextDirection.ltr)..layout();
+    painter.paint(c,at);painter.dispose();
+  }
   void page(Canvas c,double x,double y,double w,double h,Color accent,{bool grid=false}){
     rect(c,Rect.fromLTWH(x+5,y+6,w,h),const Color(0x30103f38),9);
     rect(c,Rect.fromLTWH(x,y,w,h),Colors.white,9);
-    rect(c,Rect.fromLTWH(x+11,y+12,w*.48,8),accent,3);
+    rect(c,Rect.fromLTWH(x+11,y+11,w*.48,12),accent,3);
+    caption(c,grid?'XLSX':'PDF',Offset(x+14,y+13),Colors.white,5.8);
+    final fold=Path()..moveTo(x+w-14,y)..lineTo(x+w,y+14)..lineTo(x+w-14,y+14)..close();
+    c.drawPath(fold,Paint()..color=const Color(0xffe2e9e5));
     for(var i=0;i<5;i++){
       final yy=y+32+i*12;
       if(yy<y+h-9)line(c,Offset(x+12,yy),Offset(x+w-12-(i%3)*7,yy),const Color(0xffc6d9d4),2);
@@ -42,6 +49,9 @@ class _DocumentScenePainter extends CustomPainter {
     rect(c,Rect.fromLTWH(x,y,w,h),deep,17);
     rect(c,Rect.fromLTWH(x+5,y+5,w-10,h-10),const Color(0xffecf7f0),13);
     rect(c,Rect.fromLTWH(x+w*.39,y+8,w*.22,4),deep,2);
+    caption(c,'TospikPDF',Offset(x+13,y+15),deep,6);
+    line(c,Offset(x+9,y+26),Offset(x+w-9,y+26),const Color(0xffb7d4c7),.8);
+    line(c,Offset(x+w*.35,y+h-7),Offset(x+w*.65,y+h-7),deep,1.5);
   }
   @override void paint(Canvas c,Size s){
     c.drawRect(Offset.zero&s,Paint()..shader=const LinearGradient(colors:[Color(0xffe2f5ec),Color(0xffd3e4f0)],begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(Offset.zero&s));
@@ -53,6 +63,7 @@ class _DocumentScenePainter extends CustomPainter {
     final dx=(1-progress)*22;
     if(kind==0||kind==1||kind==2){
       phone(c,101,9,119,162);
+      if(kind==0)rect(c,const Rect.fromLTWH(108,28,105,117),const Color(0xff3b514c),5);
       page(c,117,30,87,108,kind==0?teal:red);
       if(kind==0){
         final y=43+progress*78;
@@ -62,11 +73,16 @@ class _DocumentScenePainter extends CustomPainter {
         }
         rect(c,Rect.fromLTWH(116,y-7,89,14),const Color(0x33178a79),2);
         line(c,Offset(116,y),Offset(205,y),teal,2.5);
-        c.drawCircle(const Offset(160,153),7,Paint()..color=teal);
+        c.drawCircle(const Offset(160,153),9,Paint()..color=deep);
+        c.drawCircle(const Offset(160,153),6,Paint()..color=Colors.white);
       }else if(kind==1){
         rect(c,const Rect.fromLTWH(127,58,63,12),const Color(0x99e6bc67),3);
         final path=Path()..moveTo(127,110)..quadraticBezierTo(139,86,149,109)..quadraticBezierTo(165,127,175,105)..lineTo(189,99);
         c.drawPath(path,Paint()..color=teal..strokeWidth=3..style=PaintingStyle.stroke..strokeCap=StrokeCap.round);
+        for(var j=0;j<3;j++){
+          rect(c,Rect.fromLTWH(116+j*29.0,145,26,12),j==0?teal:const Color(0xffdce9e2),3);
+          caption(c,['✎','T','▱'][j],Offset(124+j*29.0,147),j==0?Colors.white:deep,6);
+        }
         c.save();c.translate(226-dx,65+dx);c.rotate(.55);
         rect(c,const Rect.fromLTWH(0,0,10,54),deep,4);rect(c,const Rect.fromLTWH(0,42,10,13),gold,2);c.restore();
       }else{
@@ -125,5 +141,74 @@ class LaunchRevealV592 extends StatelessWidget{
           color:Theme.of(context).colorScheme.surface,child:Center(child:Transform.scale(scale:.82+.18*v,
             child:Image.asset('assets/tospik_brand_v592.png',width:108,height:108)))))),
       ]));
+  }
+}
+
+/// The actual TospikPDF artwork floats above a restrained metallic ribbon.
+/// Finite animation respects Android's reduced-motion preference.
+class PremiumHeroV593 extends StatelessWidget {
+  const PremiumHeroV593({super.key,this.height=220});
+  final double height;
+  @override Widget build(BuildContext context) => SizedBox(width:double.infinity,height:height,
+    child:ClipRRect(borderRadius:BorderRadius.circular(24),child:TweenAnimationBuilder<double>(
+      tween:Tween<double>(begin:0,end:1),
+      duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:1100),
+      curve:Curves.easeOutCubic,
+      builder:(context,v,_)=>Stack(fit:StackFit.expand,children:[
+        CustomPaint(painter:_GoldRibbonV593(v)),
+        Center(child:Transform.translate(offset:Offset(0,24*(1-v)),child:Transform.rotate(
+          angle:-.23+.065*(1-v),child:Container(
+            decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),boxShadow:const [
+              BoxShadow(color:Colors.black54,blurRadius:28,offset:Offset(9,15)),
+              BoxShadow(color:Color(0x33f9d890),blurRadius:36,spreadRadius:2),
+            ]),
+            child:ClipRRect(borderRadius:BorderRadius.circular(26),child:Image.asset('assets/tospik_brand_v592.png',
+              width:height*.57,height:height*.57,fit:BoxFit.contain)),
+          )))),
+      ]),
+    )));
+}
+class _GoldRibbonV593 extends CustomPainter {
+  const _GoldRibbonV593(this.progress);
+  final double progress;
+  @override void paint(Canvas canvas,Size size){
+    final r=Offset.zero&size;
+    canvas.drawRect(r,Paint()..shader=const RadialGradient(
+      center:Alignment(.15,-.4),radius:1.05,colors:[Color(0xff35332b),Color(0xff151918)]).createShader(r));
+    final w=size.width,h=size.height;
+    final path=Path()..moveTo(-w*.1,h*.64)..cubicTo(w*.22,h*.03,w*.42,h*.98,w*.73,h*.33)
+      ..quadraticBezierTo(w*.92,h*.04,w*1.1,h*.19)..lineTo(w*1.1,h*.42)
+      ..cubicTo(w*.7,h*.29,w*.72,h*.91,w*.4,h*.72)..quadraticBezierTo(w*.12,h*.43,-w*.1,h*.92)..close();
+    canvas.drawPath(path,Paint()..shader=LinearGradient(
+      begin:Alignment(-1+progress*.5,-1),end:Alignment.bottomRight,
+      colors:const [Color(0xff8e6128),Color(0xffffe6a1),Color(0xffad7631),Color(0xfff2d189),Color(0xff80501a)],
+      stops:const [0,.28,.48,.73,1]).createShader(r));
+    final thin=Path()..moveTo(-10,h*.85)..cubicTo(w*.4,h*.17,w*.62,h*1.04,w+10,h*.27);
+    canvas.drawPath(thin,Paint()..color=const Color(0x99ffe5aa)..style=PaintingStyle.stroke..strokeWidth=1.1);
+  }
+  @override bool shouldRepaint(covariant _GoldRibbonV593 old)=>old.progress!=progress;
+}
+
+class CompactShowcaseV593 extends StatelessWidget {
+  const CompactShowcaseV593({super.key,required this.title,required this.subtitle,required this.onTap,this.premium=false});
+  final String title,subtitle;
+  final VoidCallback? onTap;
+  final bool premium;
+  @override Widget build(BuildContext context){
+    final colors=Theme.of(context).colorScheme;
+    final foreground=premium?const Color(0xffffe3a4):colors.onSurface;
+    return Padding(padding:const EdgeInsets.only(bottom:10),child:Material(
+      color:premium?const Color(0xff202522):colors.surfaceContainerLow,
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:premium?const Color(0xff806337):colors.outlineVariant)),
+      clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Padding(padding:const EdgeInsets.all(12),
+        child:Row(children:[
+          SizedBox(width:92,child:premium?const PremiumHeroV593(height:82):const DocumentSceneV592(kind:1,height:82)),
+          const SizedBox(width:14),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(title,style:TextStyle(color:foreground,fontSize:16,fontWeight:FontWeight.w800)),
+            const SizedBox(height:5),Text(subtitle,style:TextStyle(color:foreground,fontSize:12.5),maxLines:3,overflow:TextOverflow.ellipsis),
+          ])),
+          const SizedBox(width:8),Icon(Icons.chevron_right,color:foreground),
+        ])))));
   }
 }

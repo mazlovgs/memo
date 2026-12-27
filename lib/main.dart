@@ -659,7 +659,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.9.2 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.2 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.9.3 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.3 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(kind=='guide'||kind=='quick'){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -2338,8 +2338,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     await _saveSettingsPrefs();
   }
 
-  void _openOcrLanguageSheet() {
-    showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
+  Future<void> _openOcrLanguageSheet() async {
+    await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
       child:Column(mainAxisSize:MainAxisSize.min,children:[
         const ListTile(title:_UiText('TXT OCR varsayılan modeli',style:TextStyle(fontWeight:FontWeight.bold)),
           subtitle:_UiText('Modeller APK ile gelir. Aranabilir OCR PDF şu anda Latin alfabesini destekler.')),
@@ -2573,14 +2573,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Expanded(child:OutlinedButton.icon(onPressed:isBusy?null:_importFiles,icon:const Icon(Icons.add),label:_UiText(_tr('import'),maxLines:1,overflow:TextOverflow.ellipsis))),
       ]),
       const SizedBox(height:14),
-      if(widget.enableCommerce&&!_commerce.premium) ShowcaseCardV592(
+      if(widget.enableCommerce&&!_commerce.premiumAppearance) CompactShowcaseV593(
         title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
-        action:commerceTextV51(context,'Üyeliği keşfet','Explore membership','Mitgliedschaft entdecken'),kind:6,premium:true,
+        premium:true,
         onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
-      ShowcaseCardV592(
+      CompactShowcaseV593(
         title:commerceTextV51(context,'Belgelerinle tanış','Meet your workspace','Dein Arbeitsbereich'),
         subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
-        action:commerceTextV51(context,'TospikPDF’yi keşfet','Explore TospikPDF','TospikPDF entdecken'),kind:1,
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
       const SizedBox(height:14),
@@ -2697,12 +2696,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _settingsGroup(String title,List<Widget> items) => Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Padding(padding:const EdgeInsets.fromLTRB(2,18,2,7),child:_UiText(title,style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w800))),
-    Card(child:Column(children:[
-      for(int i=0;i<items.length;i++) ...[if(i>0)const Divider(height:1,indent:56,endIndent:12),items[i]],
-    ])),
+    for(int i=0;i<items.length;i++) ...[if(i>0)const Divider(height:1,indent:56,endIndent:12),items[i]],
   ]);
   Widget _settingTile(IconData icon,String title,{String? subtitle,VoidCallback? onTap}) => ListTile(
-    minVerticalPadding:12,leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:_UiText(title,style:const TextStyle(fontWeight:FontWeight.w600)),
+    minVerticalPadding:6,leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:_UiText(title,style:const TextStyle(fontWeight:FontWeight.w600)),
     subtitle:subtitle==null?null:_UiText(subtitle),trailing:onTap==null?null:const Icon(Icons.chevron_right),
     onTap:isBusy?null:onTap,
   );
@@ -2711,59 +2708,67 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_StorageV47Page(
       channel:_channel,strings:_strings,formatSize:_formatSize,clear:clearCache)));
   }
+  Future<void> _signOutV593() async{
+    if(!_accountV58.signedIn||_accountV58.busy)return;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(commerceTextV51(ctx,'Çıkış yap','Sign out','Abmelden')),
+      content:Text(commerceTextV51(ctx,'Belgelerin cihazda kalır. Hesabından çıkmak istiyor musun?','Your documents stay on this device. Sign out?','Deine Dokumente bleiben auf diesem Gerät. Abmelden?')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_ui('İptal'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(commerceTextV51(ctx,'Çıkış yap','Sign out','Abmelden')))],
+    ));
+    if(yes==true&&mounted){_commerce.setPreview(false);_accountV58.logout();}
+  }
+  Future<void> _advancedSettingsV593() async{
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+      Future<void> run(Future<void> Function() task)async{await task();if(ctx.mounted)refresh((){});}
+      return Scaffold(appBar:AppBar(title:Text(commerceTextV51(ctx,'Belge ayarları','Document settings','Dokumenteinstellungen'))),
+        body:ListView(children:[
+          _settingTile(Icons.document_scanner_outlined,_tr('ocr_lang'),subtitle:_v45Scripts[_v45Script(selectedOcrLangs)]??'Latin',onTap:()=>run(_openOcrLanguageSheet)),
+          _settingTile(Icons.high_quality_outlined,_tr('quality'),subtitle:_qualityLabel(_scanQuality),onTap:()=>run(_openQualitySheet)),
+          _settingTile(Icons.file_present_outlined,_tr('format'),subtitle:_scanFormat,onTap:()=>run(_openFormatSheet)),
+          _settingTile(Icons.cleaning_services_outlined,_tr('clear_cache'),subtitle:_tr('clear_cache_sub'),onTap:clearCache),
+          _settingTile(Icons.code,_tr('licenses'),onTap:()=>showLicensePage(context:ctx,applicationName:'Tospik PDF',applicationVersion:_installedVersion)),
+        ]));
+    })));
+  }
   Widget _buildSettingsTab() {
     final scheme=Theme.of(context).colorScheme;
-    final activeOcrNames=_v45Scripts[_v45Script(selectedOcrLangs)]??'Latin';
     final langName=AppStrings.languageNames[selectedAppLang]??'English';
-    return ListView(padding:const EdgeInsets.fromLTRB(16,12,16,32),children:[
-      Card(child:InkWell(onTap:isBusy?null:_openAccountV58,child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
-        Container(width:52,height:52,decoration:BoxDecoration(color:scheme.primaryContainer,borderRadius:BorderRadius.circular(14)),
-          child:_AccountAvatarV58(account:_accountV58,premium:_commerce.premium,size:52)),
-        const SizedBox(width:14),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          _UiText(_accountV58.signedIn?(_accountV58.name.isEmpty?_accountV58.email:_accountV58.name):_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
-          const SizedBox(height:4),_UiText(_accountV58.signedIn?_accountV58.email:_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
-        ])),
-      const Icon(Icons.chevron_right),])))),
+    return ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
+      ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:8,vertical:8),onTap:isBusy?null:_openAccountV58,
+        leading:_AccountAvatarV58(account:_accountV58,premium:_commerce.premiumAppearance,size:52),
+        title:_UiText(_accountV58.signedIn?(_accountV58.name.isEmpty?_accountV58.email:_accountV58.name):_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
+        subtitle:_UiText(_accountV58.signedIn?_accountV58.email:_tr('guest_sub')),trailing:const Icon(Icons.chevron_right)),
+      if(widget.enableCommerce&&!_commerce.premiumAppearance)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:CompactShowcaseV593(
+        title:'Tospik Premium',subtitle:commerceTextV51(context,'Planlar ve avantajlar','Plans and benefits','Tarife und Vorteile'),premium:true,
+        onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58))))),
+      if(widget.enableCommerce&&_commerce.preview)ListTile(leading:const Icon(Icons.workspace_premium,color:Color(0xffbd923b)),
+        title:Text(commerceTextV51(context,'Premium görünüm testi','Premium appearance preview','Premium-Ansichtstest')),
+        trailing:TextButton(onPressed:()=>_commerce.setPreview(false),child:Text(commerceTextV51(context,'Bitir','End','Beenden')))),
+      if(widget.enableCommerce&&_commerce.premium) _settingTile(Icons.workspace_premium,commerceTextV51(context,'Aboneliği yönet','Manage subscription','Abo verwalten'),onTap:()=>_channel.invokeMethod<void>('openHttpsV58',{'url':'https://play.google.com/store/account/subscriptions'})),
       _settingsGroup(_tr('preferences'),[
         _settingTile(Icons.translate,_tr('app_lang'),subtitle:langName,onTap:_openAppLanguageSheet),
         _settingTile(Icons.contrast,_tr('appearance'),subtitle:_tr(_themeChoice),onTap:_openThemeSheet),
-        _settingTile(Icons.document_scanner_outlined,_tr('ocr_lang'),subtitle:activeOcrNames,onTap:_openOcrLanguageSheet),
-        _settingTile(Icons.high_quality_outlined,_tr('quality'),subtitle:_qualityLabel(_scanQuality),onTap:_openQualitySheet),
-        _settingTile(Icons.file_present_outlined,_tr('format'),subtitle:_scanFormat,onTap:_openFormatSheet),
-      ]),
-      _settingsGroup(_tr('storage'),[
+        _settingTile(Icons.tune,commerceTextV51(context,'Belge ayarları','Document settings','Dokumenteinstellungen'),onTap:_advancedSettingsV593),
         _settingTile(Icons.storage_outlined,_tr('storage'),onTap:_openStorageManager),
-        _settingTile(Icons.cleaning_services_outlined,_tr('clear_cache'),subtitle:_tr('clear_cache_sub'),onTap:clearCache),
-      ]),
-      _settingsGroup(_tr('account'),[
-        _settingTile(Icons.storage_outlined,_tr('free'),subtitle:_accountV58.configured?commerceTextV51(context,'Belge işlemleri cihazda yapılır.','Document processing stays on device.','Dokumentverarbeitung auf dem Gerät.'):_tr('local_only')),
-        if(widget.enableCommerce&&!_commerce.premium) ListTile(leading:Icon(Icons.workspace_premium_outlined,color:scheme.primary),
-          title:const Text('Tospik Premium'),
-          subtitle:Text(commerceTextV51(context,'Planlar ve avantajlar','Plans and benefits','Tarife und Vorteile')),
-          trailing:const Icon(Icons.chevron_right),
-          onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
-        if(widget.enableCommerce&&_commerce.premium) ListTile(leading:Icon(Icons.workspace_premium,color:scheme.primary),title:Text(commerceTextV51(context,'Aboneliği yönet','Manage subscription','Abo verwalten')),onTap:()=>_channel.invokeMethod<void>('openHttpsV58',{'url':'https://play.google.com/store/account/subscriptions'})),
-        if(widget.enableCommerce) ListTile(leading:Icon(Icons.privacy_tip_outlined,color:scheme.primary),
-          title:Text(commerceTextV51(context,'Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen')),
-          onTap:isBusy?null:_commerce.privacyOptions),
+        if(widget.enableCommerce)_settingTile(Icons.privacy_tip_outlined,commerceTextV51(context,'Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen'),onTap:_commerce.privacyOptions),
       ]),
       _settingsGroup(_tr('more'),[
-        _settingTile(Icons.description_outlined,_tr('terms'),onTap:()=>_openLegalModal(title:_tr('terms'),content:_tospikTermsText)),
-        _settingTile(Icons.lock_outline,_tr('privacy'),onTap:()=>_openLegalModal(title:_tr('privacy'),content:_tospikPrivacyText)),
-        _settingTile(Icons.info_outline,_tr('about'),onTap:()=>_openLegalModal(title:_tr('about'),content:_tr('about_text'))),
-        _settingTile(Icons.code,_tr('licenses'),onTap:()=>showLicensePage(context:context,applicationName:'Tospik PDF',applicationVersion:_installedVersion)),
         _settingTile(Icons.support_agent,_tr('support'),onTap:_openSupportPage),
         _settingTile(Icons.share_outlined,_tr('share_app'),onTap:_shareApp),
+        _settingTile(Icons.lock_outline,_tr('privacy'),onTap:()=>_openLegalModal(title:_tr('privacy'),content:_tospikPrivacyText)),
+        _settingTile(Icons.description_outlined,_tr('terms'),onTap:()=>_openLegalModal(title:_tr('terms'),content:_tospikTermsText)),
+        _settingTile(Icons.info_outline,_tr('about'),onTap:()=>_openLegalModal(title:_tr('about'),content:_tr('about_text'))),
       ]),
-      const SizedBox(height:24),
+      if(_accountV58.signedIn)...[
+        const Divider(),ListTile(leading:Icon(Icons.logout,color:scheme.error),
+          title:Text(commerceTextV51(context,'Çıkış yap','Sign out','Abmelden'),style:TextStyle(color:scheme.error)),onTap:isBusy?null:_signOutV593),
+      ],
+      const SizedBox(height:20),
       Center(child:Column(children:[
-        const _TospikBrandV56(size:72),
-        const SizedBox(height:8),
+        const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const SizedBox(height:4),
-        _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',
-          style:Theme.of(context).textTheme.bodySmall),
+        _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
   }
@@ -3629,7 +3634,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_allDeviceV54,icon:const Icon(Icons.search)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)
-            IconButton(tooltip:commerceTextV51(context,'Hesabım','My account','Mein Konto'),onPressed:isBusy?null:_openAccountV58,icon:_AccountAvatarV58(account:_accountV58,premium:_commerce.premium)),
+            IconButton(tooltip:commerceTextV51(context,'Hesabım','My account','Mein Konto'),onPressed:isBusy?null:_openAccountV58,icon:_AccountAvatarV58(account:_accountV58,premium:_commerce.premiumAppearance)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
             IconButton(tooltip: _tr('clear_cache'), onPressed: isBusy ? null : clearCache, icon: const Icon(Icons.cleaning_services_outlined)),
         ],
@@ -5657,6 +5662,12 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
             ),
           )),
         ),
+        if(_count>1) SizedBox(height:86,child:Center(child:SingleChildScrollView(scrollDirection:Axis.horizontal,
+          child:Row(mainAxisSize:MainAxisSize.min,children:[
+            for(int i=math.max(0,_index-2).toInt();i<=math.min(_count-1,_index+2);i++)
+              Padding(key:ValueKey('reader-rail-$i'),padding:const EdgeInsets.symmetric(horizontal:3,vertical:4),child:SizedBox(width:57,
+                child:InkWell(onTap:()=>_go(i),child:_ReaderThumbnail(index:i,selected:_index==i,load:()=>_loadPage(i,maxSide:160))))),
+          ])))),
         if (_count > 0) SafeArea(top: false, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             IconButton(tooltip: _ui('Küçük önizlemeler'), onPressed: _thumbnails, icon: const Icon(Icons.grid_view)),

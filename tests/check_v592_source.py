@@ -13,9 +13,9 @@ assert 'await _accept' not in name
 assert 'X-Firebase-Locale' in a and 'didChangeAppLifecycleState' in a
 assert 'INVALID_LOGIN_CREDENTIALS' in a and 'verificationRecentlySent' in a
 assert 'shutterAfterLock' in n and '_movedRetries >= 4' in m
-assert 'LaunchRevealV592' in m and 'ShowcaseCardV592' in m and 'DocumentSceneV592' in c
+assert 'LaunchRevealV592' in m and 'CompactShowcaseV593' in m and 'DocumentSceneV592' in c
 assert 'disableAnimationsOf' in s and 'TweenAnimationBuilder<double>' in s
-assert 'builtin_v592' in n and 'assets/tospik_brand_v592.png' in (r/'pubspec.yaml').read_text()
+assert 'builtin_v593' in n and 'assets/tospik_brand_v592.png' in (r/'pubspec.yaml').read_text()
 assert 'tests/check_v592_source.py' in w
 assert int(re.search(r'version: 1\.4\.\d+\+(\d+)',(r/'pubspec.yaml').read_text()).group(1))>=32
 for lang in ('tr','en','de'):

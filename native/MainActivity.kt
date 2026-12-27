@@ -183,9 +183,7 @@ private class CameraXPreviewView(
                         val tracked = tracker.update(
                             if (verified) raw.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>(), now)
                         if (!disposed && CameraXBridge.activePreviewView === previewView) {
-                            CameraXBridge.scanState = if (!verified && tracked.corners.isEmpty() && raw.size == 4)
-                                LiveDocumentState(raw, 0, lowLight, now, 0L, false, now)
-                            else LiveDocumentState(
+                            CameraXBridge.scanState = LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
                                 tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
                         }
@@ -266,7 +264,7 @@ private class CameraXPreviewView(
         }
         // Keep colour differences, rather than treating white as the only
         // possible document colour. Orient the planes BEFORE ranking edges.
-        val found = PageOutlineV476.analyzeOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
+        val found = PageOutlineV476.analyzeLiveOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
         return Triple(found.corners.map { it.toList() }, sum/(sw*sh) < 58.0, found.verified)
     }
 
@@ -449,7 +447,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
-                            !detected -> "Belgeyi kadrajın içine yerleştirin."
+                            !detected -> "Dört köşesi görünen belgeyi yaklaştırın."
                             !stable -> "Belge bulundu. Lütfen sabit tutun."
                             else -> "Belge sabitlendi."
                         }
@@ -692,7 +690,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v592").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v593").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){

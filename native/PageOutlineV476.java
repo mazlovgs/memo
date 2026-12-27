@@ -171,6 +171,14 @@ public final class PageOutlineV476 {
         return analyze(rotate(y,w,h,rotation),rotate(cb,w,h,rotation),rotate(cr,w,h,rotation),
                 rotation==180?w:h,rotation==180?h:w);
     }
+    public static Result analyzeLiveOriented(float[] y,float[] cb,float[] cr,int w,int h,int rotation){
+        if(rotation==90||rotation==180||rotation==270){
+            return analyzeLiveOriented(rotate(y,w,h,rotation),rotate(cb,w,h,rotation),rotate(cr,w,h,rotation),
+                rotation==180?w:h,rotation==180?h:w,0);
+        }
+        Result found=analyze(y,cb,cr,w,h);
+        return found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners)?found:new Result(EMPTY,false);
+    }
     public static double[][] detect(float[] y,float[] cb,float[] cr,int w,int h){
         return analyze(y,cb,cr,w,h).corners;
     }

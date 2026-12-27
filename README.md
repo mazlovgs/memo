@@ -304,3 +304,6 @@ Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. G
 - Üç dilde özgün kılavuz ve deneme belgesi; 31 işlev dizini.
 - Nesne silgisi, sayfa temizleme ve geri alınabilir tüm değişiklikleri sıfırlama.
 - Ayrıntılar: V5.5-GUNCELLEME.md.
+
+## V5.9.3
+Yeni sürüm kurulumu ve cihaz test listesi: [V5.9.3-GUNCELLEME.md](V5.9.3-GUNCELLEME.md).

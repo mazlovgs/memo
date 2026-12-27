@@ -284,7 +284,7 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
     return ListenableBuilder(listenable:Listenable.merge([a,c]),builder:(context,_){
       final colors=Theme.of(context).colorScheme;
       return Scaffold(appBar:AppBar(title:Text(a.signedIn?t('Hesabım','My account','Mein Konto'):register?t('Hesap oluştur','Create account','Konto erstellen'):t('Giriş yap','Sign in','Anmelden'))),body:ListView(padding:const EdgeInsets.all(20),children:[
-        Center(child:_AccountAvatarV58(account:a,premium:c.premium,size:82)),
+        Center(child:_AccountAvatarV58(account:a,premium:c.premiumAppearance,size:82)),
         const SizedBox(height:14),
         Text(a.signedIn?(a.name.isEmpty?a.email:a.name):register?t('TospikPDF hesabını oluştur','Create your TospikPDF account','Erstelle dein TospikPDF-Konto'):t('Tekrar hoş geldin','Welcome back','Willkommen zurück'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:16),
@@ -322,11 +322,12 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
             final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Ad','Name','Name')),content:TextFormField(initialValue:value,maxLength:80,onChanged:(v)=>value=v),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:Text(t('Kaydet','Save','Speichern')))]));
             if(result!=null&&mounted)await run(()=>a.changeName(result));
           }),
+          if(c.preview)ListTile(leading:const Icon(Icons.workspace_premium,color:Color(0xffbd923b)),title:Text(t('Premium görünüm testi','Premium appearance preview','Premium-Ansichtstest')),trailing:TextButton(onPressed:()=>c.setPreview(false),child:Text(t('Bitir','End','Beenden')))),
           if(c.premium)ListTile(leading:const Icon(Icons.workspace_premium),title:const Text('Tospik Premium'),subtitle:Text(t('Aktif üyelik','Active membership','Aktive Mitgliedschaft')),onTap:()=>widget.channel.invokeMethod<void>('openHttpsV58',{'url':'https://play.google.com/store/account/subscriptions'})),
-          OutlinedButton(onPressed:busy||a.busy?null:(){a.logout();c.clearEntitlementV58();},child:Text(t('Çıkış yap','Sign out','Abmelden'))),
+          OutlinedButton(onPressed:busy||a.busy?null:(){c.setPreview(false);a.logout();c.clearEntitlementV58();},child:Text(t('Çıkış yap','Sign out','Abmelden'))),
           TextButton(onPressed:busy||a.busy?null:()async{
             final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Hesabı sil?','Delete account?','Konto löschen?')),content:Text(t('Hesabın silinir. Cihazdaki belgeler ve Google Play aboneliği otomatik silinmez.','Your account is deleted. Local files and Play subscriptions are not automatically deleted.','Das Konto wird gelöscht. Lokale Dateien und Play-Abos bleiben bestehen.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Hesabı sil','Delete account','Konto löschen')))]));
-            if(yes==true&&mounted)await run(()async{await a.delete();c.clearEntitlementV58();});
+            if(yes==true&&mounted)await run(()async{await a.delete();c.setPreview(false);c.clearEntitlementV58();});
           },child:Text(t('Hesabı sil','Delete account','Konto löschen'),style:TextStyle(color:colors.error))),
         ],
         if(busy||a.busy)const LinearProgressIndicator(),
@@ -341,11 +342,13 @@ class _AccountAvatarV58 extends StatelessWidget{
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
     return SizedBox(width:size,height:size,child:Stack(clipBehavior:Clip.none,children:[
-      Positioned.fill(child:CircleAvatar(backgroundColor:colors.primaryContainer,foregroundColor:colors.onPrimaryContainer,
+      Positioned.fill(child:Container(padding:EdgeInsets.all(premium?2.5:0),
+        decoration:BoxDecoration(shape:BoxShape.circle,border:premium?Border.all(color:const Color(0xffd9ab4e),width:2):null),
+        child:CircleAvatar(backgroundColor:colors.primaryContainer,foregroundColor:colors.onPrimaryContainer,
         foregroundImage:account.localPhoto!=null?MemoryImage(account.localPhoto!):(Uri.tryParse(account.photoUrl)?.scheme=='https'?NetworkImage(account.photoUrl):null),
         onForegroundImageError:(account.localPhoto!=null||Uri.tryParse(account.photoUrl)?.scheme=='https')?(_,__){}:null,
-        child:account.signedIn&&account.name.isNotEmpty?Text(String.fromCharCode(account.name.runes.first).toUpperCase()):Icon(Icons.person_outline,size:size*.62))),
-      if(premium)Positioned(right:-2,top:-5,child:Icon(Icons.workspace_premium,color:const Color(0xffc29936),size:size*.48)),
+        child:account.signedIn&&account.name.isNotEmpty?Text(String.fromCharCode(account.name.runes.first).toUpperCase()):Icon(Icons.person_outline,size:size*.62)))),
+      if(premium)Positioned(right:-3,top:-5,child:Container(key:const ValueKey('premium-crown-v593'),padding:const EdgeInsets.all(2),decoration:const BoxDecoration(color:Color(0xffefc46a),shape:BoxShape.circle),child:Text('👑',style:TextStyle(fontSize:size*.36)))),
     ]));
   }
 }
