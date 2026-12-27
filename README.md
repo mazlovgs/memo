@@ -307,3 +307,6 @@ Reklam ve Premium test altyapısı: V5.1-YAYIN-HAZIRLIGI.md dosyasına bakın. G
 
 ## V5.9.3
 Yeni sürüm kurulumu ve cihaz test listesi: [V5.9.3-GUNCELLEME.md](V5.9.3-GUNCELLEME.md).
+
+## V5.9.4
+Tarayıcı, Premium plan paneli ve rehber güncellemesi: [V5.9.4-GUNCELLEME.md](V5.9.4-GUNCELLEME.md).

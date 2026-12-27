@@ -24,7 +24,7 @@ public final class LivePageGateV593 {
             lens[i]=Math.hypot((a[0]-b[0])*(w-1),(a[1]-b[1])*(h-1));
         }
         // Tiny labels, elongated fragments and incomplete sheets should not auto-lock.
-        if(area*.5<.28||maxX-minX<.36||maxY-minY<.36||minX<.018||minY<.018||maxX>.982||maxY>.982)return false;
+        if(Math.abs(area)*.5<.28||maxX-minX<.36||maxY-minY<.36||minX<.018||minY<.018||maxX>.982||maxY>.982)return false;
         double a=(lens[0]+lens[2])/2,b=(lens[1]+lens[3])/2;
         if(Math.max(a/b,b/a)>3.2)return false;
         for(int i=0;i<4;i++){
@@ -32,21 +32,23 @@ public final class LivePageGateV593 {
             double[] p=q[i],n=q[(i+1)%4];
             double x=p[0]*(w-1),z=p[1]*(h-1),dx=n[0]*(w-1)-x,dz=n[1]*(h-1)-z;
             double nx=-dz/lens[i],ny=dx/lens[i];
-            int hits=0,quarter=0;
+            int hits=0,quarter=0,strongHits=0;
             for(int j=0;j<28;j++){
                 double t=.055+.89*(j+.5)/28,xx=x+dx*t,zz=z+dz*t;
-                boolean supported=false;
+                boolean supported=false,strong=false;
                 // Small alignment tolerance, but no search for a different edge.
                 for(int d=-2;d<=2;d++){
                     double cx=xx+d*nx,cy=zz+d*ny;
                     double near=contrast(y,cb,cr,w,h,cx,cy,nx,ny,2);
                     double far=contrast(y,cb,cr,w,h,cx,cy,nx,ny,5);
-                    if(near>=6&&far>=8&&near>=far*.22){supported=true;break;}
+                    if(near>=3.5&&far>=5&&near>=far*.25)supported=true;
+                    if(near>=6&&far>=8&&near>=far*.22){supported=true;strong=true;break;}
                 }
-                if(supported){hits++;quarter++;}
+                if(supported){hits++;quarter++;}if(strong)strongHits++;
                 if(j%7==6){if(quarter<3)return false;quarter=0;}
             }
-            if(hits<20)return false;
+            // Weak seams must be more continuous than high-contrast seams.
+            if(hits<20 || (strongHits<20 && hits<23))return false;
         }
         return true;
     }

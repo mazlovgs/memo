@@ -659,7 +659,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.9.3 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.3 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.9.4 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.4 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(kind=='guide'||kind=='quick'){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -2574,11 +2574,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ]),
       const SizedBox(height:14),
       if(widget.enableCommerce&&!_commerce.premiumAppearance) CompactShowcaseV593(
-        title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
+        expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
         premium:true,
         onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
       CompactShowcaseV593(
-        title:commerceTextV51(context,'Belgelerinle tanış','Meet your workspace','Dein Arbeitsbereich'),
+        expanded:true,title:commerceTextV51(context,'Belgelerinle tanış','Meet your workspace','Dein Arbeitsbereich'),
         subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
@@ -4657,7 +4657,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     setState(() {
       _capturing = true;
       _error = null;
-      _hintText = 'Netleniyor, sabit tutun...';
+      _hintText = 'Çekim hazırlanıyor...';
     });
     try {
       final photo = await widget.channel.invokeMapMethod<String, dynamic>(
@@ -4693,10 +4693,12 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       }
       if (e.code == 'SCAN_MOVED') {
         if(++_movedRetries >= 4){
-          setState((){_capturing=false;_autoScan=false;_error='Otomatik çekim sabitlenemedi. Manuel çekim hazır.';});
-          _syncAutoCaptureFlag();_startLiveStatePolling();return;
+          _movedRetries=0;
+          _retryAfter=DateTime.now().add(const Duration(milliseconds:900));
+          setState((){_capturing=false;_hintText='Belge yeniden aranıyor...';});
+          _startLiveStatePolling();return;
         }
-        _retryAfter = DateTime.now().add(const Duration(milliseconds: 220));
+        _retryAfter = DateTime.now().add(const Duration(milliseconds: 140));
         setState(() {
           _capturing = false;
           _hintText = 'Belgeyi sabit tutun.';
@@ -5662,10 +5664,10 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
             ),
           )),
         ),
-        if(_count>1) SizedBox(height:86,child:Center(child:SingleChildScrollView(scrollDirection:Axis.horizontal,
+        if(_count>1) SizedBox(height:72,child:Center(child:SingleChildScrollView(scrollDirection:Axis.horizontal,
           child:Row(mainAxisSize:MainAxisSize.min,children:[
             for(int i=math.max(0,_index-2).toInt();i<=math.min(_count-1,_index+2);i++)
-              Padding(key:ValueKey('reader-rail-$i'),padding:const EdgeInsets.symmetric(horizontal:3,vertical:4),child:SizedBox(width:57,
+              Padding(key:ValueKey('reader-rail-$i'),padding:const EdgeInsets.symmetric(horizontal:3,vertical:4),child:SizedBox(width:47,
                 child:InkWell(onTap:()=>_go(i),child:_ReaderThumbnail(index:i,selected:_index==i,load:()=>_loadPage(i,maxSide:160))))),
           ])))),
         if (_count > 0) SafeArea(top: false, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

@@ -10,7 +10,7 @@ class DocumentSceneV592 extends StatelessWidget {
     child: SizedBox(height:height,width:double.infinity,
       child: TweenAnimationBuilder<double>(
         key:ValueKey(kind),tween:Tween<double>(begin:0,end:1),
-        duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:800),
+        duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:1500),
         curve:Curves.easeOutCubic,
         builder:(context,v,_)=>CustomPaint(painter:_DocumentScenePainter(kind,v)),
       )));
@@ -36,6 +36,17 @@ class _DocumentScenePainter extends CustomPainter {
     rect(c,Rect.fromLTWH(x,y,w,h),Colors.white,9);
     rect(c,Rect.fromLTWH(x+11,y+11,w*.48,12),accent,3);
     caption(c,grid?'XLSX':'PDF',Offset(x+14,y+13),Colors.white,5.8);
+    if(w>=85 && h>=100){
+      caption(c,'Studio North',Offset(x+11,y+25),deep,6.8);
+      caption(c,'PROJECT NOTES',Offset(x+11,y+35),accent,5.2);
+      for(var j=0;j<3;j++){
+        rect(c,Rect.fromLTWH(x+11,y+46+j*12,w-22,10),j%2==0?const Color(0xffedf4f0):Colors.white,1);
+        caption(c,['Review draft','Check details','Archive copy'][j],Offset(x+14,y+48+j*12),deep,4.7);
+      }
+      line(c,Offset(x+11,y+h-14),Offset(x+w-11,y+h-14),const Color(0xffb6ccc3),.65);
+      caption(c,'01',Offset(x+w-18,y+h-11),deep,4.8);
+      return;
+    }
     final fold=Path()..moveTo(x+w-14,y)..lineTo(x+w,y+14)..lineTo(x+w-14,y+14)..close();
     c.drawPath(fold,Paint()..color=const Color(0xffe2e9e5));
     for(var i=0;i<5;i++){
@@ -76,9 +87,11 @@ class _DocumentScenePainter extends CustomPainter {
         c.drawCircle(const Offset(160,153),9,Paint()..color=deep);
         c.drawCircle(const Offset(160,153),6,Paint()..color=Colors.white);
       }else if(kind==1){
-        rect(c,const Rect.fromLTWH(127,58,63,12),const Color(0x99e6bc67),3);
+        rect(c,Rect.fromLTWH(127,58,63*progress,12),const Color(0x99e6bc67),3);
         final path=Path()..moveTo(127,110)..quadraticBezierTo(139,86,149,109)..quadraticBezierTo(165,127,175,105)..lineTo(189,99);
-        c.drawPath(path,Paint()..color=teal..strokeWidth=3..style=PaintingStyle.stroke..strokeCap=StrokeCap.round);
+        for(final metric in path.computeMetrics()){
+          c.drawPath(metric.extractPath(0,metric.length*progress),Paint()..color=teal..strokeWidth=3..style=PaintingStyle.stroke..strokeCap=StrokeCap.round);
+        }
         for(var j=0;j<3;j++){
           rect(c,Rect.fromLTWH(116+j*29.0,145,26,12),j==0?teal:const Color(0xffdce9e2),3);
           caption(c,['✎','T','▱'][j],Offset(124+j*29.0,147),j==0?Colors.white:deep,6);
@@ -86,11 +99,19 @@ class _DocumentScenePainter extends CustomPainter {
         c.save();c.translate(226-dx,65+dx);c.rotate(.55);
         rect(c,const Rect.fromLTWH(0,0,10,54),deep,4);rect(c,const Rect.fromLTWH(0,42,10,13),gold,2);c.restore();
       }else{
+        page(c,229,48,75,97,teal);
+        caption(c,'OCR',const Offset(243,35),deep,8);
         for(var i=0;i<4;i++){final y=59.0+i*12; c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(125,y,65.0-i*4,9),const Radius.circular(2)),Paint()..color=teal.withValues(alpha:.6*progress)..style=PaintingStyle.stroke..strokeWidth=1.5);}
       }
     }else if(kind==3||kind==4){
       page(c,54+dx,35,86,116,red);
       page(c,181-dx,35,86,116,teal,grid:kind==4);
+      if(kind==4){
+        rect(c,Rect.fromLTWH(62+dx,116,70,21),red,5);
+        caption(c,'PDF',Offset(83+dx,121),Colors.white,9);
+        rect(c,Rect.fromLTWH(189-dx,116,70,21),const Color(0xff2e659c),5);
+        caption(c,'DOCX',Offset(206-dx,121),Colors.white,8);
+      }
       line(c,const Offset(148,90),const Offset(173,90),deep,3);
       final x=kind==3?173.0:148.0;
       line(c,Offset(x,90),Offset(x+(kind==3?-8:8),82),deep,3);line(c,Offset(x,90),Offset(x+(kind==3?-8:8),98),deep,3);
@@ -190,10 +211,10 @@ class _GoldRibbonV593 extends CustomPainter {
 }
 
 class CompactShowcaseV593 extends StatelessWidget {
-  const CompactShowcaseV593({super.key,required this.title,required this.subtitle,required this.onTap,this.premium=false});
+  const CompactShowcaseV593({super.key,required this.title,required this.subtitle,required this.onTap,this.premium=false,this.expanded=false});
   final String title,subtitle;
   final VoidCallback? onTap;
-  final bool premium;
+  final bool premium,expanded;
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
     final foreground=premium?const Color(0xffffe3a4):colors.onSurface;
@@ -202,7 +223,7 @@ class CompactShowcaseV593 extends StatelessWidget {
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:premium?const Color(0xff806337):colors.outlineVariant)),
       clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Padding(padding:const EdgeInsets.all(12),
         child:Row(children:[
-          SizedBox(width:92,child:premium?const PremiumHeroV593(height:82):const DocumentSceneV592(kind:1,height:82)),
+          SizedBox(width:expanded?118:92,child:premium?PremiumHeroV593(height:expanded?104:82):DocumentSceneV592(kind:1,height:expanded?104:82)),
           const SizedBox(width:14),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(title,style:TextStyle(color:foreground,fontSize:16,fontWeight:FontWeight.w800)),

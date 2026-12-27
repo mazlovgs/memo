@@ -282,7 +282,9 @@ class PremiumPageV51 extends StatelessWidget {
         return Theme(data:ThemeData.dark(useMaterial3:true).copyWith(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffd5ab60),brightness:Brightness.dark)),child:Scaffold(backgroundColor:const Color(0xff191d1b),appBar:AppBar(backgroundColor:const Color(0xff191d1b),foregroundColor:const Color(0xffffe3a4),title:const Text('Tospik Premium')),
           bottomNavigationBar:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,8,20,12),child:FilledButton(
             style:FilledButton.styleFrom(backgroundColor:const Color(0xffe6bc67),foregroundColor:const Color(0xff103f38)),
-            onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPlansV593(commerce:commerce,onAccount:onAccount))),
+            onPressed:()=>showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,
+              backgroundColor:const Color(0xff242925),shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(26))),
+              builder:(_)=>PremiumPlansV593(commerce:commerce,onAccount:onAccount)),
             child:Text(t('Planları ve fiyatları gör','See plans and prices','Tarife und Preise ansehen'))))),
           body:ListView(padding:const EdgeInsets.all(20),children:[
           const PremiumHeroV593(),
@@ -318,9 +320,10 @@ class PremiumPageV51 extends StatelessWidget {
             (1,t('Belge üzerinde düzenle','Edit on the page','Auf der Seite bearbeiten'),t('Metin, imza ve çizim ekle.','Add text, signatures and drawings.','Text, Unterschriften und Zeichnungen ergänzen.')),
             (2,t('Metni keşfet','Find text','Text finden'),t('OCR ile tanınan metinleri incele.','Review text recognized by OCR.','Per OCR erkannten Text prüfen.')),
             (3,t('Sayfaları yönet','Manage pages','Seiten verwalten'),t('Birleştir, ayır ve yeniden sırala.','Merge, split and reorder.','Verbinden, trennen und neu ordnen.')),
+            (4,t('Dosyaları dönüştür','Convert files','Dateien umwandeln'),t('PDF ve diğer biçimler arasında geçiş yap.','Convert between PDF and other formats.','PDF und andere Formate umwandeln.')),
             (5,t('Belge oluştur','Create a document','Dokument erstellen'),t('Hazır şablonlarını seç.','Choose a document template.','Dokumentvorlage wählen.')),
           ]) Padding(padding:const EdgeInsets.only(top:16,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            DocumentSceneV592(kind:item.$1),const SizedBox(height:10),Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w700)),Text(item.$3),
+            DocumentSceneV592(kind:item.$1,height:240),const SizedBox(height:14),Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w700)),Text(item.$3),
           ])),
         ])));
       });
@@ -336,36 +339,58 @@ class PremiumPlansV593 extends StatefulWidget {
   @override State<PremiumPlansV593> createState()=>_PremiumPlansV593State();
 }
 class _PremiumPlansV593State extends State<PremiumPlansV593>{
+  String selected='year';
+  String? selectedProduct;
   @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&widget.commerce.verifyPurchase!=null)widget.commerce.checkStore();});}
   @override Widget build(BuildContext context){
     String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
     final c=widget.commerce;
+    const gold=Color(0xffe6bc67);
     return ListenableBuilder(listenable:c,builder:(context,_){
       final live=c.verifyPurchase!=null;
       final products=c.products;
-      return Theme(data:ThemeData.dark(useMaterial3:true).copyWith(colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xffd5ab60),brightness:Brightness.dark)),child:Scaffold(backgroundColor:const Color(0xff191d1b),appBar:AppBar(backgroundColor:const Color(0xff191d1b),foregroundColor:const Color(0xffffe3a4),title:Text(t('Premium planları','Premium plans','Premium-Tarife'))),
-        body:ListView(padding:const EdgeInsets.all(20),children:[
-          const PremiumHeroV593(height:190),const SizedBox(height:16),
-          Text(t('Belgelerine daha fazla alan aç','Make more room for your documents','Mehr Raum für deine Dokumente'),
-            style:const TextStyle(fontSize:24,color:Color(0xffffe3a4),fontWeight:FontWeight.bold)),
-          const SizedBox(height:14),
+      final matches=products.where((p)=>p.id==selectedProduct);
+      final chosen=matches.isNotEmpty?matches.first:products.isEmpty?null:products.first;
+      final theme=ThemeData.dark(useMaterial3:true).copyWith(colorScheme:ColorScheme.fromSeed(seedColor:gold,brightness:Brightness.dark));
+      return Theme(data:theme,child:SafeArea(top:false,child:ConstrainedBox(
+        constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.83),
+        child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,12,20,20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Center(child:Container(width:38,height:4,decoration:BoxDecoration(color:Colors.white38,borderRadius:BorderRadius.circular(4)))),
+          Row(children:[const Icon(Icons.workspace_premium,color:gold),const SizedBox(width:8),
+            Expanded(child:Text(t('Premium planları','Premium plans','Premium-Tarife'),style:const TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w800))),
+            IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close,color:Colors.white70))]),
+          const SizedBox(height:8),
           if(!live)...[
-            Text(t('Planlanan fiyatlar • test önizlemesi','Planned prices • test preview','Geplante Preise • Testvorschau'),style:const TextStyle(color:Color(0xffffe3a4))),
-            for(final item in [(t('Yıllık','Yearly','Jährlich'),'14,99 €'),(t('Aylık','Monthly','Monatlich'),'1,49 €')])
-              Card(child:ListTile(leading:const Icon(Icons.workspace_premium),title:Text(item.$1),subtitle:Text(t('Planlanan 7 günlük deneme','Planned 7-day trial','Geplante 7 Tage Testzeit')),trailing:Text(item.$2,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)))),
+            Text(t('Planlanan fiyatlar • test önizlemesi','Planned prices • test preview','Geplante Preise • Testvorschau'),style:const TextStyle(color:gold)),
+            const SizedBox(height:10),
+            for(final item in [('year',t('Yıllık','Yearly','Jährlich'),'14,99 €',t('%16 tasarruf','Save 16%','16 % sparen')),('month',t('Aylık','Monthly','Monatlich'),'1,49 €',t('Aylık plan','Monthly plan','Monatstarif'))])
+              Padding(padding:const EdgeInsets.only(bottom:10),child:Material(
+                color:selected==item.$1?const Color(0xff3d3829):const Color(0xff303632),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:BorderSide(color:selected==item.$1?gold:Colors.white24,width:selected==item.$1?2:1)),
+                child:InkWell(borderRadius:BorderRadius.circular(15),onTap:()=>setState(()=>selected=item.$1),
+                  child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[
+                    Icon(selected==item.$1?Icons.radio_button_checked:Icons.radio_button_off,color:gold),
+                    const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),
+                      Text(item.$4,style:const TextStyle(color:gold,fontSize:12)),
+                    ])),Text(item.$3,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),
+                  ]))))),
+            Text(t('Planlanan 7 günlük deneme','Planned 7-day trial','Geplante 7 Tage Testzeit'),style:const TextStyle(color:gold,fontWeight:FontWeight.w600)),
+            const SizedBox(height:6),
+            Text(t('Henüz satın alma veya ücretsiz deneme başlatılmaz. Gerçek tutar ve uygunluk Google Play’de gösterilecektir.','Purchases and trials are not active yet. Actual price and eligibility will be shown by Google Play.','Käufe und Testzeiträume sind noch nicht aktiv. Preis und Berechtigung zeigt Google Play.'),style:const TextStyle(color:Colors.white70,fontSize:12)),
             const SizedBox(height:12),
-            Text(t('Henüz satın alma veya ücretsiz deneme başlatılmaz. Gerçek tutar ve uygunluk Google Play’de gösterilecektir.','Purchases and trials are not active yet. Actual price and eligibility will be shown by Google Play.','Käufe und Testzeiträume sind noch nicht aktiv. Preis und Berechtigung zeigt Google Play.'),style:const TextStyle(color:Colors.white70)),
-            const SizedBox(height:8),
-            FilledButton(onPressed:()=>c.setPreview(!c.preview),child:Text(c.preview?t('Görünüm testini bitir','End appearance preview','Ansichtstest beenden'):t('Premium görünümünü test et','Preview Premium appearance','Premium-Ansicht testen'))),
+            FilledButton(style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:const Color(0xff202522)),
+              onPressed:(){c.setPreview(!c.preview);Navigator.pop(context);},child:Text(c.preview?t('Görünüm testini bitir','End appearance preview','Ansichtstest beenden'):t('Premium görünümünü test et','Preview Premium appearance','Premium-Ansicht testen'))),
           ]else...[
             if(c.storeBusy)const LinearProgressIndicator(),
-            if(c.canBuy?.call()==false)TextButton(onPressed:widget.onAccount,child:Text(t('Hesabını doğrula','Verify your account','Konto bestätigen'))),
-            if(products.isEmpty&&!c.storeBusy)Text(t('Mağazada kullanılabilir plan bulunamadı.','No plans available in the store.','Keine verfügbaren Tarife im Store.')),
-            for(final p in products)Card(child:ListTile(title:Text(p.title),subtitle:Text(p.price),trailing:FilledButton(onPressed:c.canPurchase?()=>c.buy(p):null,child:Text(t('Satın al','Buy','Kaufen'))))),
+            if(c.canBuy?.call()==false)TextButton(onPressed:widget.onAccount==null?null:(){Navigator.pop(context);widget.onAccount!();},child:Text(t('Hesabını doğrula','Verify your account','Konto bestätigen'))),
+            if(products.isEmpty&&!c.storeBusy)Text(t('Mağazada kullanılabilir plan bulunamadı.','No plans available in the store.','Keine verfügbaren Tarife im Store.'),style:const TextStyle(color:Colors.white70)),
+            for(final p in products)Card(child:ListTile(leading:Icon(chosen?.id==p.id?Icons.radio_button_checked:Icons.radio_button_off,color:gold),title:Text(p.title),subtitle:Text(p.price),onTap:()=>setState(()=>selectedProduct=p.id))),
+            FilledButton(onPressed:c.canPurchase&&chosen!=null?()=>c.buy(chosen):null,child:Text(t('Satın al','Buy','Kaufen'))),
             TextButton(onPressed:c.storeBusy?null:c.checkStore,child:Text(t('Planları yenile','Refresh plans','Tarife aktualisieren'))),
             TextButton(onPressed:c.storeBusy?null:c.restore,child:Text(t('Satın alımları geri yükle','Restore purchases','Käufe wiederherstellen'))),
           ],
-        ])));
+        ])))));
     });
   }
 }

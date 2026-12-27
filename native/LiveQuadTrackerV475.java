@@ -3,8 +3,8 @@
 public final class LiveQuadTrackerV475 {
     public static final long HOLD_MS = 420;
     private static final long MAX_GAP_MS = 650;
-    private static final double SWITCH_DISTANCE = .052;
-    private static final double STABLE_STEP = .033;
+    private static final double SWITCH_DISTANCE = .064;
+    private static final double STABLE_STEP = .047;
     private static final double STABLE_DRIFT = .040;
     private static final double DEAD_BAND = .004;
     private static final double[][] EMPTY = new double[0][];
@@ -20,23 +20,27 @@ public final class LiveQuadTrackerV475 {
     }
     private double[][] shown=EMPTY, raw=EMPTY, anchor=EMPTY, pending=EMPTY;
     private long timestamp=0, observedAt=0, since=0;
-    private int count=0;
+    private int count=0, misses=0;
+    private double lastDx=0,lastDy=0;
     public void reset() {
         shown=raw=anchor=pending=EMPTY;
-        timestamp=observedAt=since=0;count=0;
+        timestamp=observedAt=since=0;count=0;misses=0;lastDx=lastDy=0;
     }
     private static double[][] copy(double[][] q) {
         double[][] c=new double[q.length][];
         for(int i=0;i<q.length;i++)c[i]=q[i].clone();
         return c;
     }
-    private void resetEvidence() {count=0;since=0;anchor=EMPTY;raw=EMPTY;}
+    private void resetEvidence() {count=0;since=0;anchor=EMPTY;raw=EMPTY;lastDx=lastDy=0;}
     private State state(boolean fresh) {return new State(shown,count,since,timestamp,observedAt,fresh);}
     public State update(double[][] candidate,long now) {
         if(observedAt>0&&(now<=observedAt||now-observedAt>=MAX_GAP_MS))reset();
         observedAt=now;
         if(!CaptureGeometry.valid(candidate)) {
-            resetEvidence();pending=EMPTY;
+            // Allow one short dropout to preserve the timer on re-acquisition.
+            // No capture permission is returned during the missing frame.
+            if(++misses>1||now-timestamp>220||CaptureGeometry.valid(pending))resetEvidence();
+            pending=EMPTY;
             if(now-timestamp>HOLD_MS)shown=EMPTY;
             return state(false);
         }
@@ -50,8 +54,16 @@ public final class LiveQuadTrackerV475 {
             }
             shown=copy(candidate);resetEvidence();
         }
-        pending=EMPTY;
-        boolean steady=count>0&&CaptureGeometry.maxDelta(raw,candidate)<=STABLE_STEP
+        if(misses>0&&now-timestamp>320)resetEvidence();
+        pending=EMPTY;misses=0;
+        double dx=0,dy=0;
+        if(CaptureGeometry.valid(raw))for(int i=0;i<4;i++){dx+=(candidate[i][0]-raw[i][0])*.25;dy+=(candidate[i][1]-raw[i][1])*.25;}
+        double step=Math.hypot(dx,dy),previous=Math.hypot(lastDx,lastDy);
+        // Two coherent translations are different from alternating hand tremor.
+        boolean panning=step>.007&&previous>.007&&dx*lastDx+dy*lastDy>step*previous*.65
+            &&Math.hypot(dx+lastDx,dy+lastDy)>.020;
+        lastDx=dx;lastDy=dy;
+        boolean steady=!panning&&count>0&&CaptureGeometry.maxDelta(raw,candidate)<=STABLE_STEP
             &&CaptureGeometry.maxDelta(anchor,candidate)<=STABLE_DRIFT;
         if(!steady) {count=1;since=now;anchor=copy(candidate);}
         else count=Math.min(10,count+1);
@@ -74,6 +86,6 @@ public final class LiveQuadTrackerV475 {
             &&now-state.timestamp<(state.fresh?MAX_GAP_MS:HOLD_MS);
     }
     public static boolean canCapture(State state,long now) {
-        return state.fresh&&visible(state,now)&&LiveScanRulesV472.stable(state.count,state.since,state.timestamp,now);
+        return state.fresh&&visible(state,now)&&LiveScanRulesV472.stableV594(state.count,state.since,state.timestamp,now);
     }
 }

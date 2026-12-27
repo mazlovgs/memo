@@ -442,13 +442,13 @@ class MainActivity : FlutterFragmentActivity() {
                             CameraXBridge.activePreviewView?.previewStreamState?.value == PreviewView.StreamState.STREAMING
                         val detected = ready && state.corners.size == 4 && now >= state.timestamp &&
                             now - state.timestamp < (if (state.fresh) 650L else LiveQuadTrackerV475.HOLD_MS)
-                        val stable = detected && state.fresh && LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, now)
+                        val stable = detected && state.fresh && LiveScanRulesV472.stableV594(state.stabilityCount, state.stableSince, state.timestamp, now)
                         val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 450L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
                             !detected -> "Dört köşesi görünen belgeyi yaklaştırın."
-                            !stable -> "Belge bulundu. Lütfen sabit tutun."
+                            !stable -> "Belge bulundu. Hazırlanıyor..."
                             else -> "Belge sabitlendi."
                         }
                         result.success(mapOf(
@@ -690,7 +690,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v593").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v594").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -769,14 +769,6 @@ class MainActivity : FlutterFragmentActivity() {
                             result.error("CAM_NOT_READY", msg, detail)
                             return@setMethodCallHandler
                         }
-                        if (call.argument<Boolean>("automatic") == true) {
-                            val state = CameraXBridge.scanState
-                            if (!CameraXBridge.autoCaptureEnabled || !state.fresh || state.corners.size != 4 ||
-                                !LiveScanRulesV472.stable(state.stabilityCount, state.stableSince, state.timestamp, SystemClock.elapsedRealtime())) {
-                                result.error("SCAN_MOVED", "Belge hareket etti.", null)
-                                return@setMethodCallHandler
-                            }
-                        }
                         val reqFlash = call.argument<String>("flashMode")
                         if (!reqFlash.isNullOrBlank()) {
                             val mode = parseFlashMode(reqFlash)
@@ -795,13 +787,14 @@ class MainActivity : FlutterFragmentActivity() {
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
                         if (automatic && (!CameraXBridge.autoCaptureEnabled || !initialState.fresh ||
-                            initialCorners.size != 4 || !LiveScanRulesV472.stable(initialState.stabilityCount,
+                            initialCorners.size != 4 || !LiveScanRulesV472.stableV594(initialState.stabilityCount,
                                 initialState.stableSince, initialState.timestamp, SystemClock.elapsedRealtime()))) {
                             result.error("SCAN_MOVED", "Belgeyi sabit tutun.", null)
                             return@setMethodCallHandler
                         }
                         val handler = Handler(Looper.getMainLooper())
                         var started = false
+                        var shutterRetries = 0
                         fun takeFocusedPicture() {
                             if (started) return
                             started = true
@@ -812,10 +805,19 @@ class MainActivity : FlutterFragmentActivity() {
                             val shutterState = CameraXBridge.scanState
                             val shutterAge = SystemClock.elapsedRealtime() - shutterState.timestamp
                             if (automatic) {
-                                if (!shutterState.fresh || !LiveScanRulesV472.shutterAfterLock(CameraXBridge.autoCaptureEnabled,
+                                if (!shutterState.fresh || !LiveScanRulesV472.shutterAfterLockV594(CameraXBridge.autoCaptureEnabled,
                                     shutterState.fresh, shutterState.corners.size, shutterState.timestamp,
                                     SystemClock.elapsedRealtime(), if (shutterState.corners.size == 4)
                                         cornersDelta(initialCorners, shutterState.corners) else Double.POSITIVE_INFINITY)) {
+                                    // A single missed analysis during AF is common. Wait briefly
+                                    // for a newly verified matching frame; never shoot a held outline.
+                                    if (CameraXBridge.autoCaptureEnabled && !shutterState.fresh &&
+                                        shutterState.stabilityCount >= 3 && shutterAge in 0L..300L && shutterRetries < 2) {
+                                        shutterRetries++
+                                        started = false
+                                        handler.postDelayed({ takeFocusedPicture() }, 100L)
+                                        return
+                                    }
                                     result.error("SCAN_MOVED", "Netlerken belge hareket etti.", null)
                                     return
                                 }
@@ -824,7 +826,7 @@ class MainActivity : FlutterFragmentActivity() {
                             // before the asynchronous camera callback can reset the live state.
                             val shutterQuad = if (shutterState.fresh) shutterState.corners.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>()
                             val initialQuad = if (initialState.fresh) initialCorners.map { it.toDoubleArray() }.toTypedArray() else emptyArray<DoubleArray>()
-                            val stableAtShutter = if (shutterState.fresh && LiveScanRulesV472.stable(
+                            val stableAtShutter = if (shutterState.fresh && LiveScanRulesV472.stableV594(
                                 shutterState.stabilityCount, shutterState.stableSince, shutterState.timestamp,
                                 SystemClock.elapsedRealtime())) shutterState.stabilityCount else 0
                             val previewWidth = cameraSession?.width ?: 0
@@ -842,7 +844,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             normalizeExifInPlace(outFile)
                                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                             BitmapFactory.decodeFile(outFile.absolutePath, bounds)
-                                            val trusted = CaptureGeometry.usableSeed(shutterQuad, shutterAge, stableAtShutter,
+                                            val trusted = !automatic && CaptureGeometry.usableSeed(shutterQuad, shutterAge, stableAtShutter,
                                                 previewWidth, previewHeight, bounds.outWidth, bounds.outHeight)
                                             val hint = when {
                                                 CaptureGeometry.usableHint(shutterQuad, shutterAge, previewWidth, previewHeight,
@@ -854,7 +856,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             // Even a manually captured, not-yet-stable live outline
                                             // guides the still-image search. Only a fresh stable
                                             // shutter outline may be used without photo evidence.
-                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted) }
+                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted, autoReview = automatic) }
                                                 catch (e: Exception) {
                                                     Log.w("TospikCam", "Captured edge review failed", e)
                                                     if (trusted) hint else emptyList()
@@ -896,7 +898,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     .setAutoCancelDuration(5, TimeUnit.SECONDS).build()
                                 val sinceFocus = SystemClock.elapsedRealtime() - CameraXBridge.lastFocusSuccessAt
                                 if (automatic && CameraXBridge.lastFocusSuccessAt > 0L &&
-                                    sinceFocus in 0L..1800L &&
+                                    sinceFocus in 0L..3500L &&
                                     hypot((x-CameraXBridge.lastFocusX).toDouble(), (y-CameraXBridge.lastFocusY).toDouble()) <= 0.10) {
                                     takeFocusedPicture()
                                 } else if (camera.cameraInfo.isFocusMeteringSupported(action)) {
@@ -911,11 +913,11 @@ class MainActivity : FlutterFragmentActivity() {
                                         }
                                         // Some CameraX devices report AF failure even with a usable image.
                                         // Recheck the locked geometry at shutter; crop review remains available.
-                                        handler.postDelayed({ takeFocusedPicture() }, if (focused) 60L else 180L)
+                                        handler.postDelayed({ takeFocusedPicture() }, if (focused) 30L else 120L)
                                     }, ContextCompat.getMainExecutor(this))
                                     handler.postDelayed({
                                         takeFocusedPicture()
-                                    }, 2200L)
+                                    }, if (automatic) 650L else 1800L)
                                 } else takeFocusedPicture()
                             } else takeFocusedPicture()
                         } catch (_: Exception) {
@@ -1472,7 +1474,7 @@ class MainActivity : FlutterFragmentActivity() {
     private fun detectImageQuad(image: DetectionImage): PageOutlineV476.Result =
         PageOutlineV476.analyze(image.luma,image.blue,image.red,image.width,image.height)
 
-    private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true, partialGallery: Boolean = false): List<List<Double>> {
+    private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true, partialGallery: Boolean = false, autoReview: Boolean = false): List<List<Double>> {
         val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
             if (CaptureGeometry.valid(it)) it else emptyArray()
         }
@@ -1483,6 +1485,13 @@ class MainActivity : FlutterFragmentActivity() {
             val image = detectionImage(bitmap)
             val detected = detectImageQuad(image)
             val photo = detected.corners
+            if (autoReview) {
+                // Capture is allowed with mild hand movement; do not silently
+                // apply the old crop if the actual saved photo disagrees.
+                return if (detected.verified && CaptureGeometry.valid(photo) &&
+                    (seedArray.isEmpty() || PageOutlineV476.sameDocument(seedArray, photo)))
+                    photo.map { it.toList() } else emptyList()
+            }
             if (CaptureGeometry.valid(photo)) {
                 if (seedArray.isEmpty() || !allowFallback) return photo.map { it.toList() }
                 // Compare independently detected JPEG geometry with the live
