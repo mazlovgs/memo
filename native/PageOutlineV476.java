@@ -177,7 +177,17 @@ public final class PageOutlineV476 {
                 rotation==180?w:h,rotation==180?h:w,0);
         }
         Result found=analyzeInternal(y,cb,cr,w,h,false,true);
-        if(found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners))return found;
+        if(found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners)){
+            // Uniform detection is fast but can choose the large backing sheet.
+            // Only pay for the full edge search when interior seams suggest a stack.
+            if(polygonArea(found.corners)>.38&&nestedSeamsV597(y,cb,cr,w,h,found.corners)){
+                Result inner=analyzeInternal(y,cb,cr,w,h,true,true);
+                if(inner.verified&&foregroundCandidate(found.corners,inner.corners)
+                    &&foregroundEvidenceV597(y,cb,cr,w,h,found.corners,inner.corners)>0
+                    &&LivePageGateV593.accepts(y,cb,cr,w,h,inner.corners))return inner;
+            }
+            return found;
+        }
         // A small light patch on packing or a monitor must not hide a larger edge outline.
         if(CaptureGeometry.valid(UniformPageV477.candidate(y,cb,cr,w,h))){
             Result edge=analyzeInternal(y,cb,cr,w,h,true,true);
@@ -235,6 +245,59 @@ public final class PageOutlineV476 {
         }
         java.util.Arrays.sort(scores);
         return scores[1]; // at least three consistent chromatic sides
+    }
+    // Signed luminance transition: lighter paper above its shadow/backing.
+    // Requiring three continuous edges avoids selecting most printed rectangles.
+    static double paperBoundaryV597(float[] y,int w,int h,double[][] q){
+        if(y==null||!CaptureGeometry.valid(q))return 0;
+        double[] scores=new double[4];
+        for(int i=0;i<4;i++){
+            double[] a=q[i],b=q[(i+1)%4];
+            double dx=(b[0]-a[0])*(w-1),dy=(b[1]-a[1])*(h-1),len=Math.hypot(dx,dy);
+            if(len<10)return 0;
+            double nx=-dy/len,ny=dx/len;int hits=0;double sum=0;
+            for(int j=0;j<20;j++){
+                double t=.12+.76*(j+.5)/20,x=a[0]*(w-1)+dx*t,z=a[1]*(h-1)+dy*t;
+                double v=sample(y,w,h,x+3.5*nx,z+3.5*ny)-sample(y,w,h,x-3.5*nx,z-3.5*ny);
+                if(Double.isFinite(v)&&v>=5){hits++;sum+=Math.min(45,v);}
+            }
+            scores[i]=hits>=14?sum/20:0;
+        }
+        java.util.Arrays.sort(scores);
+        return scores[1];
+    }
+    static double foregroundEvidenceV597(float[] y,float[] cb,float[] cr,int w,int h,double[][] base,double[][] candidate){
+        if(!foregroundCandidate(base,candidate))return 0;
+        double color=chromaBoundary(cb,cr,w,h,candidate);
+        if(color>Math.max(14,chromaBoundary(cb,cr,w,h,base)+8))return color;
+        double paper=paperBoundaryV597(y,w,h,candidate);
+        return paper>=7?paper:0;
+    }
+    // Cheap bounded inset probe, in the perspective coordinates of the outer
+    // sheet. It is only a trigger; a separate four-sided fit is still required.
+    static boolean nestedSeamsV597(float[] y,float[] cb,float[] cr,int w,int h,double[][] outer){
+        if(!CaptureGeometry.valid(outer))return false;
+        int sides=0;
+        for(int i=0;i<4;i++){
+            double[] a=outer[i],b=outer[(i+1)%4],c=outer[(i+2)%4],d=outer[(i+3)%4];
+            boolean hit=false;
+            for(int k=2;k<=10&&!hit;k++){
+                double t=k*.025;int count=0;
+                for(int j=0;j<12;j++){
+                    double u=.23+.54*(j+.5)/12;
+                    double sx=(1-u)*a[0]+u*b[0],sy=(1-u)*a[1]+u*b[1];
+                    double ex=(1-u)*d[0]+u*c[0],ey=(1-u)*d[1]+u*c[1];
+                    double x1=(sx+(ex-sx)*(t-.016))*(w-1),z1=(sy+(ey-sy)*(t-.016))*(h-1);
+                    double x2=(sx+(ex-sx)*(t+.016))*(w-1),z2=(sy+(ey-sy)*(t+.016))*(h-1);
+                    double light=sample(y,w,h,x2,z2)-sample(y,w,h,x1,z1);
+                    double color=cb==null||cr==null?0:Math.hypot(sample(cb,w,h,x2,z2)-sample(cb,w,h,x1,z1),sample(cr,w,h,x2,z2)-sample(cr,w,h,x1,z1));
+                    if(light>=6||color>=14)count++;
+                }
+                hit=count>=8;
+            }
+            if(hit)sides++;
+        }
+        return sides>=3;
     }
     private static double polygonArea(double[][] q){
         double sum=0;for(int i=0;i<4;i++)sum+=q[i][0]*q[(i+1)%4][1]-q[(i+1)%4][0]*q[i][1];
@@ -384,17 +447,16 @@ public final class PageOutlineV476 {
         // A foreground envelope can lie entirely inside a pale backing sheet.
         // Prefer a separately closed, central, chromatically distinct perimeter;
         // never prefer a tiny address window merely because it has four edges.
-        if(live&&cb!=null&&cr!=null){
+        if(live){
             double[][] base=ordered(winning.p,w,h);
             double bestForeground=0;
-            double baseChroma=chromaBoundary(cb,cr,w,h,base);
             Quad selected=winning;
             for(Quad q:alternatives){
                 if(q==winning||q.area<.205||q.area<winning.area*.39||q.area>winning.area*.89||q.value<winning.value-1.10)continue;
                 double[][] candidate=ordered(q.p,w,h);
                 if(!foregroundCandidate(base,candidate))continue;
-                double color=chromaBoundary(cb,cr,w,h,candidate);
-                if(color>Math.max(14,baseChroma+8)&&color>bestForeground&&LivePageGateV593.accepts(y,cb,cr,w,h,candidate)){
+                double color=foregroundEvidenceV597(y,cb,cr,w,h,base,candidate);
+                if(color>bestForeground&&LivePageGateV593.accepts(y,cb,cr,w,h,candidate)){
                     selected=q;bestForeground=color;
                 }
             }

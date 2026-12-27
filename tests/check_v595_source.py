@@ -6,8 +6,8 @@ assert 'if (automatic) {\n                                // Continuous preview 
 assert 'trackLiveOriented' in n and '% 3 != 0' in n and 'LivePageGateV593.accepts(y,cb,cr,w,h,fitted)' in g
 assert "else if(_homeHistory!='downloads'&&recent.isNotEmpty)" in m
 assert 'borderless:true' in m and 'if(!toolsMenu&&(kind==' in m
-assert "key:ValueKey('$kind-$lang-v596')" in m and 'builtin_v596' in n
+assert "key:ValueKey('$kind-$lang-v597')" in m and 'builtin_v597' in n
 assert '_scroll?.removeListener(_onScroll)' in a and '_motion.forward(from:0)' in a and '_reversed=true' in a
-assert 'version: 1.4.33+36' in (r/'pubspec.yaml').read_text()
+assert 'version: 1.4.34+37' in (r/'pubspec.yaml').read_text()
 assert 'LiveScanV595Test' in (r/'.github/workflows/build-apk.yml').read_text()
 print('V5.9.5 source contract PASS: verified tracking, one downloads row, separate guide reader, replay motion. Not device execution.')

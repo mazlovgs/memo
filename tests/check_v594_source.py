@@ -9,7 +9,7 @@ assert '_movedRetries=0;' in m and 'Belge yeniden aranıyor...' in m
 assert 'showModalBottomSheet<void>' in c and 'Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPlansV593' not in c
 assert 'selected==item.$1' in c and 'Purchases and trials are not active yet.' in c
 assert 'c.canPurchase&&chosen!=null' in c and 'c.setPreview(!c.preview)' in c
-assert 'height:240' in c and 'metric.extractPath' in s
-assert 'builtin_v596' in n
+assert 'SceneV597' in c and 'metric.extractPath' in s
+assert 'builtin_v597' in n
 assert 'LiveScanV594Test' in (r/'.github/workflows/build-apk.yml').read_text()
 print('V5.9.4 source checks PASS (not Android runtime).')

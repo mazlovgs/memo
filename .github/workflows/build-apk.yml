@@ -61,7 +61,7 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          javac -d /tmp/tospik-detector-test tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
           java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
@@ -76,6 +76,7 @@ jobs:
           java -cp /tmp/tospik-detector-test LiveScanV594Test
           java -cp /tmp/tospik-detector-test LiveScanV595Test
           java -cp /tmp/tospik-detector-test LiveScanV596Test
+          java -cp /tmp/tospik-detector-test LiveScanV597Test
           java -cp /tmp/tospik-detector-test LiveQuadTrackerV475Test
           java -cp /tmp/tospik-detector-test PageOutlineV476Test
           java -cp /tmp/tospik-detector-test PageOutlineV477Test
@@ -98,6 +99,7 @@ jobs:
           python3 tests/check_v594_source.py
           python3 tests/check_v595_source.py
           python3 tests/check_v596_source.py
+          python3 tests/check_v597_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project

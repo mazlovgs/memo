@@ -284,7 +284,7 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
     return ListenableBuilder(listenable:Listenable.merge([a,c]),builder:(context,_){
       final colors=Theme.of(context).colorScheme;
       return Scaffold(appBar:AppBar(title:Text(a.signedIn?t('Hesabım','My account','Mein Konto'):register?t('Hesap oluştur','Create account','Konto erstellen'):t('Giriş yap','Sign in','Anmelden'))),body:ListView(padding:const EdgeInsets.all(20),children:[
-        Center(child:_AccountAvatarV58(account:a,premium:c.premiumAppearance,size:82)),
+        Center(child:a.signedIn?_AccountAvatarV58(account:a,premium:c.premiumAppearance,size:82):const _TospikBrandV56(size:82)),
         const SizedBox(height:14),
         Text(a.signedIn?(a.name.isEmpty?a.email:a.name):register?t('TospikPDF hesabını oluştur','Create your TospikPDF account','Erstelle dein TospikPDF-Konto'):t('Tekrar hoş geldin','Welcome back','Willkommen zurück'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:16),
@@ -370,7 +370,7 @@ class _TourV58State extends State<_TourV58>{
     final colors=Theme.of(context).colorScheme;
     return Scaffold(appBar:AppBar(title:const Text('TospikPDF')),body:SafeArea(child:Column(children:[
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(20,12,20,20),children:[
-        const EditorialSceneV596(kind:1,height:260,brand:true),
+        const SceneV597(asset:'intro',height:260,brand:true),
         const SizedBox(height:20),
         Text(t('Belgelerinin kontrolü sende','Take control of your documents','Deine Dokumente im Griff'),
           style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
@@ -378,7 +378,7 @@ class _TourV58State extends State<_TourV58>{
         Text(t('Okumak, düzenlemek ve paylaşmak için ihtiyaç duyduğun araçlar tek yerde.','Read, edit and share in one workspace.','Lesen, bearbeiten und teilen an einem Ort.'),style:Theme.of(context).textTheme.bodyLarge),
         const SizedBox(height:22),
         for(final (i,item) in items.indexed) Padding(padding:const EdgeInsets.only(bottom:16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          SizedBox(width:94,child:EditorialSceneV596(kind:const [0,1,3,4,6][i],height:94)),
+          SizedBox(width:94,child:SceneV597(asset:const ['tool_30','tool_19','tool_22','tool_03','guide'][i],height:94)),
           const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(item.$2,style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700)),
             const SizedBox(height:5),Text(item.$3),

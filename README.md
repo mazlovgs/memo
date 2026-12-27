@@ -316,3 +316,6 @@ Tarayıcı hızlandırma, tek dosya şeridi, çift yönlü Premium animasyonlar�
 
 ## V5.9.6
 Tarayıcı köşe iyileştirmeleri, özgün görseller ve yeni rehberler: [V5.9.6-GUNCELLEME.md](V5.9.6-GUNCELLEME.md).
+
+## V5.9.7
+64 özgün görsel, hareketli tanıtım alanları, yeni marka görseli, üst üste belge algılama ve PDF okuyucu önbelleği: [V5.9.7-GUNCELLEME.md](V5.9.7-GUNCELLEME.md).

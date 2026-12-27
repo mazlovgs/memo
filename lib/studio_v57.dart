@@ -110,6 +110,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     final commands=templateCommandsV57(kind,accent,lang);
     return Column(children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+        SceneV597(asset:toolVisualV597('PDF Oluştur',operation:true),height:48,width:60),const SizedBox(width:8),
         Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium)),
         TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(tr(['Metin / fotoğraf','Text / photos','Text / Fotos']))),
       ])),

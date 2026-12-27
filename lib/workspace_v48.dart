@@ -509,7 +509,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final pageEntries=_entries.where((e)=>e['page']==_page).toList();
     final replacement=pageEntries.where((e)=>e['kind']=='replace').toList();
     return Column(children:[
-      ListTile(dense:true,visualDensity:VisualDensity.compact,leading:const Icon(Icons.picture_as_pdf_outlined),
+      ListTile(dense:true,visualDensity:VisualDensity.compact,leading:SceneV597(asset:toolVisualV597(widget.operation=='sign'?'PDF İmzala':"PDF'yi Düzenle",operation:true),height:42,width:48),
         title:Tooltip(message:widget.name,child:Text(compactFileNameV57(widget.name,limit:30),maxLines:1,overflow:TextOverflow.ellipsis)),
         trailing:Row(mainAxisSize:MainAxisSize.min,children:[_action(Icons.search,'PDF içinde ara',_blocked?null:_searchV57),_action(Icons.swap_horiz,'Dosyayı değiştir',_blocked?null:()async{
           if(_entries.isNotEmpty){

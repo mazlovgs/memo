@@ -179,7 +179,7 @@ private class CameraXPreviewView(
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (!disposed && now - lastAnalysisMs >= 75L) {
+                    if (!disposed && now - lastAnalysisMs >= 60L) {
                         lastAnalysisMs = now
                         val (raw, lowLight, verified) = analyzeProxyCorners(proxy)
                         val tracked = tracker.update(
@@ -283,6 +283,11 @@ private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
 }
 
 class MainActivity : FlutterFragmentActivity() {
+    override fun onDestroy() {
+        readerFullV597.shutdown()
+        readerThumbV597.shutdown()
+        super.onDestroy()
+    }
     private val channelName = "tospik/saf_picker"
     private val googleAccountV59 by lazy { GoogleAccountV59(this) }
     private val reqPickFiles = 4091
@@ -298,6 +303,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val recentExecutorV56=Executors.newSingleThreadExecutor()
     private var pendingMediaV54: MethodChannel.Result? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val readerFullV597 = Executors.newSingleThreadExecutor()
+    private val readerThumbV597 = Executors.newSingleThreadExecutor()
     private val discoveryExecutorV54 = Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermResult: MethodChannel.Result? = null
@@ -437,7 +444,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val detected = ready && state.corners.size == 4 && now >= state.timestamp &&
                             now - state.timestamp < (if (state.fresh) 650L else LiveQuadTrackerV475.HOLD_MS)
                         val stable = detected && state.fresh && LiveScanRulesV472.stableV594(state.stabilityCount, state.stableSince, state.timestamp, now)
-                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 230L
+                        val autoOk = CameraXBridge.autoCaptureEnabled && stable && now - CameraXBridge.autoEnabledAt >= 170L
                         val statusText = when {
                             !ready -> "Kamera hazırlanıyor..."
                             !detected && state.lowLight -> "Işık yetersiz. Belgeyi aydınlatın."
@@ -684,7 +691,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v596").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v597").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -1006,8 +1013,9 @@ class MainActivity : FlutterFragmentActivity() {
                     "pdfReaderPage" -> {
                         val path = call.argument<String>("path") ?: ""
                         val index = call.argument<Int>("page") ?: 0
-                        val maxSide = (call.argument<Int>("maxSide") ?: 1800).coerceIn(200, 2200)
-                        ioExecutor.execute {
+                        val maxSide = (call.argument<Int>("maxSide") ?: 1800).coerceIn(160, 2200)
+                        val readerQueue = if (maxSide <= 320) readerThumbV597 else readerFullV597
+                        readerQueue.execute {
                             try {
                                 val bytes = renderReaderPage(path, index, maxSide)
                                 runOnUiThread { result.success(bytes) }

@@ -659,7 +659,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.9.6 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.6 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.9.7 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.7 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(toolsMenu&&(kind=='guide'||kind=='quick')){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -671,7 +671,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(path==null||!mounted)return;
       if(!toolsMenu&&(kind=='guide'||kind=='quick')){
         setState(()=>isBusy=false);
-        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(key:ValueKey('$kind-$lang-v596'),path:path,name:'$title.pdf',channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
+        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(key:ValueKey('$kind-$lang-v597'),path:path,name:'$title.pdf',channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
         return;
       }
       final paths=await _channel.invokeListMethod<String>('archiveDocuments',{'paths':[path],'names':['$title.pdf']});
@@ -2506,9 +2506,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         padding: const EdgeInsets.fromLTRB(12, 8, 8, 9),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(width: 38, height: 38,
+            Container(width: 62, height: 51,
               decoration: BoxDecoration(color: t.color.withValues(alpha: .13), borderRadius: BorderRadius.circular(12)),
-              child: Icon(t.icon, color: t.color)),
+              child: SceneV597(asset:toolVisualV597(t.id),height:51,width:62)),
             const Spacer(),
             IconButton(
               visualDensity: VisualDensity.compact, padding: EdgeInsets.zero,
@@ -2600,6 +2600,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     return Column(
       children: [
+        const Padding(padding:EdgeInsets.fromLTRB(16,8,16,0),child:SceneV597(asset:"tool_30",height:92)),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: Row(
@@ -2792,7 +2793,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           '${tools.length+1} işlev • Tarayıcı ayrı sekmede',style:Theme.of(context).textTheme.bodySmall)),
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
-        key:ValueKey('tool-tile:${t.id}'),leading:Icon(t.icon,color:t.color),title:Text(_toolLabel(t)),
+        key:ValueKey('tool-tile:${t.id}'),leading:SceneV597(asset:toolVisualV597(t.id),height:48,width:48),title:Text(_toolLabel(t)),
         trailing:IconButton(tooltip:_ui(_favoriteTools.contains(t.id)?'Kısayoldan kaldır':'Kısayola ekle'),
           icon:Icon(_favoriteTools.contains(t.id)?Icons.star_rounded:Icons.star_border_rounded),
           onPressed:isBusy?null:(){setState((){if(!_favoriteTools.remove(t.id))_favoriteTools.add(t.id);});_persistFileIndex();}),
@@ -2951,6 +2952,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _toolInputs.isNotEmpty);
     final separate=(!create&&_toolInputs.isNotEmpty)||selectedTool=='PDF Oluştur';
     final sourceWidgets=<Widget>[
+      SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:140),
+      const SizedBox(height:8),
           if(!create||_toolInputs.isNotEmpty) ...[
             Card(child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[
@@ -4515,7 +4518,7 @@ class _AutoScanFramePainter extends CustomPainter {
       quadPath,
       Paint()
         ..color = const Color(0xFF75E2F3)
-        ..strokeWidth = 2.2
+        ..strokeWidth = 2.6
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke,
     );
@@ -4593,7 +4596,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
   void _startLiveStatePolling() {
     _livePollTimer?.cancel();
-    _livePollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) async {
+    _livePollTimer = Timer.periodic(const Duration(milliseconds: 65), (_) async {
       if (!mounted || _capturing || _polling || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       _polling = true;
       try {
@@ -4641,7 +4644,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           if (!_ready && state['error'] is String) _error = 'Kamera hazir degil.';
           _docFound = valid;
           _stable = _docFound && stable;
-          _liveCorners = _docFound ? _smoothLiveQuadV596(_liveCorners,parsed) : const [];
+          _liveCorners = _docFound ? parsed : const [];
           _hintText = !_ready ? statusText : !_autoScan
               ? 'Belgeyi çerçeveye hizalayın ve çekin.'
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
@@ -4705,7 +4708,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           setState((){_capturing=false;_hintText='Belge yeniden aranıyor...';});
           _startLiveStatePolling();return;
         }
-        _retryAfter = DateTime.now().add(const Duration(milliseconds: 140));
+        _retryAfter = DateTime.now().add(const Duration(milliseconds: 85));
         setState(() {
           _capturing = false;
           _hintText = 'Belgeyi sabit tutun.';
@@ -5509,6 +5512,8 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   bool _searching = false;
   String? _error;
   Future<Uint8List?>? _page;
+  final Map<String,Future<Uint8List?>> _readerCacheV597={};
+  int _readerGeneration=0;
   final TransformationController _zoom = TransformationController();
   List<int> _matches = [];
   String? _searchStatus;
@@ -5527,21 +5532,51 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
       setState(() {
         _count = count; _loading = false; _error = null;
         _page = _loadPage(0);
+        _prefetchReaderV597(0);
       });
     } catch (e) {
       if (mounted) setState(() { _loading = false; _error = 'PDF açılamadı. Belge parolalı veya hasarlı olabilir.\n$e'; });
     }
   }
 
-  Future<Uint8List?> _loadPage(int index, {int maxSide = 2000}) =>
-    widget.channel.invokeMethod<Uint8List>('pdfReaderPage', {
-      'path': widget.path, 'page': index, 'maxSide': maxSide,
+  Future<Uint8List?> _loadPage(int index, {int maxSide = 2000}) {
+    final key='$index/$maxSide';
+    final prior=_readerCacheV597.remove(key);
+    if(prior!=null){_readerCacheV597[key]=prior;return prior;}
+    late final Future<Uint8List?> request;
+    request=widget.channel.invokeMethod<Uint8List>('pdfReaderPage', {
+      'path':widget.path,'page':index,'maxSide':maxSide,
+    }).then((data){
+      if(data==null&&identical(_readerCacheV597[key],request))_readerCacheV597.remove(key);
+      return data;
+    },onError:(Object error,StackTrace stack){
+      if(identical(_readerCacheV597[key],request))_readerCacheV597.remove(key);
+      Error.throwWithStackTrace(error,stack);
     });
+    _readerCacheV597[key]=request;
+    // Keep at most five large pages and eighteen small thumbnails.
+    final full=maxSide>=1000;
+    final same=_readerCacheV597.keys.where((k)=>(int.parse(k.split('/').last)>=1000)==full).toList();
+    while(same.length>(full?5:18)){_readerCacheV597.remove(same.removeAt(0));}
+    return request;
+  }
+
+  Future<void> _prefetchReaderV597(int index) async {
+    final generation=++_readerGeneration;
+    try {
+      await _loadPage(index);
+      if(!mounted||generation!=_readerGeneration)return;
+      if(index+1<_count)await _loadPage(index+1);
+      if(!mounted||generation!=_readerGeneration)return;
+      if(index>0)await _loadPage(index-1);
+    }catch(_){ /* a prefetch error never replaces the visible page */ }
+  }
 
   void _go(int index) {
     if (index < 0 || index >= _count || index == _index) return;
     _zoom.value = Matrix4.identity();
     setState(() { _index = index; _page = _loadPage(index); });
+    _prefetchReaderV597(index);
   }
 
   Future<void> _jump() async {
@@ -5617,7 +5652,7 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   }
 
   @override
-  void dispose() { _zoom.dispose(); super.dispose(); }
+  void dispose() { _readerGeneration++;_readerCacheV597.clear();_zoom.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -5661,7 +5696,7 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
             child: FutureBuilder<Uint8List?>(
               key: ValueKey(_index), future: _page,
               builder: (_, snap) {
-                if (snap.connectionState != ConnectionState.done) return const CircularProgressIndicator();
+                if (snap.connectionState != ConnectionState.done) return const Center(child:LinearProgressIndicator());
                 if (snap.hasError || !snap.hasData) return const _UiText('Sayfa görüntülenemedi.');
                 return InteractiveViewer(
                   transformationController: _zoom, minScale: 1, maxScale: 5,
@@ -6758,7 +6793,7 @@ class _TospikBrandV56 extends StatelessWidget{
   final double size;
   const _TospikBrandV56({this.size=36});
   @override Widget build(BuildContext context)=>ClipRRect(borderRadius:BorderRadius.circular(9),
-    child:ColoredBox(color:const Color(0xff12695e),child:CustomPaint(size:Size(size,size),painter:_TospikLogoV56())));
+    child:Image.asset('assets/tospik_brand_v592.png',width:size,height:size,fit:BoxFit.contain));
 }
 class _TospikLogoV56 extends CustomPainter{
   @override void paint(Canvas canvas,Size size){

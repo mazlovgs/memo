@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 // Finite motion replays when a scene comes back into view, and when scrolling reverses.
@@ -254,7 +256,7 @@ class LaunchRevealV592 extends StatelessWidget{
 class PremiumHeroV593 extends StatelessWidget {
   const PremiumHeroV593({super.key,this.height=220});
   final double height;
-  @override Widget build(BuildContext context)=>EditorialSceneV596(kind:7,height:height,brand:true);
+  @override Widget build(BuildContext context)=>SceneV597(asset:'premium',height:height,brand:true);
 }
 class _GoldRibbonV593 extends CustomPainter {
   const _GoldRibbonV593(this.progress);
@@ -289,7 +291,7 @@ class CompactShowcaseV593 extends StatelessWidget {
       if(premium)return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
         color:const Color(0xff112e26),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
         child:SizedBox(height:116,child:Stack(fit:StackFit.expand,children:[
-          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:EditorialSceneV596(kind:7,height:116))),
+          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:SceneV597(asset:'premium',height:116,brand:true))),
           const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xff112e26),Color(0xff112e26),Color(0x00112e26)],stops:[0,.48,1]))),
           Padding(padding:const EdgeInsets.fromLTRB(17,12,104,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:19)),
@@ -300,7 +302,7 @@ class CompactShowcaseV593 extends StatelessWidget {
       return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
         color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          const Padding(padding:EdgeInsets.all(8),child:EditorialSceneV596(kind:1,height:226,brand:true)),
+          const Padding(padding:EdgeInsets.all(8),child:SceneV597(asset:'intro',height:226,brand:true)),
           Padding(padding:const EdgeInsets.fromLTRB(18,6,16,16),child:Row(children:[
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(title,style:TextStyle(color:foreground,fontSize:22,fontWeight:FontWeight.w800)),
@@ -323,4 +325,107 @@ class CompactShowcaseV593 extends StatelessWidget {
           const SizedBox(width:8),Icon(Icons.chevron_right,color:foreground),
         ])))));
   }
+}
+
+const toolVisualIdsV597 = <String>[
+  'PDF Birleştir',
+  'PDF Ayır',
+  'PDF Sıkıştır',
+  'PDF -> Word',
+  'Word -> PDF',
+  'PDF -> JPG',
+  'JPG -> PDF',
+  'PDF Döndür',
+  'Sayfa Numaraları',
+  'Filigran',
+  'PDF İmzala',
+  'OCR PDF',
+  'PDF Oluştur',
+  'TXT Dışa Aktar',
+  'Resim Sıkıştır',
+  'PDF -> PowerPoint',
+  'PDF -> Excel',
+  'PowerPoint -> PDF',
+  'Excel -> PDF',
+  "PDF'yi Düzenle",
+  'PDF Kilidini Aç',
+  "PDF'yi Koru",
+  'PDF Organize Et',
+  "PDF'yi Onar",
+  'PDF -> PDF/A',
+  "PDF'yi Kırp",
+  "JPG'e Dönüştür",
+  "JPG'den Dönüştür",
+  'Resmi Boyutlandır',
+  'Metinden DOCX',
+];
+String toolVisualV597(String id,{bool operation=false}) {
+  final i=toolVisualIdsV597.indexOf(id);
+  return i<0?'tool_30':(operation?'flow_':'tool_')+i.toString().padLeft(2,'0');
+}
+
+/// A bounded animation with idle pauses. Only a visible, current route animates.
+/// No images are regenerated per tick; the child is decoded once.
+class SceneV597 extends StatefulWidget {
+  const SceneV597({super.key,required this.asset,this.height=144,this.width,this.brand=false,this.animate=true,this.fit=BoxFit.cover});
+  final String asset;
+  final double height;
+  final double? width;
+  final bool brand,animate;
+  final BoxFit fit;
+  @override State<SceneV597> createState()=>_SceneV597State();
+}
+class _SceneV597State extends State<SceneV597> with SingleTickerProviderStateMixin,WidgetsBindingObserver {
+  late final AnimationController motion=AnimationController(vsync:this,duration:const Duration(milliseconds:2300));
+  Timer? pulse;
+  bool active=true;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_play();});
+    pulse=Timer.periodic(const Duration(milliseconds:3200),(_){if(mounted)_play();});
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    active=state==AppLifecycleState.resumed;
+    if(!active)motion.stop();else if(mounted)_play();
+  }
+  void _play(){
+    if(!mounted)return;
+    if(!active||!widget.animate||MediaQuery.disableAnimationsOf(context)||!TickerMode.of(context)||ModalRoute.of(context)?.isCurrent==false){motion.stop();return;}
+    final render=context.findRenderObject();
+    if(render is! RenderBox||!render.attached||!render.hasSize){motion.stop();return;}
+    final r=render.localToGlobal(Offset.zero)&render.size, screen=MediaQuery.sizeOf(context);
+    if(r.bottom<=0||r.top>=screen.height||r.right<=0||r.left>=screen.width){motion.stop();return;}
+    if(!motion.isAnimating)motion.forward(from:0);
+  }
+  @override void dispose(){pulse?.cancel();WidgetsBinding.instance.removeObserver(this);motion.dispose();super.dispose();}
+  @override Widget build(BuildContext context){
+    final reduced=MediaQuery.disableAnimationsOf(context)||!widget.animate;
+    return ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:widget.height,width:widget.width??double.infinity,
+      child:AnimatedBuilder(animation:motion,
+        child:Image.asset('assets/visual_v597/${widget.asset}.jpg',fit:widget.fit,
+          errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.description_outlined))),
+        builder:(ctx,child){
+          final t=reduced?0.0:math.sin(motion.value*math.pi);
+          final slide=reduced?0.0:math.sin(motion.value*math.pi*2);
+          return Stack(fit:StackFit.expand,children:[
+            Transform.translate(offset:Offset(slide*2, -t*3),child:Transform.scale(scale:1+t*.055,child:child)),
+            if(widget.brand)Positioned(top:8,right:8,child:Transform.rotate(angle:slide*.065,child:
+              Image.asset('assets/tospik_brand_v592.png',width:50,height:50))),
+            if(!reduced&&widget.height>=100)IgnorePointer(child:CustomPaint(painter:_SceneLightV597(motion.value))),
+          ]);
+        })));
+  }
+}
+class _SceneLightV597 extends CustomPainter{
+  const _SceneLightV597(this.value);
+  final double value;
+  @override void paint(Canvas canvas,Size size){
+    if(value<=0||value>=1)return;
+    final x=(value*1.6-.3)*size.width;
+    final rect=Rect.fromLTWH(x-size.width*.16,0,size.width*.32,size.height);
+    final paint=Paint()..shader=LinearGradient(colors:[Colors.white.withValues(alpha:0),Colors.white.withValues(alpha:.13*math.sin(value*math.pi)),Colors.white.withValues(alpha:0)]).createShader(rect);
+    canvas.drawRect(rect,paint);
+  }
+  @override bool shouldRepaint(covariant _SceneLightV597 old)=>old.value!=value;
 }

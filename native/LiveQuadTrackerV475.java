@@ -71,7 +71,7 @@ public final class LiveQuadTrackerV475 {
         else {
             double delta=CaptureGeometry.maxDelta(shown,candidate);
             if(delta>DEAD_BAND) {
-                double alpha=delta>.022?.70:.32;
+                double alpha=delta>.018?.83:.55;
                 double[][] filtered=new double[4][2];
                 for(int i=0;i<4;i++)for(int j=0;j<2;j++)
                     filtered[i][j]=shown[i][j]+alpha*(candidate[i][j]-shown[i][j]);
