@@ -59,13 +59,45 @@ class DocumentSceneV592 extends StatelessWidget {
   const DocumentSceneV592({super.key,required this.kind,this.height=170});
   final int kind;
   final double height;
-  @override Widget build(BuildContext context) => ClipRRect(
-    borderRadius:BorderRadius.circular(20),
-    child: SizedBox(height:height,width:double.infinity,
-      child: _SceneMotionV595(
-        key:ValueKey(kind),duration:const Duration(milliseconds:1500),
-        builder:(context,v,_)=>CustomPaint(painter:_DocumentScenePainter(kind,v)),
-      )));
+  @override Widget build(BuildContext context) => EditorialSceneV596(kind:kind,height:height);
+
+}
+
+/// Original generated editorial art, with a finite, per-scene entrance and live overlay.
+class EditorialSceneV596 extends StatelessWidget{
+  const EditorialSceneV596({super.key,required this.kind,this.height=240,this.brand=false});
+  final int kind;
+  final double height;
+  final bool brand;
+  static const _art=['scan','edit','ocr','library','convert','edit','library','premium'];
+  static const _accent=[Color(0xff9edbff),Color(0xffffce8e),Color(0xffabedff),Color(0xffd5e7a5),Color(0xffe6c6ff),Color(0xffc7e9ae),Color(0xffc7e9ae),Color(0xffffdb88)];
+  @override Widget build(BuildContext context){
+    final k=kind.clamp(0,7).toInt();
+    return ClipRRect(borderRadius:BorderRadius.circular(20),child:SizedBox(height:height,width:double.infinity,
+      child:_SceneMotionV595(duration:const Duration(milliseconds:1200),builder:(ctx,v,_)=>
+        Stack(fit:StackFit.expand,children:[
+          Transform.scale(scale:1.04+.04*(1-v),child:Image.asset('assets/editorial_v596/${_art[k]}.jpg',fit:BoxFit.cover,
+            errorBuilder:(_,__,___)=>CustomPaint(painter:_DocumentScenePainter(k,v)))),
+          if(k==0||k==2) CustomPaint(painter:_EditorialSweepV596(v,_accent[k],k==2)),
+          if(k==4) Align(alignment:Alignment.bottomCenter,child:Padding(padding:const EdgeInsets.all(10),child:
+            Transform.translate(offset:Offset(0,12*(1-v)),child:Wrap(spacing:6,runSpacing:4,children:[
+              for(final label in ['PDF','DOCX','XLSX','PPTX','JPG']) DecoratedBox(decoration:BoxDecoration(color:const Color(0xdd21242d),borderRadius:BorderRadius.circular(9)),
+                child:Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),child:Text(label,style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w700))))])))),
+          if(brand) Positioned(top:12,right:12,child:Transform.scale(scale:.85+.15*v,child:Container(
+            padding:const EdgeInsets.all(5),decoration:BoxDecoration(color:const Color(0xcc103f38),borderRadius:BorderRadius.circular(13)),
+            child:Image.asset('assets/tospik_brand_v592.png',width:58,height:58)))),
+        ]))));
+  }
+}
+class _EditorialSweepV596 extends CustomPainter{
+  const _EditorialSweepV596(this.v,this.accent,this.vertical);
+  final double v;final Color accent;final bool vertical;
+  @override void paint(Canvas canvas,Size s){
+    final p=Paint()..color=accent.withValues(alpha:.28)..strokeWidth=2;
+    if(vertical){final x=s.width*(.22+.56*v);canvas.drawLine(Offset(x,s.height*.15),Offset(x,s.height*.85),p);}
+    else{final y=s.height*(.22+.56*v);canvas.drawLine(Offset(s.width*.13,y),Offset(s.width*.87,y),p);}
+  }
+  @override bool shouldRepaint(covariant _EditorialSweepV596 old)=>v!=old.v||accent!=old.accent||vertical!=old.vertical;
 }
 
 class _DocumentScenePainter extends CustomPainter {
@@ -222,22 +254,7 @@ class LaunchRevealV592 extends StatelessWidget{
 class PremiumHeroV593 extends StatelessWidget {
   const PremiumHeroV593({super.key,this.height=220});
   final double height;
-  @override Widget build(BuildContext context) => SizedBox(width:double.infinity,height:height,
-    child:ClipRRect(borderRadius:BorderRadius.circular(24),child:_SceneMotionV595(
-      duration:const Duration(milliseconds:1100),
-      builder:(context,v,_)=>Stack(fit:StackFit.expand,children:[
-        CustomPaint(painter:_GoldRibbonV593(v)),
-        Center(child:Transform.translate(offset:Offset(0,24*(1-v)),child:Transform.rotate(
-          angle:-.23+.065*(1-v),child:Container(
-            decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),boxShadow:const [
-              BoxShadow(color:Colors.black54,blurRadius:28,offset:Offset(9,15)),
-              BoxShadow(color:Color(0x33f9d890),blurRadius:36,spreadRadius:2),
-            ]),
-            child:ClipRRect(borderRadius:BorderRadius.circular(26),child:Image.asset('assets/tospik_brand_v592.png',
-              width:height*.57,height:height*.57,fit:BoxFit.contain)),
-          )))),
-      ]),
-    )));
+  @override Widget build(BuildContext context)=>EditorialSceneV596(kind:7,height:height,brand:true);
 }
 class _GoldRibbonV593 extends CustomPainter {
   const _GoldRibbonV593(this.progress);
@@ -268,6 +285,30 @@ class CompactShowcaseV593 extends StatelessWidget {
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
     final foreground=premium?const Color(0xffffe3a4):colors.onSurface;
+    if(expanded){
+      if(premium)return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
+        color:const Color(0xff112e26),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
+        child:SizedBox(height:116,child:Stack(fit:StackFit.expand,children:[
+          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:EditorialSceneV596(kind:7,height:116))),
+          const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xff112e26),Color(0xff112e26),Color(0x00112e26)],stops:[0,.48,1]))),
+          Padding(padding:const EdgeInsets.fromLTRB(17,12,104,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:19)),
+            const SizedBox(height:5),Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:12)),
+            const SizedBox(height:5),const Icon(Icons.arrow_forward_rounded,color:Color(0xffffe3a4),size:18),
+          ])),
+        ])))));
+      return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
+        color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          const Padding(padding:EdgeInsets.all(8),child:EditorialSceneV596(kind:1,height:226,brand:true)),
+          Padding(padding:const EdgeInsets.fromLTRB(18,6,16,16),child:Row(children:[
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(title,style:TextStyle(color:foreground,fontSize:22,fontWeight:FontWeight.w800)),
+              const SizedBox(height:6),Text(subtitle,maxLines:3,overflow:TextOverflow.ellipsis,style:TextStyle(color:foreground,fontSize:13)),
+            ])),const SizedBox(width:10),Icon(Icons.arrow_forward_rounded,color:colors.primary),
+          ])),
+        ]))));
+    }
     return Padding(padding:const EdgeInsets.only(bottom:10),child:Material(
       color:premium?const Color(0xff202522):colors.surfaceContainerLow,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:premium?const Color(0xff806337):colors.outlineVariant)),

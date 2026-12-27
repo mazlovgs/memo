@@ -684,7 +684,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ioExecutor.execute {
                             try {
                                 require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v595").apply{mkdirs()}
+                                val directory=File(cacheDir,"builtin_v596").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -838,7 +838,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             normalizeExifInPlace(outFile)
                                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                             BitmapFactory.decodeFile(outFile.absolutePath, bounds)
-                                            val trusted = !automatic && CaptureGeometry.usableSeed(shutterQuad, shutterAge, stableAtShutter,
+                                            val trusted = CaptureGeometry.usableSeed(shutterQuad, shutterAge, stableAtShutter,
                                                 previewWidth, previewHeight, bounds.outWidth, bounds.outHeight)
                                             val hint = when {
                                                 CaptureGeometry.usableHint(shutterQuad, shutterAge, previewWidth, previewHeight,
@@ -1475,14 +1475,23 @@ class MainActivity : FlutterFragmentActivity() {
         val bitmap = decodeOrientedBitmap(path, 480)
         try {
             val image = detectionImage(bitmap)
+            // First try to re-fit the actual shutter outline against the saved image.
+            // This preserves the chosen sheet when a larger backing sheet is also visible.
+            if (seedArray.isNotEmpty()) {
+                val guided = PageOutlineV476.trackLiveOriented(image.luma,image.blue,image.red,image.width,image.height,0,seedArray)
+                if (guided.verified && CaptureGeometry.valid(guided.corners) &&
+                    PageOutlineV476.sameDocument(seedArray,guided.corners))
+                    return guided.corners.map { it.toList() }
+            }
             val detected = detectImageQuad(image)
             val photo = detected.corners
             if (autoReview) {
-                // Capture is allowed with mild hand movement; do not silently
-                // apply the old crop if the actual saved photo disagrees.
-                return if (detected.verified && CaptureGeometry.valid(photo) &&
+                if (detected.verified && CaptureGeometry.valid(photo) &&
                     (seedArray.isEmpty() || PageOutlineV476.sameDocument(seedArray, photo)))
-                    photo.map { it.toList() } else emptyList()
+                    return photo.map { it.toList() }
+                // A fresh, viewport-matched verified shutter outline is an editable
+                // suggestion only. The crop page explicitly asks the user to confirm it.
+                return if (allowFallback && seedArray.isNotEmpty()) seedArray.map { it.toList() } else emptyList()
             }
             if (CaptureGeometry.valid(photo)) {
                 if (seedArray.isEmpty() || !allowFallback) return photo.map { it.toList() }

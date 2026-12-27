@@ -358,8 +358,6 @@ class _TourV58 extends StatefulWidget {
   @override State<_TourV58> createState()=>_TourV58State();
 }
 class _TourV58State extends State<_TourV58>{
-  final controller=PageController();int index=0;
-  @override void dispose(){controller.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     String t(String tr,String en,String de)=>commerceTextV51(context,tr,en,de);
     final items=[
@@ -371,19 +369,26 @@ class _TourV58State extends State<_TourV58>{
     ];
     final colors=Theme.of(context).colorScheme;
     return Scaffold(appBar:AppBar(title:const Text('TospikPDF')),body:SafeArea(child:Column(children:[
-      Expanded(child:PageView.builder(controller:controller,itemCount:items.length,onPageChanged:(v)=>setState(()=>index=v),itemBuilder:(context,i){
-        final item=items[i];
-        return LayoutBuilder(builder:(context,box)=>SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(children:[
-          DocumentSceneV592(kind:const [0,1,3,4,6][i],height:math.min(box.maxHeight*.48,280.0)),
-          const SizedBox(height:24),Text(item.$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800),textAlign:TextAlign.center),
-          const SizedBox(height:12),Text(item.$3,textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodyLarge),
-        ])));
-      })),
-      Row(mainAxisAlignment:MainAxisAlignment.center,children:[for(var i=0;i<items.length;i++)AnimatedContainer(duration:const Duration(milliseconds:180),margin:const EdgeInsets.all(4),height:8,width:i==index?24:8,decoration:BoxDecoration(color:i==index?colors.primary:colors.outlineVariant,borderRadius:BorderRadius.circular(10)))]),
-      Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        if(index<items.length-1)FilledButton(onPressed:()=>controller.nextPage(duration:const Duration(milliseconds:200),curve:Curves.easeOut),child:Text(t('Devam','Next','Weiter'))),
-        OutlinedButton.icon(onPressed:() async {await widget.openQuick();},icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(t('7 sayfalık hızlı rehberi aç','Open 7-page quick guide','7-seitigen Schnellstart öffnen'))),
+      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(20,12,20,20),children:[
+        const EditorialSceneV596(kind:1,height:260,brand:true),
+        const SizedBox(height:20),
+        Text(t('Belgelerinin kontrolü sende','Take control of your documents','Deine Dokumente im Griff'),
+          style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
+        const SizedBox(height:10),
+        Text(t('Okumak, düzenlemek ve paylaşmak için ihtiyaç duyduğun araçlar tek yerde.','Read, edit and share in one workspace.','Lesen, bearbeiten und teilen an einem Ort.'),style:Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height:22),
+        for(final (i,item) in items.indexed) Padding(padding:const EdgeInsets.only(bottom:16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          SizedBox(width:94,child:EditorialSceneV596(kind:const [0,1,3,4,6][i],height:94)),
+          const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(item.$2,style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700)),
+            const SizedBox(height:5),Text(item.$3),
+          ])),
+        ])),
       ])),
+      Padding(padding:const EdgeInsets.fromLTRB(20,8,20,16),child:FilledButton.icon(
+        style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(52),backgroundColor:colors.primary),
+        onPressed:() async {await widget.openQuick();},icon:const Icon(Icons.menu_book_rounded),
+        label:Text(t('Araçlarla oku · 7 sayfa','Explore the tools · 7 pages','Werkzeuge entdecken · 7 Seiten')))),
     ])));
   }
 }

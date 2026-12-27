@@ -176,11 +176,11 @@ public final class PageOutlineV476 {
             return analyzeLiveOriented(rotate(y,w,h,rotation),rotate(cb,w,h,rotation),rotate(cr,w,h,rotation),
                 rotation==180?w:h,rotation==180?h:w,0);
         }
-        Result found=analyze(y,cb,cr,w,h);
+        Result found=analyzeInternal(y,cb,cr,w,h,false,true);
         if(found.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,found.corners))return found;
         // A small light patch on packing or a monitor must not hide a larger edge outline.
         if(CaptureGeometry.valid(UniformPageV477.candidate(y,cb,cr,w,h))){
-            Result edge=analyzeInternal(y,cb,cr,w,h,true);
+            Result edge=analyzeInternal(y,cb,cr,w,h,true,true);
             if(edge.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,edge.corners))return edge;
         }
         return new Result(EMPTY,false);
@@ -199,6 +199,42 @@ public final class PageOutlineV476 {
     }
     public static double[][] detect(float[] y,float[] cb,float[] cr,int w,int h){
         return analyze(y,cb,cr,w,h).corners;
+    }
+    private static double[][] ordered(P[] points,int w,int h){
+        P[] p=points.clone();
+        if(cross(p[0],p[1],p[2])<0){P t=p[1];p[1]=p[3];p[3]=t;}
+        int first=0;for(int i=1;i<4;i++)if(p[i].x/w+p[i].y/h<p[first].x/w+p[first].y/h)first=i;
+        double[][] q=new double[4][2];for(int i=0;i<4;i++){q[i][0]=p[(first+i)%4].x/(w-1);q[i][1]=p[(first+i)%4].y/(h-1);}
+        return q;
+    }
+    static boolean foregroundCandidate(double[][] outer,double[][] inner){
+        if(!CaptureGeometry.valid(outer)||!CaptureGeometry.valid(inner))return false;
+        double ratio=polygonArea(inner)/polygonArea(outer);
+        if(ratio<.39||ratio>.89||polygonArea(inner)<.205)return false;
+        double x=0,y=0;for(double[] p:inner){x+=p[0]/4;y+=p[1]/4;}
+        if(Math.hypot(x-.5,y-.5)>.22)return false;
+        for(double[] p:inner)for(int j=0;j<4;j++){
+            double[] a=outer[j],b=outer[(j+1)%4];
+            if((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])<-.012)return false;
+        }
+        return true;
+    }
+    static double chromaBoundary(float[] cb,float[] cr,int w,int h,double[][] q){
+        if(cb==null||cr==null||!CaptureGeometry.valid(q))return 0;
+        double[] scores=new double[4];
+        for(int i=0;i<4;i++){
+            double[] a=q[i],b=q[(i+1)%4];double dx=(b[0]-a[0])*(w-1),dy=(b[1]-a[1])*(h-1),len=Math.hypot(dx,dy);
+            double nx=-dy/len,ny=dx/len;int hits=0;double sum=0;
+            for(int j=0;j<20;j++){
+                double t=.1+.8*(j+.5)/20,x=a[0]*(w-1)+dx*t,y=a[1]*(h-1)+dy*t;
+                double db=sample(cb,w,h,x+4*nx,y+4*ny)-sample(cb,w,h,x-4*nx,y-4*ny);
+                double dr=sample(cr,w,h,x+4*nx,y+4*ny)-sample(cr,w,h,x-4*nx,y-4*ny);
+                double v=Math.hypot(db,dr);if(Double.isFinite(v)&&v>=12){hits++;sum+=Math.min(60,v);}
+            }
+            scores[i]=hits>=13?sum/20:0;
+        }
+        java.util.Arrays.sort(scores);
+        return scores[1]; // at least three consistent chromatic sides
     }
     private static double polygonArea(double[][] q){
         double sum=0;for(int i=0;i<4;i++)sum+=q[i][0]*q[(i+1)%4][1]-q[(i+1)%4][0]*q[i][1];
@@ -239,9 +275,9 @@ public final class PageOutlineV476 {
         return new Result(legacy,monochrome(cb,cr));
     }
     public static Result analyze(float[] y,float[] cb,float[] cr,int w,int h){
-        return analyzeInternal(y,cb,cr,w,h,false);
+        return analyzeInternal(y,cb,cr,w,h,false,false);
     }
-    private static Result analyzeInternal(float[] y,float[] cb,float[] cr,int w,int h,boolean skipUniform){
+    private static Result analyzeInternal(float[] y,float[] cb,float[] cr,int w,int h,boolean skipUniform,boolean live){
         if(w<32||h<32||y==null||y.length!=w*h||(cb!=null&&cb.length!=y.length)||(cr!=null&&cr.length!=y.length))return new Result(EMPTY,false);
         double[][] uniform=skipUniform?EMPTY:UniformPageV477.candidate(y,cb,cr,w,h);
         if(CaptureGeometry.valid(uniform))return new Result(EdgeRefineV477.refine(y,cb,cr,w,h,uniform,false),true);
@@ -330,7 +366,7 @@ public final class PageOutlineV476 {
                 double rectangular=(Math.abs(a.dot(c))+Math.abs(a.dot(d))+Math.abs(b.dot(c))+Math.abs(b.dot(d)))*.25;
                 double ends=(a.endpoints(p,q)+b.endpoints(r,s)+c.endpoints(s,p)+d.endpoints(q,r))*.25;
                 double value=(qa+qb+qc+qd)*.8+min*.8+1.5*frac+.40*parallel-.52*rectangular+1.3*ends+.65*segments;
-                if(value>=best-.30){
+                if(value>=best-(live?1.15:.30)){
                     Quad candidate=new Quad(new P[]{p,q,r,s},new Line[]{a,d,b,c},new double[]{ca,cdv,cbv,cc},value,frac);
                     alternatives.add(candidate);
                     if(value>best){best=value;winning=candidate;}
@@ -345,6 +381,25 @@ public final class PageOutlineV476 {
         if(winning==null)return fallback(y,cb,cr,w,h,EMPTY);
         Quad outer=winning;
         for(Quad q:alternatives)if(q.innerFoldOf(outer)&&(winning==outer||q.value>winning.value))winning=q;
+        // A foreground envelope can lie entirely inside a pale backing sheet.
+        // Prefer a separately closed, central, chromatically distinct perimeter;
+        // never prefer a tiny address window merely because it has four edges.
+        if(live&&cb!=null&&cr!=null){
+            double[][] base=ordered(winning.p,w,h);
+            double bestForeground=0;
+            double baseChroma=chromaBoundary(cb,cr,w,h,base);
+            Quad selected=winning;
+            for(Quad q:alternatives){
+                if(q==winning||q.area<.205||q.area<winning.area*.39||q.area>winning.area*.89||q.value<winning.value-1.10)continue;
+                double[][] candidate=ordered(q.p,w,h);
+                if(!foregroundCandidate(base,candidate))continue;
+                double color=chromaBoundary(cb,cr,w,h,candidate);
+                if(color>Math.max(14,baseChroma+8)&&color>bestForeground&&LivePageGateV593.accepts(y,cb,cr,w,h,candidate)){
+                    selected=q;bestForeground=color;
+                }
+            }
+            winning=selected;
+        }
         P[] winner=winning.p;
         boolean extended=false;
         for(int i=0;i<2;i++){

@@ -659,7 +659,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.9.5 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.5 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    final title=kind=='guide'?'TospikPDF V5.9.6 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.9.6 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
     if(toolsMenu&&(kind=='guide'||kind=='quick')){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
@@ -671,7 +671,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(path==null||!mounted)return;
       if(!toolsMenu&&(kind=='guide'||kind=='quick')){
         setState(()=>isBusy=false);
-        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(key:ValueKey('$kind-$lang-v595'),path:path,name:'$title.pdf',channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
+        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(key:ValueKey('$kind-$lang-v596'),path:path,name:'$title.pdf',channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
         return;
       }
       final paths=await _channel.invokeListMethod<String>('archiveDocuments',{'paths':[path],'names':['$title.pdf']});
@@ -2572,12 +2572,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ])))));
         })),
       const SizedBox(height:18),
-      Row(children:[
-        Expanded(child:FilledButton.icon(onPressed:isBusy?null:openLiveCameraScanner,icon:const Icon(Icons.document_scanner_outlined),label:_UiText(_tr('scan'),maxLines:1,overflow:TextOverflow.ellipsis))),
-        const SizedBox(width:10),
-        Expanded(child:OutlinedButton.icon(onPressed:isBusy?null:_importFiles,icon:const Icon(Icons.add),label:_UiText(_tr('import'),maxLines:1,overflow:TextOverflow.ellipsis))),
-      ]),
-      const SizedBox(height:14),
       if(widget.enableCommerce&&!_commerce.premiumAppearance) CompactShowcaseV593(
         expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
         premium:true,
@@ -4425,13 +4419,13 @@ class _QuadOverlayPainter extends CustomPainter {
     canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.32));
 
     final borderPaint = Paint()
-      ..color = const Color(0xFF7E57C2)
+      ..color = const Color(0xFF35A7C6)
       ..strokeWidth = 2.8
       ..style = PaintingStyle.stroke;
     canvas.drawPath(path, borderPaint);
 
     final gridPaint = Paint()
-      ..color = const Color(0xFF9575CD).withValues(alpha: 0.85)
+      ..color = const Color(0xFF78D7E9).withValues(alpha: 0.85)
       ..strokeWidth = 1.3
       ..style = PaintingStyle.stroke;
     for (final t in [1 / 3, 2 / 3]) {
@@ -4439,7 +4433,7 @@ class _QuadOverlayPainter extends CustomPainter {
       _drawDashedLine(canvas, Offset.lerp(pts[0], pts[3], t)!, Offset.lerp(pts[1], pts[2], t)!, gridPaint);
     }
 
-    final midFill = Paint()..color = const Color(0xFF7E57C2);
+    final midFill = Paint()..color = const Color(0xFF35A7C6);
     final midInner = Paint()..color = Colors.white;
     for (var i = 0; i < 4; i++) {
       final mid = Offset.lerp(pts[i], pts[(i + 1) % 4], 0.5)!;
@@ -4448,13 +4442,21 @@ class _QuadOverlayPainter extends CustomPainter {
     }
 
     for (final p in pts) {
-      canvas.drawCircle(p, 11, Paint()..color = const Color(0xFF7E57C2));
+      canvas.drawCircle(p, 11, Paint()..color = const Color(0xFF35A7C6));
       canvas.drawCircle(p, 4.5, Paint()..color = Colors.white);
     }
   }
 
   @override
   bool shouldRepaint(covariant _QuadOverlayPainter oldDelegate) => true;
+}
+
+List<Offset> _smoothLiveQuadV596(List<Offset> old,List<Offset> next){
+  if(old.length!=4||next.length!=4)return next;
+  final delta=List.generate(4,(i)=>(old[i]-next[i]).distance).reduce(math.max);
+  if(delta>.060)return next; // don't blend different documents
+  if(delta<.003)return old;
+  return List.generate(4,(i)=>Offset.lerp(old[i],next[i],delta>.02?.80:.50)!);
 }
 
 class _AutoScanFramePainter extends CustomPainter {
@@ -4507,13 +4509,13 @@ class _AutoScanFramePainter extends CustomPainter {
 
     final outer = Path()..addRect(Offset.zero & size);
     final mask = Path.combine(PathOperation.difference, outer, quadPath);
-    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.35));
-    canvas.drawPath(quadPath, Paint()..color = Colors.white.withValues(alpha: 0.10));
+    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.18));
+    canvas.drawPath(quadPath, Paint()..color = const Color(0xFF35A7C6).withValues(alpha: 0.10));
     canvas.drawPath(
       quadPath,
       Paint()
-        ..color = Colors.white
-        ..strokeWidth = 3.2
+        ..color = const Color(0xFF75E2F3)
+        ..strokeWidth = 2.2
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke,
     );
@@ -4639,7 +4641,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           if (!_ready && state['error'] is String) _error = 'Kamera hazir degil.';
           _docFound = valid;
           _stable = _docFound && stable;
-          _liveCorners = _docFound ? parsed : const [];
+          _liveCorners = _docFound ? _smoothLiveQuadV596(_liveCorners,parsed) : const [];
           _hintText = !_ready ? statusText : !_autoScan
               ? 'Belgeyi çerçeveye hizalayın ve çekin.'
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;

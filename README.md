@@ -313,3 +313,6 @@ Tarayıcı, Premium plan paneli ve rehber güncellemesi: [V5.9.4-GUNCELLEME.md](
 
 ## V5.9.5
 Tarayıcı hızlandırma, tek dosya şeridi, çift yönlü Premium animasyonları ve ayrı kılavuzlar: [V5.9.5-GUNCELLEME.md](V5.9.5-GUNCELLEME.md).
+
+## V5.9.6
+Tarayıcı köşe iyileştirmeleri, özgün görseller ve yeni rehberler: [V5.9.6-GUNCELLEME.md](V5.9.6-GUNCELLEME.md).

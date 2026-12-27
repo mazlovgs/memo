@@ -322,6 +322,7 @@ class PremiumPageV51 extends StatelessWidget {
             (3,t('Sayfaları yönet','Manage pages','Seiten verwalten'),t('Birleştir, ayır ve yeniden sırala.','Merge, split and reorder.','Verbinden, trennen und neu ordnen.')),
             (4,t('Dosyaları dönüştür','Convert files','Dateien umwandeln'),t('PDF ve diğer biçimler arasında geçiş yap.','Convert between PDF and other formats.','PDF und andere Formate umwandeln.')),
             (5,t('Belge oluştur','Create a document','Dokument erstellen'),t('Hazır şablonlarını seç.','Choose a document template.','Dokumentvorlage wählen.')),
+            (6,t('Dosyaların yanında','Files within reach','Dateien griffbereit'),t('Yerel dosyalarını veya Android dosya seçiciyle bulut dosyalarını aç. Doğrudan eşitleme değildir.','Open local files or cloud files via the Android file picker. This is not direct synchronization.','Lokale Dateien oder Cloud-Dateien über die Android-Dateiauswahl öffnen. Keine direkte Synchronisierung.')),
           ]) Padding(padding:const EdgeInsets.only(top:16,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             DocumentSceneV592(kind:item.$1,height:240),const SizedBox(height:14),Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w700)),Text(item.$3),
           ])),
