@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:tospik_pdf_app/main.dart';
 
 void main(){
@@ -22,7 +23,9 @@ void main(){
     });
     addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
     final values=<String,dynamic>{};
-    await tester.pumpWidget(MaterialApp(home:Scaffold(body:PdfCanvasV48(
+    await tester.pumpWidget(MaterialApp(locale:const Locale('tr'),supportedLocales:const [Locale('tr')],
+      localizationsDelegates:GlobalMaterialLocalizations.delegates,
+      home:Scaffold(body:PdfCanvasV48(
       channel:channel,path:'/mock.pdf',name:'mock.pdf',operation:'edit',
       values:values,pickImage:()async=>null,save:()async{},changeFile:()async{},
       onBusy:(_){},busy:false,error:''))));
