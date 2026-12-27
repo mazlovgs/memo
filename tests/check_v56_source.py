@@ -14,5 +14,5 @@ assert c.count('_clearV55(all:true)')==1 and '_clearV55(all:false)' not in c
 assert all('"'+label+'"' in t for label in ('Şekiller','Daire','Çizgi'))
 assert 'tospik_launcher_v56.png' in w and (r/'native/tospik_launcher_v56.png').read_bytes()[:8]==b'\x89PNG\r\n\x1a\n'
 assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==30
-assert 'v56_ink_test.dart' in w and '1.4.25+28' in (r/'pubspec.yaml').read_text()
+assert 'v56_ink_test.dart' in w and int(re.search(r'version: 1\.4\.\d+\+(\d+)',(r/'pubspec.yaml').read_text()).group(1))>=28
 print('V5.6 source checks PASS: direct permission, background discovery, slim home, clipped ink, reset, launcher, translations and 31 functions. Not device execution.')

@@ -6,6 +6,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import java.io.File
+import java.io.FileInputStream
 import java.util.UUID
 
 /** Converts the preview's bounded normalized vector instructions into a real PDF. */
@@ -23,7 +24,7 @@ class TemplateStudioV57(private val context:Context){
         PDFBoxResourceLoader.init(context.applicationContext)
         try{
             PDDocument().use{doc->
-                val font=if(commands.any{it["type"]=="text"})PDType0Font.load(doc,listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf","/system/fonts/Roboto-Regular.otf").map(::File).first{it.isFile})else null
+                val font=if(commands.any{it["type"]=="text"})FileInputStream(listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf","/system/fonts/Roboto-Regular.otf").map(::File).first{it.isFile}).use{PDType0Font.load(doc,it,false)}else null
                 fun color(value:Any?):Int=(value as? Number)?.toInt()?.and(0xffffff)?:0xffffff
                 fun rgb(c:Int)=floatArrayOf(((c shr 16)and 255)/255f,((c shr 8)and 255)/255f,(c and 255)/255f)
                 repeat(count){

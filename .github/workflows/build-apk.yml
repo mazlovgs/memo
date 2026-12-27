@@ -73,13 +73,14 @@ jobs:
           python3 tests/check_v55_source.py
           python3 tests/check_v56_source.py
           python3 tests/check_v57_source.py
+          python3 tests/check_v58_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
         run: |
           set -euo pipefail
 
-          for source in pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart lib/commerce_v51.dart tests/check_v51_source.py tests/flutter/v51_commerce_test.dart lib/file_library_v52.dart tests/check_v52_source.py tests/flutter/v52_library_test.dart tests/flutter/v53_canvas_test.dart tests/check_v53_source.py native/DeviceFilesV54.kt native/DeviceFilesV55.kt tests/check_v55_source.py tests/flutter/v55_eraser_test.dart lib/ink_v56.dart tests/flutter/v56_ink_test.dart tests/check_v56_source.py native/tospik_launcher_v56.png native/tospik_launcher_v57.png native/TemplateStudioV57.kt lib/studio_v57.dart tests/check_v57_source.py tests/flutter/v57_studio_test.dart native/tospik_v54/cover_tr.jpg native/tospik_v54/cover_en.jpg native/tospik_v54/cover_de.jpg tests/check_v54_source.py tests/flutter/v54_device_test.dart native/tospik_v54/guide_tr.pdf native/tospik_v54/guide_en.pdf native/tospik_v54/guide_de.pdf; do
+          for source in native/AccountVaultV58.kt lib/account_v58.dart tests/check_v58_source.py tests/flutter/v58_eraser_test.dart native/tospik_v54/quick_tr.pdf native/tospik_v54/quick_en.pdf native/tospik_v54/quick_de.pdf pubspec.yaml lib/main.dart native/MainActivity.kt native/ExtraTools.kt native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java native/PdfPagePlan.java native/PdfToolsV42.kt native/PdfToolsV43.kt native/PdfDisplayGeometry.java native/PdfToolsV44.kt native/PdfEditRules.java native/PdfToolsV45.kt native/TextDocumentV45.java native/ConversionRulesV46.java native/PreferencesV47.java lib/app_strings.dart lib/ui_strings_v472.dart native/LiveScanRulesV472.java native/LiveQuadTrackerV475.java native/PageOutlineV476.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java tests/flutter/v47_settings_test.dart lib/workspace_v48.dart native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java tests/flutter/v48_canvas_test.dart native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java tests/flutter/v49_canvas_test.dart native/PdfEditorV50Rules.java tests/V50RegressionTest.java tests/check_v50_source.py tests/flutter/v50_canvas_test.dart lib/commerce_v51.dart tests/check_v51_source.py tests/flutter/v51_commerce_test.dart lib/file_library_v52.dart tests/check_v52_source.py tests/flutter/v52_library_test.dart tests/flutter/v53_canvas_test.dart tests/check_v53_source.py native/DeviceFilesV54.kt native/DeviceFilesV55.kt tests/check_v55_source.py tests/flutter/v55_eraser_test.dart lib/ink_v56.dart tests/flutter/v56_ink_test.dart tests/check_v56_source.py native/tospik_launcher_v56.png native/tospik_launcher_v57.png native/TemplateStudioV57.kt lib/studio_v57.dart tests/check_v57_source.py tests/flutter/v57_studio_test.dart native/tospik_v54/cover_tr.jpg native/tospik_v54/cover_en.jpg native/tospik_v54/cover_de.jpg tests/check_v54_source.py tests/flutter/v54_device_test.dart native/tospik_v54/guide_tr.pdf native/tospik_v54/guide_en.pdf native/tospik_v54/guide_de.pdf; do
             if [ ! -f "$source" ]; then
               echo "::error::Repo içinde gerekli dosya eksik: $source"
               exit 1
@@ -205,6 +206,14 @@ jobs:
                   if maximum: attrs[f"{{{ANDROID_NS}}}maxSdkVersion"] = maximum
                   root.insert(0, ET.Element("uses-permission", attrs))
 
+          queries = root.find("queries")
+          if queries is None:
+              queries = ET.SubElement(root, "queries")
+          for provider in ("com.google.android.apps.docs","com.dropbox.android","com.microsoft.skydrive","com.microsoft.sharepoint"):
+              if not any(el.attrib.get(uses_perm_tag)==provider for el in queries.findall("package")):
+                  ET.SubElement(queries,"package",{uses_perm_tag:provider})
+          camera_query=ET.SubElement(queries,"intent")
+          ET.SubElement(camera_query,"action",{uses_perm_tag:"android.media.action.IMAGE_CAPTURE"})
           app_el = root.find("application")
           if app_el is not None:
               app_el.set(f"{{{ANDROID_NS}}}label", "TospikPDF")
@@ -363,6 +372,9 @@ jobs:
           fi
 
       - name: Build release APK
+        env:
+          TOSPIK_FIREBASE_API_KEY: ${{ vars.TOSPIK_FIREBASE_API_KEY }}
+          TOSPIK_ACCOUNT_API: ${{ vars.TOSPIK_ACCOUNT_API }}
         run: |
           set -euo pipefail
           cd /tmp/app
@@ -371,7 +383,7 @@ jobs:
           max_attempts=3
           while true; do
             echo "APK build attempt $attempt" | tee -a "$log"
-            if flutter build apk --release --no-pub 2>&1 | tee -a "$log"; then
+            if flutter build apk --release --no-pub --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" 2>&1 | tee -a "$log"; then
               break
             fi
             # Only retry temporary download/rate-limit failures. Code errors

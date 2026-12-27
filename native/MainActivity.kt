@@ -293,6 +293,7 @@ private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "tospik/saf_picker"
     private val reqPickFiles = 4091
+    private val reqProfileV58 = 4581
     private val reqSaveFile = 4092
     private val reqCamPerm = 4094
     private val reqGoogleAccount = 4095
@@ -341,6 +342,47 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "cloudIconV58" -> {
+                        val pkg=when(call.argument<String>("provider")){
+                            "Google Drive"->"com.google.android.apps.docs"
+                            "Dropbox"->"com.dropbox.android"
+                            "OneDrive"->"com.microsoft.skydrive"
+                            "SharePoint"->"com.microsoft.sharepoint"
+                            else->null
+                        }
+                        try{
+                            require(pkg!=null)
+                            val icon=packageManager.getApplicationIcon(pkg)
+                            val bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
+                            try{icon.setBounds(0,0,96,96);icon.draw(Canvas(bitmap))
+                                result.success(ByteArrayOutputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it);it.toByteArray()})
+                            }finally{bitmap.recycle()}
+                        }catch(_:Exception){result.success(null)}
+                    }
+                    "accountVaultV58" -> {
+                        val action=call.argument<String>("action") ?: ""
+                        val value=call.argument<String>("value") ?: ""
+                        ioExecutor.execute{
+                            try{
+                                val vault=AccountVaultV58(this)
+                                val out=when(action){"read"->vault.read();"write"->{vault.write(value);null};"clear"->{vault.clear();null};else->error("Invalid action")}
+                                runOnUiThread{result.success(out)}
+                            }catch(e:Exception){runOnUiThread{result.error("VAULT","Secure storage unavailable",null)}}
+                        }
+                    }
+                    "profileCameraV58" -> {
+                        if(pendingResult!=null){result.error("BUSY","Picker active",null);return@setMethodCallHandler}
+                        try{pendingResult=result;startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),reqProfileV58)}
+                        catch(e:Exception){pendingResult=null;result.error("CAMERA",e.message,null)}
+                    }
+                    "openHttpsV58" -> {
+                        try {
+                            val uri=Uri.parse(call.argument<String>("url") ?: "")
+                            require(uri.scheme=="https" && !uri.host.isNullOrBlank())
+                            startActivity(Intent(Intent.ACTION_VIEW,uri))
+                            result.success(null)
+                        }catch(e:Exception){result.error("BROWSER",e.message,null)}
+                    }
                     "runExtraTool" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         val tool = args["tool"] as? String ?: ""
@@ -632,8 +674,8 @@ class MainActivity : FlutterFragmentActivity() {
                         val lang=call.argument<String>("lang")?:"tr"
                         ioExecutor.execute {
                             try {
-                                require(kind in setOf("guide","notes","checklist") && lang in setOf("tr","en","de"))
-                                val directory=File(cacheDir,"builtin_v57").apply{mkdirs()}
+                                require(kind in setOf("guide","quick","notes","checklist") && lang in setOf("tr","en","de"))
+                                val directory=File(cacheDir,"builtin_v58").apply{mkdirs()}
                                 val asset="tospik_v54/${kind}_$lang.pdf"
                                 val out=File(directory,"${kind}_$lang.pdf")
                                 if(!out.exists()||out.length()==0L){
@@ -1896,11 +1938,23 @@ class MainActivity : FlutterFragmentActivity() {
                     val red=samples.map{Color.red(it)}.sorted()[samples.size/2]
                     val green=samples.map{Color.green(it)}.sorted()[samples.size/2]
                     val blue=samples.map{Color.blue(it)}.sorted()[samples.size/2]
+                    val candidates=mutableListOf<Pair<Int,Int>>()
+                    val step=maxOf(1,minOf(right-left,bottom-top)/28)
+                    for(yy in top until bottom step step)for(xx in left until right step step){
+                        val c=bmp.getPixel(xx,yy)
+                        val delta=kotlin.math.abs(Color.red(c)-red)+kotlin.math.abs(Color.green(c)-green)+kotlin.math.abs(Color.blue(c)-blue)
+                        if(delta>=35)candidates.add(Pair(delta,c))
+                    }
+                    val strong=candidates.sortedByDescending{it.first}.take(maxOf(1,candidates.size/4)).map{it.second}
+                    val ink=if(strong.isEmpty())0x111111 else {
+                        fun median(channel:(Int)->Int)=strong.map(channel).sorted()[strong.size/2]
+                        (median{Color.red(it)} shl 16) or (median{Color.green(it)} shl 8) or median{Color.blue(it)}
+                    }
                     boxes.add(box)
                     regions.add(mapOf("text" to value.take(500),"x" to left.toDouble()/w,
                         "y" to top.toDouble()/h,"width" to (right-left).toDouble()/w,
                         "height" to (bottom-top).toDouble()/h,
-                        "background" to ((red shl 16) or (green shl 8) or blue)))
+                        "background" to ((red shl 16) or (green shl 8) or blue),"inkColor" to ink))
                 }
                 for(block in recognized.textBlocks) for(line in block.lines){
                     if(words) line.elements.forEach{addRegion(it.boundingBox,it.text)}
@@ -2050,6 +2104,14 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            reqProfileV58 -> {
+                val cb=pendingResult;pendingResult=null
+                val bitmap=if(resultCode==Activity.RESULT_OK)data?.extras?.get("data") as? Bitmap else null
+                if(bitmap==null)cb?.success(null) else try{
+                    val bytes=ByteArrayOutputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}
+                    cb?.success(bytes)
+                }catch(e:Exception){cb?.error("CAMERA",e.message,null)}finally{bitmap.recycle()}
+            }
             reqFilesV56 -> {
                 val cb=pendingFilesV56;pendingFilesV56=null;cb?.success(DeviceFilesV55.granted())
             }

@@ -54,7 +54,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   bool _wordMode=false;
   static const _marks={'ink','highlight','box'};
   void _startDraw(String mode){
-    setState((){_drawMode=mode;_drawColor=mode=='highlight'?0xffdf35:0x1565c0;_draft=[];_selected=null;_ocrMode=false;
+    setState((){_erasePointerV58=null;_eraserCursorV58=null;_drawMode=mode;_drawColor=mode=='highlight'?0xffdf35:0x1565c0;_draft=[];_selected=null;_ocrMode=false;
       _zoomMode=false;_zoom.value=Matrix4.identity();});
   }
   Offset _markPoint(Offset p,double w,double h)=>Offset(
@@ -68,6 +68,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   bool _eraseCheckpointV56=false;
   Offset? _eraseLastV56;
+  int? _erasePointerV58;
+  Offset? _eraserCursorV58;
   double _eraserRadiusV56=12;
   void _eraseV55(List<Offset> path,double w,double h){
     if(path.isEmpty)return;
@@ -289,7 +291,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     if(existing!=null){
       _checkpoint();setState((){existing['text']=result.last;_selected=existing;_ocrMode=false;});
     }else{
-      _add({...region,'kind':'ocrReplace','page':_page,'text':result.last,'color':0x111111});
+      _add({...region,'kind':'ocrReplace','page':_page,'text':result.last,'color':region['inkColor'] as int? ?? 0x111111});
     }
   }
   Widget _ocrBox(Map<String,dynamic> e,double w,double h,{bool patch=false}){
@@ -541,7 +543,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
               key:ValueKey('v54-mark-${mode.$1}'),
               style:TextButton.styleFrom(backgroundColor:_drawMode==mode.$1?theme.colorScheme.primaryContainer:null,padding:const EdgeInsets.symmetric(horizontal:1,vertical:3)),
               onPressed:_blocked||_bytes==null?null:()=>_startDraw(mode.$1),
-              child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(mode.$3,size:20),const SizedBox(height:2),
+              child:Column(mainAxisSize:MainAxisSize.min,children:[mode.$1=='eraser'?const SizedBox(width:24,height:22,child:CustomPaint(painter:_EraserCursorV58(Offset(12,11),8,toolbar:true))):Icon(mode.$3,size:20),const SizedBox(height:2),
                 _UiText(mode.$2,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))])))),
           Expanded(child:PopupMenuButton<String>(key:const ValueKey('v54-mark-box'),tooltip:_ui('Şekiller'),
             enabled:!_blocked&&_bytes!=null,onSelected:_startDraw,
@@ -578,26 +580,37 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
                 else if(entry['kind']!='replace')_element(entry,w,h),
               if(_ocrMode)for(final region in _ocrRegions)_ocrBox(region,w,h),
               if(selected!=null&&selected['page']==_page)..._handles(selected,w,h),
-              if(_drawMode!=null&&!_blocked)Positioned.fill(child:GestureDetector(
+              if(_drawMode=='eraser'&&!_blocked)Positioned.fill(child:Listener(
                 key:const ValueKey('v53-draw-surface'),behavior:HitTestBehavior.opaque,
-                onPanDown:(d){
-                  final point=_markPoint(d.localPosition,w,h);
-                  _eraseCheckpointV56=false;_eraseLastV56=point;
-                  setState(()=>_draft=[point]);
+                onPointerDown:(e){
+                  if(_erasePointerV58!=null)return;
+                  _erasePointerV58=e.pointer;_eraseCheckpointV56=false;
+                  final next=_markPoint(e.localPosition,w,h);_eraseLastV56=next;
+                  _eraseV55([next],w,h);
+                  setState(()=>_eraserCursorV58=Offset(next.dx*w,next.dy*h));
                 },
+                onPointerMove:(e){
+                  if(_erasePointerV58!=e.pointer)return;
+                  final next=_markPoint(e.localPosition,w,h);
+                  _eraseV55([_eraseLastV56??next,next],w,h);_eraseLastV56=next;
+                  setState(()=>_eraserCursorV58=Offset(next.dx*w,next.dy*h));
+                },
+                onPointerUp:(e){if(_erasePointerV58==e.pointer){_erasePointerV58=null;_eraseLastV56=null;setState(()=>_eraserCursorV58=null);}},
+                onPointerCancel:(e){if(_erasePointerV58==e.pointer){_erasePointerV58=null;_eraseLastV56=null;setState(()=>_eraserCursorV58=null);}},
+                child:CustomPaint(painter:_EraserCursorV58(_eraserCursorV58,_eraserRadiusV56)))),
+              if(_drawMode!=null&&_drawMode!='eraser'&&!_blocked)Positioned.fill(child:GestureDetector(
+                key:const ValueKey('v53-draw-surface'),behavior:HitTestBehavior.opaque,
+                onPanDown:(d)=>setState(()=>_draft=[_markPoint(d.localPosition,w,h)]),
                 onPanUpdate:(d){
                   final next=_markPoint(d.localPosition,w,h);
-                  if(_drawMode=='eraser'){
-                    _eraseV55([_eraseLastV56??next,next],w,h);_eraseLastV56=next;
-                  }else setState((){
+                  setState((){
                     if(_drawMode=='ink'&&_draft.length<512){_draft=[..._draft,next];}
                     else if(_draft.isNotEmpty){_draft=[..._draft.take(_drawMode=='ink'?511:1),next];}
                   });
                 },
-                onTapUp:_drawMode=='eraser'?(d){_eraseCheckpointV56=false;_eraseV55([_markPoint(d.localPosition,w,h)],w,h);setState(()=>_draft=[]);}:null,
-                onPanEnd:(_){if(_drawMode=='eraser'){setState(()=>_draft=[]);_eraseLastV56=null;}else{_finishMark();}},
+                onPanEnd:(_)=>_finishMark(),
                 onPanCancel:()=>setState(()=>_draft=[]),
-                child:CustomPaint(painter:_PdfMarkV53(_drawMode=='eraser'||_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
+                child:CustomPaint(painter:_PdfMarkV53(_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
 
             ])));
           return _zoomMode
@@ -803,4 +816,25 @@ class _CropPreviewV48 extends StatelessWidget {
       ])));
     }));
   }
+}
+
+/// Raised two-tone eraser and circular contact area; never written into the PDF.
+class _EraserCursorV58 extends CustomPainter {
+  const _EraserCursorV58(this.center,this.radius,{this.toolbar=false});
+  final Offset? center; final double radius; final bool toolbar;
+  @override void paint(Canvas canvas,Size size){
+    final p=center;if(p==null)return;
+    if(!toolbar){
+      canvas.drawCircle(p,radius,Paint()..color=const Color(0x224e968c));
+      canvas.drawCircle(p,radius,Paint()..color=const Color(0xff12695e)..style=PaintingStyle.stroke..strokeWidth=1.5);
+    }
+    canvas.save();canvas.translate(p.dx,p.dy-(toolbar?0:radius+14));canvas.rotate(-.53);
+    final r=Rect.fromCenter(center:Offset.zero,width:toolbar?19:31,height:toolbar?12:19);
+    canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(2,3)),const Radius.circular(3)),Paint()..color=const Color(0x66343138));
+    canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(3)),Paint()..shader=const LinearGradient(colors:[Color(0xffffb1a7),Color(0xffd75a68)],begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(r));
+    final tip=Rect.fromLTRB(r.left,r.top,r.left+r.width*.38,r.bottom);
+    canvas.drawRRect(RRect.fromRectAndRadius(tip,const Radius.circular(3)),Paint()..color=const Color(0xffe6f4f0));
+    canvas.restore();
+  }
+  @override bool shouldRepaint(covariant _EraserCursorV58 old)=>old.center!=center||old.radius!=radius||old.toolbar!=toolbar;
 }

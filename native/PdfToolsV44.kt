@@ -259,16 +259,57 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     if(!inText)continue
                     val f=state.font?:continue
                     val operand=tokens.getOrNull(i-1)
-                    val single=if(op.name=="Tj")operand as? COSString else (operand as? COSArray)?.let{if(it.size()==1)it.getObject(0) as? COSString else null}
-                    if(single==null)continue
-                    val old=try{decode(f,single.bytes)}catch(_:Exception){null}?:continue
-                    if(old.text!=before)continue
+                    val strings=mutableListOf<COSString>()
+                    var kern=0f
+                    if(op.name=="Tj") { if(operand is COSString)strings.add(operand) }
+                    else if(operand is COSArray){
+                        var supported=true
+                        for(j in 0 until operand.size())when(val part=operand.getObject(j)){
+                            is COSString->strings.add(part)
+                            is COSNumber->kern+=part.floatValue()
+                            else->supported=false
+                        }
+                        if(!supported)continue
+                    }
+                    if(strings.isEmpty())continue
+                    val decoded=strings.map{try{decode(f,it.bytes)}catch(_:Exception){null}}
+                    if(decoded.any{it==null})continue
+                    val oldText=decoded.joinToString(""){it!!.text}
+                    if(oldText!=before)continue
                     count++
-                    require(f is PDType1Font&&!f.isEmbedded&&!f.isVertical&&state.charSpace==0f&&state.wordSpace==0f) {"Bu yazı tipi veya karakter aralığı doğrudan değiştirme için desteklenmiyor."}
-                    val encoded=try{f.encode(after)}catch(_:Exception){error("Mevcut yazı tipi yeni karakterleri desteklemiyor.")}
+                    require(!f.isVertical&&state.charSpace==0f&&state.wordSpace==0f&&kern.isFinite()) {"Bu yazı yönü veya karakter aralığı desteklenmiyor."}
+                    // Preserve the actual font resource, size, graphics color and position.
+                    // Subset fonts can safely reuse only the already present encoded glyphs.
+                    val subset=f.name.matches(Regex("^[A-Z]{6}\\+.*"))
+                    val encoded=if(f.isEmbedded&&subset){
+                        val glyphs=mutableMapOf<String,ByteArray>()
+                        for(part in strings){
+                            val input=ByteArrayInputStream(part.bytes)
+                            while(input.available()>0){
+                                val start=part.bytes.size-input.available()
+                                val code=f.readCode(input)
+                                val end=part.bytes.size-input.available()
+                                require(end>start)
+                                val unicode=f.toUnicode(code)?:continue
+                                if(unicode.codePointCount(0,unicode.length)==1)glyphs[unicode]=part.bytes.copyOfRange(start,end)
+                            }
+                        }
+                        val out=ByteArrayOutputStream()
+                        var at=0
+                        while(at<after.length){
+                            val ch=String(Character.toChars(after.codePointAt(at)))
+                            out.write(glyphs[ch]?:error("Gömülü yazı tipinde yeni karakter doğrulanamadı."))
+                            at+=ch.length
+                        }
+                        out.toByteArray()
+                    }else{
+                        require(f is PDType1Font&&!f.isEmbedded || f is PDType0Font&&f.isEmbedded&&!subset) {"PDF yazı tipi desteklenmiyor."}
+                        try{f.encode(after)}catch(_:Exception){error("Mevcut yazı tipi yeni karakterleri desteklemiyor.")}
+                    }
                     val converted=decode(f,encoded)?:error("Yeni yazı güvenli kodlanamadı.")
                     require(converted.text==after) {"Yeni yazı mevcut PDF yazı tipinde gösterilemiyor."}
-                    val adjustment=PdfEditRules.adjustment(old.width,converted.width)
+                    val width=decoded.fold(0f){sum,d->sum+d!!.width}-kern
+                    val adjustment=PdfEditRules.adjustment(width,converted.width)
                     newOperand=COSArray().apply{add(COSString(encoded));if(abs(adjustment)>.001f)add(COSFloat(adjustment))}
                     match=i
                 }

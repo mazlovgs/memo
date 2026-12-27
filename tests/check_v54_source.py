@@ -16,6 +16,6 @@ for lang in ('tr','en','de'):
         f=r/'native/tospik_v54'/f'{kind}_{lang}.pdf'
         raw=f.read_bytes()
         assert raw.startswith(b'%PDF')
-        assert len(re.findall(rb'/Type\s*/Page\b',raw))==(15 if kind=='guide' else 1)
+        assert len(re.findall(rb'/Type\s*/Page\b',raw))==(10 if kind=='guide' else 1)
 assert 'check_v54_source.py' in w
 print('V5.4 source checks PASS: discovery, persistent folder grants, bundled PDF counts, drawing controls, grid drag and locale regression.')

@@ -17,6 +17,7 @@ import 'ink_v56.dart';
 
 part 'workspace_v48.dart';
 part 'studio_v57.dart';
+part 'account_v58.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -455,6 +456,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const MethodChannel _channel = MethodChannel('tospik/saf_picker');
   late final CommerceV51 _commerce;
+  final _accountV58=_AccountV58();
 
   int currentTab = 0;
   String selectedTool = 'PDF -> Word';
@@ -594,7 +596,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){
       if(!_promptV55)unawaited(_accessStatusV55().then((_)=>_refreshDeviceV54(force:true)));
-      if(_startupReadyV55&&widget.enableCommerce)unawaited(_commerce.start());
+      if(_startupReadyV55&&widget.enableCommerce){unawaited(_commerce.start());if(_accountV58.verified)unawaited(_commerce.restore());}
     }
   }
   Future<void> _refreshDeviceV54({bool force=false}) async {
@@ -656,8 +658,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openBuiltinV54(String kind,{bool toolsMenu=false}) async {
     if(isBusy||!_indexReady)return;
     final lang=selectedAppLang;
-    final title=kind=='guide'?'TospikPDF V5.7 – ${_ui('Kullanım kılavuzu')}':kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
-    if(kind=='guide'){
+    final title=kind=='guide'?'TospikPDF V5.8 – ${_ui('Kullanım kılavuzu')}':kind=='quick'?'TospikPDF V5.8 – '+commerceTextV51(context,'Hızlı başlangıç','Quick start','Schnellstart'):kind=='notes'?_ui('Not sayfası'):_ui('Kontrol listesi');
+    if(kind=='guide'||kind=='quick'){
       final saved=processedItems.where((i)=>i.name=='$title.pdf'&&File(i.path).existsSync());
       if(saved.isNotEmpty){if(toolsMenu)await _chooseToolForFile(saved.first);else _viewItem(saved.first);return;}
     }
@@ -818,8 +820,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     super.initState();
     selectedAppLang=widget.initialLanguage;
     _commerce=CommerceV51(enabled: widget.enableCommerce,
+      verifyPurchase:_accountV58.serverConfigured&&_accountV58.configured?(purchase)=>_accountV58.verifyPurchase(purchase.productID,purchase.verificationData.serverVerificationData):null,
+      canBuy:()=>_accountV58.signedIn&&_accountV58.verified,
+      purchaseOwner:()=>_accountV58.uid,
       canPresentConsent: ()=>mounted && !isBusy && !_toolSession && !showProcessing && !showCompleted && (currentTab==0 || currentTab==4));
 
+    _accountV58.addListener(_accountChangedV58);
+    unawaited(_accountV58.hydrate());
+    _commerce.addListener(_commerceChangedV58);
     _confettiController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -859,6 +867,38 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
   }
 
+  String? _lastUidV58;
+  bool _lastVerifiedV58=false;
+  void _commerceChangedV58(){if(mounted)setState((){});}
+  void _accountChangedV58(){
+    if(!mounted)return;
+    final changed=_lastUidV58!=_accountV58.uid;
+    final becameVerified=!_lastVerifiedV58&&_accountV58.verified;
+    _lastUidV58=_accountV58.uid;_lastVerifiedV58=_accountV58.verified;
+    if(changed||!_accountV58.verified)_commerce.clearEntitlementV58();
+    setState((){isSignedIn=_accountV58.signedIn;profileName=_accountV58.name;profileEmail=_accountV58.email;});
+    if((changed||becameVerified)&&_accountV58.verified)unawaited(_commerce.restore());
+  }
+  Future<void> _openAccountV58() async{
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_AccountPageV58(account:_accountV58,channel:_channel,commerce:_commerce,pickPhoto:()async{
+      if(!mounted)return null;
+      final source=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:Text(commerceTextV51(ctx,'Profil fotoğrafı','Profile photo','Profilfoto')),children:[
+        SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'gallery'),child:const _UiText('Galeri')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'camera'),child:const _UiText('Kamera')),
+      ]));
+      if(source=='camera'){
+        final granted=await _channel.invokeMethod<bool>('requestCameraPermission');
+        return granted==true?await _channel.invokeMethod<Uint8List>('profileCameraV58'):null;
+      }
+      if(source!='gallery')return null;
+      final files=await _pickInputs('image/*',false);
+      if(files.isEmpty)return null;
+      final bytes=await File(files.first.path).readAsBytes();
+      if(bytes.length>15*1024*1024)throw StateError('Image too large');
+      final codec=await ui.instantiateImageCodec(bytes,targetWidth:256,targetHeight:256);
+      try{final frame=await codec.getNextFrame();try{return (await frame.image.toByteData(format:ui.ImageByteFormat.png))?.buffer.asUint8List();}finally{frame.image.dispose();}}finally{codec.dispose();}
+    })));
+  }
   ThemeMode _themeModeFor(String key)=>key=='dark'?ThemeMode.dark:key=='light'?ThemeMode.light:ThemeMode.system;
   Future<void> _loadAppInfo() async {
     try {
@@ -873,7 +913,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(prefs==null||!mounted)return;
       setState((){
         // Older versions saved simulated sign-ins. Do not treat them as real accounts.
-        isSignedIn=false;authProvider='none';profileName='Yerel Kullanıcı';profileEmail='';
+        isSignedIn=_accountV58.signedIn;authProvider='none';profileName=_accountV58.name;profileEmail=_accountV58.email;
         askBeforeMobileData=prefs['askBeforeMobileData'] as bool? ?? true;
         final lang=prefs['appLang'] as String?;
         if(lang!=null&&AppStrings.languageNames.containsKey(lang))selectedAppLang=lang;
@@ -934,6 +974,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _deviceTimerV55?.cancel();
+    _accountV58.removeListener(_accountChangedV58);
+    _commerce.removeListener(_commerceChangedV58);
+    _accountV58.dispose();
     _commerce.dispose();
     _confettiController.dispose();
     _splitController.dispose();
@@ -2530,11 +2573,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Expanded(child:OutlinedButton.icon(onPressed:isBusy?null:_importFiles,icon:const Icon(Icons.add),label:_UiText(_tr('import'),maxLines:1,overflow:TextOverflow.ellipsis))),
       ]),
       const SizedBox(height:14),
-      if(widget.enableCommerce) Card(color:colors.primaryContainer,child:ListTile(
+      if(widget.enableCommerce&&!_commerce.premium) Card(color:colors.primaryContainer,child:ListTile(
         leading:Icon(Icons.workspace_premium_outlined,color:colors.onPrimaryContainer),
         title:Text('Tospik Premium',style:TextStyle(fontWeight:FontWeight.w700,color:colors.onPrimaryContainer)),
+        subtitle:Text(commerceTextV51(context,'Reklamsız belge deneyimi','Work without ads','Werbefrei arbeiten')),
         trailing:const Icon(Icons.chevron_right),
-        onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce))))),
+        onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58))))),
+      Card(child:ListTile(
+        leading:Container(padding:const EdgeInsets.all(9),decoration:BoxDecoration(color:colors.secondaryContainer,borderRadius:BorderRadius.circular(13)),child:Icon(Icons.auto_stories_outlined,color:colors.onSecondaryContainer)),
+        title:Text(commerceTextV51(context,'TospikPDF ile neler yapabilirsin?','Explore TospikPDF','TospikPDF entdecken')),
+        subtitle:Text(commerceTextV51(context,'Kısa tur ve uygulamalı rehber','Quick tour and hands-on guide','Kurztour und Praxisanleitung')),
+        trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick')))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
       const SizedBox(height:14),
       Row(children:[
@@ -2669,15 +2718,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final activeOcrNames=_v45Scripts[_v45Script(selectedOcrLangs)]??'Latin';
     final langName=AppStrings.languageNames[selectedAppLang]??'English';
     return ListView(padding:const EdgeInsets.fromLTRB(16,12,16,32),children:[
-      Card(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+      Card(child:InkWell(onTap:isBusy?null:_openAccountV58,child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
         Container(width:52,height:52,decoration:BoxDecoration(color:scheme.primaryContainer,borderRadius:BorderRadius.circular(14)),
-          child:Icon(Icons.shield_outlined,color:scheme.primary,size:28)),
+          child:_AccountAvatarV58(account:_accountV58,premium:_commerce.premium,size:52)),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          _UiText(_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
-          const SizedBox(height:4),_UiText(_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
+          _UiText(_accountV58.signedIn?(_accountV58.name.isEmpty?_accountV58.email:_accountV58.name):_tr('guest'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
+          const SizedBox(height:4),_UiText(_accountV58.signedIn?_accountV58.email:_tr('guest_sub'),style:Theme.of(context).textTheme.bodySmall),
         ])),
-      ]))),
+      const Icon(Icons.chevron_right),])))),
       _settingsGroup(_tr('preferences'),[
         _settingTile(Icons.translate,_tr('app_lang'),subtitle:langName,onTap:_openAppLanguageSheet),
         _settingTile(Icons.contrast,_tr('appearance'),subtitle:_tr(_themeChoice),onTap:_openThemeSheet),
@@ -2690,12 +2739,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _settingTile(Icons.cleaning_services_outlined,_tr('clear_cache'),subtitle:_tr('clear_cache_sub'),onTap:clearCache),
       ]),
       _settingsGroup(_tr('account'),[
-        _settingTile(Icons.cloud_off_outlined,_tr('free'),subtitle:_tr('local_only')),
-        if(widget.enableCommerce) ListTile(leading:Icon(Icons.workspace_premium_outlined,color:scheme.primary),
+        _settingTile(Icons.storage_outlined,_tr('free'),subtitle:_accountV58.configured?commerceTextV51(context,'Belge işlemleri cihazda yapılır.','Document processing stays on device.','Dokumentverarbeitung auf dem Gerät.'):_tr('local_only')),
+        if(widget.enableCommerce&&!_commerce.premium) ListTile(leading:Icon(Icons.workspace_premium_outlined,color:scheme.primary),
           title:const Text('Tospik Premium'),
-          subtitle:Text(commerceTextV51(context,'Reklamsız kullanım • test','Ad-free mode • test','Werbefrei • Test')),
+          subtitle:Text(commerceTextV51(context,'Planlar ve avantajlar','Plans and benefits','Tarife und Vorteile')),
           trailing:const Icon(Icons.chevron_right),
-          onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce)))),
+          onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
+        if(widget.enableCommerce&&_commerce.premium) ListTile(leading:Icon(Icons.workspace_premium,color:scheme.primary),title:Text(commerceTextV51(context,'Aboneliği yönet','Manage subscription','Abo verwalten')),onTap:()=>_channel.invokeMethod<void>('openHttpsV58',{'url':'https://play.google.com/store/account/subscriptions'})),
         if(widget.enableCommerce) ListTile(leading:Icon(Icons.privacy_tip_outlined,color:scheme.primary),
           title:Text(commerceTextV51(context,'Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen')),
           onTap:isBusy?null:_commerce.privacyOptions),
@@ -3229,20 +3279,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
   }
 
+  final _cloudIconsV58=<String,Future<Uint8List?>>{};
+  Widget _cloudIconV58(String name,IconData fallback,Color color)=>FutureBuilder<Uint8List?>(
+    future:_cloudIconsV58.putIfAbsent(name,()=>_channel.invokeMethod<Uint8List>('cloudIconV58',{'provider':name}).catchError((Object _)=>null)),
+    builder:(_,snap)=>snap.data==null?Icon(fallback,color:color):Image.memory(snap.data!,width:30,height:30,fit:BoxFit.contain));
   Future<void> _openCloudProvider(String name) async {
-    if (isBusy) return;
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: _UiText('$name dosyaları'),
-        content: _UiText('$name uygulaması cihazında kurulu ve hesabın açık ise Android dosya seçicisinin yan menüsünden $name konumunu seç. Konum görünmüyorsa sağlayıcının uygulamasında hesabını aç veya dosyayı telefonuna indir. Tospik ayrı bir bulut hesabı bağlamaz; yalnızca seçtiğin dosyayı içe aktarır.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('Dosya seçiciyi aç')),
-        ],
-      ),
-    );
-    if (proceed == true && mounted) await _importFiles();
+    if(isBusy)return;
+    // Android document providers perform their own real account authentication.
+    // No password or cloud token is collected by Tospik.
+    final proceed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(name),
+      content:Text(commerceTextV51(ctx,
+        'Android dosya seçicide yan menüden $name hesabını seç. Sağlayıcı görünmüyorsa kendi uygulamasını yükle ve hesabını aç. Doğrudan Tospik bulut eşitlemesi henüz bağlı değil.',
+        'Choose $name in the Android file picker sidebar. If unavailable, install its app and sign in. Direct Tospik cloud sync is not connected yet.',
+        'Wähle $name in der Android-Dateiauswahl. Falls nicht verfügbar, installiere die Anbieter-App und melde dich an. Direkte Tospik-Cloud-Synchronisierung ist noch nicht verbunden.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Dosya seçiciyi aç'))]));
+    if(proceed==true&&mounted)await _importFiles();
   }
 
   Widget _archiveThumb(ProcessedItem item) {
@@ -3417,7 +3469,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         for (var i = 0; i < cloudSources.length; i++) ...[
           if (i > 0) const Divider(height: 1, indent: 56),
           ListTile(
-            leading: Icon(cloudSources[i].$2, color: cloudSources[i].$3),
+            leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
             trailing: const Icon(Icons.open_in_new, size: 20),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
@@ -3578,6 +3630,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         centerTitle: false,
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_allDeviceV54,icon:const Icon(Icons.search)),
+          if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)
+            IconButton(tooltip:commerceTextV51(context,'Hesabım','My account','Mein Konto'),onPressed:isBusy?null:_openAccountV58,icon:_AccountAvatarV58(account:_accountV58,premium:_commerce.premium)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
             IconButton(tooltip: _tr('clear_cache'), onPressed: isBusy ? null : clearCache, icon: const Icon(Icons.cleaning_services_outlined)),
         ],
@@ -5400,7 +5454,7 @@ Tospik PDF — Gizlilik bilgisi (geliştirme sürümü)
 
 Belgeler, taramalar ve üretilen dosyalar cihazınızda işlenir ve Tospik'in özel depolama alanında saklanır. Sistem dosya seçicisiyle bir belge seçtiğinizde uygulama işlem için bir yerel kopya oluşturabilir. Paylaşım ve dışa aktarma işlemleri kullanıcı tarafından başlatılır.
 
-Bu geliştirme sürümünde Google Mobile Ads test reklamları ve Google UMP reklam izinleri kullanılır. Reklam SDK’sı ağ bağlantısı, cihaz/reklam tanımlayıcıları, reklam etkileşimi ve tanılama bilgilerini Google’a işleyebilir; Tospik belge içeriğini reklam SDK’sına göndermez. Reklam izinlerini Ayarlar > Reklam gizlilik tercihleri bölümünde yönetebilirsiniz. Google Play mağaza bağlantısı ve ürün sorgulama isteğe bağlıdır. Gerçek ödeme, abonelik, Tospik hesabı ve Tospik bulut sunucusu henüz etkin değildir. Android sistem dosya sağlayıcıları, kendi hizmet koşullarına tabi olabilir. Destek e-postası yalnızca sizin gönderim işleminizle iletilir.
+Bu geliştirme sürümünde Google Mobile Ads test reklamları ve Google UMP reklam izinleri kullanılır. Reklam SDK’sı ağ bağlantısı, cihaz/reklam tanımlayıcıları, reklam etkileşimi ve tanılama bilgilerini Google’a işleyebilir; Tospik belge içeriğini reklam SDK’sına göndermez. Reklam izinlerini Ayarlar > Reklam gizlilik tercihleri bölümünde yönetebilirsiniz. Google Play mağaza bağlantısı ve ürün sorgulama isteğe bağlıdır. Hesap hizmeti yapılandırılırsa e-posta, profil adı ve kimlik doğrulama verileri Firebase tarafından işlenir; cihazdaki oturum şifreli saklanır. Üyelik doğrulaması yapılandırılırsa Google Play satın alma belirteci ve hesap kimliği Tospik sunucusuna iletilir. Profil fotoğrafının cihazdan seçilen kopyası cihazda kalır. Doğrudan Tospik bulut eşitlemesi henüz etkin değildir. Android sistem dosya sağlayıcıları, kendi hizmet koşullarına tabi olabilir. Destek e-postası yalnızca sizin gönderim işleminizle iletilir.
 
 Önbelleği temizleme kaydedilmiş belgeleri silmez; geçici ve kaydedilmemiş çalışmaları kaldırır. Belgeleri çöp kutusundan kalıcı olarak silebilirsiniz.
 

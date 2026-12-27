@@ -12,8 +12,10 @@ const premiumProductIdsV51 = {'tospik_premium_monthly', 'tospik_premium_yearly'}
 typedef VerifyPurchaseV51 = Future<DateTime?> Function(PurchaseDetails purchase);
 
 class CommerceV51 extends ChangeNotifier {
-  CommerceV51({this.enabled = false, this.verifyPurchase, this.canPresentConsent});
+  CommerceV51({this.enabled = false, this.verifyPurchase, this.canPresentConsent, this.canBuy,this.purchaseOwner});
   final bool Function()? canPresentConsent;
+  final bool Function()? canBuy;
+  final String? Function()? purchaseOwner;
   final bool enabled;
   final VerifyPurchaseV51? verifyPurchase;
   bool _closed = false;
@@ -37,7 +39,7 @@ class CommerceV51 extends ChangeNotifier {
   bool get preview => _preview;
   bool get privacyRequired => _privacyRequired;
   bool get storeBusy => _storeBusy || _purchaseBusy;
-  bool get canPurchase => enabled && verifyPurchase != null && _storeAvailable && !storeBusy;
+  bool get canPurchase => enabled && verifyPurchase != null && (canBuy?.call() ?? true) && _storeAvailable && !storeBusy;
   String get storeStatus => _storeStatus;
   List<ProductDetails> get products => List.unmodifiable(_products);
   void _changed() { if (!_closed) notifyListeners(); }
@@ -110,6 +112,7 @@ class CommerceV51 extends ChangeNotifier {
   }
 
   // Session-only UI preview. It never grants an entitlement or stores a payment.
+  void clearEntitlementV58(){_expires=null;_expiryTimer?.cancel();_changed();}
   void setPreview(bool value) { _preview = value; _changed(); }
 
   Future<void> checkStore() async {
@@ -130,14 +133,14 @@ class CommerceV51 extends ChangeNotifier {
     if (!canPurchase || !_products.any((p) => p.id == product.id)) return;
     _purchaseBusy = true; _storeStatus = 'pending'; _changed();
     try {
-      final opened = await InAppPurchase.instance.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: product));
+      final opened = await InAppPurchase.instance.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: product,applicationUserName:purchaseOwner?.call()));
       if (!opened) { _purchaseBusy = false; _storeStatus = 'error'; }
     } catch (_) { _purchaseBusy = false; _storeStatus = 'error'; }
     _changed();
   }
 
   Future<void> restore() async {
-    if (!enabled || _closed || verifyPurchase == null || storeBusy) return;
+    if (!enabled || _closed || verifyPurchase == null || (canBuy?.call()==false) || storeBusy) return;
     _storeBusy = true; _storeStatus = 'checking'; _changed();
     try {
       if (await InAppPurchase.instance.isAvailable()) {
@@ -164,8 +167,8 @@ class CommerceV51 extends ChangeNotifier {
             _expiryTimer = Timer(expires.difference(DateTime.now()).isNegative ? Duration.zero : expires.difference(DateTime.now()), _changed);
             if (item.pendingCompletePurchase) await InAppPurchase.instance.completePurchase(item);
             _storeStatus = 'verified';
-          } else { _storeStatus = 'not_verified'; }
-        } catch (_) { _storeStatus = 'not_verified'; }
+          } else { clearEntitlementV58();_storeStatus = 'not_verified'; }
+        } catch (_) { clearEntitlementV58();_storeStatus = 'not_verified'; }
       } else { _storeStatus = 'error'; }
     }
     _changed();
@@ -266,7 +269,8 @@ class _BannerSlotV51State extends State<_BannerSlotV51> {
 }
 
 class PremiumPageV51 extends StatelessWidget {
-  const PremiumPageV51({super.key, required this.commerce});
+  const PremiumPageV51({super.key, required this.commerce,this.onAccount});
+  final VoidCallback? onAccount;
   final CommerceV51 commerce;
   @override
   Widget build(BuildContext context) {
@@ -294,15 +298,16 @@ class PremiumPageV51 extends StatelessWidget {
           Card(child:Column(children:[
             ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 araç ücretsiz','31 free tools','31 kostenlose Werkzeuge'))),
             ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
+            ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
           ])),
           const SizedBox(height:12),
           if (commerce.verifyPurchase == null) ...[
             Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(t('Test sürümü – ücret alınmaz','Test build – no charges','Testversion – keine Kosten'),style:const TextStyle(fontWeight:FontWeight.bold)),
               const SizedBox(height:8),
-              Text(t('Taslak fiyatlar: aylık 2,99 €, yıllık 19,99 €. Satın alma ve geri yükleme güvenli ödeme doğrulaması bağlanana kadar kapalıdır.',
-                'Proposed prices: €2.99/month, €19.99/year. Purchases and restore are disabled until secure verification is connected.',
-                'Preisvorschlag: 2,99 €/Monat, 19,99 €/Jahr. Kauf und Wiederherstellung sind bis zur sicheren Prüfung deaktiviert.')),
+              Text(t('Satın alma güvenli ödeme doğrulaması bağlanana kadar kapalıdır. Kesin fiyatlar Google Play üzerinden gösterilir.',
+                'Purchases are disabled until secure verification is connected. Actual prices come from Google Play.',
+                'Käufe sind bis zur sicheren Prüfung deaktiviert. Aktuelle Preise kommen von Google Play.')),
               SwitchListTile(contentPadding:EdgeInsets.zero,value:commerce.preview,
                 title:Text(t('Reklamsız görünümü dene','Preview ad-free mode','Werbefreie Ansicht testen')),
                 subtitle:Text(t('Geçici test, üyelik değildir.','Temporary preview, not a subscription.','Temporärer Test, kein Abonnement.')),
@@ -311,8 +316,10 @@ class PremiumPageV51 extends StatelessWidget {
           ],
           const SizedBox(height:12),
           OutlinedButton(onPressed:commerce.storeBusy?null:commerce.checkStore,
-            child:Text(t('Mağaza bağlantısını test et','Test store connection','Store-Verbindung testen'))),
+            child:Text(t('Planları ve fiyatları gör','See plans and prices','Tarife und Preise ansehen'))),
           Text(status,textAlign:TextAlign.center),
+          if(commerce.verifyPurchase!=null&&commerce.canBuy?.call()==false)
+            TextButton(onPressed:onAccount,child:Text(t('Satın almak için hesabını doğrula','Verify your account to subscribe','Zum Abonnieren Konto bestätigen'))),
           for(final p in commerce.products) ListTile(title:Text(p.title),subtitle:Text(p.price),
               trailing:FilledButton(onPressed:commerce.canPurchase?()=>commerce.buy(p):null,child:Text(t('Satın al','Buy','Kaufen')))),
           if (commerce.verifyPurchase != null)

@@ -39,7 +39,20 @@ List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang
       label(.08,.29,tr(['Gündem','Agenda','Agenda']));rows(.34,.55);
       label(.08,.62,tr(['Kararlar ve görevler','Decisions and tasks','Beschlüsse und Aufgaben']));rows(.68,.94);break;
     case 'checklist':header(tr(['KONTROL LİSTESİ','CHECKLIST','CHECKLISTE']));for(double y=.20;y<.94;y+=.065){rect(.08,y,.035,.025,accent);line(.15,y+.027,.92,y+.027);}break;
-    case 'music':for(double y=.10;y<.89;y+=.15){for(int i=0;i<5;i++){line(.08,y+i*.013,.92,y+i*.013,ink);}}break;
+    case 'music':
+      label(.08,.063,tr(['Nota çalışması','Music practice','Notenübung']));
+      for(double y=.10;y<.89;y+=.15){for(int i=0;i<5;i++){line(.08,y+i*.013,.92,y+i*.013,ink);}
+        line(.08,y,.08,y+.052,ink);line(.92,y,.92,y+.052,ink);
+        // A vector treble-clef guide, not a prewritten musical passage.
+        final clef=[Offset(.119,y+.055),Offset(.135,y+.042),Offset(.137,y+.021),Offset(.125,y+.005),Offset(.117,y-.012),Offset(.123,y-.022),Offset(.137,y-.016),Offset(.133,y+.045),Offset(.119,y+.037),Offset(.111,y+.025),Offset(.123,y+.020),Offset(.137,y+.031),Offset(.148,y+.045),Offset(.138,y+.064),Offset(.121,y+.066)];
+        for(int i=1;i<clef.length;i++){line(clef[i-1].dx,clef[i-1].dy,clef[i].dx,clef[i].dy,ink);}
+      }
+      // Isolated quarter-note example on the first staff, remaining staves blank.
+      final note=Offset(.22,.139);
+      final oval=List.generate(25,(i)=>note+Offset(.011*math.cos(i*math.pi/12),.005*math.sin(i*math.pi/12)));
+      for(int i=1;i<oval.length;i++){line(oval[i-1].dx,oval[i-1].dy,oval[i].dx,oval[i].dy,ink);}
+      for(int i=0;i<5;i++){final y=note.dy-.003+i*.0015;line(note.dx-.008,y,note.dx+.008,y,ink);}
+      line(note.dx+.010,note.dy,note.dx+.010,note.dy-.039,ink);break;
     case 'labels':for(int row=0;row<5;row++){for(int col=0;col<2;col++){rect(.07+col*.45,.09+row*.17,.40,.145,accent);}}break;
     case 'invoice':
       header(tr(['FATURA','INVOICE','RECHNUNG']));label(.08,.20,tr(['Gönderen','From','Absender']));label(.55,.20,tr(['Alıcı','Bill to','Empfänger']));
