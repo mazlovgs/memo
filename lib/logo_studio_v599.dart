@@ -12,7 +12,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   final _name=TextEditingController(text:'MARKA');
   final _tag=TextEditingController();
   final _boundary=GlobalKey();
-  int _shape=0,_motifChoice=-1;
+  int _shape=0,_motifChoice=-1,_preset=-1;
   Color _background=Colors.white;
   final _initials=TextEditingController();
   bool _frame=true;
@@ -81,7 +81,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   _LogoArtV599 _art()=>_LogoArtV599(
       shape:_shape,color:_layerColors[0],name:_name.text,tag:_tag.text,depth:_depth,transparent:_transparent&&(_format=='PNG'||_format=='SVG'),
       serif:_serif,scale:_scales[0],angle:_angles[0],positions:List.of(_positions),scales:List.of(_scales),
-      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom,motif:_motifChoice,initials:_initials.text,frame:_frame,background:_background);
+      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom,motif:_motifChoice,initials:_initials.text,frame:_frame,background:_background,preset:_preset);
   @override Widget build(BuildContext context){
     final color=_layerColors[0];
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:ListView(
@@ -103,14 +103,22 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       const SizedBox(height:14),
       TextField(controller:_name,maxLength:26,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Marka adı'),border:const OutlineInputBorder())),
       TextField(controller:_tag,maxLength:42,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Slogan (isteğe bağlı)'),border:const OutlineInputBorder())),
+      const _UiText('Profesyonel koleksiyon',style:TextStyle(fontWeight:FontWeight.w700)),
+      SizedBox(height:110,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:_LogoPresetsV602.names.length,
+        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(
+          onTap:()=>setState((){final old=_custom;_custom=null;old?.dispose();_preset=i;_layerColors[0]=_LogoPresetsV602.colors[i];}),
+          child:Container(width:90,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:_preset==i?color:Colors.black12,width:_preset==i?2:1)),
+            child:Column(children:[Expanded(child:CustomPaint(size:const Size(86,86),painter:_LogoArtV599(shape:0,preset:i,color:_LogoPresetsV602.colors[i],name:'',tag:'',depth:true,transparent:false,serif:false,scale:1.55,angle:0))),
+              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(_LogoPresetsV602.names[i],style:const TextStyle(color:Colors.black87,fontSize:12)))]))))),
+      const SizedBox(height:12),
       const _UiText('Şablon seç',style:TextStyle(fontWeight:FontWeight.w700)),
       SizedBox(height:84,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:12,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(
-        onTap:()=>setState((){_shape=i;final old=_custom;_custom=null;old?.dispose();}),borderRadius:BorderRadius.circular(12),child:Container(width:76,
-          decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:i==_shape?color:Colors.black12,width:i==_shape?2:1)),
+        onTap:()=>setState((){_shape=i;_preset=-1;final old=_custom;_custom=null;old?.dispose();}),borderRadius:BorderRadius.circular(12),child:Container(width:76,
+          decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:i==_shape&&_preset<0?color:Colors.black12,width:i==_shape&&_preset<0?2:1)),
           child:CustomPaint(painter:_LogoArtV599(shape:i,color:color,name:'',tag:'',depth:_depth,transparent:false,serif:false,scale:1,angle:0)))))),
       const SizedBox(height:12),
       const _UiText('Simgeyi özelleştir',style:TextStyle(fontWeight:FontWeight.w700)),
-      if(_custom==null)...[
+      if(_custom==null&&_preset<0)...[
         DropdownButtonFormField<int>(value:_motifChoice,decoration:const InputDecoration(border:OutlineInputBorder()),
           items:[const DropdownMenuItem(value:-1,child:_UiText('Şablon simgesi')),for(var i=0;i<_motifNames.length;i++)DropdownMenuItem(value:i,child:_UiText(_motifNames[i]))],
           onChanged:(v)=>setState(()=>_motifChoice=v??-1)),
@@ -140,8 +148,8 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
 }
 
 class _LogoArtV599 extends CustomPainter{
-  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom,this.motif=-1,this.initials='',this.frame=true,this.background=Colors.white});
-  final int shape;final Color color;final String name,tag;final bool depth,transparent,serif;final double scale,angle;
+  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom,this.motif=-1,this.initials='',this.frame=true,this.background=Colors.white,this.preset=-1});
+  final int shape,preset;final Color color;final String name,tag;final bool depth,transparent,serif;final double scale,angle;
   final List<Offset>? positions;final List<double>? scales,angles;final List<Color>? layerColors;final int effect;final bool shadow;final ui.Image? custom;final int motif;final String initials;final bool frame;final Color background;
   Path _polygon(int sides,double radius,{double phase=-math.pi/2}){
     final p=Path();
@@ -187,6 +195,11 @@ class _LogoArtV599 extends CustomPainter{
     }
   }
   List<Color> _gradient()=>effect==4?[Colors.white.withValues(alpha:.85),color.withValues(alpha:.35),color.withValues(alpha:.9)]:effect==2?const [Color(0xfffff3b3),Color(0xffb7791e),Color(0xffffdf7b),Color(0xff93601d)]:effect==0?[color,color]:effect==3?[Color.lerp(color,Colors.white,.65)!,color,Color.lerp(color,Colors.black,.45)!]:[Color.lerp(color,Colors.white,.55)!,color,Color.lerp(color,Colors.black,.32)!];
+  Color _presetColor(_LogoFacetV602 facet,Color base){
+    final t=facet.tone;
+    final adjusted=effect==0?t*.70:effect==3?(t*.92+.12).clamp(-1.0,1.0).toDouble():effect==4?(t*.70+.18).clamp(-1.0,1.0).toDouble():t;
+    return _LogoPresetsV602.shade(base,adjusted);
+  }
   // SVG uses the same editable path geometry, positions and colors as the preview.
   // Curve contours are sampled at a fine interval to preserve their silhouette.
   String _svgPath(Path path){
@@ -214,6 +227,15 @@ class _LogoArtV599 extends CustomPainter{
       final encoded=base64Encode(data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes));
       final w=img.width*ratio,h=img.height*ratio;
       b.write('<image x="${-w/2}" y="${-h/2}" width="$w" height="$h" href="data:image/png;base64,$encoded"/>');
+    }else if(preset>=0){
+      final facets=_LogoPresetsV602.layers(preset);
+      final base=effect==2?const Color(0xffc8983d):color;
+      for(final facet in facets){
+        final d=_svgPath(facet.path),c=_presetColor(facet,base);
+        if(shadow&&facet==facets.first)b.write('<path d="$d" fill="#000000" opacity=".18" transform="translate(2 5)"/>');
+        if(depth&&facet==facets.first)b.write('<path d="$d" fill="${_hex(_LogoPresetsV602.shade(base,-.48))}" transform="translate(0 5)"/>');
+        b.write('<path d="$d" fill="${_hex(c)}"/>');
+      }
     }else{
       final d=_svgPath(_shape()),colors=_gradient();
       b.write('<defs><linearGradient id="finish" x1="0%" y1="0%" x2="100%" y2="100%">');
@@ -251,6 +273,12 @@ class _LogoArtV599 extends CustomPainter{
     if(custom!=null){
       final img=custom!;final ratio=144/math.max(img.width,img.height);
       canvas.drawImageRect(img,Rect.fromLTWH(0,0,img.width.toDouble(),img.height.toDouble()),Rect.fromCenter(center:Offset.zero,width:img.width*ratio,height:img.height*ratio),Paint()..filterQuality=FilterQuality.high);
+    }else if(preset>=0){
+      final facets=_LogoPresetsV602.layers(preset);
+      final base=effect==2?const Color(0xffc8983d):color;
+      if(shadow)canvas.drawShadow(facets.first.path,const Color(0x55000000),5,true);
+      if(depth){canvas.save();canvas.translate(0,5);canvas.drawPath(facets.first.path,Paint()..color=_LogoPresetsV602.shade(base,-.48));canvas.restore();}
+      for(final facet in facets){canvas.drawPath(facet.path,Paint()..color=_presetColor(facet,base));}
     }else{
     final p=_shape(), bounds=p.getBounds();
     if(frame&&shadow)canvas.drawShadow(p,const Color(0x77000000),7,true);

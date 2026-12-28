@@ -21,6 +21,7 @@ part 'workspace_v48.dart';
 part 'studio_v57.dart';
 part 'account_v58.dart';
 part 'logo_studio_v599.dart';
+part 'logo_art_v602.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -250,7 +251,8 @@ class _CapturedScan {
   final List<Offset> liveCorners;
   final bool softFocus;
   final bool screenModeV601;
-  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners,{this.softFocus=false,this.screenModeV601=false});
+  final bool objectModeV602;
+  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners,{this.softFocus=false,this.screenModeV601=false,this.objectModeV602=false});
 }
 
 class _ScanSessionSettings {
@@ -1290,7 +1292,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? (captured?.screenModeV601==true?'original':'paper'),
+      filter: existing?.filter ?? (captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1298,7 +1300,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       captureFallback: existing == null && (captured?.liveFallback ?? false),
       captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
       softFocus: existing?.softFocus ?? captured?.softFocus ?? false,
-      distortionEnabled: existing?.distortionEnabled ?? (captured != null),
+      distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602),
       rotateDeg: existing?.rotateDeg ?? 0,
       signaturePath: existing?.signaturePath,
       watermarkText: existing?.watermarkText,
@@ -3310,17 +3312,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   Future<void> _openCloudProvider(String name) async {
     if(isBusy)return;
-    if(!_commerce.premium){
+    if(!_commerce.cloudAccessV602){
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)));
       return;
     }
     final action=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
       ListTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:const _UiText('Hesabını sağlayıcı uygulamasında aç; dosyaları Android üzerinden seç.')),
+      if(!_commerce.premium)const ListTile(leading:Icon(Icons.science_outlined),title:_UiText('Premium test erişimi'),subtitle:_UiText('Gerçek abonelik veya ödeme değildir.')),
       ListTile(leading:const Icon(Icons.person_outline),title:const _UiText('Hesabı aç / giriş yap'),onTap:()=>Navigator.pop(ctx,'account')),
       ListTile(leading:const Icon(Icons.cloud_download_outlined),title:const _UiText('Buluttan dosya seç'),onTap:()=>Navigator.pop(ctx,'import')),
       ListTile(leading:const Icon(Icons.cloud_upload_outlined),title:const _UiText('Buluta dosya kaydet'),onTap:()=>Navigator.pop(ctx,'export')),
     ])));
-    if(!mounted||action==null||!_commerce.premium)return;
+    if(!mounted||action==null||!_commerce.cloudAccessV602)return;
     if(action=='account'){
       final opened=await _channel.invokeMethod<bool>('openCloudAccountV600',{'provider':name});
       if(mounted&&opened!=true)_notify('Sağlayıcının uygulamasını yükleyip giriş yapın.');
@@ -3332,7 +3335,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final item=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:ListView(
         shrinkWrap:true,children:[for(final f in processedItems)ListTile(leading:const Icon(Icons.description_outlined),
           title:Text(f.name,maxLines:1,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,f))])));
-      if(!mounted||item==null||!_commerce.premium)return;
+      if(!mounted||item==null||!_commerce.cloudAccessV602)return;
       _notify('Kaydetme ekranında $name hesabını seçin.');
       await savePaths([item.path]);
     }
@@ -3513,7 +3516,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ListTile(
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
-            trailing: Icon(_commerce.premium?Icons.open_in_new:Icons.workspace_premium_outlined, size: 20),
+            trailing: Icon(_commerce.cloudAccessV602?Icons.open_in_new:Icons.workspace_premium_outlined, size: 20),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
           ),
         ],
@@ -4588,6 +4591,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   late bool _autoScan = widget.settings.autoScan;
   late bool _flashOff = widget.settings.flashOff;
   late bool _screenModeV600=widget.settings.screenModeV601;
+  bool _objectModeV602=false;
   late bool _awaitingNext = widget.waitForNext;
   late final List<ScanPageDraft> _sessionPages = List.of(widget.pages);
   late List<Offset> _previousLiveCorners = widget.previousLiveCorners;
@@ -4671,7 +4675,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         }
 
         final ready = state['ready'] == true;
-        final valid = detected && _validScanQuad(parsed);
+        final valid = !_objectModeV602 && detected && _validScanQuad(parsed);
         if (ready) {
           _readySince ??= DateTime.now();
           if (_awaitingNext && frameTimestamp > _lastEvidenceFrame &&
@@ -4693,7 +4697,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           _stable = _docFound && stable;
           _liveCorners = _docFound ? parsed : const [];
           _hintText = !_ready ? statusText : !_autoScan
-              ? (_screenModeV600?'Ekranın dört köşesini hizalayın; parlamayı azaltın.':'Belgeyi çerçeveye hizalayın ve çekin.')
+              ? (_objectModeV602?'Nesnenin tamamını kadraja alın; elle kırpın.':_screenModeV600?'Ekranın dört köşesini hizalayın; parlamayı azaltın.':'Belgeyi çerçeveye hizalayın ve çekin.')
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
         });
 
@@ -4719,7 +4723,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     try {
       final pending = widget.channel.invokeMapMethod<String, dynamic>(
         'captureLiveCameraFrame',
-        {'flashMode': _flashModeName, 'automatic': automatic, 'screenModeV601': _screenModeV600},
+        {'flashMode': _flashModeName, 'automatic': automatic, 'screenModeV601': _screenModeV600, 'objectModeV602': _objectModeV602},
       );
       // A stalled native camera must not trap the UI indefinitely.
       bool expired=false;
@@ -4737,8 +4741,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       final path = photo?['path'] as String?;
       if (path != null && path.isNotEmpty) {
-        final captured = _CapturedScan(path, _readScanQuad(photo?['corners']),
-          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600);
+        final captured = _CapturedScan(path, _objectModeV602 ? _fullScanFrame : _readScanQuad(photo?['corners']),
+          !_objectModeV602 && photo?['source'] == 'live', _objectModeV602?const <Offset>[]:_readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600,objectModeV602:_objectModeV602);
         await _setScanPaused(true);
         if (!mounted || _leaving) return;
         ScanPageDraft? page;
@@ -4825,9 +4829,9 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                   const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
                   TextButton.icon(
-                    onPressed:_capturing?null:(){setState((){_screenModeV600=!_screenModeV600;widget.settings.screenModeV601=_screenModeV600;_error=null;});_syncFlashMode();},
-                    icon:Icon(_screenModeV600?Icons.monitor:Icons.description_outlined,color:Colors.white70,size:18),
-                    label:_UiText(_screenModeV600?'Ekran':'Kâğıt',style:const TextStyle(color:Colors.white,fontSize:12))),
+                    onPressed:_capturing?null:(){setState((){if(_objectModeV602){_objectModeV602=false;_screenModeV600=false;}else if(_screenModeV600){_screenModeV600=false;_objectModeV602=true;_autoScan=false;_liveCorners=const [];_docFound=false;_stable=false;}else{_screenModeV600=true;}widget.settings.screenModeV601=_screenModeV600;_error=null;});_syncFlashMode();_syncAutoCaptureFlag();},
+                    icon:Icon(_objectModeV602?Icons.category_outlined:_screenModeV600?Icons.monitor:Icons.description_outlined,color:Colors.white70,size:18),
+                    label:_UiText(_objectModeV602?'Nesne':_screenModeV600?'Ekran':'Kâğıt',style:const TextStyle(color:Colors.white,fontSize:12))),
                   _UiText(_autoScan?'Otomatik':'Manuel',style:const TextStyle(color:Colors.white70,fontSize:11)),
                 ],
               ),
@@ -4942,7 +4946,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     children: [
                       IconButton(
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
-                        onPressed: _capturing ? null : () {
+                        onPressed: _capturing || _objectModeV602 ? null : () {
                           setState(() {
                             _autoScan = !_autoScan;
                             _movedRetries=0;_focusRetries=0;_retryAfter=null;

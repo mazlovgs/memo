@@ -184,16 +184,16 @@ public final class PageOutlineV476 {
                 Result inner=analyzeInternal(y,cb,cr,w,h,true,true);
                 if(inner.verified&&foregroundCandidate(found.corners,inner.corners)
                     &&foregroundEvidenceV597(y,cb,cr,w,h,found.corners,inner.corners)>0
-                    &&LivePageGateV593.accepts(y,cb,cr,w,h,inner.corners))return inner;
+                    &&LivePageGateV593.accepts(y,cb,cr,w,h,inner.corners))return DocumentPriorityV602.prioritize(y,cb,cr,w,h,inner);
             }
-            return found;
+            return DocumentPriorityV602.prioritize(y,cb,cr,w,h,found);
         }
         // A small light patch on packing or a monitor must not hide a larger edge outline.
         if(CaptureGeometry.valid(UniformPageV477.candidate(y,cb,cr,w,h))){
             Result edge=analyzeInternal(y,cb,cr,w,h,true,true);
-            if(edge.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,edge.corners))return edge;
+            if(edge.verified&&LivePageGateV593.accepts(y,cb,cr,w,h,edge.corners))return DocumentPriorityV602.prioritize(y,cb,cr,w,h,edge);
         }
-        return new Result(EMPTY,false);
+        return DocumentPriorityV602.prioritize(y,cb,cr,w,h,new Result(EMPTY,false));
     }
     // Fast inter-frame path: fit four edges in the CURRENT frame, not a held overlay.
     // Periodic full-frame search in the camera bridge finds newly placed documents.
@@ -338,7 +338,7 @@ public final class PageOutlineV476 {
         return new Result(legacy,monochrome(cb,cr));
     }
     public static Result analyze(float[] y,float[] cb,float[] cr,int w,int h){
-        return analyzeInternal(y,cb,cr,w,h,false,false);
+        return DocumentPriorityV602.prioritize(y,cb,cr,w,h,analyzeInternal(y,cb,cr,w,h,false,false));
     }
     private static Result analyzeInternal(float[] y,float[] cb,float[] cr,int w,int h,boolean skipUniform,boolean live){
         if(w<32||h<32||y==null||y.length!=w*h||(cb!=null&&cb.length!=y.length)||(cr!=null&&cr.length!=y.length))return new Result(EMPTY,false);

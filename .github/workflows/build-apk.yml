@@ -61,7 +61,8 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          javac -d /tmp/tospik-detector-test native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          java -cp /tmp/tospik-detector-test DocumentPriorityV602Test
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
           java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
@@ -106,6 +107,7 @@ jobs:
           python3 tests/check_v599_source.py
           python3 tests/check_v600_source.py
           python3 tests/check_v601_source.py
+          python3 tests/check_v602_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -270,8 +272,8 @@ jobs:
           app_el = root.find("application")
           if app_el is not None:
               app_el.set(f"{{{ANDROID_NS}}}label", "TospikPDF")
-              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v61")
-              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v61")
+              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v62")
+              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v62")
               if fb_enabled:
                   values_dir = app_main / "res" / "values"
                   values_dir.mkdir(parents=True,exist_ok=True)
@@ -328,14 +330,7 @@ jobs:
           shutil.copy2(native_dir / "tospik_launcher_v56.png", icon_dir / "tospik_launcher_v56.png")
           shutil.copy2(native_dir / "tospik_launcher_v57.png", icon_dir / "tospik_launcher_v57.png")
           shutil.copy2(native_dir / "tospik_launcher_v60.png", icon_dir / "tospik_launcher_v60.png")
-          shutil.copy2(native_dir / "tospik_launcher_v61.png", icon_dir / "tospik_launcher_v61.png")
-          shutil.copy2(native_dir / "tospik_foreground_v61.png", icon_dir / "tospik_foreground_v61.png")
-          adaptive_dir = app_main / "res" / "drawable-anydpi-v26"
-          adaptive_dir.mkdir(parents=True, exist_ok=True)
-          (adaptive_dir / "tospik_launcher_v61.xml").write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/tospik_icon_background"/><foreground android:drawable="@drawable/tospik_foreground_v61"/></adaptive-icon>', encoding="utf-8")
-          values_dir = app_main / "res" / "values"
-          values_dir.mkdir(parents=True,exist_ok=True)
-          (values_dir / "tospik_icon_v61.xml").write_text('<resources><color name="tospik_icon_background">#F3FAF5</color></resources>',encoding="utf-8")
+          shutil.copy2(native_dir / "tospik_launcher_v62.png", icon_dir / "tospik_launcher_v62.png")
           # Android 12+ has a mandatory system launch window; hide its standalone icon.
           splash_xml = '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@android:color/white"/></layer-list>'
           for folder in ("drawable", "drawable-v21"):
@@ -456,6 +451,7 @@ jobs:
       - name: Build release APK
         env:
           TOSPIK_ACCOUNT_API: ${{ vars.TOSPIK_ACCOUNT_API }}
+          TOSPIK_CLOUD_TEST: ${{ vars.TOSPIK_RELEASE_BUILD != 'true' }}
         run: |
           set -euo pipefail
           cd /tmp/app
@@ -464,7 +460,7 @@ jobs:
           max_attempts=3
           while true; do
             echo "APK build attempt $attempt" | tee -a "$log"
-            if flutter build apk --release --no-pub --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
+            if flutter build apk --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=${TOSPIK_CLOUD_TEST}" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
               break
             fi
             # Only retry temporary download/rate-limit failures. Code errors

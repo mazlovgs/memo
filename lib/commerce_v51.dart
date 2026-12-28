@@ -40,6 +40,8 @@ class CommerceV51 extends ChangeNotifier {
   bool get preview => _preview;
   // UI only: entitlement and billing still depend exclusively on premium.
   bool get premiumAppearance => premium || preview;
+  static const cloudTestBuildV602 = bool.fromEnvironment('TOSPIK_CLOUD_TEST', defaultValue:false);
+  bool get cloudAccessV602 => premium || (cloudTestBuildV602 && preview);
   bool get privacyRequired => _privacyRequired;
   bool get storeBusy => _storeBusy || _purchaseBusy;
   bool get canPurchase => enabled && verifyPurchase != null && (canBuy?.call() ?? true) && _storeAvailable && !storeBusy;

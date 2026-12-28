@@ -852,6 +852,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val camera = CameraXBridge.activeCamera
                         val automatic = call.argument<Boolean>("automatic") == true
                         val screenModeV601 = call.argument<Boolean>("screenModeV601") == true
+                        val objectModeV602 = call.argument<Boolean>("objectModeV602") == true
                         val initialState = CameraXBridge.scanState
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
@@ -925,7 +926,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             // Even a manually captured, not-yet-stable live outline
                                             // guides the still-image search. Only a fresh stable
                                             // shutter outline may be used without photo evidence.
-                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted, partialGallery = !automatic && !screenModeV601, autoReview = automatic) }
+                                            val points = try { if (objectModeV602) listOf(listOf(0.0,0.0),listOf(1.0,0.0),listOf(1.0,1.0),listOf(0.0,1.0)) else detectCornersFromPath(outFile.absolutePath, hint, trusted, partialGallery = !automatic && !screenModeV601, autoReview = automatic) }
                                                 catch (e: Exception) {
                                                     Log.w("TospikCam", "Captured edge review failed", e)
                                                     if (trusted) hint else emptyList()
