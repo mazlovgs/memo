@@ -86,6 +86,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
     final color=_layerColors[0];
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
       Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Center(child:SizedBox(
+        key:const ValueKey('logo-preview-v603'),
         width:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
         height:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
         child:DecoratedBox(decoration:BoxDecoration(color:const Color(0xffeeeeee),borderRadius:BorderRadius.circular(12)),
@@ -96,7 +97,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
             _positions[_layer]=Offset(next.dx.clamp(18.0,302.0).toDouble(),next.dy.clamp(18.0,302.0).toDouble());
           }),
           child:RepaintBoundary(key:_boundary,child:CustomPaint(painter:_art()))))))),
-      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,6,16,16),children:[
+      Expanded(child:ListView(key:const ValueKey('logo-controls-v603'),padding:const EdgeInsets.fromLTRB(16,6,16,16),children:[
       const SizedBox(height:8),
       Wrap(spacing:6,children:[for(var i=0;i<3;i++)ChoiceChip(label:_UiText(['Simge','Marka adı','Slogan'][i]),selected:_layer==i,onSelected:(_)=>setState(()=>_layer=i))]),
       const _UiText('Seçili katmanı önizlemede sürükleyin.'),
