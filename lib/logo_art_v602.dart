@@ -118,7 +118,7 @@ class _LogoPresetsV602 {
         f(-.28,Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-72,-44,144,103),const Radius.circular(15))));
         p(.45,[-38,-44,-25,-65,25,-65,38,-44]);f(.65,oval(-37,-31,75,75));f(-.55,oval(-26,-20,53,53));f(.85,oval(42,-31,15,12));break;
       case 19:
-        for(var j=0;j<6;j++){final angle=j*math.pi/3;final path=poly([0,-73,63,-36,35,20,-11,6]);f(j.isEven ? .45 : -.25,path.transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}break;
+        for(var j=0;j<6;j++){final angle=j*math.pi/3;final path=poly([0,-73,63,-36,35,20,-11,6]);f(j.isEven ? .45 : -.25,path.transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1])));}break;
       case 20:
         p(.24,[-18,-65,63,-52,63,38,47,38,47,-22,-2,-32,-2,58,-18,58]);f(-.32,oval(-61,35,60,37));f(.55,oval(4,17,60,37));break;
       case 21:
@@ -143,7 +143,7 @@ class _LogoPresetsV602 {
         f(-.14,Path()..moveTo(0,-78)..cubicTo(-40,-20,-67,9,-59,38)..cubicTo(-47,82,47,83,59,38)..cubicTo(67,9,40,-20,0,-78)..close());
         f(.65,Path()..moveTo(-25,-15)..quadraticBezierTo(-53,38,-15,56)..quadraticBezierTo(-28,12,-25,-15)..close());break;
       case 28:
-        f(.45,oval(-43,-43,86,86));for(var j=0;j<12;j++){final angle=j*math.pi/6;f(-.25,poly([-6,-77,6,-77,9,-52,-9,-52]).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}break;
+        f(.45,oval(-43,-43,86,86));for(var j=0;j<12;j++){final angle=j*math.pi/6;f(-.25,poly([-6,-77,6,-77,9,-52,-9,-52]).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1])));}break;
       case 29:
         p(.44,[-7,-77,-7,35,-66,35]);p(-.2,[5,-53,67,35,5,35]);p(-.45,[-77,45,77,45,44,68,-44,68]);break;
       case 30:
@@ -153,7 +153,7 @@ class _LogoPresetsV602 {
       case 32:
         for(final x in [-1.0,1.0]){f(x<0 ? .46 : -.2,Path()..moveTo(0,8)..cubicTo(x*85,-98,x*103,-6,x*30,14)..cubicTo(x*80,65,x*43,88,0,8)..close());}f(-.46,oval(-7,-33,14,89));break;
       case 33:
-        for(var j=0;j<8;j++){final angle=j*math.pi/4;f(j.isEven ? .44 : -.12,oval(-22,-77,44,71).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}f(.78,oval(-23,-23,46,46));break;
+        for(var j=0;j<8;j++){final angle=j*math.pi/4;f(j.isEven ? .44 : -.12,oval(-22,-77,44,71).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1])));}f(.78,oval(-23,-23,46,46));break;
       default: f(.2,tile());break;
     }
     return a;

@@ -172,7 +172,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
           ]else...[
             ListTile(contentPadding:EdgeInsets.zero,leading:CircleAvatar(child:Icon(Icons.person_outline,color:colors.primary)),title:Text(account['name']?.toString().isNotEmpty==true?account['name'].toString():t('Bağlı hesap','Connected account','Verbundenes Konto')),subtitle:Text(account['email']?.toString()??widget.provider)),
             if(quota)...[
-              LinearProgressIndicator(value:((used as num)/(total as num)).clamp(0.0,1.0).toDouble()),
+              LinearProgressIndicator(value:(used/total).clamp(0.0,1.0).toDouble()),
               const SizedBox(height:5),Text('${size(used)} / ${size(total)}'),
             ],
             if(widget.provider=='SharePoint')...[
