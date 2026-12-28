@@ -16,3 +16,8 @@ assert '_LegalPageV663' in m and 'Yayın öncesi taslak' in l and 'Google Play' 
 assert 'native/ReverseFormatsV661.java' in r('.github/workflows/build-apk.yml')
 assert 'tests/check_v663_source.py' in r('.github/workflows/build-apk.yml')
 print('V6.6.3 PASS: shared account, scope, quota, action and legal source contracts; not runtime.')
+
+assert 'final String kind,title,version,buildNumber;' in l and 'required this.buildNumber' in l
+assert 'buildNumber:_installedBuild' in m and 'Widget build(BuildContext context)' in l
+assert 'version,build;' not in l and 'required this.build,' not in l
+print('V6.6.3 build identifier collision regression: PASS')

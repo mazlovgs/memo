@@ -2526,7 +2526,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void _openLegalModal({required String title, required String content, bool adPrivacy=false}) {
     final kind=adPrivacy?'privacy':content==_tospikTermsText?'terms':'about';
     Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_LegalPageV663(kind:kind,title:title,
-      version:_installedVersion,build:_installedBuild,
+      version:_installedVersion,buildNumber:_installedBuild,
       onAdPrivacy:adPrivacy&&widget.enableCommerce?()=>_commerce.privacyOptions():null)));
   }
 

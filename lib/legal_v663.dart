@@ -1,9 +1,9 @@
 part of 'main.dart';
 
 class _LegalPageV663 extends StatelessWidget{
-  final String kind,title,version,build;
+  final String kind,title,version,buildNumber;
   final VoidCallback? onAdPrivacy;
-  const _LegalPageV663({required this.kind,required this.title,required this.version,required this.build,this.onAdPrivacy});
+  const _LegalPageV663({required this.kind,required this.title,required this.version,required this.buildNumber,this.onAdPrivacy});
   @override Widget build(BuildContext context){
     String t(String tr,String en,String de)=>switch(Localizations.localeOf(context).languageCode){'tr'=>tr,'de'=>de,_=>en};
     final col=Theme.of(context).colorScheme;
@@ -30,7 +30,7 @@ class _LegalPageV663 extends StatelessWidget{
     return Scaffold(appBar:AppBar(title:Text(title)),body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
       Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),gradient:LinearGradient(colors:[col.primaryContainer,col.surfaceContainerHighest])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const _TospikBrandV56(size:60),const SizedBox(height:12),Text('Tospik PDF',style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold)),Text(title,style:Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height:10),Text('${t('Sürüm','Version','Version')} ${version.isEmpty?'—':version}${build.isEmpty?'':' (+$build)'}'),
+        const SizedBox(height:10),Text('${t('Sürüm','Version','Version')} ${version.isEmpty?'—':version}${buildNumber.isEmpty?'':' (+$buildNumber)'}'),
         if(privacy||terms)Text(t('28.12.2026 • Yayın öncesi taslak','28.12.2026 • Pre-release draft','28.12.2026 • Entwurf vor Veröffentlichung'),style:Theme.of(context).textTheme.bodySmall),
       ])),
       const SizedBox(height:14),
