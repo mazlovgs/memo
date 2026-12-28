@@ -3,7 +3,7 @@ r=Path(__file__).resolve().parents[1]
 def read(p):return (r/p).read_text()
 m=read('lib/main.dart');ui=read('lib/professional_v65.dart');n=read('native/MainActivity.kt');e=read('native/ProfessionalV65.kt');w=read('.github/workflows/build-apk.yml')
 assert "part 'professional_v65.dart';" in m
-assert 'version: 1.4.42+45' in read('pubspec.yaml')
+assert 'version: 1.4.43+46' in read('pubspec.yaml')
 for action in ['fields','fill','text','target','redact','images','compare','note','receipt','receiptHints','bookmark']:
     assert '"'+action+'"->' in n and "'"+action+"'" in ui,action
 assert 'LosslessFactory.createFromImage(output,bitmap)' in e and 'PDDocument(MemoryUsageSetting' in e

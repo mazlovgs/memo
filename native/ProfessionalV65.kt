@@ -122,11 +122,12 @@ class ProfessionalV65(private val context: Context) {
         val dir=directory();val out=File(dir,"hedef-sikistirma.pdf")
         try{
             source.copyTo(out)
-            for(level in listOf("low","medium","high","v65_very_high","v65_max")){
+            for((step,level) in listOf("low","medium","high","v65_very_high","v65_max").withIndex()){
                 if(out.length()<=bytes)break
                 val result=PdfToolsV42(context).compress(path,"hedef.pdf",level)
                 val candidate=File(result["path"] as String)
                 try{if(candidate.length()<out.length())candidate.copyTo(out,overwrite=true)}finally{candidate.delete();candidate.parentFile?.delete()}
+                OperationProgressV64.units(step+1,5)
             }
             return mapOf("path" to out.absolutePath,"bytes" to out.length(),"original" to source.length(),"met" to (out.length()<=bytes))
         }catch(e:Exception){dir.deleteRecursively();throw e}
@@ -169,6 +170,7 @@ class ProfessionalV65(private val context: Context) {
                                     val embedded=LosslessFactory.createFromImage(output,bitmap)
                                     PDPageContentStream(output,dst).use{it.drawImage(embedded,0f,0f,page.width.toFloat(),page.height.toFloat())}
                                 }finally{bitmap.recycle()}
+                                OperationProgressV64.units(i+1,renderer.pageCount)
                             }
                         }
                         output.save(out)
@@ -214,7 +216,7 @@ class ProfessionalV65(private val context: Context) {
             return output
         }catch(e:Exception){dir.deleteRecursively();throw e}
     }
-    private fun fingerprints(path:String):List<String>{
+    private fun fingerprints(path:String,offset:Int):List<String>{
         open(path).close()
         return ParcelFileDescriptor.open(File(path),ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
             PdfRenderer(fd).use{r->(0 until r.pageCount).map{i->
@@ -230,12 +232,19 @@ class ProfessionalV65(private val context: Context) {
                         for(y in 0 until h){b.getPixels(row,0,w,0,y,w,1);buf.clear();row.forEach{buf.putInt(it)};digest.update(buf.array())}
                         android.util.Base64.encodeToString(digest.digest(),android.util.Base64.NO_WRAP)
                     }finally{b.recycle()}
-                }
+                }.also{OperationProgressV64.units(offset+(i+1)*50/r.pageCount,100)}
             }}
         }
     }
+    fun compareReport(a:String,b:String):String{
+        val result=compare(a,b)
+        val out=File(directory(),"pdf-karsilastirma.txt")
+        val changes=(result["changed"] as List<*>).joinToString(", ")
+        out.writeText("TospikPDF — Görsel karşılaştırma\nA: "+File(a).name+" ("+result["a"]+" sayfa)\nB: "+File(b).name+" ("+result["b"]+" sayfa)\nFarklı / eksik sayfalar: "+changes.ifBlank{"Yok"}+"\n1000 piksel sayfa önizleme karşılaştırması; PDF iç yapısının eşitliğini kanıtlamaz.",Charsets.UTF_8)
+        return out.absolutePath
+    }
     fun compare(a:String,b:String):Map<String,Any>{
-        val fa=fingerprints(a);val fb=fingerprints(b)
+        val fa=fingerprints(a,0);val fb=fingerprints(b,50)
         return mapOf("a" to fa.size,"b" to fb.size,"changed" to (0 until maxOf(fa.size,fb.size)).filter{fa.getOrNull(it)!=fb.getOrNull(it)}.map{it+1})
     }
 }

@@ -4,7 +4,7 @@ r=Path(__file__).resolve().parents[1]
 s=(r/'lib/app_strings.dart').read_text()
 tools=s.split('static const Map<String,List<String>> tools={',1)[1].split('  };',1)[0]
 ids=re.findall(r"^\s*['\"](.+?)['\"]:\[",tools,re.M)
-assert len(ids)==len(set(ids))==43,ids
+assert len(ids)==len(set(ids))==44,ids
 m=(r/'lib/main.dart').read_text()
 c=(r/'lib/workspace_v48.dart').read_text()
 n=(r/'native/MainActivity.kt').read_text()

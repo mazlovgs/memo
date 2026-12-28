@@ -30,16 +30,23 @@ class CloudAccessV64(private val activity:Activity){
     private val dbContent="https://content.dropboxapi.com/2"
     private val msBase="https://login.microsoftonline.com"
     private val googleScope="https://www.googleapis.com/auth/drive.file"
+    private val googleReadScope="https://www.googleapis.com/auth/drive.readonly"
     private fun config(name:String):String {
+        // Manifest values are kept by AAPT/R8 even when dynamic resources are shrunk.
+        @Suppress("DEPRECATION")
+        val app=activity.packageManager.getApplicationInfo(activity.packageName,PackageManager.GET_META_DATA)
+        val manifest=app.metaData?.getString(name).orEmpty().trim()
+        if(manifest.isNotBlank())return manifest
         val id=activity.resources.getIdentifier(name,"string",activity.packageName)
-        return if(id==0)"" else activity.getString(id)
+        return if(id==0)"" else activity.getString(id).trim()
     }
     private val dbKey get()=config("tospik_dropbox_key")
     private val msId get()=config("tospik_microsoft_id")
     private fun provider(p:String):String {require(p in listOf("Google Drive","Dropbox","OneDrive","SharePoint"));return p}
     private fun vault(p:String)=AccountVaultV58(activity,"cloud_v64_"+p.replace(" ","_"))
     @Volatile private var waiting:String?=null
-    @Volatile private var lastError:String?=null
+    private val providerErrors=java.util.concurrent.ConcurrentHashMap<String,String>()
+    @Volatile private var requestingFullDrive=false
     private var state=""
     private var verifier=""
     private var redirect=""
@@ -50,9 +57,9 @@ class CloudAccessV64(private val activity:Activity){
         tokens[key(p)]=t
         if(p!="Google Drive")vault(p).write(t.toString())
     }
-    private fun fail(message:String){lastError=message;waiting=null;state="";verifier=""}
+    private fun fail(message:String){waiting?.let{providerErrors[it]=message};waiting=null;state="";verifier=""}
     fun status(p:String):Map<String,Any?>{
-        provider(p);return mapOf("connected" to (saved(p)?.let{p!="Google Drive"||it.optLong("expires")>System.currentTimeMillis()}==true),"pending" to (waiting==p),"error" to lastError)
+        provider(p);return mapOf("connected" to (saved(p)?.let{p!="Google Drive"||it.optLong("expires")>System.currentTimeMillis()}==true),"pending" to (waiting==p),"error" to providerErrors[p],"fullRead" to (p=="Google Drive"&&saved(p)?.optBoolean("full_read")==true),"configured" to when(p){"Dropbox"->dbKey.isNotBlank();"OneDrive","SharePoint"->msId.isNotBlank();else->true})
     }
     private fun random():String=ByteArray(32).also{SecureRandom().nextBytes(it)}.let{Base64.encodeToString(it,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)}
     private fun q(s:String)=URLEncoder.encode(s,"UTF-8").replace("+","%20")
@@ -65,13 +72,13 @@ class CloudAccessV64(private val activity:Activity){
         val signature=Base64.encodeToString(MessageDigest.getInstance("SHA-1").digest(bytes),Base64.NO_WRAP)
         return "msauth://"+activity.packageName+"/"+Uri.encode(signature)
     }
-    fun connect(p:String){
+    fun connect(p:String,fullRead:Boolean=false){
         provider(p);require(waiting==null){"Başka bir hesap bağlantısı sürüyor."}
-        lastError=null;waiting=p
+        providerErrors.remove(p);waiting=p;requestingFullDrive=p=="Google Drive"&&fullRead
         try{
             when(p){
                 "Google Drive"->{
-                    val request=AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(googleScope))).build()
+                    val request=AuthorizationRequest.builder().setRequestedScopes(if(requestingFullDrive)listOf(Scope(googleScope),Scope(googleReadScope))else listOf(Scope(googleScope))).build()
                     Identity.getAuthorizationClient(activity).authorize(request).addOnSuccessListener{r->
                         try{
                             if(waiting!=p)return@addOnSuccessListener
@@ -100,8 +107,10 @@ class CloudAccessV64(private val activity:Activity){
     private fun googleToken(token:String?,scopes:List<String>){
         if(waiting!="Google Drive")return
         if(token.isNullOrBlank()||!scopes.contains(googleScope)){fail("Drive dosya izni verilmedi.");return}
-        store("Google Drive",JSONObject().put("access_token",token).put("expires",System.currentTimeMillis()+3300000))
-        waiting=null;lastError=null
+        val full=scopes.contains(googleReadScope)
+        store("Google Drive",JSONObject().put("access_token",token).put("full_read",full).put("expires",System.currentTimeMillis()+3300000))
+        if(requestingFullDrive&&!full)providerErrors["Google Drive"]="Tam arşiv okuma izni verilmedi. Sınırlı erişim kullanılabilir." else providerErrors.remove("Google Drive")
+        waiting=null
     }
     fun onActivityResult(request:Int,result:Int,data:Intent?):Boolean{
         if(request!=GOOGLE_REQUEST)return false
@@ -119,7 +128,7 @@ class CloudAccessV64(private val activity:Activity){
         try{
             val obj=JSONObject().put("access_token",credential.accessToken)
                 .put("refresh_token",credential.refreshToken).put("expires",credential.expiresAt ?: (System.currentTimeMillis()+2*3600000L))
-            store("Dropbox",obj);waiting=null;lastError=null
+            store("Dropbox",obj);waiting=null;providerErrors.remove("Dropbox")
         }catch(_:Exception){fail("Dropbox hesabı kaydedilemedi.")}
     }
     fun onRedirect(uri:Uri?):Boolean{
@@ -134,14 +143,14 @@ class CloudAccessV64(private val activity:Activity){
         worker.execute{
             try{
                 val t=tokenRequest("$msBase/$tenant/oauth2/v2.0/token",mapOf("client_id" to msId,"grant_type" to "authorization_code","code" to code,"redirect_uri" to callback,"code_verifier" to proof))
-                if(waiting==p){store(p,t);waiting=null;lastError=null}
+                if(waiting==p){store(p,t);waiting=null;providerErrors.remove(p)}
             }catch(_:Exception){if(waiting==p)fail("Microsoft giriş bilgisi doğrulanamadı. Uygulama kimliği, yönlendirme URI ve izinleri kontrol edin.")}
         }
         return true
     }
-    fun cancel(p:String){if(waiting==p){waiting=null;state="";verifier="";lastError=null}}
+    fun cancel(p:String){if(waiting==p){waiting=null;state="";verifier="";providerErrors.remove(p)}}
     fun disconnect(p:String){
-        provider(p);cancel(p);tokens.remove(key(p));vault(p).clear();lastError=null
+        provider(p);cancel(p);tokens.remove(key(p));vault(p).clear();providerErrors.remove(p)
     }
     private fun tokenRequest(url:String,values:Map<String,String>):JSONObject{
         val obj=request(url,"POST",null,form(values).toByteArray(),"application/x-www-form-urlencoded")
@@ -199,21 +208,30 @@ class CloudAccessV64(private val activity:Activity){
         val s=get("$graph/sites/${u.host}:$parts",p)
         return "$graph/sites/${q(s.getString("id"))}/drive"
     }
-    private fun item(id:String,name:String,folder:Boolean,size:Long,downloadable:Boolean=true)=mapOf("id" to id,"name" to name,"folder" to folder,"size" to size,"downloadable" to downloadable)
+    private fun item(id:String,name:String,folder:Boolean,size:Long,downloadable:Boolean=true,modified:String="",mime:String="")=mapOf("id" to id,"name" to name,"folder" to folder,"size" to size,"downloadable" to downloadable,"modified" to modified,"mime" to mime)
     fun list(p:String,folder:String,site:String):Map<String,Any>{
         provider(p);val result=mutableListOf<Map<String,Any>>();var more=false
         when(p){
             "Google Drive"->{
-                var next="";do{
+                var next=""
+                if(folder.isBlank()&&saved(p)?.optBoolean("full_read")==true)result.add(item("shared_with_me","Benimle paylaşılanlar",true,-1))
+                do{
                     val parent=folder.replace("'","").replace("\\","")
-                    val url="$drive/files?"+form(mapOf("q" to (if(parent.isBlank())"trashed=false" else "'$parent' in parents and trashed=false"),"fields" to "nextPageToken,files(id,name,mimeType,size)","pageSize" to "100","pageToken" to next).filterValues{it.isNotBlank()})
-                    val a=get(url,p);for(f in array(a.optJSONArray("files"))){val mime=f.optString("mimeType");result.add(item(f.getString("id"),f.optString("name"),mime=="application/vnd.google-apps.folder",f.optLong("size",-1),!mime.startsWith("application/vnd.google-apps.")))}
+                    val query=when(parent){"shared_with_me"->"sharedWithMe and trashed=false";""->if(saved(p)?.optBoolean("full_read")==true)"'root' in parents and trashed=false" else "trashed=false";else->"'$parent' in parents and trashed=false"}
+                    val url="$drive/files?"+form(mapOf("q" to query,"fields" to "nextPageToken,files(id,name,mimeType,size,modifiedTime,capabilities(canDownload))","pageSize" to "100","pageToken" to next).filterValues{it.isNotBlank()})
+                    val a=get(url,p)
+                    for(f in array(a.optJSONArray("files"))){
+                        val mime=f.optString("mimeType")
+                        val exportable=mime in setOf("application/vnd.google-apps.document","application/vnd.google-apps.spreadsheet","application/vnd.google-apps.presentation")
+                        val downloadable=f.optJSONObject("capabilities")?.optBoolean("canDownload",true)!=false&&(!mime.startsWith("application/vnd.google-apps.")||exportable)
+                        result.add(item(f.getString("id"),f.optString("name"),mime=="application/vnd.google-apps.folder",f.optLong("size",-1),downloadable,f.optString("modifiedTime"),mime))
+                    }
                     next=a.optString("nextPageToken");more=next.isNotBlank()
                 }while(more&&result.size<1000)
             }
             "Dropbox"->{
                 var a=post("$drop/files/list_folder",p,JSONObject().put("path",folder).put("limit",100))
-                while(true){for(f in array(a.optJSONArray("entries"))){val tag=f.optString(".tag");if(tag=="file"||tag=="folder")result.add(item(f.optString("path_lower"),f.optString("name"),tag=="folder",f.optLong("size",-1)))}
+                while(true){for(f in array(a.optJSONArray("entries"))){val tag=f.optString(".tag");if(tag=="file"||tag=="folder")result.add(item(f.optString("path_lower"),f.optString("name"),tag=="folder",f.optLong("size",-1),true,f.optString("server_modified")))}
                     more=a.optBoolean("has_more");if(!more||result.size>=1000)break
                     a=post("$drop/files/list_folder/continue",p,JSONObject().put("cursor",a.getString("cursor")))
                 }
@@ -222,7 +240,7 @@ class CloudAccessV64(private val activity:Activity){
                 val base=directory(p,site)
                 var next=if(folder.isBlank())"$base/root/children" else "$base/items/${q(folder)}/children"
                 while(next.isNotBlank()){val a=get(next,p)
-                    for(f in array(a.optJSONArray("value")))result.add(item(f.getString("id"),f.optString("name"),f.has("folder"),f.optLong("size",-1)))
+                    for(f in array(a.optJSONArray("value")))result.add(item(f.getString("id"),f.optString("name"),f.has("folder"),f.optLong("size",-1),true,f.optString("lastModifiedDateTime"),f.optJSONObject("file")?.optString("mimeType").orEmpty()))
                     next=a.optString("@odata.nextLink").takeIf{it.startsWith(graph+"/")}.orEmpty();more=next.isNotBlank();if(result.size>=1000)break
                 }
             }
@@ -239,10 +257,12 @@ class CloudAccessV64(private val activity:Activity){
     }
     fun download(p:String,id:String,name:String,site:String):String{
         provider(p);val dir=File(activity.cacheDir,"cloud_v64/"+UUID.randomUUID()).apply{mkdirs()}
-        val out=File(dir,clean(name));require(out.canonicalFile.parentFile==dir.canonicalFile&&out.name!="."&&out.name!="..")
+        val mime=if(p=="Google Drive")get("$drive/files/${q(id)}?fields=mimeType",p).optString("mimeType") else ""
+        val exportPdf=mime in setOf("application/vnd.google-apps.document","application/vnd.google-apps.spreadsheet","application/vnd.google-apps.presentation")
+        val out=File(dir,clean(if(exportPdf&&!name.endsWith(".pdf",true))name+".pdf" else name));require(out.canonicalFile.parentFile==dir.canonicalFile&&out.name!="."&&out.name!="..")
         val c=when(p){
             "Dropbox"->connection("$dbContent/files/download","POST",access(p)).apply{setRequestProperty("Dropbox-API-Arg",dropHeader(JSONObject().put("path",id)));doOutput=true;setFixedLengthStreamingMode(0);outputStream.close()}
-            "Google Drive"->connection("$drive/files/${q(id)}?alt=media","GET",access(p))
+            "Google Drive"->connection(if(exportPdf)"$drive/files/${q(id)}/export?mimeType=application%2Fpdf" else "$drive/files/${q(id)}?alt=media","GET",access(p))
             else->connection("${directory(p,site)}/items/${q(id)}/content","GET",access(p))
         }
         try{
@@ -263,7 +283,7 @@ class CloudAccessV64(private val activity:Activity){
             "Dropbox"->connection("$dbContent/files/upload","POST",access(p),"application/octet-stream").apply{setRequestProperty("Dropbox-API-Arg",dropHeader(JSONObject().put("path",folder.trimEnd('/')+"/"+safe).put("mode","add").put("autorename",true)))}
             "Google Drive"->{
                 val boundary="tospik_"+random();val meta=JSONObject().put("name",safe)
-                if(folder.isNotBlank())meta.put("parents",JSONArray().put(folder))
+                require(folder!="shared_with_me"){"Paylaşılanlar listesine doğrudan yüklenemez. Bir klasör açın."};if(folder.isNotBlank())meta.put("parents",JSONArray().put(folder))
                 prefix=("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/octet-stream\r\n\r\n").toByteArray()
                 suffix="\r\n--$boundary--\r\n".toByteArray()
                 connection("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart","POST",access(p),"multipart/related; boundary=$boundary")

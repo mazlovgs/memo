@@ -397,11 +397,22 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "convertV66" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        executeProgressV64 {
+                            try{
+                                val paths=ConversionsV66(this,::decodeOrientedBitmap).run(args)
+                                OperationProgressV64.finish()
+                                runOnUiThread{result.success(paths)}
+                            }catch(e:Exception){runOnUiThread{result.error("CONVERT66",e.message,null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("CONVERT66_MEMORY","Dosya cihaz belleği için çok büyük.",null)}}
+                        }
+                    }
                     "professionalV65" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         val action=args["action"] as? String ?: ""
                         val path=args["path"] as? String ?: ""
-                        ioExecutor.execute{
+                        executeProgressV64 {
                             try{
                                 val engine=ProfessionalV65(this)
                                 val value:Any=when(action){
@@ -425,9 +436,10 @@ class MainActivity : FlutterFragmentActivity() {
                                     "redact"->engine.redact(path,args["masks"] as? List<*> ?: emptyList<Any>())
                                     "images"->engine.images(path)
                                     "compare"->engine.compare(path,args["other"] as? String ?: "")
+                                    "compareReport"->engine.compareReport(path,args["other"] as? String ?: "")
                                     else->error("Bilinmeyen profesyonel araç.")
                                 }
-                                runOnUiThread{result.success(value)}
+                                OperationProgressV64.finish();runOnUiThread{result.success(value)}
                             }catch(e:Exception){runOnUiThread{result.error("PRO65",e.message ?: "İşlem tamamlanamadı.",null)}}
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("PRO65_MEMORY","Belge cihaz belleği için çok büyük.",null)}}
                         }
@@ -471,6 +483,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
                     "progressV64" -> result.success(OperationProgressV64.get())
+                    "cancelProgressV66" -> {OperationProgressV64.cancel();result.success(null)}
                     "cloudV64" -> {
                         val provider=call.argument<String>("provider").orEmpty()
                         val action=call.argument<String>("action").orEmpty()
@@ -481,7 +494,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=call.argument<String>("path").orEmpty()
                         if(action in listOf("connect","status","cancel")){
                             try{
-                                if(action=="connect")cloudV64.connect(provider)
+                                if(action=="connect")cloudV64.connect(provider,call.argument<Boolean>("fullRead")==true)
                                 if(action=="cancel")cloudV64.cancel(provider)
                                 result.success(cloudV64.status(provider))
                             }catch(e:Exception){result.error("CLOUD_V64",e.message,null)}

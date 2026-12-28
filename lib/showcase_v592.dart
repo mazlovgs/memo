@@ -382,6 +382,9 @@ const toolVisualIdsV597 = <String>[
   'Logo Stüdyosu',
 ];
 String toolVisualV597(String id,{bool operation=false}) {
+  const pro={'Akıllı Form Doldur':'pro_form','Hedef Boyuta Sıkıştır':'pro_compress','Kalıcı Bilgi Gizle':'pro_redact','Profesyonel Okuyucu':'pro_reader','PDF Resimlerini Çıkar':'pro_extract','PDF Karşılaştır':'pro_compare','Kimlik Tara':'pro_id','Kitap Tara':'pro_book','Fiş ve Fatura Tara':'pro_receipt','Fiş ve Fatura Bilgileri':'pro_receipt_data','Diğer Çeviriler':'pro_convert'};
+  if(pro.containsKey(id))return pro[id]!;
+
   if(id=='Metin Düzenle')return operation?'flow_31':'tool_31';
   if(id=='Logo Stüdyosu')return operation?'flow_32':'tool_32';
   final i=toolVisualIdsV597.indexOf(id);
@@ -427,7 +430,7 @@ class _SceneV597State extends State<SceneV597> with SingleTickerProviderStateMix
     final reduced=MediaQuery.disableAnimationsOf(context)||!widget.animate;
     return ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:widget.height,width:widget.width??double.infinity,
       child:AnimatedBuilder(animation:motion,
-        child:Image.asset('assets/visual_v597/${widget.asset}.jpg',fit:widget.fit,
+        child:Image.asset(widget.asset.startsWith('pro_')?'assets/pro_v66/${widget.asset}.jpg':'assets/visual_v597/${widget.asset}.jpg',fit:widget.fit,
           errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.description_outlined))),
         builder:(ctx,child){
           final t=reduced?0.0:math.sin(motion.value*math.pi);

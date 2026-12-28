@@ -14,5 +14,5 @@ assert '_signOutV593' in m and '_advancedSettingsV593' in m and 'reader-rail-' i
 assert '_GoldRibbonV593' in s and 'disableAnimationsOf' in s
 assert 'OpenCvScanV603.analyzeOriented' in n and 'LivePageGateV593.accepts' in j
 assert 'else emptyArray<DoubleArray>()' in n and 'OpenCvScanV603.analyzeOriented(image.luma,image.blue,image.red' in n
-assert 'version: 1.4.42+45' in (r/'pubspec.yaml').read_text()
+assert 'version: 1.4.43+46' in (r/'pubspec.yaml').read_text()
 print('V5.9.3 source checks PASS: visual preview only, price separation, settings, reader rail and conservative live gate. Not device execution.')

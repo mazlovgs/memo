@@ -1,7 +1,7 @@
 name: tospik_pdf_app
 description: Tospik PDF donusturucu
 publish_to: "none"
-version: 1.4.42+45
+version: 1.4.43+46
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -25,4 +25,5 @@ flutter:
     - assets/tospik_brand_v592.png
     - assets/editorial_v596/
     - assets/visual_v597/
+    - assets/pro_v66/
     - assets/cloud_v598/

@@ -24,6 +24,7 @@ part 'logo_studio_v599.dart';
 part 'logo_art_v602.dart';
 part 'cloud_access_v64.dart';
 part 'professional_v65.dart';
+part 'professional_v66.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -743,6 +744,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool isBusy = false;
   bool showProcessing = false;
   bool showCompleted = false;
+  bool _proCancelEnabledV66=false,_proCancelRequestedV66=false;
   double progress = 0.0;
   String processingStage = 'Hazırlanıyor...';
   String statusMessage = 'Bir araç seç, dosya al veya canlı kamerayla tara.';
@@ -769,7 +771,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: 'PDF -> Word', label: 'PDF -> Word', shortLabel: 'PDF\'den\nWord\'e', icon: Icons.description_rounded, color: Color(0xFF1E88E5), category: 'Dönüştür'),
     ToolSpec(id: 'Word -> PDF', label: 'Word -> PDF', shortLabel: 'Word\'den\nPDF\'ye', icon: Icons.picture_as_pdf_rounded, color: Color(0xFF1565C0), category: 'Dönüştür'),
     ToolSpec(id: 'PDF -> JPG', label: 'PDF -> JPG', shortLabel: 'PDF\'den\nJPG\'ye', icon: Icons.photo_library_rounded, color: Color(0xFFF9A825), category: 'Görsel'),
-    ToolSpec(id: 'JPG -> PDF', label: 'JPG -> PDF', shortLabel: 'JPG\'den\nPDF\'ye', icon: Icons.image_rounded, color: Color(0xFFFB8C00), category: 'Görsel'),
+    ToolSpec(id: 'JPG -> PDF', label: 'Resimlerden PDF (JPG, PNG, WEBP)', shortLabel: 'JPG\'den\nPDF\'ye', icon: Icons.image_rounded, color: Color(0xFFFB8C00), category: 'Görsel'),
     ToolSpec(id: 'PDF Döndür', label: 'PDF Döndür', shortLabel: 'PDF\'yi\nDöndür', icon: Icons.rotate_right_rounded, color: Color(0xFF8E24AA), category: 'PDF'),
     ToolSpec(id: 'Sayfa Numaraları', label: 'Sayfa Numaraları', shortLabel: 'Sayfa\nNumaraları', icon: Icons.format_list_numbered_rounded, color: Color(0xFF5E35B1), category: 'PDF'),
     ToolSpec(id: 'Filigran', label: 'Filigran', shortLabel: 'Filigran\nEkle', icon: Icons.branding_watermark_rounded, color: Color(0xFFC2185B), category: 'PDF'),
@@ -803,6 +805,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: 'PDF Karşılaştır', label: 'PDF Karşılaştır', shortLabel: 'PDF Karşılaştır', icon: Icons.compare_arrows, color: Color(0xFF12695E), category: 'Profesyonel'),
     ToolSpec(id: 'Kimlik Tara', label: 'Kimlik Tara', shortLabel: 'Kimlik Tara', icon: Icons.badge, color: Color(0xFF12695E), category: 'Profesyonel'),
     ToolSpec(id: 'Kitap Tara', label: 'Kitap Tara', shortLabel: 'Kitap Tara', icon: Icons.auto_stories, color: Color(0xFF12695E), category: 'Profesyonel'),
+    ToolSpec(id: 'Diğer Çeviriler', label: 'Diğer Çeviriler', shortLabel: 'Diğer Çeviriler', icon: Icons.swap_horiz, color: Color(0xFF12695E), category: 'Dönüştür'),
     ToolSpec(id: 'Fiş ve Fatura Bilgileri', label: 'Fiş ve Fatura Bilgileri', shortLabel: 'Fiş ve Fatura Bilgileri', icon: Icons.receipt_long, color: Color(0xFF12695E), category: 'Profesyonel'),
     ToolSpec(id: 'Fiş ve Fatura Tara', label: 'Fiş ve Fatura Tara', shortLabel: 'Fiş ve Fatura Tara', icon: Icons.receipt_long, color: Color(0xFF12695E), category: 'Profesyonel'),
 
@@ -1183,7 +1186,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  Future<void> _persistFileIndex() async {
+  Future<void> _persistFileIndex({bool strict=false}) async {
     if (!_indexReady) return;
     try {
       await _channel.invokeMethod<void>('saveFileIndex', {'index': jsonEncode({
@@ -1198,6 +1201,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'foldersV52': _folders.toJson(), 'sortV52': _fileSort, 'gridV52': gridViewFiles, 'toolsListV52': _toolsList,
       })});
     } catch (e) {
+      if(strict)rethrow;
       if (mounted) _notify('Dosya listesi kaydedilemedi: $e');
     }
   }
@@ -1213,6 +1217,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     List<String> pagePreviewPaths = const [],
     bool isImageScan = false,
     String? customName,
+    bool strictIndex=false,
   }) async {
     if (paths.isEmpty) throw PlatformException(code: 'EMPTY_OUTPUT', message: 'Çıktı dosyası oluşmadı.');
     if(mounted&&showProcessing)setState(()=>progress=math.max(progress,.90));
@@ -1239,7 +1244,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       outputPaths = stored;
       processedItems = [...added, ...processedItems];
     });
-    await _persistFileIndex();
+    await _persistFileIndex(strict:strictIndex);
   }
 
   String _shortOutputName(String source, String tool, int index, int total) {
@@ -1690,18 +1695,74 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Future<void> _runProJobV66(String tool,_ProJobV66 job) async{
+    if(!mounted||isBusy)return;
+    setState((){isBusy=true;selectedTool=tool;_toolOriginTab=currentTab;outputPaths=[];_operationSummary=null;_proCancelEnabledV66=true;_proCancelRequestedV66=false;});
+    _startProgressSimulation(tool);
+    try{
+      dynamic result;
+      List<String> paths;
+      if(job.action=='convert'){
+        paths=(await _channel.invokeListMethod<String>('convertV66',job.args))??[];
+      }else if(job.action=='ready'){
+        paths=(job.args['paths'] as List).cast<String>();
+      }else{
+        result=await _channel.invokeMethod<dynamic>('professionalV65',{'action':job.action,...job.args});
+        if(_proCancelRequestedV66)throw StateError('İşlem iptal edildi.');
+        if(job.action=='target'){
+          final r=Map<String,dynamic>.from(result as Map);
+          final actual=(r['bytes'] as num).toInt(),original=(r['original'] as num).toInt(),met=r['met']==true;
+          final candidate=r['path'] as String;
+          if(!met){
+            if(!mounted)return;
+            setState(()=>_proCancelEnabledV66=false);
+            final keep=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Hedef boyuta ulaşılamadı'),content:Text('En küçük sonuç: '+_formatSize(actual)+'. Bu sonucu kaydetmek ister misin?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaydet'))]));
+            if(keep!=true){_finishProgress(success:false);return;}
+          }
+          _operationSummary=(met?'Hedefe ulaşıldı. ':'Hedefe ulaşılamadı; onaylanan sonuç. ')+_formatSize(original)+' → '+_formatSize(actual)+(original>0?' • %'+((original-actual)*100/original).toStringAsFixed(1)+' tasarruf':'');
+          paths=[candidate];
+        }else if(job.action=='images'){
+          paths=(result as List? ?? []).cast<String>();
+          if(paths.isEmpty)throw StateError('PDF içinde bağımsız gömülü resim bulunamadı.');
+          if(!mounted)return;
+          setState(()=>_proCancelEnabledV66=false);
+          final selected=await showModalBottomSheet<List<String>>(context:context,isScrollControlled:true,builder:(_)=>_ProImageSelectV66(paths:paths));
+          if(selected==null||selected.isEmpty){_finishProgress(success:false);return;}
+          paths=selected;
+        }else{
+          paths=[result as String];
+        }
+      }
+      if(_proCancelRequestedV66)throw StateError('İşlem iptal edildi.');
+      if(paths.isEmpty)throw StateError('Çıktı dosyası oluşmadı.');
+      setState(()=>_proCancelEnabledV66=false);
+      await _registerOutputs(paths,tool,strictIndex:true);
+      if(!mounted)return;
+      _operationSummary??=paths.length.toString()+' dosya güvenli arşive kaydedildi.';
+      filesFilter='Tümü';
+      _finishProgress(success:true);
+    }catch(e){if(mounted){_finishProgress(success:false);_notify(_proCancelRequestedV66?'İşlem iptal edildi.':'İşlem tamamlanamadı: $e');}}
+    finally{if(mounted)setState(()=>_proCancelEnabledV66=false);}
+  }
+
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
+    if(id=='Diğer Çeviriler'){
+      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickInputs(mime,multiple))));
+      if(mounted&&job!=null)await _runProJobV66(id,job);
+      return;
+    }
     const professional={'Akıllı Form Doldur','Hedef Boyuta Sıkıştır','Kalıcı Bilgi Gizle','Profesyonel Okuyucu','PDF Resimlerini Çıkar','PDF Karşılaştır','Fiş ve Fatura Bilgileri'};
     if(professional.contains(id)){
       final initial=fromFiles.where((f)=>f.ext=='PDF').map((f)=>_ToolInput(f.path,f.name,File(f.path).existsSync()?File(f.path).lengthSync():null)).take(id=='PDF Karşılaştır'?2:1).toList();
       String? nextTool,nextPath;
-      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_ProV65Page(
+      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ProV65Page(
         mode:id,channel:_channel,initial:initial,lang:selectedAppLang,
         pick:()=>_pickInputs('application/pdf',id=='PDF Karşılaştır'),
-        save:(paths)=>_registerOutputs(paths,id),
+        submit:(job)=>Navigator.of(context).pop(job),
         edit:(tool,path){nextTool=tool;nextPath=path;Navigator.of(context).pop();},
       )));
+      if(mounted&&job!=null){await _runProJobV66(id,job);return;}
       if(mounted&&nextTool!=null&&nextPath!=null){
         final path=nextPath!;
         await _activateTool(nextTool!,fromFiles:[ProcessedItem(path:path,name:_fileNameFromPath(path),tool:id,mimeType:'application/pdf',createdAt:DateTime.now())]);
@@ -2178,7 +2239,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     try {
       if (selectedTool == 'JPG -> PDF') {
         final outPath =
-            await _channel.invokeMethod<String>('imagesToPdf', {'uris': selectedUris});
+            (await _channel.invokeListMethod<String>('convertV66', {'paths':_toolInputs.map((x)=>x.path).toList(),'kind':'image','paper':'auto'}))?.first;
         await _registerOutputs(outPath == null || outPath.isEmpty ? [] : [outPath], selectedTool);
         filesFilter = 'PDF';
         statusMessage = 'PDF oluşturuldu:\n$outPath';
@@ -2504,7 +2565,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     width: 148,
                     height: 148,
                     child: CircularProgressIndicator(
-                      value: null,
+                      value: progress>0?progress:null,
                       strokeWidth: 10,
                       backgroundColor: Colors.grey.shade200,
                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
@@ -2520,6 +2581,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             _UiText(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             _UiText(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
+            if(_proCancelEnabledV66)TextButton.icon(onPressed:_proCancelRequestedV66||progress>=.90?null:()async{
+              setState(()=>_proCancelRequestedV66=true);
+              try{await _channel.invokeMethod<void>('cancelProgressV66');}catch(_){}
+            },icon:const Icon(Icons.close),label:Text(_proCancelRequestedV66?'İptal ediliyor…':'İşlemi iptal et')),
+
           ],
         ),
       ),
@@ -2557,6 +2623,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 ),
                 const SizedBox(height: 24),
                 _UiText(_tr('completed'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                const SizedBox(height:4),
+                const Text('%100',style:TextStyle(color:Color(0xFF218B4B),fontWeight:FontWeight.w700)),
                 const SizedBox(height: 8),
                 Text(count > 1 ? '$count ${_tr('file_ready')}' : firstName, style: Theme.of(context).textTheme.bodyMedium, textAlign: TextAlign.center),
                 if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:_UiText(_tr('rename'))),
@@ -2609,7 +2677,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           Row(children: [
             Container(width: 62, height: 51,
               decoration: BoxDecoration(color: t.color.withValues(alpha: .13), borderRadius: BorderRadius.circular(12)),
-              child: t.category=='Profesyonel'?Icon(t.icon,color:t.color,size:30):SceneV597(asset:toolVisualV597(t.id),height:51,width:62)),
+              child: SceneV597(asset:toolVisualV597(t.id),height:51,width:62)),
             const Spacer(),
             IconButton(
               visualDensity: VisualDensity.compact, padding: EdgeInsets.zero,
@@ -2895,7 +2963,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           '${tools.length+1} işlev • Tarayıcı ayrı sekmede',style:Theme.of(context).textTheme.bodySmall)),
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
-        key:ValueKey('tool-tile:${t.id}'),leading:t.category=='Profesyonel'?Icon(t.icon,color:t.color,size:30):SceneV597(asset:toolVisualV597(t.id),height:48,width:48),title:Text(_toolLabel(t)),
+        key:ValueKey('tool-tile:${t.id}'),leading:SceneV597(asset:toolVisualV597(t.id),height:48,width:48),title:Text(_toolLabel(t)),
         trailing:IconButton(tooltip:_ui(_favoriteTools.contains(t.id)?'Kısayoldan kaldır':'Kısayola ekle'),
           icon:Icon(_favoriteTools.contains(t.id)?Icons.star_rounded:Icons.star_border_rounded),
           onPressed:isBusy?null:(){setState((){if(!_favoriteTools.remove(t.id))_favoriteTools.add(t.id);});_persistFileIndex();}),
@@ -3292,7 +3360,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _chooseToolForFile(ProcessedItem item) async {
-    final available = tools.where((t) => !{'Kimlik Tara','Kitap Tara','Fiş ve Fatura Tara'}.contains(t.id) && t.id != 'Metinden DOCX' && t.id != 'PDF Oluştur' &&
+    final available = tools.where((t) => !{'Kimlik Tara','Kitap Tara','Fiş ve Fatura Tara','Diğer Çeviriler'}.contains(t.id) && t.id != 'Metinden DOCX' && t.id != 'PDF Oluştur' &&
       (_mimeForTool(t.id) == item.mimeType ||
       (_mimeForTool(t.id) == 'image/*' && item.mimeType.startsWith('image/')))).toList();
     final selected = await showModalBottomSheet<String>(context: context,
@@ -3589,7 +3657,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ListTile(
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
-            trailing: Icon(_commerce.cloudAccessV602?Icons.chevron_right:Icons.workspace_premium_outlined, size: 20),
+            trailing: const Row(mainAxisSize:MainAxisSize.min,children:[_PremiumCrownV66(size:27),Icon(Icons.chevron_right,size:18)]),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
           ),
         ],
@@ -3748,10 +3816,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         centerTitle: false,
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_allDeviceV54,icon:const Icon(Icons.search)),
-          if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)
-            IconButton(tooltip:commerceTextV51(context,'Hesabım','My account','Mein Konto'),onPressed:isBusy?null:_openAccountV58,icon:_AccountAvatarV58(account:_accountV58,premium:_commerce.premiumAppearance)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
             IconButton(tooltip: _tr('clear_cache'), onPressed: isBusy ? null : clearCache, icon: const Icon(Icons.cleaning_services_outlined)),
+          if (!_toolSession && !showProcessing && !showCompleted && currentTab >= 0 && currentTab <= 3)
+            IconButton(tooltip:commerceTextV51(context,'Hesabım','My account','Mein Konto'),onPressed:isBusy?null:_openAccountV58,icon:_AccountAvatarV58(account:_accountV58,premium:_commerce.premiumAppearance)),
         ],
       ),
       body: Stack(
