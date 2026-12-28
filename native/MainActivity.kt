@@ -328,10 +328,14 @@ private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
 
 class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
+        ttsV65?.stop(); ttsV65?.shutdown()
         readerFullV597.shutdown()
         readerThumbV597.shutdown()
         super.onDestroy()
     }
+    private var ttsV65: android.speech.tts.TextToSpeech? = null
+    private var ttsReadyV65 = false
+    private var ttsGenerationV65 = 0
     private val channelName = "tospik/saf_picker"
     private val googleAccountV59 by lazy { GoogleAccountV59(this) }
     private val facebookV600 by lazy { FacebookAccountV600(this) }
@@ -393,6 +397,78 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "professionalV65" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        val action=args["action"] as? String ?: ""
+                        val path=args["path"] as? String ?: ""
+                        ioExecutor.execute{
+                            try{
+                                val engine=ProfessionalV65(this)
+                                val value:Any=when(action){
+                                    "fields"->engine.fields(path)
+                                    "receiptHints"->{
+                                        val page=(args["page"] as? Number)?.toInt() ?: 0
+                                        val text=engine.text(path,page).ifBlank{canvasOcrV49(path,page).joinToString("\n"){it["text"]?.toString().orEmpty()}}
+                                        ProRulesV65.receipt(text)
+                                    }
+                                    "receipt"->engine.receipt(args["values"] as? Map<*,*> ?: emptyMap<String,Any>())
+                                    "bookmark"->engine.bookmark(path,(args["page"] as? Number)?.toInt())
+                                    "note"->engine.note(path,(args["page"] as? Number)?.toInt() ?: 0,args["text"] as? String ?: "")
+                                    "fill"->engine.fill(path,args["values"] as? Map<*,*> ?: emptyMap<String,Any>())
+                                    "text"->{
+                                        val page=(args["page"] as? Number)?.toInt() ?: 0
+                                        engine.text(path,page).ifBlank{
+                                            canvasOcrV49(path,page).joinToString("\n"){it["text"]?.toString().orEmpty()}
+                                        }
+                                    }
+                                    "target"->engine.target(path,(args["bytes"] as? Number)?.toLong() ?: 0L)
+                                    "redact"->engine.redact(path,args["masks"] as? List<*> ?: emptyList<Any>())
+                                    "images"->engine.images(path)
+                                    "compare"->engine.compare(path,args["other"] as? String ?: "")
+                                    else->error("Bilinmeyen profesyonel araç.")
+                                }
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("PRO65",e.message ?: "İşlem tamamlanamadı.",null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("PRO65_MEMORY","Belge cihaz belleği için çok büyük.",null)}}
+                        }
+                    }
+                    "splitBookV65" -> {
+                        val path=call.argument<String>("path").orEmpty()
+                        ioExecutor.execute{
+                            try{val paths=ProfessionalV65(this).splitBook(path);runOnUiThread{result.success(paths)}}
+                            catch(e:Exception){runOnUiThread{result.error("BOOK65",e.message,null)}}
+                        }
+                    }
+                    "ttsStopV65" -> { ttsGenerationV65++;ttsV65?.stop();result.success(null) }
+                    "ttsSpeakV65" -> {
+                        val text=call.argument<String>("text").orEmpty().take(40000)
+                        val lang=call.argument<String>("lang") ?: "tr"
+                        val generation=++ttsGenerationV65
+                        fun speak(){
+                            try{
+                                val engine=ttsV65 ?: error("Ses motoru yok.")
+                                val locale=java.util.Locale.forLanguageTag(lang)
+                                val voice=engine.voices?.firstOrNull{!it.isNetworkConnectionRequired && it.locale.language==locale.language}
+                                    ?: error("Bu dil için çevrimdışı Android ses paketi yükleyin.")
+                                check(engine.setVoice(voice)==android.speech.tts.TextToSpeech.SUCCESS){"Ses seçilemedi."}
+                                engine.stop()
+                                val limit=minOf(2000,android.speech.tts.TextToSpeech.getMaxSpeechInputLength())
+                                text.chunked(limit).forEachIndexed{i,chunk->
+                                    check(engine.speak(chunk,if(i==0)android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD,null,"tospik65-$i")==android.speech.tts.TextToSpeech.SUCCESS){"Ses okunamadı."}
+                                }
+                                result.success(null)
+                            }catch(e:Exception){result.error("TTS65",e.message,null)}
+                        }
+                        if(text.isBlank())result.error("TTS65","Okunabilir metin yok.",null)
+                        else if(ttsReadyV65)speak()
+                        else if(ttsV65!=null)result.error("TTS65","Ses motoru hazırlanıyor.",null)
+                        else ttsV65=android.speech.tts.TextToSpeech(this){status->
+                            runOnUiThread{
+                                ttsReadyV65=status==android.speech.tts.TextToSpeech.SUCCESS
+                                if(ttsReadyV65){if(generation==ttsGenerationV65)speak()else result.success(null)}else{ttsV65?.shutdown();ttsV65=null;result.error("TTS65","Android ses motoru kullanılamıyor.",null)}
+                            }
+                        }
+                    }
                     "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
                     "progressV64" -> result.success(OperationProgressV64.get())
                     "cloudV64" -> {

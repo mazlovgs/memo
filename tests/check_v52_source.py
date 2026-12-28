@@ -8,7 +8,7 @@ p = (r/'pubspec.yaml').read_text()
 v=re.search(r'version: 1\.4\.(\d+)\+(\d+)',p)
 assert v and int(v.group(1))>=20 and int(v.group(2))>=23
 assert "import 'file_library_v52.dart';" in s
-assert len(re.findall(r'^\s*ToolSpec\(id:',s,re.M)) == 32
+assert len(re.findall(r'^\s*ToolSpec\(id:',s,re.M)) == 42
 assert 'void main()' in s and 'Belge Tara' in s and '_buildScannerTab()' in s
 assert "_folders.load(data['foldersV52']" in s
 assert "'foldersV52': _folders.toJson()" in s

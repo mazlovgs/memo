@@ -19,5 +19,5 @@ for lang in ['tr','en','de']:
  for kind,count in [('quick',7),('guide',10)]:
   raw=(r/f'native/tospik_v54/{kind}_{lang}.pdf').read_bytes()
   assert raw.startswith(b'%PDF') and len(re.findall(rb'/Type\s*/Page\b',raw))==count
-assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==32
+assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==42
 print('V5.8 source checks PASS: drag eraser, native font preservation, secure account gate, verified billing contract, 3-language 10/7 page guides, 31 functions. Not device execution.')

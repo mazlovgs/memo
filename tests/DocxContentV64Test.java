@@ -20,6 +20,18 @@ public class DocxContentV64Test {
                 check(blocks.stream().filter(x->x.kind.equals("image")).count()==2,"ordered embedded images");
                 check(blocks.stream().filter(x->x.kind.equals("page")).count()==1,"page break");
             }
+            try(ZipOutputStream zip=new ZipOutputStream(new FileOutputStream(doc))){
+                zip.putNextEntry(new ZipEntry("word/document.xml"));
+                String xml="<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
+                    +"<w:p><w:pPr><w:pageBreakBefore w:val=\"0\"/></w:pPr><w:r><w:t>visible</w:t><w:cr/><w:t>line</w:t><w:noBreakHyphen/><w:t>word</w:t></w:r><w:del><w:r><w:t>deleted</w:t></w:r></w:del></w:p>"
+                    +"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>next</w:t></w:r></w:p></w:body></w:document>";
+                zip.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));zip.closeEntry();
+            }
+            try(ZipFile zip=new ZipFile(doc)){
+                List<DocxContentV64.Block> blocks=DocxContentV64.read(zip);
+                check(blocks.stream().filter(x->x.kind.equals("page")).count()==1,"explicit off page break");
+                check(blocks.get(0).value.equals("visible\nline\u2011word"),"line break, no-break hyphen and deleted text");
+            }
             System.out.println("DocxContentV64 PASS");
         }finally{doc.delete();}
     }

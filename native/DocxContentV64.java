@@ -29,8 +29,11 @@ public final class DocxContentV64 {
         NodeList paragraphs=d.getElementsByTagNameNS(W,"p");
         for(int i=0;i<paragraphs.getLength();i++){
             Element p=(Element)paragraphs.item(i);
-            if(p.getElementsByTagNameNS(W,"pageBreakBefore").getLength()>0)
-                blocks.add(new Block("page",""));
+            NodeList breaks=p.getElementsByTagNameNS(W,"pageBreakBefore");
+            if(breaks.getLength()>0){
+                String v=((Element)breaks.item(0)).getAttributeNS(W,"val");
+                if(!Arrays.asList("0","false","off").contains(v.toLowerCase(Locale.ROOT)))blocks.add(new Block("page",""));
+            }
             StringBuilder buf=new StringBuilder();
             int start=blocks.size();
             visit(p,buf,blocks,images);
@@ -47,6 +50,10 @@ public final class DocxContentV64 {
             Element e=(Element)n;
             String name=e.getLocalName(),ns=e.getNamespaceURI();
             if(W.equals(ns)){
+                if("del".equals(name)||"moveFrom".equals(name)||"instrText".equals(name))return;
+                if("cr".equals(name)){buf.append('\n');return;}
+                if("noBreakHyphen".equals(name)){buf.append('\u2011');return;}
+                if("softHyphen".equals(name)){buf.append('\u00ad');return;}
                 if("t".equals(name)){buf.append(e.getTextContent());return;}
                 if("tab".equals(name)){buf.append("    ");return;}
                 if("br".equals(name)){

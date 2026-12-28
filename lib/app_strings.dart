@@ -130,6 +130,17 @@ class AppStrings {
     'about_text':['Tospik PDF; belge tarama ve PDF araçlarını bir araya getiren bağımsız bir projedir.','Tospik PDF is an independent project combining document scanning and PDF tools.','Tospik PDF ist ein unabhängiges Projekt für Dokumentenscans und PDF-Werkzeuge.'],
   };
   static const Map<String,List<String>> tools={
+    'Akıllı Form Doldur':['Fill smart form','Formular ausfüllen'],
+    'Hedef Boyuta Sıkıştır':['Compress to size','Auf Zielgröße komprimieren'],
+    'Kalıcı Bilgi Gizle':['Permanent redaction','Dauerhaft schwärzen'],
+    'Profesyonel Okuyucu':['Professional reader','PDF-Profi-Reader'],
+    'PDF Resimlerini Çıkar':['Extract PDF images','PDF-Bilder extrahieren'],
+    'PDF Karşılaştır':['Compare PDFs','PDFs vergleichen'],
+    'Kimlik Tara':['Scan ID','Ausweis scannen'],
+    'Kitap Tara':['Scan book','Buch scannen'],
+    'Fiş ve Fatura Tara':['Scan receipts and invoices','Belege und Rechnungen scannen'],
+    'Fiş ve Fatura Bilgileri':['Receipt and invoice data','Beleg- und Rechnungsdaten'],
+
     'PDF Birleştir':['Merge PDF','PDF zusammenführen'],
     'PDF Ayır':['Split PDF','PDF teilen'],
     'PDF Sıkıştır':['Compress PDF','PDF komprimieren'],

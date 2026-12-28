@@ -234,6 +234,8 @@ class PdfToolsV42(private val context: Context) {
             "low" -> 2400 to .88f
             "medium" -> 1800 to .74f
             "high" -> 1300 to .55f
+            "v65_very_high" -> 1000 to .40f
+            "v65_max" -> 720 to .28f
             else -> throw IllegalArgumentException("Sıkıştırma seviyesi geçersiz.")
         }
         var changed = 0
