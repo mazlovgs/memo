@@ -16,10 +16,16 @@ void main(){
   testWidgets('logo studio has functional style controls', (tester) async{
     await tester.pumpWidget(MaterialApp(home:LogoStudioV599(onExport:(_,__)async{})));
     await tester.pumpAndSettle();
-    expect(find.byType(TextField),findsNWidgets(2));
+    final preview=find.byWidgetPredicate((w)=>w is RepaintBoundary && w.key is GlobalKey);
+    expect(preview,findsOneWidget);
+    final top=tester.getTopLeft(preview);
+    await tester.scrollUntilVisible(find.byType(TextField).first,70,scrollable:find.byType(Scrollable).first);
     await tester.enterText(find.byType(TextField).first,'Tospik');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('3D'),100,scrollable:find.byType(Scrollable).first);
     await tester.tap(find.text('3D'));await tester.pumpAndSettle();
+    expect(tester.getTopLeft(preview),top);
     expect(tester.takeException(),isNull);
   });
 }

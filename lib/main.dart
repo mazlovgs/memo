@@ -4588,10 +4588,10 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _capturing = false;
   bool _ready = false;
   bool _leaving = false;
-  late bool _autoScan = widget.settings.autoScan;
+  bool _autoScan = true;
   late bool _flashOff = widget.settings.flashOff;
-  late bool _screenModeV600=widget.settings.screenModeV601;
-  bool _objectModeV602=false;
+  static const bool _screenModeV600=false;
+  static const bool _objectModeV602=false;
   late bool _awaitingNext = widget.waitForNext;
   late final List<ScanPageDraft> _sessionPages = List.of(widget.pages);
   late List<Offset> _previousLiveCorners = widget.previousLiveCorners;
@@ -4828,10 +4828,6 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     onPressed: _capturing ? null : () { _leaving = true; Navigator.pop(context); }),
                   const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
-                  TextButton.icon(
-                    onPressed:_capturing?null:(){setState((){if(_objectModeV602){_objectModeV602=false;_screenModeV600=false;}else if(_screenModeV600){_screenModeV600=false;_objectModeV602=true;_autoScan=false;_liveCorners=const [];_docFound=false;_stable=false;}else{_screenModeV600=true;}widget.settings.screenModeV601=_screenModeV600;_error=null;});_syncFlashMode();_syncAutoCaptureFlag();},
-                    icon:Icon(_objectModeV602?Icons.category_outlined:_screenModeV600?Icons.monitor:Icons.description_outlined,color:Colors.white70,size:18),
-                    label:_UiText(_objectModeV602?'Nesne':_screenModeV600?'Ekran':'Kâğıt',style:const TextStyle(color:Colors.white,fontSize:12))),
                   _UiText(_autoScan?'Otomatik':'Manuel',style:const TextStyle(color:Colors.white70,fontSize:11)),
                 ],
               ),

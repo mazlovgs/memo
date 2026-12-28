@@ -301,7 +301,7 @@ private class CameraXPreviewView(
         val tracked = if (++analysisSequence % 3 != 0 && previousVerified.size == 4)
             PageOutlineV476.trackLiveOriented(luma, blue, red, sw, sh, orientation, previousVerified) else null
         val found = if (tracked?.verified == true) tracked
-            else PageOutlineV476.analyzeLiveOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees)
+            else OpenCvScanV603.analyzeOriented(luma, blue, red, sw, sh, proxy.imageInfo.rotationDegrees, true)
         previousVerified = if (found.verified) found.corners else emptyArray()
         return Triple(found.corners.map { it.toList() }, sum/(sw*sh) < 58.0, found.verified)
     }
@@ -1619,7 +1619,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun detectImageQuad(image: DetectionImage): PageOutlineV476.Result =
-        PageOutlineV476.analyze(image.luma,image.blue,image.red,image.width,image.height)
+        OpenCvScanV603.analyzeOriented(image.luma,image.blue,image.red,image.width,image.height,0,false)
 
     private fun detectCornersFromPath(path: String, seed: List<List<Double>> = emptyList(), allowFallback: Boolean = true, partialGallery: Boolean = false, autoReview: Boolean = false): List<List<Double>> {
         val seedArray = seed.map { it.toDoubleArray() }.toTypedArray().let {
@@ -1627,7 +1627,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         // Keep live CameraX at 288 for responsiveness; use finer sampling
         // only after capture, while preserving the trusted live outline check.
-        val bitmap = decodeOrientedBitmap(path, 480)
+        val bitmap = decodeOrientedBitmap(path, 512)
         try {
             val image = detectionImage(bitmap)
             // First try to re-fit the actual shutter outline against the saved image.

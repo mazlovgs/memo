@@ -12,7 +12,7 @@ assert 'if(!live)' in c and 'Purchases and trials are not active yet.' in c
 assert 'privacyOptions' not in c.split('class PremiumPageV51',1)[1]
 assert '_signOutV593' in m and '_advancedSettingsV593' in m and 'reader-rail-' in m
 assert '_GoldRibbonV593' in s and 'disableAnimationsOf' in s
-assert 'PageOutlineV476.analyzeLiveOriented' in n and 'LivePageGateV593.accepts' in j
-assert 'else emptyArray<DoubleArray>()' in n and 'PageOutlineV476.analyze(image.luma,image.blue,image.red' in n
-assert 'version: 1.4.39+42' in (r/'pubspec.yaml').read_text()
+assert 'OpenCvScanV603.analyzeOriented' in n and 'LivePageGateV593.accepts' in j
+assert 'else emptyArray<DoubleArray>()' in n and 'OpenCvScanV603.analyzeOriented(image.luma,image.blue,image.red' in n
+assert 'version: 1.4.40+43' in (r/'pubspec.yaml').read_text()
 print('V5.9.3 source checks PASS: visual preview only, price separation, settings, reader rail and conservative live gate. Not device execution.')

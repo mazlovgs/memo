@@ -12,7 +12,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   final _name=TextEditingController(text:'MARKA');
   final _tag=TextEditingController();
   final _boundary=GlobalKey();
-  int _shape=0,_motifChoice=-1,_preset=-1;
+  int _shape=0,_motifChoice=-1,_preset=-1,_backgroundPreset=-1,_collectionStyle=0;
   Color _background=Colors.white;
   final _initials=TextEditingController();
   bool _frame=true;
@@ -29,7 +29,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
       FilledButton(onPressed:valid?()=>Navigator.pop(ctx,c):null,child:const _UiText('Uygula'))]);
     }));
-    if(selected!=null&&mounted)setState((){if(background){_background=selected;_transparent=false;}else{_layerColors[_layer]=selected;}});
+    if(selected!=null&&mounted)setState((){if(background){_background=selected;_backgroundPreset=-1;_transparent=false;}else{_layerColors[_layer]=selected;}});
   }
   bool _depth=true,_transparent=true,_serif=false,_busy=false;
   int _layer=0,_effect=1;
@@ -81,12 +81,13 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   _LogoArtV599 _art()=>_LogoArtV599(
       shape:_shape,color:_layerColors[0],name:_name.text,tag:_tag.text,depth:_depth,transparent:_transparent&&(_format=='PNG'||_format=='SVG'),
       serif:_serif,scale:_scales[0],angle:_angles[0],positions:List.of(_positions),scales:List.of(_scales),
-      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom,motif:_motifChoice,initials:_initials.text,frame:_frame,background:_background,preset:_preset);
+      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom,motif:_motifChoice,initials:_initials.text,frame:_frame,background:_background,preset:_preset,backgroundPreset:_backgroundPreset);
   @override Widget build(BuildContext context){
     final color=_layerColors[0];
-    return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:ListView(
-      padding:const EdgeInsets.all(16),children:[
-      Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:320),child:AspectRatio(aspectRatio:1,
+    return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
+      Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Center(child:SizedBox(
+        width:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
+        height:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
         child:DecoratedBox(decoration:BoxDecoration(color:const Color(0xffeeeeee),borderRadius:BorderRadius.circular(12)),
           child:GestureDetector(
           onPanUpdate:(d)=>setState((){
@@ -95,6 +96,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
             _positions[_layer]=Offset(next.dx.clamp(18.0,302.0).toDouble(),next.dy.clamp(18.0,302.0).toDouble());
           }),
           child:RepaintBoundary(key:_boundary,child:CustomPaint(painter:_art()))))))),
+      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,6,16,16),children:[
       const SizedBox(height:8),
       Wrap(spacing:6,children:[for(var i=0;i<3;i++)ChoiceChip(label:_UiText(['Simge','Marka adı','Slogan'][i]),selected:_layer==i,onSelected:(_)=>setState(()=>_layer=i))]),
       const _UiText('Seçili katmanı önizlemede sürükleyin.'),
@@ -103,13 +105,17 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       const SizedBox(height:14),
       TextField(controller:_name,maxLength:26,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Marka adı'),border:const OutlineInputBorder())),
       TextField(controller:_tag,maxLength:42,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Slogan (isteğe bağlı)'),border:const OutlineInputBorder())),
-      const _UiText('Profesyonel koleksiyon',style:TextStyle(fontWeight:FontWeight.w700)),
-      SizedBox(height:110,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:_LogoPresetsV602.names.length,
-        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(
+      _UiText('Profesyonel koleksiyon · ${_LogoPresetsV602.names.length}',style:const TextStyle(fontWeight:FontWeight.w700)),
+      SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,children:[
+        for(var i=0;i<_LogoPresetsV602.styles.length;i++)Padding(padding:const EdgeInsets.only(right:6),
+          child:ChoiceChip(label:_UiText(_LogoPresetsV602.styles[i]),selected:_collectionStyle==i,onSelected:(_)=>setState(()=>_collectionStyle=i))),
+      ])),
+      SizedBox(height:110,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:12,
+        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,index){final i=_collectionStyle*12+index;return InkWell(
           onTap:()=>setState((){final old=_custom;_custom=null;old?.dispose();_preset=i;_layerColors[0]=_LogoPresetsV602.colors[i];}),
           child:Container(width:90,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:_preset==i?color:Colors.black12,width:_preset==i?2:1)),
             child:Column(children:[Expanded(child:CustomPaint(size:const Size(86,86),painter:_LogoArtV599(shape:0,preset:i,color:_LogoPresetsV602.colors[i],name:'',tag:'',depth:true,transparent:false,serif:false,scale:1.55,angle:0))),
-              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(_LogoPresetsV602.names[i],style:const TextStyle(color:Colors.black87,fontSize:12)))]))))),
+              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(_LogoPresetsV602.names[i],maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.black87,fontSize:12)))])));})),
       const SizedBox(height:12),
       const _UiText('Şablon seç',style:TextStyle(fontWeight:FontWeight.w700)),
       SizedBox(height:84,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:12,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(
@@ -131,6 +137,17 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         OutlinedButton.icon(onPressed:()=>_customColor(false),icon:const Icon(Icons.colorize),label:const _UiText('Özel renk')),
         OutlinedButton.icon(onPressed:()=>_customColor(true),icon:Icon(Icons.circle,color:_background==Colors.white?Colors.grey:_background),label:const _UiText('Arka plan')),
       ]),
+      const _UiText('Profesyonel arka planlar',style:TextStyle(fontWeight:FontWeight.w700)),
+      SizedBox(height:76,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:_LogoBackgroundV603.names.length,
+        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i){
+          final palette=_LogoBackgroundV603.palettes[i];
+          final ink=palette.first.computeLuminance()>.40?const Color(0xff172c29):Colors.white;
+          return InkWell(onTap:()=>setState((){_backgroundPreset=i;_transparent=false;_layerColors[1]=ink;_layerColors[2]=ink;}),
+            child:Container(width:92,alignment:Alignment.center,padding:const EdgeInsets.all(5),decoration:BoxDecoration(
+              gradient:LinearGradient(colors:palette,begin:Alignment.topLeft,end:Alignment.bottomRight),
+              borderRadius:BorderRadius.circular(9),border:Border.all(color:_backgroundPreset==i?Colors.green:Colors.transparent,width:2)),
+              child:Text(_LogoBackgroundV603.names[i],textAlign:TextAlign.center,style:TextStyle(color:ink,fontSize:12))));
+        })),
       Wrap(spacing:8,children:[
         FilterChip(label:const Text('3D'),selected:_depth,onSelected:(v)=>setState(()=>_depth=v)),
         FilterChip(label:const _UiText('Klasik font'),selected:_serif,onSelected:(v)=>setState(()=>_serif=v)),
@@ -143,13 +160,14 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       TextButton.icon(onPressed:()=>setState((){_positions[_layer]=[const Offset(160,115),const Offset(160,230),const Offset(160,268)][_layer];_scales[_layer]=1;_angles[_layer]=0;}),icon:const Icon(Icons.restart_alt),label:const _UiText('Konumu sıfırla')),
       Wrap(spacing:8,children:[for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
       const SizedBox(height:12),FilledButton.icon(onPressed:_busy?null:_export,icon:const Icon(Icons.download),label:_UiText(_busy?'Kaydediliyor…':'Logoyu kaydet')),
-    ])));
+    ])),
+    ]))));
   }
 }
 
 class _LogoArtV599 extends CustomPainter{
-  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom,this.motif=-1,this.initials='',this.frame=true,this.background=Colors.white,this.preset=-1});
-  final int shape,preset;final Color color;final String name,tag;final bool depth,transparent,serif;final double scale,angle;
+  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom,this.motif=-1,this.initials='',this.frame=true,this.background=Colors.white,this.preset=-1,this.backgroundPreset=-1});
+  final int shape,preset,backgroundPreset;final Color color;final String name,tag;final bool depth,transparent,serif;final double scale,angle;
   final List<Offset>? positions;final List<double>? scales,angles;final List<Color>? layerColors;final int effect;final bool shadow;final ui.Image? custom;final int motif;final String initials;final bool frame;final Color background;
   Path _polygon(int sides,double radius,{double phase=-math.pi/2}){
     final p=Path();
@@ -217,7 +235,12 @@ class _LogoArtV599 extends CustomPainter{
   String _hex(Color c)=>'#${(c.toARGB32()&0xffffff).toRadixString(16).padLeft(6,'0')}';
   Future<String> svg()async{
     final b=StringBuffer('<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 320 320">');
-    if(!transparent)b.write('<rect width="320" height="320" fill="${_hex(background)}"/>');
+    if(!transparent){
+      if(backgroundPreset>=0){
+        final colors=_LogoBackgroundV603.palettes[backgroundPreset];
+        b.write('<defs><linearGradient id="studioBg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${_hex(colors.first)}"/><stop offset="100%" stop-color="${_hex(colors.last)}"/></linearGradient></defs><rect width="320" height="320" fill="url(#studioBg)"/>');
+      }else{b.write('<rect width="320" height="320" fill="${_hex(background)}"/>');}
+    }
     final p=positions?[0]??const Offset(160,115);
     b.write('<g transform="translate(${p.dx} ${p.dy}) rotate(${angle*180/math.pi}) scale($scale)">');
     if(custom!=null){
@@ -266,7 +289,12 @@ class _LogoArtV599 extends CustomPainter{
     b.write('</svg>');return b.toString();
   }
   @override void paint(Canvas canvas,Size size){
-    if(!transparent)canvas.drawRect(Offset.zero&size,Paint()..color=background);
+    if(!transparent){
+      final bounds=Offset.zero&size;
+      final paint=Paint()..color=background;
+      if(backgroundPreset>=0)paint.shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:_LogoBackgroundV603.palettes[backgroundPreset]).createShader(bounds);
+      canvas.drawRect(bounds,paint);
+    }
     canvas.save();canvas.scale(size.width/320,size.height/320);
     final pos=positions?[0]??Offset(160,name.isEmpty?160:120);
     canvas.translate(pos.dx,pos.dy);canvas.rotate(angle);canvas.scale(scale);

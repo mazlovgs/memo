@@ -7,13 +7,46 @@ class _LogoFacetV602 {
   const _LogoFacetV602(this.path,this.tone);
 }
 class _LogoPresetsV602 {
-  static const names=['Şerit','Monogram','Zirve','Kraliyet','Mücevher','Kalkan','Tilki','Baykuş','Aslan','Yörünge','Şimşek','Gezegen'];
-  static const colors=[Color(0xff167f72),Color(0xff304459),Color(0xff266b90),Color(0xffbd8b35),Color(0xff167d66),Color(0xffaf8539),Color(0xffd66b32),Color(0xff334f86),Color(0xffb37835),Color(0xff6655c9),Color(0xff16856b),Color(0xff3866ae)];
+  static const _baseNames=['Şerit','Monogram','Zirve','Kraliyet','Mücevher','Kalkan','Tilki','Baykuş','Aslan','Yörünge','Şimşek','Gezegen'];
+  static const _baseColors=[Color(0xff167f72),Color(0xff304459),Color(0xff266b90),Color(0xffbd8b35),Color(0xff167d66),Color(0xffaf8539),Color(0xffd66b32),Color(0xff334f86),Color(0xffb37835),Color(0xff6655c9),Color(0xff16856b),Color(0xff3866ae)];
+  static const styles=['Özgün','Rozet','Kalkan','Elmas','Halka','Altıgen','Kemer','Çift şerit','Köşe'];
+  static final names=List<String>.unmodifiable([for(final style in styles)for(final name in _baseNames)style=='Özgün'?name:'$name · $style']);
+  static final colors=List<Color>.unmodifiable([for(var style=0;style<styles.length;style++)for(var i=0;i<_baseColors.length;i++)_baseColors[(i+style*3)%_baseColors.length]]);
+  static Path _regular(int sides,double radius){
+    return poly([for(var k=0;k<sides;k++)...[
+      radius*math.cos(-math.pi/2+k*2*math.pi/sides),radius*math.sin(-math.pi/2+k*2*math.pi/sides)]]);
+  }
+  static Path _surround(int style){
+    switch(style){
+      case 1:return oval(-83,-83,166,166);
+      case 2:return Path()..moveTo(-78,-73)..lineTo(78,-73)..lineTo(69,28)..quadraticBezierTo(50,65,0,85)..quadraticBezierTo(-50,65,-69,28)..close();
+      case 3:return _regular(4,86);
+      case 4:return Path.combine(PathOperation.difference,oval(-83,-83,166,166),oval(-72,-72,144,144));
+      case 5:return _regular(6,87);
+      case 6:return Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-77,-83,154,166),const Radius.circular(59)));
+      case 7:return poly([-82,-55,-64,-80,82,-55,64,-27,82,55,64,80,-82,55,-64,27]);
+      default:return Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-82,-82,164,164),const Radius.circular(17)));
+    }
+  }
+  static List<_LogoFacetV602> layers(int index){
+    final style=index~/_baseNames.length;
+    final motif=_baseLayers(index%_baseNames.length);
+    if(style==0)return motif;
+    final outline=_surround(style);
+    final matrix=Float64List.fromList([.70,0,0,0,0,.70,0,0,0,0,1,0,0,0,0,1]);
+    final result=<_LogoFacetV602>[_LogoFacetV602(outline,-.50)];
+    if(style!=4){
+      final inner=outline.transform(Float64List.fromList([.91,0,0,0,0,.91,0,0,0,0,1,0,0,0,0,1]));
+      result.add(_LogoFacetV602(inner,.63));
+    }
+    result.addAll(motif.map((f)=>_LogoFacetV602(f.path.transform(matrix),f.tone)));
+    return result;
+  }
   static Path poly(List<double> v){final p=Path()..moveTo(v[0],v[1]);for(var i=2;i<v.length;i+=2){p.lineTo(v[i],v[i+1]);}return p..close();}
   static Path oval(double x,double y,double w,double h)=>Path()..addOval(Rect.fromLTWH(x,y,w,h));
   static Path tile()=>Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-72,-72,144,144),const Radius.circular(33)));
   static Color shade(Color c,double t)=>Color.lerp(c,t<0?Colors.black:Colors.white,t.abs())!;
-  static List<_LogoFacetV602> layers(int i){
+  static List<_LogoFacetV602> _baseLayers(int i){
     final a=<_LogoFacetV602>[];
     void p(double t,List<double> v)=>a.add(_LogoFacetV602(poly(v),t));
     void f(double t,Path v)=>a.add(_LogoFacetV602(v,t));
@@ -65,4 +98,23 @@ class _LogoPresetsV602 {
     }
     return a;
   }
+}
+
+
+class _LogoBackgroundV603 {
+  static const names=['Gece mavisi','Zümrüt','Şampanya','Gün batımı','Arktik','Grafit','Lavanta','Okyanus','Bakır','Krem','Orman','Gül'];
+  static const palettes=[
+    [Color(0xff081425),Color(0xff334f76)],
+    [Color(0xff05372d),Color(0xff198e73)],
+    [Color(0xffeee0c2),Color(0xffc7a674)],
+    [Color(0xff58284c),Color(0xffef915e)],
+    [Color(0xffeff8ff),Color(0xffacdce3)],
+    [Color(0xff17191f),Color(0xff484c56)],
+    [Color(0xffe6dcfc),Color(0xffa999e4)],
+    [Color(0xff12345c),Color(0xff2a829b)],
+    [Color(0xff45231f),Color(0xffb76b48)],
+    [Color(0xfffff9ea),Color(0xffe8dbc4)],
+    [Color(0xff193728),Color(0xff64855d)],
+    [Color(0xffffe8ed),Color(0xffdba5b6)],
+  ];
 }

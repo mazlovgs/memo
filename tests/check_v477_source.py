@@ -11,9 +11,9 @@ for symbol in ('UniformPageV477.candidate','EdgeRefineV477.refine'):
 for filename in ('UniformPageV477.java','EdgeRefineV477.java','PageOutlineV477Test.java'):
     assert filename in w,filename
 assert 'java -cp /tmp/tospik-detector-test PageOutlineV477Test' in w
-assert 'PageOutlineV476.analyzeLiveOriented(luma, blue, red' in n
-assert 'PageOutlineV476.analyze(image.luma,image.blue,image.red' in n
-assert 'decodeOrientedBitmap(path, 480)' in n
+assert 'OpenCvScanV603.analyzeOriented(luma, blue, red' in n
+assert 'OpenCvScanV603.analyzeOriented(image.luma,image.blue,image.red' in n
+assert 'decodeOrientedBitmap(path, 512)' in n
 assert '288.0/maxOf(w,h)' in n
 assert 'if (verified) raw.map' in n
 assert '!shutterState.fresh' in n
