@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_strings.dart';
 import 'ui_strings_v472.dart';
@@ -19,6 +20,7 @@ import 'ink_v56.dart';
 part 'workspace_v48.dart';
 part 'studio_v57.dart';
 part 'account_v58.dart';
+part 'logo_studio_v599.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -768,6 +770,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: "PowerPoint -> PDF", label: "PowerPoint’ten PDF’ye", shortLabel: "PowerPoint’ten PDF’ye", icon: Icons.picture_as_pdf, color: Color(0xFFE76F51), category: "Dönüştür"),
     ToolSpec(id: "Excel -> PDF", label: "Excel’den PDF’ye", shortLabel: "Excel’den PDF’ye", icon: Icons.table_chart, color: Color(0xFF388E3C), category: "Dönüştür"),
     ToolSpec(id: "PDF'yi Düzenle", label: "PDF’yi Düzenle", shortLabel: "PDF’yi Düzenle", icon: Icons.edit, color: Color(0xFF8E24AA), category: "PDF"),
+    ToolSpec(id: 'Metin Düzenle', label: 'Metin Düzenle', shortLabel: 'Metin Düzenle', icon: Icons.text_fields, color: Color(0xff12695e), category: 'PDF'),
+    ToolSpec(id: 'Logo Stüdyosu', label: 'Logo Stüdyosu', shortLabel: 'Logo Stüdyosu', icon: Icons.auto_awesome, color: Color(0xff12695e), category: 'Görsel'),
     ToolSpec(id: "PDF Kilidini Aç", label: "PDF Kilidini Aç", shortLabel: "PDF Kilidini Aç", icon: Icons.lock_open, color: Color(0xFF1565C0), category: "PDF"),
     ToolSpec(id: "PDF'yi Koru", label: "PDF’yi Koru", shortLabel: "PDF’yi Koru", icon: Icons.lock, color: Color(0xFF1565C0), category: "PDF"),
     ToolSpec(id: "PDF Organize Et", label: "PDF Organize Et", shortLabel: "PDF Organize Et", icon: Icons.reorder, color: Color(0xFF238568), category: "PDF"),
@@ -1619,6 +1623,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
+    if(id=='Logo Stüdyosu'){
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>LogoStudioV599(onExport:(bytes,format)async{
+        final path=await _channel.invokeMethod<String>('saveLogoV599',{'bytes':bytes,'format':format});
+        if(path==null||path.isEmpty)throw StateError('Logo kaydedilemedi.');
+        await _registerOutputs([path],id);
+      })));
+      return;
+    }
     setState(() {
       _toolOriginTab=currentTab;
       currentTab = 2;
@@ -1739,7 +1751,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         isBusy=false;
         if(inputs.isEmpty){if(initial)_clearToolSession();return;}
         _toolInputs=append?[..._toolInputs,...inputs]:inputs;
-        if(selectedTool=="PDF'yi Düzenle"||selectedTool=='PDF İmzala'){_v44Settings.clear();_passwordRevision++;}
+        if(selectedTool=="PDF'yi Düzenle"||selectedTool=='Metin Düzenle'||selectedTool=='PDF İmzala'){_v44Settings.clear();_passwordRevision++;}
         _workspaceTab=0;
         _syncToolInputs();outputPaths=[];statusMessage='';
       });
@@ -2571,7 +2583,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         })),
       const SizedBox(height:18),
       if(widget.enableCommerce&&!_commerce.premiumAppearance) CompactShowcaseV593(
-        expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan belgelerine odaklan.','Focus on your documents without ads.','Konzentriere dich ohne Werbung auf deine Dokumente.'),
+        expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan\nbelgelerine odaklan.','Focus on your\ndocuments without ads.','Ohne Werbung\nauf Dokumente konzentrieren.'),
         premium:true,
         onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
       CompactShowcaseV593(
@@ -2738,7 +2750,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         title:_UiText(_accountV58.signedIn?(_accountV58.name.isEmpty?_accountV58.email:_accountV58.name):commerceTextV51(context,'Oturum aç veya kaydol','Sign in or register','Anmelden oder registrieren'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
         subtitle:_UiText(_accountV58.signedIn?_accountV58.email:_tr('guest_sub')),trailing:const Icon(Icons.chevron_right)),
       if(widget.enableCommerce&&!_commerce.premiumAppearance)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:CompactShowcaseV593(
-        title:'Tospik Premium',subtitle:commerceTextV51(context,'Planlar ve avantajlar','Plans and benefits','Tarife und Vorteile'),premium:true,
+        title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan\nbelgelerine odaklan.','Focus on your\ndocuments without ads.','Ohne Werbung\nauf Dokumente konzentrieren.'),premium:true,
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58))))),
       if(widget.enableCommerce&&_commerce.preview)ListTile(leading:const Icon(Icons.workspace_premium,color:Color(0xffbd923b)),
         title:Text(commerceTextV51(context,'Premium görünüm testi','Premium appearance preview','Premium-Ansichtstest')),
@@ -2938,7 +2950,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final canvasOperation=_v44Operation(selectedTool);
     if(cachedPath!=null&&(canvasOperation=='edit'||canvasOperation=='sign')){
       return PdfCanvasV48(key:ValueKey('canvas/$selectedTool/$cachedPath/$_passwordRevision'),channel:_channel,
-        path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,
+        path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,objectModeV599:selectedTool=='Metin Düzenle',
         busy:isBusy,error:statusMessage,onBusy:(v){if(mounted)setState(()=>isBusy=v);},
         save:startFlow,changeFile:()=>pickFileNative(),
         pickImage:()async{final files=await _pickInputs('image/*',false);return files.isEmpty?null:files.first.path;});
@@ -6334,7 +6346,8 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
 String? _v44Operation(String tool) {
   switch(tool) {
     case 'PDF İmzala': return 'sign';
-    case "PDF'yi Düzenle": return 'edit';
+    case "PDF'yi Düzenle":
+    case 'Metin Düzenle': return 'edit';
     case "PDF'yi Koru": return 'protect';
     case 'PDF Kilidini Aç': return 'unlock';
     case "PDF'yi Onar": return 'repair';

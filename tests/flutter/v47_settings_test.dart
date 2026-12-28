@@ -8,7 +8,7 @@ void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel=MethodChannel('tospik/saf_picker');
   test('stable tool IDs and shared translations',(){
-    expect(AppStrings.tools.length,31);
+    expect(AppStrings.tools.length,33);
     expect(const AppStrings('de').tool('PDF Birleştir','PDF Birleştir'),'PDF zusammenführen');
     expect(const AppStrings('en').get('completed'),'Task completed');
     expect(AppStrings.supported('fr'),'en');

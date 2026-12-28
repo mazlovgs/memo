@@ -170,7 +170,7 @@ private class CameraXPreviewView(
             val capture = ImageCapture.Builder()
                 .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                 .setTargetRotation(rotation)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 .setJpegQuality(100)
                 .setFlashMode(CameraXBridge.currentFlashMode).build()
             val analysis = ImageAnalysis.Builder()
@@ -179,6 +179,7 @@ private class CameraXPreviewView(
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             var analysisEpochV598 = -1L
+            var meteredEpochV599 = -1L
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
@@ -197,6 +198,23 @@ private class CameraXPreviewView(
                             CameraXBridge.scanState = LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
                                 tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
+                            if(tracked.fresh && tracked.count>=2 && tracked.corners.size==4 && meteredEpochV599!=epoch && CameraXBridge.autoCaptureEnabled){
+                                meteredEpochV599=epoch
+                                val x=tracked.corners.map{it[0]}.average().toFloat()
+                                val y=tracked.corners.map{it[1]}.average().toFloat()
+                                previewView.post{
+                                    if(!disposed && !CameraXBridge.scanPausedV598 && CameraXBridge.scanEpochV598==epoch && CameraXBridge.autoCaptureEnabled){
+                                        val cam=CameraXBridge.activeCamera
+                                        if(cam!=null && previewView.width>0 && previewView.height>0){
+                                            try{
+                                                val point=previewView.meteringPointFactory.createPoint(x*previewView.width,y*previewView.height)
+                                                val action=FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE).setAutoCancelDuration(2,TimeUnit.SECONDS).build()
+                                                if(cam.cameraInfo.isFocusMeteringSupported(action))cam.cameraControl.startFocusAndMetering(action)
+                                            }catch(_:Exception){}
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -1106,6 +1124,32 @@ class MainActivity : FlutterFragmentActivity() {
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("META_ERR", e.message, null) }
                             }
+                        }
+                    }
+                    "saveLogoV599" -> {
+                        val bytes=call.argument<ByteArray>("bytes")
+                        val format=call.argument<String>("format") ?: "PNG"
+                        ioExecutor.execute {
+                            try {
+                                require(bytes!=null && bytes.size in 1..16000000 && format in listOf("PNG","JPG","PDF"))
+                                val bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.size) ?: error("Logo görüntüsü geçersiz.")
+                                try {
+                                    require(bmp.width in 1..2048 && bmp.height in 1..2048)
+                                    val f=File(File(cacheDir,"exports").apply{mkdirs()},"Logo_${System.currentTimeMillis()}.${format.lowercase()}")
+                                    if(format=="PDF"){
+                                        val doc=PdfDocument()
+                                        try {
+                                            val page=doc.startPage(PdfDocument.PageInfo.Builder(bmp.width,bmp.height,1).create())
+                                            page.canvas.drawColor(Color.WHITE)
+                                            page.canvas.drawBitmap(bmp,0f,0f,null)
+                                            doc.finishPage(page)
+                                            FileOutputStream(f).use{doc.writeTo(it)}
+                                        }finally{doc.close()}
+                                    }else if(format=="PNG")FileOutputStream(f).use{it.write(bytes)}
+                                    else FileOutputStream(f).use{require(bmp.compress(Bitmap.CompressFormat.JPEG,96,it))}
+                                    runOnUiThread{result.success(f.absolutePath)}
+                                }finally{bmp.recycle()}
+                            }catch(e:Exception){runOnUiThread{result.error("LOGO_EXPORT",e.message,null)}}
                         }
                     }
                     "saveSignaturePng" -> {

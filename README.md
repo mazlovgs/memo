@@ -322,3 +322,6 @@ Tarayıcı köşe iyileştirmeleri, özgün görseller ve yeni rehberler: [V5.9.
 
 ## V5.9.8
 Manuel tarama kilidi, yüzey/kenar adayları, yerleşik PDF metni ve bağımsız görsel hareketi, daha büyük Android başlatıcı simgesi, yeşil tasarım, bulut marka simgeleri ve sade hesap/dosya düzeni: [V5.9.8-GUNCELLEME.md](V5.9.8-GUNCELLEME.md).
+
+## V5.9.9
+Hareketli açılış, ortak Premium kartı, Metin Düzenle ve Logo Stüdyosu, tarayıcı odak/kalite geliştirmesi: [V5.9.9-GUNCELLEME.md](V5.9.9-GUNCELLEME.md).

@@ -13,7 +13,7 @@ assert 'guideCoverV55' in m and 'guideCoverV55' in n and 'builtin_v597' in n and
 assert '_eraseV55' in c and "mark['page']!=_page" in c and "_marks.contains(mark['kind'])" in c
 assert '_clearV55(all:false)' not in c and '_clearV55(all:true)' in c and '_checkpoint();setState' in c
 assert '"Silgi"' in t and '"Tüm değişiklikleri sıfırla"' in t
-assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==30
+assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==32
 for lang in ('tr','en','de'):
     base=r/'native/tospik_v54'
     assert (base/f'cover_{lang}.jpg').read_bytes()[:2]==b'\xff\xd8'

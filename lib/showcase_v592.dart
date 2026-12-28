@@ -234,26 +234,30 @@ class ShowcaseCardV592 extends StatelessWidget{
   }
 }
 
-class LaunchRevealV592 extends StatelessWidget{
+class LaunchRevealV592 extends StatefulWidget{
   const LaunchRevealV592({super.key,required this.enabled,required this.child});
   final bool enabled;
   final Widget child;
+  @override State<LaunchRevealV592> createState()=>_LaunchRevealV599State();
+}
+class _LaunchRevealV599State extends State<LaunchRevealV592>{
+  bool _done=false;
   @override Widget build(BuildContext context){
-    if(!enabled||MediaQuery.disableAnimationsOf(context))return child;
+    if(_done||!widget.enabled||MediaQuery.disableAnimationsOf(context))return widget.child;
     return TweenAnimationBuilder<double>(tween:Tween<double>(begin:0,end:1),
-      duration:const Duration(milliseconds:620),child:child,
+      duration:const Duration(milliseconds:1700),onEnd:(){if(mounted)setState(()=>_done=true);},
       builder:(context,v,home)=>Stack(fit:StackFit.expand,children:[
-        home!,
-        if(v<1)IgnorePointer(child:Opacity(opacity:(1-v).clamp(0.0,1.0).toDouble(),child:ColoredBox(
-          color:Theme.of(context).colorScheme.surface,child:Center(child:SizedBox(width:240,height:240,
+        ColoredBox(color:Theme.of(context).colorScheme.surface),
+        if(v<1)AbsorbPointer(child:Opacity(opacity:((1-v)/.18).clamp(0.0,1.0).toDouble(),child:ColoredBox(
+          color:Theme.of(context).colorScheme.surface,child:Center(child:SizedBox(width:300,height:300,
             child:Stack(alignment:Alignment.center,children:[
-              for(int i=0;i<8;i++) Transform.translate(
-                offset:Offset(math.cos(i*math.pi/4+v*1.6)*91,math.sin(i*math.pi/4+v*1.6)*91),
-                child:Icon(const [Icons.picture_as_pdf,Icons.document_scanner,Icons.image_outlined,Icons.edit_outlined,Icons.folder_open,Icons.compress,Icons.text_fields,Icons.lock_outline][i],
-                  color:const Color(0xff6ab69a),size:26)),
-              Transform.scale(scale:.86+.14*v,child:Image.asset('assets/tospik_brand_v592.png',width:116,height:116)),
-            ])))))),
-
+              for(int i=0;i<10;i++) Transform.translate(
+                offset:Offset(math.cos(i*math.pi/5+v*5)*108,math.sin(i*math.pi/5+v*5)*108),
+                child:Transform.rotate(angle:math.sin(i+v*6)*.32,
+                  child:Icon(const [Icons.picture_as_pdf,Icons.document_scanner,Icons.image_outlined,Icons.edit_outlined,Icons.folder_open,Icons.compress,Icons.text_fields,Icons.lock_outline,Icons.draw_outlined,Icons.description_outlined][i],
+                  color:const Color(0xff6ab69a).withValues(alpha:.28+.25*math.sin(i+v*4).abs()),size:30))),
+              Image.asset('assets/tospik_brand_v592.png',width:144,height:144),
+            ]))))))
       ]));
   }
 }
@@ -294,19 +298,26 @@ class CompactShowcaseV593 extends StatelessWidget {
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
     final foreground=premium?const Color(0xffffe3a4):colors.onSurface;
+    if(premium)return Padding(padding:const EdgeInsets.only(top:10,bottom:18),child:LayoutBuilder(builder:(context,box){
+      final width=box.maxWidth;
+      final medal=(width*.34).clamp(128.0,148.0).toDouble();
+      final left=width*.61;
+      return SizedBox(height:126,child:Stack(clipBehavior:Clip.none,children:[
+        Positioned.fill(child:Material(color:const Color(0xff112e26),borderRadius:BorderRadius.circular(20),
+          clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Stack(fit:StackFit.expand,children:[
+            const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xff0d3027),Color(0xff1a4537),Color(0xff102b24)]))),
+            Positioned(right:0,top:0,bottom:0,width:width*.25,child:const Opacity(opacity:.23,child:CustomPaint(painter:MintBackdropV598()))),
+            Positioned(left:16,top:14,bottom:12,width:math.max(60.0,left-medal/2-22),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(title,maxLines:2,style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:18,height:1.04)),
+              const SizedBox(height:7),Flexible(child:Text(subtitle,maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:12,height:1.16))),
+              const SizedBox(height:4),const Icon(Icons.arrow_forward_rounded,color:Color(0xffffe3a4),size:18),
+            ])),
+          ])))),
+        Positioned(left:left-medal/2,top:(126-medal)/2,child:IgnorePointer(child:Transform.scale(scale:1.25,child:BrandMedallionV598(size:medal)))),
+        Positioned(right:13,top:0,bottom:0,child:IgnorePointer(child:Icon(Icons.auto_awesome,color:const Color(0xffffdf93).withValues(alpha:.65),size:28))),
+      ]));
+    }));
     if(expanded){
-      if(premium)return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
-        color:const Color(0xff112e26),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
-        child:SizedBox(height:116,child:Stack(fit:StackFit.expand,children:[
-          Align(alignment:Alignment.centerRight,child:SizedBox(width:145,child:SceneV597(asset:'premium',height:116))),
-          const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xff112e26),Color(0xff112e26),Color(0x00112e26)],stops:[0,.48,1]))),
-          const Align(alignment:Alignment.centerRight,child:Padding(padding:EdgeInsets.only(right:8),child:BrandMedallionV598(size:102))),
-          Padding(padding:const EdgeInsets.fromLTRB(17,12,112,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xffffe3a4),fontWeight:FontWeight.w800,fontSize:19)),
-            const SizedBox(height:5),Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:12)),
-            const SizedBox(height:5),const Icon(Icons.arrow_forward_rounded,color:Color(0xffffe3a4),size:18),
-          ])),
-        ])))));
       return Padding(padding:const EdgeInsets.only(bottom:14),child:Material(
         color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -365,8 +376,12 @@ const toolVisualIdsV597 = <String>[
   "JPG'den Dönüştür",
   'Resmi Boyutlandır',
   'Metinden DOCX',
+  'Metin Düzenle',
+  'Logo Stüdyosu',
 ];
 String toolVisualV597(String id,{bool operation=false}) {
+  if(id=='Metin Düzenle')return operation?'flow_31':'tool_31';
+  if(id=='Logo Stüdyosu')return operation?'flow_32':'tool_32';
   final i=toolVisualIdsV597.indexOf(id);
   return i<0?'tool_30':(operation?'flow_':'tool_')+i.toString().padLeft(2,'0');
 }

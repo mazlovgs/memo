@@ -149,6 +149,8 @@ class AppStrings {
     'PDF -> Excel':['PDF to Excel','PDF in Excel'],
     'PowerPoint -> PDF':['PowerPoint to PDF','PowerPoint in PDF'],
     'Excel -> PDF':['Excel to PDF','Excel in PDF'],
+    'Metin Düzenle':['Edit text & objects','Text und Objekte bearbeiten'],
+    'Logo Stüdyosu':['Logo Studio','Logo-Studio'],
     "PDF'yi Düzenle":['Edit PDF','PDF bearbeiten'],
     'PDF Kilidini Aç':['Unlock PDF','PDF entsperren'],
     "PDF'yi Koru":['Protect PDF','PDF schützen'],

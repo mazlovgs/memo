@@ -91,6 +91,27 @@ public final class LivePageGateV593 {
         }
         // Do not reject a photo/screen merely because it has different colors:
         // require both uneven edge strips and a large cross-side chroma gap.
-        return !(split>=2 && maxGap>48);
+        if(split>=2 && maxGap>48)return false;
+        return interiorCoherenceV599(y,cb,cr,w,h,q);
+    }
+    // A colored page is valid; reject combinations of a saturated object and
+    // unrelated neutral carpet/floor sampled inside the same proposed outline.
+    static boolean interiorCoherenceV599(float[] y,float[] cb,float[] cr,int w,int h,double[][] q){
+        if(cb==null||cr==null)return true;
+        int n=0,saturated=0,neutral=0,rough=0;
+        for(int i=1;i<=9;i++)for(int j=1;j<=9;j++){
+            double u=i/10.0,v=j/10.0;
+            double x=((1-v)*((1-u)*q[0][0]+u*q[1][0])+v*((1-u)*q[3][0]+u*q[2][0]))*(w-1);
+            double z=((1-v)*((1-u)*q[0][1]+u*q[1][1])+v*((1-u)*q[3][1]+u*q[2][1]))*(h-1);
+            double b=px(cb,w,h,x,z),r=px(cr,w,h,x,z);
+            if(!Double.isFinite(b+r))continue;
+            double chroma=Math.hypot(b,r);
+            if(chroma>72)saturated++;
+            if(chroma<24)neutral++;
+            double variation=Math.abs(px(y,w,h,x+2,z)-px(y,w,h,x-2,z))+Math.abs(px(y,w,h,x,z+2)-px(y,w,h,x,z-2));
+            if(variation>72)rough++;
+            n++;
+        }
+        return n<50||!(saturated>n*.19&&neutral>n*.30&&rough>n*.14);
     }
 }

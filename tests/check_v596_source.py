@@ -9,7 +9,7 @@ assert 'Belge tara' not in h and 'Dosya ekle' not in h
 assert 'expanded:true' in h and 'borderless:true' in h
 assert '_smoothLiveQuadV596' in m and 'foregroundCandidate' in g and 'chromaBoundary' in g
 assert 'guided.verified' in n and 'autoReview = automatic' in n and 'builtin_v597' in n
-assert 'height:116' in a and 'height:226' in a and 'EditorialSceneV596' in a
+assert 'height:126' in a and 'height:226' in a and 'EditorialSceneV596' in a
 assert 'assets/editorial_v596/' in (r/'pubspec.yaml').read_text()
 for name in ['premium','scan','edit','convert','ocr','library']:
     assert (r/'assets/editorial_v596'/f'{name}.jpg').stat().st_size>10000
