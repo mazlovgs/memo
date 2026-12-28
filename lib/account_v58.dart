@@ -165,16 +165,18 @@ class _AccountV58 extends ChangeNotifier {
       await _accept(r);return true;
     }finally{busy=false;_changed();}
   }
-  Future<void> facebookLogin(MethodChannel channel)async{
+  Future<bool> facebookLogin(MethodChannel channel)async{
     if(!facebookConfigured||busy||signedIn)throw StateError('Facebook not configured or account busy');
     busy=true;_changed();
     try{
       final accessToken=await channel.invokeMethod<String>('facebookSignInV600');
-      if(accessToken==null||_closed)return;
+      if(accessToken==null||_closed)return false;
       final r=await _firebase('signInWithIdp',{
         'postBody':Uri(queryParameters:{'access_token':accessToken,'providerId':'facebook.com'}).query,
         'requestUri':'https://$firebaseProject.firebaseapp.com','returnSecureToken':true,'returnIdpCredential':true});
-      if(!_closed)await _accept(r);
+      if(_closed)return false;
+      if(r['needConfirmation']==true||r['idToken']==null)throw const _AccountErrorV591('ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL');
+      await _accept(r);return true;
     }finally{
       try{await channel.invokeMethod<void>('facebookClearV600');}catch(_){}
       busy=false;_changed();
@@ -243,6 +245,8 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
   }
   String errorText(String code){
     switch(code){
+      case 'FEDERATED_USER_ID_ALREADY_LINKED':
+      case 'ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL':return t('Bu e-posta başka bir giriş yöntemiyle kayıtlı. Mevcut hesabınla giriş yap; hesabını silme.','This email is already registered with another sign-in method. Sign in with your existing account.','Diese E-Mail ist bereits mit einer anderen Anmeldemethode registriert. Melde dich mit deinem bestehenden Konto an.');
       case 'EMAIL_EXISTS':return t('Bu e-posta zaten kayıtlı. Giriş yap.','This email is already registered. Sign in.','Diese E-Mail ist bereits registriert. Melde dich an.');
       case 'INVALID_LOGIN_CREDENTIALS':
       case 'INVALID_LOGIN_CREDENTIAL':
@@ -322,7 +326,7 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
           if(!register)const Divider(),
           if(!register)for(final provider in ['Google','Facebook'])OutlinedButton.icon(
             icon:provider=='Google'?Image.asset('assets/google_g.png',width:20,height:20):const Icon(Icons.facebook,color:Color(0xff1877f2)),
-            onPressed:busy||a.busy||!a.configured?null:provider=='Facebook'&&a.facebookConfigured?()=>run(()=>a.facebookLogin(widget.channel)):provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?()=>setState(()=>status=t('Facebook girişi için sunucu bağlantısı henüz etkin değil.','Facebook sign-in is not configured yet.','Facebook-Anmeldung ist noch nicht eingerichtet.')):()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
+            onPressed:busy||a.busy||!a.configured?null:provider=='Facebook'&&a.facebookConfigured?()=>run(()async{final ok=await a.facebookLogin(widget.channel);if(mounted&&!ok)setState(()=>status=t('Facebook girişi iptal edildi.','Facebook sign-in cancelled.','Facebook-Anmeldung abgebrochen.'));}):provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?()=>setState(()=>status=t('Facebook girişi için sunucu bağlantısı henüz etkin değil.','Facebook sign-in is not configured yet.','Facebook-Anmeldung ist noch nicht eingerichtet.')):()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
               if(!mounted)return false;
               return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(provider),content:Text(t('Tarayıcıdaki kod bununla aynı olmalı: ','Match this code in your browser: ','Der Browsercode muss übereinstimmen: ')+code),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Devam','Continue','Weiter')))]))==true;
             })),

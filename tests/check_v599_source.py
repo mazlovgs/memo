@@ -6,12 +6,12 @@ assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==32
 assert "case 'Metin Düzenle': return 'edit'" in m and 'LogoStudioV599(pickImage:' in m
 assert 'await _registerOutputs([path],id)' in m and '"saveLogoV599" ->' in n
 assert 'picture.toImage(2048,2048)' in l and "['PNG','JPG','PDF','SVG']" in l
-assert '1700' in s and 'onEnd:' in s and 'if(_done||!widget.enabled' in s
+assert '1250' in s and 'onEnd:' in s and 'final skip=_done||!widget.enabled' in s
 assert 'if(premium)return Padding' in s and 'clipBehavior:Clip.none' in s
 assert 'moveTextMatrixV599' in p and 'glyphsV599' in p and 'fallbackFontV599' in c
 assert 'removals.sortedDescending()' in p and 'turnsV599' in p and 'onPanEnd:!movable' in c
 assert 'CAPTURE_MODE_MAXIMIZE_QUALITY' in n and 'meteredEpochV599' in n
 assert 'interiorCoherenceV599' in (r/'native/LivePageGateV593.java').read_text()
-assert 'version: 1.4.37+40' in (r/'pubspec.yaml').read_text()
+assert 'version: 1.4.38+41' in (r/'pubspec.yaml').read_text()
 assert all((r/'assets/visual_v597'/f'{prefix}_{i}.jpg').is_file() for prefix in ('flow','tool') for i in (31,32))
 print('V5.9.9 source PASS (not Android runtime)')

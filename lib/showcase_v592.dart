@@ -243,13 +243,14 @@ class LaunchRevealV592 extends StatefulWidget{
 class _LaunchRevealV599State extends State<LaunchRevealV592>{
   bool _done=false;
   @override Widget build(BuildContext context){
-    if(_done||!widget.enabled||MediaQuery.disableAnimationsOf(context))return widget.child;
-    return TweenAnimationBuilder<double>(tween:Tween<double>(begin:0,end:1),
-      duration:const Duration(milliseconds:1700),onEnd:(){if(mounted)setState(()=>_done=true);},
+    final skip=_done||!widget.enabled||MediaQuery.disableAnimationsOf(context);
+    return Stack(fit:StackFit.expand,children:[
+      widget.child,
+      if(!skip) TweenAnimationBuilder<double>(tween:Tween<double>(begin:0,end:1),
+      duration:const Duration(milliseconds:1250),onEnd:(){if(mounted)setState(()=>_done=true);},
       builder:(context,v,home)=>Stack(fit:StackFit.expand,children:[
-        ColoredBox(color:Theme.of(context).colorScheme.surface),
         if(v<1)AbsorbPointer(child:Opacity(opacity:((1-v)/.18).clamp(0.0,1.0).toDouble(),child:ColoredBox(
-          color:Theme.of(context).colorScheme.surface,child:Center(child:SizedBox(width:300,height:300,
+          color:Theme.of(context).colorScheme.surface,child:Center(child:FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:300,height:300,
             child:Stack(alignment:Alignment.center,children:[
               for(int i=0;i<10;i++) Transform.translate(
                 offset:Offset(math.cos(i*math.pi/5+v*6.28)*108,math.sin(i*math.pi/5+v*6.28)*108),
@@ -257,8 +258,9 @@ class _LaunchRevealV599State extends State<LaunchRevealV592>{
                   child:Icon(const [Icons.picture_as_pdf,Icons.document_scanner,Icons.image_outlined,Icons.edit_outlined,Icons.folder_open,Icons.compress,Icons.text_fields,Icons.lock_outline,Icons.draw_outlined,Icons.description_outlined][i],
                   color:const Color(0xff6ab69a).withValues(alpha:.60+.30*math.sin(i+v*4).abs()),size:34))),
               Image.asset('assets/tospik_brand_v592.png',width:144,height:144),
-            ]))))))
-      ]));
+            ])))))))
+      ])),
+    ]);
   }
 }
 

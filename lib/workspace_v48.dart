@@ -290,7 +290,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
-  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=false,bool fitText=true,double textSize=1,int? textColor,double moveX=0,double moveY=0}) async {
+  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=true,bool fitText=true,double textSize=1,int? textColor,double moveX=0,double moveY=0}) async {
     if(_blocked)return;
     final before=region['text'] as String;
     if(before==replacement&&moveX==0&&moveY==0&&textSize==1&&textColor==null){
@@ -326,14 +326,14 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Future<void> _editOcr(Map<String,dynamic> region,{Map<String,dynamic>? existing}) async{
     String value=(existing?['text']??region['text']) as String;
     final native=region['native']==true&&existing==null;
-    bool fallbackFont=false,fitText=true;double textSize=1;int? textColor;
-    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']){value=e['replacement'] as String;fallbackFont=e['fallbackFontV599']==true;fitText=e['fitTextV600']!=false;textSize=_n(e,'textSizeV600',1);textColor=e['textColorV600'] as int?;}}}
+    bool fallbackFont=true,fitText=true;double textSize=1;int? textColor;
+    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']){value=e['replacement'] as String;fallbackFont=e['fallbackFontV599']!=false;fitText=e['fitTextV600']!=false;textSize=_n(e,'textSizeV600',1);textColor=e['textColorV600'] as int?;}}}
     double factor=_n(existing??region,'fontFactor',.78).clamp(.50,1.05).toDouble();
     int color=(existing?['color']??region['inkColor']??0x111111) as int;
     final result=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
       title:_UiText(native?'PDF metnini düzenle':'Seçili OCR satırını düzenle'),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        _UiText(native?'Özgün font ve renk önceliklidir. Uzun metin için yatay sığdırmayı seçebilirsiniz.':'Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.'),
+        _UiText(native?'Özgün font ve renk önceliklidir. Eksik harflerde uyumlu font kullanılabilir; sonuç PDF önizlemesinde kontrol edilir.':'Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.'),
         const SizedBox(height:10),
         TextFormField(initialValue:value,autofocus:true,maxLength:native?300:500,maxLines:1,
           decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),
@@ -360,14 +360,24 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         if(native)CheckboxListTile(contentPadding:EdgeInsets.zero,value:fallbackFont,
           title:const _UiText('Gerekirse uyumlu font kullan'),
           subtitle:const _UiText('Özgün font eksik karakter içeriyorsa yazı tipi farklı olabilir.'),
-          onChanged:(v)=>update(()=>fallbackFont=v??false)),
+          onChanged:(v)=>update(()=>fallbackFont=v??true)),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
         if(existing==null&&!native)TextButton(onPressed:()=>Navigator.pop(ctx,'native'),child:const _UiText('Özgün metni değiştir')),
+        if(native&&!_entries.any((e)=>e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']))TextButton(onPressed:()=>Navigator.pop(ctx,'visualNative'),child:const _UiText('Görsel yama')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,native?'native':'visual'),child:_UiText(native?'Özgün metni değiştir':'Görsel olarak uygula'))])));
     if(!mounted||result==null)return;
     if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont,fitText:fitText,textSize:textSize,textColor:textColor);return;}
-    final item=<String,dynamic>{...region,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor};
+    if(result=='visualNative'){
+      final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const _UiText('Görsel yama'),
+        content:const _UiText('Beyaz bir yama yeni metni gösterir. Eski metin PDF içinde kalabilir; bu güvenli silme değildir. Renkli arka planda görünür olabilir.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Görsel olarak uygula'))]));
+      if(!mounted||accepted!=true)return;
+      color=textColor??color;factor=(factor*textSize).clamp(.50,1.05).toDouble();
+    }
+    final item=<String,dynamic>{...region,'native':false,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor};
     // Validate the actual PDF output before committing, including text width.
     setState((){_working=true;_error=null;});widget.onBusy(true);
     try{
@@ -509,8 +519,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         final ny=((y+d.dy)/h).clamp(0.0,math.max(0.0,1-eh/h)).toDouble();
         if(image){await _commitImageV599({..._imageItemV599(e),'x':nx,'y':ny});}
         else {
-          String value=e['text'] as String;bool fallback=false,fit=true;double textSize=1;int? textColor;
-          for(final prior in _entries){if(prior['kind']=='replace'&&prior['page']==_page&&prior['find']==e['text']){value=prior['replacement'] as String;fallback=prior['fallbackFontV599']==true;fit=prior['fitTextV600']!=false;textSize=_n(prior,'textSizeV600',1);textColor=prior['textColorV600'] as int?;}}
+          String value=e['text'] as String;bool fallback=true,fit=true;double textSize=1;int? textColor;
+          for(final prior in _entries){if(prior['kind']=='replace'&&prior['page']==_page&&prior['find']==e['text']){value=prior['replacement'] as String;fallback=prior['fallbackFontV599']!=false;fit=prior['fitTextV600']!=false;textSize=_n(prior,'textSizeV600',1);textColor=prior['textColorV600'] as int?;}}
           await _replaceOriginal(e,value,fallbackFont:fallback,fitText:fit,textSize:textSize,textColor:textColor,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
         }
       },

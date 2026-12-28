@@ -851,6 +851,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val cameraSession = CameraXBridge.activePreviewView
                         val camera = CameraXBridge.activeCamera
                         val automatic = call.argument<Boolean>("automatic") == true
+                        val screenModeV601 = call.argument<Boolean>("screenModeV601") == true
                         val initialState = CameraXBridge.scanState
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
@@ -924,7 +925,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             // Even a manually captured, not-yet-stable live outline
                                             // guides the still-image search. Only a fresh stable
                                             // shutter outline may be used without photo evidence.
-                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted, autoReview = automatic) }
+                                            val points = try { detectCornersFromPath(outFile.absolutePath, hint, trusted, partialGallery = !automatic && !screenModeV601, autoReview = automatic) }
                                                 catch (e: Exception) {
                                                     Log.w("TospikCam", "Captured edge review failed", e)
                                                     if (trusted) hint else emptyList()
@@ -1636,7 +1637,30 @@ class MainActivity : FlutterFragmentActivity() {
                     PageOutlineV476.sameDocument(seedArray,guided.corners))
                     return guided.corners.map { it.toList() }
             }
-            val detected = detectImageQuad(image)
+            var detected = detectImageQuad(image)
+            // A second pass on low-contrast stills only. It never arms auto
+            // capture and every suggested corner still needs crop confirmation.
+            if (!autoReview && !detected.verified && seedArray.isEmpty()) {
+                val histogram=IntArray(256)
+                var samples=0
+                for(i in image.luma.indices step 3){
+                    histogram[image.luma[i].toInt().coerceIn(0,255)]++
+                    samples++
+                }
+                fun percentile(target:Int):Int{
+                    var n=0
+                    for(i in histogram.indices){n+=histogram[i];if(n>=target)return i}
+                    return 255
+                }
+                val lo=percentile((samples*.05).toInt().coerceAtLeast(1))
+                val hi=percentile((samples*.95).toInt().coerceAtLeast(1))
+                if(hi-lo in 24..155 && hi>=80){
+                    val gain=minOf(1.7f,200f/(hi-lo))
+                    val enhanced=FloatArray(image.luma.size){((image.luma[it]-lo)*gain+20f).coerceIn(0f,255f)}
+                    val retry=PageOutlineV476.analyze(enhanced,image.blue,image.red,image.width,image.height)
+                    if(retry.verified && CaptureGeometry.valid(retry.corners))detected=retry
+                }
+            }
             val photo = detected.corners
             if (autoReview) {
                 if (detected.verified && CaptureGeometry.valid(photo) &&

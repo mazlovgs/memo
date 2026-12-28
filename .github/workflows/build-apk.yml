@@ -105,6 +105,7 @@ jobs:
           python3 tests/check_v598_source.py
           python3 tests/check_v599_source.py
           python3 tests/check_v600_source.py
+          python3 tests/check_v601_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -269,8 +270,8 @@ jobs:
           app_el = root.find("application")
           if app_el is not None:
               app_el.set(f"{{{ANDROID_NS}}}label", "TospikPDF")
-              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v60")
-              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v60")
+              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v61")
+              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v61")
               if fb_enabled:
                   values_dir = app_main / "res" / "values"
                   values_dir.mkdir(parents=True,exist_ok=True)
@@ -327,8 +328,16 @@ jobs:
           shutil.copy2(native_dir / "tospik_launcher_v56.png", icon_dir / "tospik_launcher_v56.png")
           shutil.copy2(native_dir / "tospik_launcher_v57.png", icon_dir / "tospik_launcher_v57.png")
           shutil.copy2(native_dir / "tospik_launcher_v60.png", icon_dir / "tospik_launcher_v60.png")
-          # Use Android's initial launch window, not a Flutter timer.
-          splash_xml = '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@android:color/white"/><item android:width="120dp" android:height="120dp" android:gravity="center" android:drawable="@drawable/tospik_launcher_v56"/></layer-list>'
+          shutil.copy2(native_dir / "tospik_launcher_v61.png", icon_dir / "tospik_launcher_v61.png")
+          shutil.copy2(native_dir / "tospik_foreground_v61.png", icon_dir / "tospik_foreground_v61.png")
+          adaptive_dir = app_main / "res" / "drawable-anydpi-v26"
+          adaptive_dir.mkdir(parents=True, exist_ok=True)
+          (adaptive_dir / "tospik_launcher_v61.xml").write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/tospik_icon_background"/><foreground android:drawable="@drawable/tospik_foreground_v61"/></adaptive-icon>', encoding="utf-8")
+          values_dir = app_main / "res" / "values"
+          values_dir.mkdir(parents=True,exist_ok=True)
+          (values_dir / "tospik_icon_v61.xml").write_text('<resources><color name="tospik_icon_background">#F3FAF5</color></resources>',encoding="utf-8")
+          # Android 12+ has a mandatory system launch window; hide its standalone icon.
+          splash_xml = '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@android:color/white"/></layer-list>'
           for folder in ("drawable", "drawable-v21"):
               dest = app_main / "res" / folder
               dest.mkdir(parents=True, exist_ok=True)
@@ -348,7 +357,7 @@ jobs:
               if style_tree is None:
                   style_tree = ET.ElementTree(ET.Element("resources"))
                   launch = ET.SubElement(style_tree.getroot(), "style", {"name":"LaunchTheme", "parent":parent})
-              for attr, value in (("android:windowSplashScreenBackground","#FFFFFF"),("android:windowSplashScreenAnimatedIcon","@drawable/tospik_launcher_v56"),("android:windowBackground","@drawable/launch_background")):
+              for attr, value in (("android:windowSplashScreenBackground","#FFFFFF"),("android:windowSplashScreenAnimatedIcon","@android:color/transparent"),("android:windowBackground","@drawable/launch_background")):
                   item = launch.find("item[@name='"+attr+"']")
                   if item is None:
                       item = ET.SubElement(launch, "item", {"name":attr})

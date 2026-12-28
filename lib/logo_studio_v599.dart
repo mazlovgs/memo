@@ -12,7 +12,25 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   final _name=TextEditingController(text:'MARKA');
   final _tag=TextEditingController();
   final _boundary=GlobalKey();
-  int _shape=0;
+  int _shape=0,_motifChoice=-1;
+  Color _background=Colors.white;
+  final _initials=TextEditingController();
+  bool _frame=true;
+  static const _motifNames=['A','Halka','Dağ','Dünya','Onay','M','Yaprak','Güneş','Ok','Göz','Taç','Sonsuzluk','Yıldız','Elmas','Kitap','Kalkan','Monogram','Boş'];
+  Future<void> _customColor(bool background)async{
+    final current=background?_background:_layerColors[_layer];
+    String value=(current.toARGB32()&0xffffff).toRadixString(16).padLeft(6,'0').toUpperCase();
+    final selected=await showDialog<Color>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+      final valid=RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(value);
+      final c=valid?Color(0xff000000|int.parse(value,radix:16)):current;
+      return AlertDialog(title:const _UiText('Özel renk'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Container(height:36,color:c),const SizedBox(height:12),
+        TextFormField(initialValue:value,maxLength:6,decoration:const InputDecoration(prefixText:'#',labelText:'HEX'),onChanged:(v)=>update(()=>value=v.trim())),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+      FilledButton(onPressed:valid?()=>Navigator.pop(ctx,c):null,child:const _UiText('Uygula'))]);
+    }));
+    if(selected!=null&&mounted)setState((){if(background){_background=selected;_transparent=false;}else{_layerColors[_layer]=selected;}});
+  }
   bool _depth=true,_transparent=true,_serif=false,_busy=false;
   int _layer=0,_effect=1;
   bool _shadow=true;
@@ -34,7 +52,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   }
   String _format='PNG';
   static const _colors=[Color(0xff16856b),Color(0xffc8983d),Color(0xff3165b4),Color(0xff9a4a9b),Color(0xff27333a),Color(0xffd66b32)];
-  @override void dispose(){_name.dispose();_tag.dispose();_custom?.dispose();super.dispose();}
+  @override void dispose(){_name.dispose();_tag.dispose();_initials.dispose();_custom?.dispose();super.dispose();}
   Future<void> _export()async{
     if(_busy)return;
     setState(()=>_busy=true);
@@ -63,7 +81,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   _LogoArtV599 _art()=>_LogoArtV599(
       shape:_shape,color:_layerColors[0],name:_name.text,tag:_tag.text,depth:_depth,transparent:_transparent&&(_format=='PNG'||_format=='SVG'),
       serif:_serif,scale:_scales[0],angle:_angles[0],positions:List.of(_positions),scales:List.of(_scales),
-      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom);
+      angles:List.of(_angles),layerColors:List.of(_layerColors),effect:_effect,shadow:_shadow,custom:_custom,motif:_motifChoice,initials:_initials.text,frame:_frame,background:_background);
   @override Widget build(BuildContext context){
     final color=_layerColors[0];
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:ListView(
@@ -90,8 +108,21 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         onTap:()=>setState((){_shape=i;final old=_custom;_custom=null;old?.dispose();}),borderRadius:BorderRadius.circular(12),child:Container(width:76,
           decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:i==_shape?color:Colors.black12,width:i==_shape?2:1)),
           child:CustomPaint(painter:_LogoArtV599(shape:i,color:color,name:'',tag:'',depth:_depth,transparent:false,serif:false,scale:1,angle:0)))))),
-      const SizedBox(height:12),const _UiText('Renk paleti'),
+      const SizedBox(height:12),
+      const _UiText('Simgeyi özelleştir',style:TextStyle(fontWeight:FontWeight.w700)),
+      if(_custom==null)...[
+        DropdownButtonFormField<int>(value:_motifChoice,decoration:const InputDecoration(border:OutlineInputBorder()),
+          items:[const DropdownMenuItem(value:-1,child:_UiText('Şablon simgesi')),for(var i=0;i<_motifNames.length;i++)DropdownMenuItem(value:i,child:_UiText(_motifNames[i]))],
+          onChanged:(v)=>setState(()=>_motifChoice=v??-1)),
+        if(_motifChoice==16)TextField(controller:_initials,maxLength:3,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Baş harfler'),border:const OutlineInputBorder())),
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('Simge çerçevesi'),value:_frame,onChanged:(v)=>setState(()=>_frame=v)),
+      ],
+      const _UiText('Renk paleti'),
       Wrap(spacing:8,children:[for(var i=0;i<_colors.length;i++)IconButton(tooltip:'Renk ${i+1}',onPressed:()=>setState((){_layerColors[_layer]=_colors[i];}),icon:Icon(_layerColors[_layer]==_colors[i]?Icons.check_circle:Icons.circle,color:_colors[i],size:32))]),
+      Wrap(spacing:8,children:[
+        OutlinedButton.icon(onPressed:()=>_customColor(false),icon:const Icon(Icons.colorize),label:const _UiText('Özel renk')),
+        OutlinedButton.icon(onPressed:()=>_customColor(true),icon:Icon(Icons.circle,color:_background==Colors.white?Colors.grey:_background),label:const _UiText('Arka plan')),
+      ]),
       Wrap(spacing:8,children:[
         FilterChip(label:const Text('3D'),selected:_depth,onSelected:(v)=>setState(()=>_depth=v)),
         FilterChip(label:const _UiText('Klasik font'),selected:_serif,onSelected:(v)=>setState(()=>_serif=v)),
@@ -109,9 +140,9 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
 }
 
 class _LogoArtV599 extends CustomPainter{
-  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom});
+  const _LogoArtV599({required this.shape,required this.color,required this.name,required this.tag,required this.depth,required this.transparent,required this.serif,required this.scale,required this.angle,this.positions,this.scales,this.angles,this.layerColors,this.effect=1,this.shadow=true,this.custom,this.motif=-1,this.initials='',this.frame=true,this.background=Colors.white});
   final int shape;final Color color;final String name,tag;final bool depth,transparent,serif;final double scale,angle;
-  final List<Offset>? positions;final List<double>? scales,angles;final List<Color>? layerColors;final int effect;final bool shadow;final ui.Image? custom;
+  final List<Offset>? positions;final List<double>? scales,angles;final List<Color>? layerColors;final int effect;final bool shadow;final ui.Image? custom;final int motif;final String initials;final bool frame;final Color background;
   Path _polygon(int sides,double radius,{double phase=-math.pi/2}){
     final p=Path();
     for(var i=0;i<sides;i++){final a=phase+i*math.pi*2/sides;final x=math.cos(a)*radius,y=math.sin(a)*radius;if(i==0){p.moveTo(x,y);}else{p.lineTo(x,y);}}
@@ -135,7 +166,7 @@ class _LogoArtV599 extends CustomPainter{
   }
   Path _motif(){
     final p=Path();
-    switch(shape){
+    switch(motif<0?shape:motif){
       case 0:return p..moveTo(-35,22)..lineTo(0,-32)..lineTo(35,22)..moveTo(-20,5)..lineTo(20,5);
       case 1:return p..addOval(const Rect.fromLTWH(-30,-30,60,60))..moveTo(-22,22)..lineTo(22,-22);
       case 2:return p..moveTo(-38,22)..lineTo(-12,-19)..lineTo(7,8)..lineTo(36,-31);
@@ -147,7 +178,12 @@ class _LogoArtV599 extends CustomPainter{
       case 8:return p..moveTo(-35,-16)..lineTo(2,-16)..lineTo(2,-30)..lineTo(35,0)..lineTo(2,30)..lineTo(2,16)..lineTo(-35,16)..close();
       case 9:return p..moveTo(-37,0)..quadraticBezierTo(0,-40,37,0)..quadraticBezierTo(0,40,-37,0)..close()..addOval(const Rect.fromLTWH(-12,-12,24,24));
       case 10:return p..moveTo(-36,17)..lineTo(-30,-25)..lineTo(0,-4)..lineTo(30,-25)..lineTo(36,17)..close()..moveTo(-30,30)..lineTo(30,30);
-      default:return p..moveTo(-36,0)..quadraticBezierTo(-18,-35,0,0)..quadraticBezierTo(18,35,36,0)..quadraticBezierTo(18,-35,0,0)..quadraticBezierTo(-18,35,-36,0)..close();
+      case 11:return p..moveTo(-36,0)..quadraticBezierTo(-18,-35,0,0)..quadraticBezierTo(18,35,36,0)..quadraticBezierTo(18,-35,0,0)..quadraticBezierTo(-18,35,-36,0)..close();
+      case 12:for(var i=0;i<10;i++){final a=i*math.pi/5-math.pi/2,r=i.isEven?44.0:19.0;final x=math.cos(a)*r,y=math.sin(a)*r;if(i==0){p.moveTo(x,y);}else{p.lineTo(x,y);}}return p..close();
+      case 13:return p..moveTo(-42,-12)..lineTo(-22,-36)..lineTo(22,-36)..lineTo(42,-12)..lineTo(0,40)..close()..moveTo(-42,-12)..lineTo(42,-12)..moveTo(-22,-36)..lineTo(0,40)..lineTo(22,-36);
+      case 14:return p..moveTo(0,-23)..quadraticBezierTo(-20,-40,-40,-23)..lineTo(-40,25)..quadraticBezierTo(-20,9,0,29)..quadraticBezierTo(20,9,40,25)..lineTo(40,-23)..quadraticBezierTo(20,-40,0,-23)..lineTo(0,29);
+      case 15:return p..moveTo(-35,-30)..lineTo(35,-30)..lineTo(29,8)..quadraticBezierTo(15,35,0,42)..quadraticBezierTo(-15,35,-29,8)..close();
+      default:return p;
     }
   }
   List<Color> _gradient()=>effect==4?[Colors.white.withValues(alpha:.85),color.withValues(alpha:.35),color.withValues(alpha:.9)]:effect==2?const [Color(0xfffff3b3),Color(0xffb7791e),Color(0xffffdf7b),Color(0xff93601d)]:effect==0?[color,color]:effect==3?[Color.lerp(color,Colors.white,.65)!,color,Color.lerp(color,Colors.black,.45)!]:[Color.lerp(color,Colors.white,.55)!,color,Color.lerp(color,Colors.black,.32)!];
@@ -168,7 +204,7 @@ class _LogoArtV599 extends CustomPainter{
   String _hex(Color c)=>'#${(c.toARGB32()&0xffffff).toRadixString(16).padLeft(6,'0')}';
   Future<String> svg()async{
     final b=StringBuffer('<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 320 320">');
-    if(!transparent)b.write('<rect width="320" height="320" fill="white"/>');
+    if(!transparent)b.write('<rect width="320" height="320" fill="${_hex(background)}"/>');
     final p=positions?[0]??const Offset(160,115);
     b.write('<g transform="translate(${p.dx} ${p.dy}) rotate(${angle*180/math.pi}) scale($scale)">');
     if(custom!=null){
@@ -183,9 +219,17 @@ class _LogoArtV599 extends CustomPainter{
       b.write('<defs><linearGradient id="finish" x1="0%" y1="0%" x2="100%" y2="100%">');
       for(var i=0;i<colors.length;i++){b.write('<stop offset="${i/(colors.length-1)}" stop-color="${_hex(colors[i])}" stop-opacity="${colors[i].a}"/>');}
       b.write('</linearGradient></defs>');
-      if(shadow)b.write('<path d="$d" fill="#000000" opacity="0.18" transform="translate(2 8)"/>');
-      if(depth)for(var i=9;i>=1;i--){b.write('<path d="$d" fill="${_hex(Color.lerp(color,Colors.black,.35)!)}" transform="translate(0 $i)"/>');}
-      b.write('<path d="$d" fill="url(#finish)"/><path d="${_svgPath(_motif())}" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
+      if(frame&&shadow)b.write('<path d="$d" fill="#000000" opacity="0.18" transform="translate(2 8)"/>');
+      if(frame&&depth)for(var i=9;i>=1;i--){b.write('<path d="$d" fill="${_hex(Color.lerp(color,Colors.black,.35)!)}" transform="translate(0 $i)"/>');}
+      if(frame)b.write('<path d="$d" fill="url(#finish)"/>');
+      final ink=frame?'#ffffff':_hex(color);
+      if(motif==16){
+        final tp=TextPainter(text:TextSpan(text:initials,style:const TextStyle(fontSize:44,fontWeight:FontWeight.w800)),textDirection:TextDirection.ltr,maxLines:1)..layout();
+        final fit=math.min(1.0,98/math.max(1.0,tp.width));tp.dispose();
+        b.write('<text text-anchor="middle" y="15" transform="scale($fit)" font-size="44" font-weight="800" font-family="sans-serif" fill="$ink">${const HtmlEscape().convert(initials)}</text>');
+      }else if(motif!=17){
+        b.write('<path d="${_svgPath(_motif())}" fill="none" stroke="$ink" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
+      }
     }
     b.write('</g>');
     for(var i=1;i<=2;i++){
@@ -200,7 +244,7 @@ class _LogoArtV599 extends CustomPainter{
     b.write('</svg>');return b.toString();
   }
   @override void paint(Canvas canvas,Size size){
-    if(!transparent)canvas.drawRect(Offset.zero&size,Paint()..color=Colors.white);
+    if(!transparent)canvas.drawRect(Offset.zero&size,Paint()..color=background);
     canvas.save();canvas.scale(size.width/320,size.height/320);
     final pos=positions?[0]??Offset(160,name.isEmpty?160:120);
     canvas.translate(pos.dx,pos.dy);canvas.rotate(angle);canvas.scale(scale);
@@ -209,13 +253,17 @@ class _LogoArtV599 extends CustomPainter{
       canvas.drawImageRect(img,Rect.fromLTWH(0,0,img.width.toDouble(),img.height.toDouble()),Rect.fromCenter(center:Offset.zero,width:img.width*ratio,height:img.height*ratio),Paint()..filterQuality=FilterQuality.high);
     }else{
     final p=_shape(), bounds=p.getBounds();
-    if(shadow)canvas.drawShadow(p,const Color(0x77000000),7,true);
-    if(depth){for(var i=9;i>=1;i--){canvas.save();canvas.translate(0,i.toDouble());canvas.drawPath(p,Paint()..color=Color.lerp(color,Colors.black,.35)!);canvas.restore();}}
+    if(frame&&shadow)canvas.drawShadow(p,const Color(0x77000000),7,true);
+    if(frame&&depth){for(var i=9;i>=1;i--){canvas.save();canvas.translate(0,i.toDouble());canvas.drawPath(p,Paint()..color=Color.lerp(color,Colors.black,.35)!);canvas.restore();}}
     final colors=_gradient();
-    if(effect==3)canvas.drawPath(p,Paint()..color=color.withValues(alpha:.5)..maskFilter=const MaskFilter.blur(BlurStyle.normal,12));
-    canvas.drawPath(p,Paint()..shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:colors).createShader(bounds));
-    final inner=Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=5..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
-    canvas.drawPath(_motif(),inner);
+    if(frame&&effect==3)canvas.drawPath(p,Paint()..color=color.withValues(alpha:.5)..maskFilter=const MaskFilter.blur(BlurStyle.normal,12));
+    if(frame)canvas.drawPath(p,Paint()..shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:colors).createShader(bounds));
+    final ink=frame?Colors.white:color;
+    final inner=Paint()..color=ink..style=PaintingStyle.stroke..strokeWidth=5..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+    if(motif==16){
+      final t=TextPainter(text:TextSpan(text:initials,style:TextStyle(color:ink,fontSize:44,fontWeight:FontWeight.w800)),textDirection:TextDirection.ltr,maxLines:1)..layout();
+      canvas.save();canvas.scale(math.min(1.0,98/math.max(1.0,t.width)));t.paint(canvas,Offset(-t.width/2,-t.height/2));canvas.restore();t.dispose();
+    }else if(motif!=17){canvas.drawPath(_motif(),inner);}
     }
     canvas.restore();
     canvas.save();canvas.scale(size.width/320,size.height/320);
@@ -225,7 +273,7 @@ class _LogoArtV599 extends CustomPainter{
       final factor=math.min(1.0,284/math.max(1.0,t.width));
       final pos=positions?[layer]??Offset(160,y+fs/2);
       canvas.save();canvas.translate(pos.dx,pos.dy);canvas.rotate(angles?[layer]??0);
-      canvas.scale(factor*(scales?[layer]??1));t.paint(canvas,Offset(-t.width/2,-t.height/2));canvas.restore();
+      canvas.scale(factor*(scales?[layer]??1));t.paint(canvas,Offset(-t.width/2,-t.height/2));canvas.restore();t.dispose();
     }
     line(name,217,30,FontWeight.w800,1);line(tag,260,14,FontWeight.w500,2);
     canvas.restore();

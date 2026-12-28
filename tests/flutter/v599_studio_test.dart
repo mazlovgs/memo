@@ -4,12 +4,14 @@ import 'package:tospik_pdf_app/main.dart';
 import 'package:tospik_pdf_app/showcase_v592.dart';
 
 void main(){
-  testWidgets('launcher reveal waits then mounts the application', (tester) async{
+  testWidgets('launcher reveal mounts home once and shows the orbit immediately', (tester) async{
     await tester.pumpWidget(const MaterialApp(home:LaunchRevealV592(enabled:true,child:Scaffold(body:Text('ready')))));
-    expect(find.text('ready'),findsNothing);
-    await tester.pump(const Duration(milliseconds:1800));
+    expect(find.text('ready'),findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf),findsOneWidget);
+    await tester.pump(const Duration(milliseconds:1300));
     await tester.pumpAndSettle();
     expect(find.text('ready'),findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf),findsNothing);
   });
   testWidgets('logo studio has functional style controls', (tester) async{
     await tester.pumpWidget(MaterialApp(home:LogoStudioV599(onExport:(_,__)async{})));

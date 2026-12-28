@@ -5,7 +5,7 @@ c=(r/'lib/commerce_v51.dart').read_text();s=(r/'lib/showcase_v592.dart').read_te
 assert 'LiveScanRulesV472.stableV594' in n and 'shutterAfterLockV594' in n
 assert '}, 1800L)' in n
 assert 'autoReview = automatic' in n and 'detected.verified && CaptureGeometry.valid(photo)' in n
-assert '_movedRetries=0;' in m and 'Belge yeniden aranıyor...' in m
+assert '_movedRetries=0;' in m and 'Otomatik çekim doğrulanamadı.' in m
 assert 'showModalBottomSheet<void>' in c and 'Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPlansV593' not in c
 assert 'selected==item.$1' in c and 'Purchases and trials are not active yet.' in c
 assert 'c.canPurchase&&chosen!=null' in c and 'c.setPreview(!c.preview)' in c

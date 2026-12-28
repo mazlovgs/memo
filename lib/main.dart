@@ -249,12 +249,14 @@ class _CapturedScan {
   final bool liveFallback;
   final List<Offset> liveCorners;
   final bool softFocus;
-  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners,{this.softFocus=false});
+  final bool screenModeV601;
+  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners,{this.softFocus=false,this.screenModeV601=false});
 }
 
 class _ScanSessionSettings {
   bool autoScan = true;
   bool flashOff = false;
+  bool screenModeV601 = false;
 }
 
 class ScanPageDraft {
@@ -1288,7 +1290,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? 'paper',
+      filter: existing?.filter ?? (captured?.screenModeV601==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1313,7 +1315,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             onAutoDetect: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed, partialGallery: !draft.captureAnalyzed),
             onPrepare: cropOnly ? (corners) async {
               draft.corners = corners;
-              draft.processedPreviewPath = await _renderCroppedPreview(draft);
+              draft.processedPreviewPath = await _renderCroppedPreview(draft,maxSide:1400);
               return draft.processedPreviewPath != null;
             } : null,
           ),
@@ -4585,7 +4587,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _leaving = false;
   late bool _autoScan = widget.settings.autoScan;
   late bool _flashOff = widget.settings.flashOff;
-  bool _screenModeV600=false;
+  late bool _screenModeV600=widget.settings.screenModeV601;
   late bool _awaitingNext = widget.waitForNext;
   late final List<ScanPageDraft> _sessionPages = List.of(widget.pages);
   late List<Offset> _previousLiveCorners = widget.previousLiveCorners;
@@ -4691,7 +4693,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           _stable = _docFound && stable;
           _liveCorners = _docFound ? parsed : const [];
           _hintText = !_ready ? statusText : !_autoScan
-              ? 'Belgeyi çerçeveye hizalayın ve çekin.'
+              ? (_screenModeV600?'Ekranın dört köşesini hizalayın; parlamayı azaltın.':'Belgeyi çerçeveye hizalayın ve çekin.')
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
         });
 
@@ -4715,15 +4717,28 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       _hintText = 'Çekim hazırlanıyor...';
     });
     try {
-      final photo = await widget.channel.invokeMapMethod<String, dynamic>(
+      final pending = widget.channel.invokeMapMethod<String, dynamic>(
         'captureLiveCameraFrame',
-        {'flashMode': _flashModeName, 'automatic': automatic},
+        {'flashMode': _flashModeName, 'automatic': automatic, 'screenModeV601': _screenModeV600},
       );
+      // A stalled native camera must not trap the UI indefinitely.
+      bool expired=false;
+      final photo = await pending.then((value) async {
+        if(expired){
+          final latePath=value?['path'] as String?;
+          if(latePath!=null)try{await File(latePath).delete();}catch(_){}
+          return null;
+        }
+        return value;
+      }).timeout(const Duration(seconds:25),onTimeout:(){
+        expired=true;
+        throw TimeoutException('Kamera yanıt vermedi.');
+      });
       if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       final path = photo?['path'] as String?;
       if (path != null && path.isNotEmpty) {
         final captured = _CapturedScan(path, _readScanQuad(photo?['corners']),
-          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true);
+          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600);
         await _setScanPaused(true);
         if (!mounted || _leaving) return;
         ScanPageDraft? page;
@@ -4764,8 +4779,9 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       if (e.code == 'SCAN_MOVED') {
         if(++_movedRetries >= 4){
           _movedRetries=0;
-          _retryAfter=DateTime.now().add(const Duration(milliseconds:450));
-          setState((){_capturing=false;_hintText='Belge yeniden aranıyor...';});
+          _retryAfter=null;
+          setState((){_capturing=false;_autoScan=false;_hintText='Manuel çekim';_error='Otomatik çekim doğrulanamadı. Belgeye dokunup çekin.';});
+          await _syncAutoCaptureFlag();
           _startLiveStatePolling();return;
         }
         _retryAfter = DateTime.now().add(const Duration(milliseconds: 85));
@@ -4785,7 +4801,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       _startLiveStatePolling();
     } catch (e) {
       if (!mounted || _leaving) return;
-      setState(() { _capturing = false; _autoScan = false; _error = 'Fotoğraf işlenemedi.'; });
+      setState(() { _capturing = false; _autoScan = false; _error = e is TimeoutException ? 'Kamera yanıt vermedi. Manuel çekimi deneyin.' : 'Fotoğraf işlenemedi.'; });
       _syncAutoCaptureFlag();
       _startLiveStatePolling();
     }
@@ -4809,7 +4825,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                   const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
                   TextButton.icon(
-                    onPressed:_capturing?null:(){setState(()=>_screenModeV600=!_screenModeV600);_syncFlashMode();},
+                    onPressed:_capturing?null:(){setState((){_screenModeV600=!_screenModeV600;widget.settings.screenModeV601=_screenModeV600;_error=null;});_syncFlashMode();},
                     icon:Icon(_screenModeV600?Icons.monitor:Icons.description_outlined,color:Colors.white70,size:18),
                     label:_UiText(_screenModeV600?'Ekran':'Kâğıt',style:const TextStyle(color:Colors.white,fontSize:12))),
                   _UiText(_autoScan?'Otomatik':'Manuel',style:const TextStyle(color:Colors.white70,fontSize:11)),
