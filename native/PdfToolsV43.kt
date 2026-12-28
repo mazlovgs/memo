@@ -71,6 +71,7 @@ class PdfToolsV43(private val context: Context) {
                     if(type=="rotate") {
                         require(degree in listOf(90,180,270)) {"Geçersiz döndürme."}
                         page.rotation=PdfDisplayGeometry.rotation(page.rotation+degree)
+                        OperationProgressV64.units(order+1,pages.size)
                         continue
                     }
                     val box=page.cropBox
@@ -78,6 +79,7 @@ class PdfToolsV43(private val context: Context) {
                         val m=PdfDisplayGeometry.crop(box.lowerLeftX,box.lowerLeftY,box.width,box.height,page.rotation,
                             args.num("left",0).toFloat(),args.num("top",0).toFloat(),args.num("right",0).toFloat(),args.num("bottom",0).toFloat())
                         page.cropBox=PDRectangle(m[0],m[1],m[2],m[3])
+                        OperationProgressV64.units(order+1,pages.size)
                         continue
                     }
                     val rot=PdfDisplayGeometry.rotation(page.rotation)
@@ -127,6 +129,7 @@ class PdfToolsV43(private val context: Context) {
                         }
                         cs.restoreGraphicsState()
                     }
+                    OperationProgressV64.units(order+1,pages.size)
                 }
                 doc.save(output)
                 PDDocument.load(output,memory()).use { check(it.numberOfPages==count) {"Sayfa sayısı değişti."} }

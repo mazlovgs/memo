@@ -144,7 +144,8 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                             PdfRenderer(pfd).use{renderer->
                                 require(renderer.pageCount==src.numberOfPages){"Sayfa sayısı doğrulanamadı."}
                                 val maxSide=when(args.num("dpi",220)){150->1800;300->3500;else->2600}
-                                for(index in selected.sorted()){
+                                for((completed,index) in selected.sorted().withIndex()){
+                                    OperationProgressV64.units(completed,selected.size)
                                     if(archive){
                                         render(renderer,index,maxSide){bmp,w,h->
                                             val outputDoc=arch?:error("Arşiv PDF oluşturulamadı.")
@@ -178,6 +179,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                             }
                         }
                     }finally{writer?.close()}
+                    OperationProgressV64.units(selected.size,selected.size)
                     if(!archive)require(nativePages+recognizedPages>0){"Seçilen sayfalarda okunabilir metin bulunamadı."}
                     if(pdf)src.save(target)
                     if(archive)arch!!.save(target)

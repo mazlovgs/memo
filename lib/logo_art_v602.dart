@@ -7,11 +7,12 @@ class _LogoFacetV602 {
   const _LogoFacetV602(this.path,this.tone);
 }
 class _LogoPresetsV602 {
-  static const _baseNames=['Şerit','Monogram','Zirve','Kraliyet','Mücevher','Kalkan','Tilki','Baykuş','Aslan','Yörünge','Şimşek','Gezegen'];
+  static const _baseNames=['Şerit','Monogram','Zirve','Kraliyet','Mücevher','Kalkan','Tilki','Baykuş','Aslan','Yörünge','Şimşek','Gezegen','Yaprak','Kahve','Çatal kaşık','Ev','Ufuk','Köprü','Kamera','Diyafram','Nota','Kulaklık','Kitap','Kalem','Terazi','Sağlık','Alev','Damla','Güneş','Yelken','Balık','Kuş','Kelebek','Çiçek'];
   static const _baseColors=[Color(0xff167f72),Color(0xff304459),Color(0xff266b90),Color(0xffbd8b35),Color(0xff167d66),Color(0xffaf8539),Color(0xffd66b32),Color(0xff334f86),Color(0xffb37835),Color(0xff6655c9),Color(0xff16856b),Color(0xff3866ae)];
+  static int get motifCount=>_baseNames.length;
   static const styles=['Özgün','Rozet','Kalkan','Elmas','Halka','Altıgen','Kemer','Çift şerit','Köşe'];
   static final names=List<String>.unmodifiable([for(final style in styles)for(final name in _baseNames)style=='Özgün'?name:'$name · $style']);
-  static final colors=List<Color>.unmodifiable([for(var style=0;style<styles.length;style++)for(var i=0;i<_baseColors.length;i++)_baseColors[(i+style*3)%_baseColors.length]]);
+  static final colors=List<Color>.unmodifiable([for(var style=0;style<styles.length;style++)for(var i=0;i<_baseNames.length;i++)_baseColors[(i+style*3)%_baseColors.length]]);
   static Path _regular(int sides,double radius){
     return poly([for(var k=0;k<sides;k++)...[
       radius*math.cos(-math.pi/2+k*2*math.pi/sides),radius*math.sin(-math.pi/2+k*2*math.pi/sides)]]);
@@ -93,8 +94,67 @@ class _LogoPresetsV602 {
         f(.85,Path()..moveTo(57,-4)..cubicTo(57,65,-38,69,-55,14)..cubicTo(-32,40,20,44,27,-4)..cubicTo(31,-22,14,-41,-9,-43)..cubicTo(28,-64,57,-34,57,-4)..close());break;
       case 10:
         f(-.38,tile());p(.82,[-13,-58,39,-58,13,-12,48,-12,-20,61,-4,9,-40,9]);p(.32,[-13,-58,13,-12,-4,9,-40,9]);break;
-      default:
+      case 11:
         f(-.38,tile());f(.28,oval(-38,-48,76,96));f(.75,Path()..moveTo(-62,18)..cubicTo(-41,-20,59,-49,66,-23)..cubicTo(72,3,-24,48,-56,39)..cubicTo(-24,37,48,1,48,-11)..cubicTo(33,-19,-37,12,-62,18)..close());f(.9,oval(34,-51,12,12));break;
+      case 12: // leaf
+        f(.28,Path()..moveTo(-67,66)..quadraticBezierTo(-85,-58,66,-67)..quadraticBezierTo(75,63,-67,66)..close());
+        f(-.36,Path()..moveTo(-67,66)..quadraticBezierTo(-22,-7,66,-67)..quadraticBezierTo(20,5,-67,66)..close());
+        p(.72,[-56,60,54,-58,60,-52,-45,66]);break;
+      case 13: // coffee
+        f(-.32,oval(24,-28,53,56));f(.85,oval(36,-16,28,32));
+        f(.3,Path()..moveTo(-66,-36)..lineTo(42,-36)..lineTo(30,34)..quadraticBezierTo(-10,65,-54,34)..close());
+        f(-.38,oval(-76,44,138,20));f(.6,Path()..moveTo(-33,-45)..cubicTo(-70,-75,10,-55,-28,-83)..cubicTo(32,-55,-26,-68,-14,-45)..close());break;
+      case 14:
+        p(-.25,[-60,-68,-50,-68,-50,-15,-40,-15,-40,-68,-30,-68,-30,-15,-20,-15,-20,-68,-10,-68,-10,-4,-27,10,-27,70,-43,70,-43,10,-60,-4]);
+        f(.34,oval(15,-71,54,78));p(-.35,[34,-4,52,-4,52,70,34,70]);break;
+      case 15:
+        p(-.24,[-77,-8,0,-72,77,-8,62,7,0,-47,-62,7]);p(.35,[-55,0,0,-43,55,0,55,63,-55,63]);p(-.45,[-14,20,14,20,14,63,-14,63]);p(.8,[25,10,44,10,44,31,25,31]);break;
+      case 16:
+        p(-.38,[-75,68,-75,-12,-36,-12,-36,68]);p(.28,[-29,68,-29,-65,11,-65,11,68]);p(.62,[18,68,18,-38,55,-38,55,68]);p(.1,[58,68,58,8,75,8,75,68]);break;
+      case 17:
+        p(.5,[-75,25,-75,8,75,8,75,25]);p(-.45,[-57,-62,-41,-62,-41,68,-57,68]);p(-.45,[41,-62,57,-62,57,68,41,68]);
+        f(.35,Path()..moveTo(-74,8)..quadraticBezierTo(-49,-65,0,6)..quadraticBezierTo(49,-65,74,8)..lineTo(61,5)..quadraticBezierTo(48,-45,0,20)..quadraticBezierTo(-48,-45,-61,5)..close());break;
+      case 18:
+        f(-.28,Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-72,-44,144,103),const Radius.circular(15))));
+        p(.45,[-38,-44,-25,-65,25,-65,38,-44]);f(.65,oval(-37,-31,75,75));f(-.55,oval(-26,-20,53,53));f(.85,oval(42,-31,15,12));break;
+      case 19:
+        for(var j=0;j<6;j++){final angle=j*math.pi/3;final path=poly([0,-73,63,-36,35,20,-11,6]);f(j.isEven ? .45 : -.25,path.transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}break;
+      case 20:
+        p(.24,[-18,-65,63,-52,63,38,47,38,47,-22,-2,-32,-2,58,-18,58]);f(-.32,oval(-61,35,60,37));f(.55,oval(4,17,60,37));break;
+      case 21:
+        f(-.32,Path.combine(PathOperation.difference,oval(-72,-73,144,144),oval(-52,-53,104,104)));
+        f(.48,Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-74,-2,30,62),const Radius.circular(13))));
+        f(.48,Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(44,-2,30,62),const Radius.circular(13))));p(.3,[44,47,58,47,58,73,4,73,4,58,44,58]);break;
+      case 22:
+        f(.36,Path()..moveTo(-75,-51)..quadraticBezierTo(-30,-67,0,-36)..lineTo(0,66)..quadraticBezierTo(-30,36,-75,49)..close());
+        f(-.25,Path()..moveTo(75,-51)..quadraticBezierTo(30,-67,0,-36)..lineTo(0,66)..quadraticBezierTo(30,36,75,49)..close());
+        for(var j=0.0;j<3;j++){p(.73,[-62,-28+j*20,-15,-22+j*20,-15,-15+j*20,-62,-21+j*20]);p(.64,[15,-22+j*20,62,-28+j*20,62,-21+j*20,15,-15+j*20]);}break;
+      case 23:
+        p(-.32,[-55,20,28,-63,63,-28,-20,55]);p(.55,[-42,30,41,-53,49,-45,-34,38]);p(.24,[-55,20,-20,55,-72,72]);p(-.7,[-66,56,-56,66,-72,72]);break;
+      case 24:
+        p(-.25,[-8,-67,8,-67,8,50,45,50,45,65,-45,65,-45,50,-8,50]);p(.4,[-67,-41,67,-41,67,-28,-67,-28]);
+        for(final x in [-42.0,42.0]){p(.2,[x,-28,x-25,17,x+25,17]);f(-.4,Path()..moveTo(x-31,20)..lineTo(x+31,20)..quadraticBezierTo(x,65,x-31,20)..close());}break;
+      case 25:
+        f(-.35,tile());p(.78,[-17,-56,17,-56,17,-17,56,-17,56,17,17,17,17,56,-17,56,-17,17,-56,17,-56,-17,-17,-17]);break;
+      case 26:
+        f(.2,Path()..moveTo(4,-76)..cubicTo(5,-40,79,-10,62,40)..cubicTo(42,91,-66,78,-63,20)..cubicTo(-70,-13,-20,-35,4,-76)..close());
+        f(.8,Path()..moveTo(0,-9)..cubicTo(38,23,29,60,0,63)..cubicTo(-36,60,-35,28,0,-9)..close());break;
+      case 27:
+        f(-.14,Path()..moveTo(0,-78)..cubicTo(-40,-20,-67,9,-59,38)..cubicTo(-47,82,47,83,59,38)..cubicTo(67,9,40,-20,0,-78)..close());
+        f(.65,Path()..moveTo(-25,-15)..quadraticBezierTo(-53,38,-15,56)..quadraticBezierTo(-28,12,-25,-15)..close());break;
+      case 28:
+        f(.45,oval(-43,-43,86,86));for(var j=0;j<12;j++){final angle=j*math.pi/6;f(-.25,poly([-6,-77,6,-77,9,-52,-9,-52]).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}break;
+      case 29:
+        p(.44,[-7,-77,-7,35,-66,35]);p(-.2,[5,-53,67,35,5,35]);p(-.45,[-77,45,77,45,44,68,-44,68]);break;
+      case 30:
+        f(.28,Path()..moveTo(-72,0)..quadraticBezierTo(-13,-70,43,-5)..lineTo(73,-38)..lineTo(73,38)..lineTo(43,5)..quadraticBezierTo(-13,70,-72,0)..close());f(-.74,oval(-44,-10,15,15));f(.6,Path()..moveTo(2,-37)..lineTo(14,-66)..lineTo(40,-5)..close());break;
+      case 31:
+        p(.4,[-77,-44,-4,-12,30,-61,27,6,75,-18,51,30,10,66,-34,42]);p(-.34,[-77,-44,-34,42,10,66,-4,-12]);p(.75,[30,-61,52,-49,48,-31,27,6]);break;
+      case 32:
+        for(final x in [-1.0,1.0]){f(x<0 ? .46 : -.2,Path()..moveTo(0,8)..cubicTo(x*85,-98,x*103,-6,x*30,14)..cubicTo(x*80,65,x*43,88,0,8)..close());}f(-.46,oval(-7,-33,14,89));break;
+      case 33:
+        for(var j=0;j<8;j++){final angle=j*math.pi/4;f(j.isEven ? .44 : -.12,oval(-22,-77,44,71).transform(Float64List.fromList([math.cos(angle),math.sin(angle),0,0,-math.sin(angle),math.cos(angle),0,0,0,0,1,0,0,0,0,1]))));}f(.78,oval(-23,-23,46,46));break;
+      default: f(.2,tile());break;
     }
     return a;
   }
@@ -102,7 +162,7 @@ class _LogoPresetsV602 {
 
 
 class _LogoBackgroundV603 {
-  static const names=['Gece mavisi','Zümrüt','Şampanya','Gün batımı','Arktik','Grafit','Lavanta','Okyanus','Bakır','Krem','Orman','Gül'];
+  static const names=['Gece mavisi','Zümrüt','Şampanya','Gün batımı','Arktik','Grafit','Lavanta','Okyanus','Bakır','Krem','Orman','Gül','İnci','Safir','Obsidyen','Kehribar','Zeytin','Mercan','Buz','Platin'];
   static const palettes=[
     [Color(0xff081425),Color(0xff334f76)],
     [Color(0xff05372d),Color(0xff198e73)],
@@ -116,5 +176,13 @@ class _LogoBackgroundV603 {
     [Color(0xfffff9ea),Color(0xffe8dbc4)],
     [Color(0xff193728),Color(0xff64855d)],
     [Color(0xffffe8ed),Color(0xffdba5b6)],
+    [Color(0xfff8f6f1),Color(0xffb5c3c4)],
+    [Color(0xff0a1947),Color(0xff285ec5)],
+    [Color(0xff0a0a0c),Color(0xff303641)],
+    [Color(0xff4a2503),Color(0xffdc9e30)],
+    [Color(0xff222e0c),Color(0xff9aa351)],
+    [Color(0xff972e3c),Color(0xffffb39a)],
+    [Color(0xffebfbff),Color(0xff729fbf)],
+    [Color(0xffeceff1),Color(0xff818e9b)],
   ];
 }

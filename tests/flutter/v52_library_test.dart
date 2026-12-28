@@ -4,6 +4,11 @@ import 'package:tospik_pdf_app/file_library_v52.dart';
 import 'package:tospik_pdf_app/app_strings.dart';
 
 void main() {
+  test('natural file sort places 2 before 10 and 11', () {
+    final names=['Sayfa 11.jpg','Sayfa 2.jpg','Sayfa 1.jpg','Sayfa 10.jpg'];
+    names.sort(naturalFileCompareV64);
+    expect(names,['Sayfa 1.jpg','Sayfa 2.jpg','Sayfa 10.jpg','Sayfa 11.jpg']);
+  });
   test('folders persist, validate names and preserve membership across rename', () {
     final library = FileFoldersV52();
     expect(library.create(' İş '), isTrue);

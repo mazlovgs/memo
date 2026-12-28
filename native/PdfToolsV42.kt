@@ -140,6 +140,7 @@ class PdfToolsV42(private val context: Context) {
                         check(best.renameTo(output)) { "PDF kaydedilemedi." }
                         files.add(output.absolutePath)
                         start = end
+                        OperationProgressV64.units(start,doc.numberOfPages)
                     }
                 } else {
                     val groups = PdfPagePlan.plan(doc.numberOfPages, mode, range, chunk, combine, selected)
@@ -148,6 +149,7 @@ class PdfToolsV42(private val context: Context) {
                         val output = File(out, "${stem}_$suffix.pdf")
                         writePages(output, group.map { PageRef(doc, it) })
                         files.add(output.absolutePath)
+                        OperationProgressV64.units(index+1,groups.size)
                     }
                 }
                 files

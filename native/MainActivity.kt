@@ -347,7 +347,13 @@ class MainActivity : FlutterFragmentActivity() {
     private val previewExecutorV56=Executors.newFixedThreadPool(2)
     private val recentExecutorV56=Executors.newSingleThreadExecutor()
     private var pendingMediaV54: MethodChannel.Result? = null
+    private val cloudV64 by lazy { CloudAccessV64(this) }
+    private val cloudExecutorV64=Executors.newSingleThreadExecutor()
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private fun executeProgressV64(action:()->Unit){
+        OperationProgressV64.reset()
+        ioExecutor.execute{OperationProgressV64.run(action)}
+    }
     private val readerFullV597 = Executors.newSingleThreadExecutor()
     private val readerThumbV597 = Executors.newSingleThreadExecutor()
     private val discoveryExecutorV54 = Executors.newSingleThreadExecutor()
@@ -387,6 +393,36 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
+                    "progressV64" -> result.success(OperationProgressV64.get())
+                    "cloudV64" -> {
+                        val provider=call.argument<String>("provider").orEmpty()
+                        val action=call.argument<String>("action").orEmpty()
+                        val folder=call.argument<String>("folder").orEmpty()
+                        val site=call.argument<String>("site").orEmpty()
+                        val id=call.argument<String>("id").orEmpty()
+                        val name=call.argument<String>("name").orEmpty()
+                        val path=call.argument<String>("path").orEmpty()
+                        if(action in listOf("connect","status","cancel")){
+                            try{
+                                if(action=="connect")cloudV64.connect(provider)
+                                if(action=="cancel")cloudV64.cancel(provider)
+                                result.success(cloudV64.status(provider))
+                            }catch(e:Exception){result.error("CLOUD_V64",e.message,null)}
+                        }else cloudExecutorV64.execute{
+                            try{
+                                val value:Any?=when(action){
+                                    "account"->cloudV64.account(provider)
+                                    "list"->cloudV64.list(provider,folder,site)
+                                    "download"->cloudV64.download(provider,id,name,site)
+                                    "upload"->{cloudV64.upload(provider,folder,site,path,name);true}
+                                    "disconnect"->{cloudV64.disconnect(provider);true}
+                                    else->error("Bilinmeyen bulut işlemi.")
+                                }
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("CLOUD_V64",e.message?:"Bulut işlemi tamamlanamadı.",null)}}
+                        }
+                    }
                     "cloudIconV58" -> {
                         val pkg=when(call.argument<String>("provider")){
                             "Google Drive"->"com.google.android.apps.docs"
@@ -463,11 +499,11 @@ class MainActivity : FlutterFragmentActivity() {
                     "runExtraTool" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         val tool = args["tool"] as? String ?: ""
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val outputs = ExtraTools(this, { path, size -> decodeOrientedBitmap(path, size) },
                                     { uri -> readMetaAndCache(Uri.parse(uri))["cachedPath"] as String }).run(tool,args)
-                                runOnUiThread { result.success(outputs) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(outputs) }
                             } catch (e: Exception) {
                                 Log.e("TospikTools", tool, e)
                                 runOnUiThread { result.error("TOOL_ERR", e.message ?: "İşlem başarısız.", null) }
@@ -1009,11 +1045,11 @@ class MainActivity : FlutterFragmentActivity() {
                     "exportScannedPdf" -> {
                         val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
                         val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true,
                                     PreferencesV47.quality(call.argument<String>("scanQuality")), PreferencesV47.format(call.argument<String>("imageFormat")))
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
                             }
@@ -1269,10 +1305,10 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "documentV45" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = PdfToolsV45(this, ::decodeOrientedBitmap).run(args)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch(e: Exception) {
                                 runOnUiThread { result.error("DOCUMENT_V45", e.message ?: e.javaClass.simpleName, null) }
                             }
@@ -1282,10 +1318,10 @@ class MainActivity : FlutterFragmentActivity() {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val level = call.argument<String>("level") ?: "medium"
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = PdfToolsV42(this).compress(cachedPath, sourceName, level)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("COMP_PDF_ERR", e.message, null) }
                             }
@@ -1297,10 +1333,10 @@ class MainActivity : FlutterFragmentActivity() {
                             result.error("NO_FILES", "No image URI provided", null)
                             return@setMethodCallHandler
                         }
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = buildPdfFromImages(uris)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("PDF_ERR", e.message, null) }
                             }
@@ -1312,10 +1348,10 @@ class MainActivity : FlutterFragmentActivity() {
                             result.error("NO_FILE", "cachedPath missing", null)
                             return@setMethodCallHandler
                         }
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = renderPdfToJpgs(cachedPath)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("RENDER_ERR", e.message, null) }
                             }
@@ -1327,10 +1363,10 @@ class MainActivity : FlutterFragmentActivity() {
                             result.error("NO_FILES", "At least 2 PDFs required", null)
                             return@setMethodCallHandler
                         }
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = mergePdfUris(uris)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("MERGE_ERR", e.message, null) }
                             }
@@ -1345,10 +1381,10 @@ class MainActivity : FlutterFragmentActivity() {
                         val combine = call.argument<Boolean>("combine") ?: false
                         val selected = call.argument<List<Int>>("selected") ?: emptyList()
                         val cap = call.argument<Number>("capBytes")?.toLong() ?: 0L
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val paths = PdfToolsV42(this).split(cachedPath, name, mode, range, chunk, combine, selected, cap)
-                                runOnUiThread { result.success(paths) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(paths) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SPLIT_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
@@ -1357,7 +1393,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "organizePdf" -> {
                         val name = call.argument<String>("sourceName") ?: "belge.pdf"
                         val entries = call.argument<List<*>>("entries") ?: emptyList<Any>()
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val path = PdfToolsV42(this).organize(name, entries)
                                 runOnUiThread { result.success(path) }
@@ -1370,7 +1406,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         val preview = call.method == "pdfDecorPreview"
                         val index = (args["previewPage"] as? Number)?.toInt() ?: 0
-                        ioExecutor.execute {
+                        val task:()->Unit = {
                             var temporary: String? = null
                             try {
                                 val path = PdfToolsV43(this).run(args, if (preview) index else null)
@@ -1378,21 +1414,22 @@ class MainActivity : FlutterFragmentActivity() {
                                     temporary = path
                                     val bytes = renderReaderPage(path, index, 1000)
                                     runOnUiThread { result.success(bytes) }
-                                } else runOnUiThread { result.success(path) }
+                                } else {OperationProgressV64.finish();runOnUiThread { result.success(path) }}
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("PDF_DECOR", e.message ?: e.javaClass.simpleName, null) }
                             } finally {
                                 temporary?.let { File(it).delete() }
                             }
                         }
+                        if(preview)ioExecutor.execute{task()} else executeProgressV64(task)
                     }
                     "compressImages" -> {
                         val uris = call.argument<List<String>>("uris") ?: emptyList()
                         val quality = (call.argument<Int>("quality") ?: 75).coerceIn(20, 95)
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = compressImageUris(uris, quality)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("COMPRESS_ERR", e.message, null) }
                             }
@@ -1402,10 +1439,10 @@ class MainActivity : FlutterFragmentActivity() {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
                         val mode = call.argument<String>("mode") ?: "page_layout"
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("DOCX_ERR", e.message ?: e.javaClass.simpleName, null) }
                             }
@@ -1414,10 +1451,10 @@ class MainActivity : FlutterFragmentActivity() {
                     "docxToPdf" -> {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val sourceName = call.argument<String>("sourceName") ?: "belge.docx"
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val out = convertDocxToPdf(cachedPath, sourceName)
-                                runOnUiThread { result.success(out) }
+                                OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("DOCX_PDF_ERR", e.message, null) }
                             }
@@ -1989,6 +2026,7 @@ class MainActivity : FlutterFragmentActivity() {
                 com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
                 }
             } finally { processed.recycle() }
+            OperationProgressV64.units(idx+1,pages.size)
         }
         if (!saveAsPdf) return mapOf("pdfPath" to "", "previewPaths" to previewPaths)
         val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
@@ -2014,6 +2052,7 @@ class MainActivity : FlutterFragmentActivity() {
             page.canvas.drawBitmap(bitmap, 0f, 0f, null)
             doc.finishPage(page)
             bitmap.recycle()
+            OperationProgressV64.units(pageNum,uris.size)
         }
         val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_export_${System.currentTimeMillis()}.pdf")
         FileOutputStream(outFile).use { doc.writeTo(it) }
@@ -2040,6 +2079,7 @@ class MainActivity : FlutterFragmentActivity() {
                         FileOutputStream(outFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
                         bitmap.recycle()
                         outPaths.add(outFile.absolutePath)
+                        OperationProgressV64.units(i+1,renderer.pageCount)
                     }
                 }
             }
@@ -2067,6 +2107,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 require(source.isFile && source.length() > 0) { "PDF dosyası okunamadı." }
                 merger.addSource(source)
+                OperationProgressV64.units(index+1,uris.size*2)
             }
             merger.destinationFileName = outFile.absolutePath
             merger.mergeDocuments(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
@@ -2208,105 +2249,130 @@ class MainActivity : FlutterFragmentActivity() {
             FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
             bmp.recycle()
             outPaths.add(outFile.absolutePath)
+            OperationProgressV64.units(idx+1,uris.size)
         }
         return outPaths
     }
 
-    private data class OcrLineBox(val text: String, val left: Int, val top: Int)
-
     private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
-        val src = File(cachedPath)
-        require(src.isFile) { "Dosya bulunamadı: $cachedPath" }
-        val isEditableOnly = mode == "editable"
-        val recognizer = if (isEditableOnly) TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
-        val outFile = File(File(cacheDir, "exports_docx").apply { mkdirs() }, "tospik_${System.nanoTime()}.docx")
-        try {
-            ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    // Open and package every page in order, recycling each bitmap immediately.
-                    OfficeDocuments.writePdfDocx(outFile, renderer.pageCount, isEditableOnly) { i, sink ->
-                        renderer.openPage(i).use { page ->
-                            val width = (page.width * 2).coerceIn(1, 1800)
-                            val height = (page.height * 2).coerceIn(1, 2546)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            try {
+        val src=File(cachedPath);require(src.isFile){"Dosya bulunamadı."}
+        val editable=mode=="editable"
+        val recognizer=if(editable)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
+        val outFile=File(File(cacheDir,"exports_docx").apply{mkdirs()},"tospik_${System.nanoTime()}.docx")
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        val nativeText=if(editable)com.tom_roush.pdfbox.pdmodel.PDDocument.load(src,
+            com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir)) else null
+        val stripper=if(editable)com.tom_roush.pdfbox.text.PDFTextStripper().apply{setSortByPosition(true)} else null
+        try{
+            ParcelFileDescriptor.open(src,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
+                PdfRenderer(fd).use{renderer->
+                    OfficeDocuments.writePdfDocx(outFile,renderer.pageCount,editable){i,sink->
+                        val native=if(nativeText!=null&&stripper!=null){
+                            stripper.startPage=i+1;stripper.endPage=i+1;stripper.getText(nativeText).trim()
+                        }else ""
+                        if(editable&&native.isNotBlank()){
+                            sink.text(native.lines())
+                        }else renderer.openPage(i).use{page->
+                            val scale=minOf(2f,1800f/page.width,2546f/page.height)
+                            val width=(page.width*scale).toInt().coerceAtLeast(1)
+                            val height=(page.height*scale).toInt().coerceAtLeast(1)
+                            val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                            try{
                                 bitmap.eraseColor(Color.WHITE)
-                                page.render(bitmap, null, Matrix().apply {
-                                    setScale(width.toFloat() / page.width.coerceAtLeast(1), height.toFloat() / page.height.coerceAtLeast(1))
-                                }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                                if (recognizer == null) {
-                                    sink.image(page.width, page.height) { stream ->
-                                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)) { "Sayfa ${i + 1} yazılamadı." }
-                                    }
-                                } else {
-                                    val visionText = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
-                                    val lineBoxes = mutableListOf<OcrLineBox>()
-                                    for (b in visionText?.textBlocks.orEmpty()) for (ln in b.lines) {
-                                        val t = ln.text.trim()
-                                        if (t.isNotEmpty()) lineBoxes.add(OcrLineBox(t, ln.boundingBox?.left ?: 0, ln.boundingBox?.top ?: Int.MAX_VALUE))
-                                    }
-                                    val rows = mutableListOf<MutableList<OcrLineBox>>()
-                                    for (item in lineBoxes.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })) {
-                                        val row = rows.lastOrNull { kotlin.math.abs(item.top.toLong() - it.first().top.toLong()) <= 28 }
-                                        if (row != null) row.add(item) else rows.add(mutableListOf(item))
-                                    }
-                                    sink.text(rows.map { row -> row.sortedBy { it.left }.joinToString(" ") { it.text } })
+                                page.render(bitmap,null,Matrix().apply{setScale(width.toFloat()/page.width,height.toFloat()/page.height)},PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                if(recognizer==null)sink.image(page.width,page.height){stream->
+                                    check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
+                                }else{
+                                    val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),60,java.util.concurrent.TimeUnit.SECONDS)
+                                    val blocks=vision.textBlocks.sortedWith(compareBy({it.boundingBox?.top?:0},{it.boundingBox?.left?:0}))
+                                    sink.text(blocks.flatMap{block->block.lines.map{it.text}})
                                 }
-                            } finally {
-                                bitmap.recycle()
-                            }
+                            }finally{bitmap.recycle()}
                         }
+                        OperationProgressV64.units(i+1,renderer.pageCount)
                     }
                 }
             }
             return outFile.absolutePath
-        } finally {
-            try { recognizer?.close() } catch (_: Throwable) {}
-        }
+        }finally{nativeText?.close();recognizer?.close()}
     }
 
     private fun convertDocxToPdf(cachedPath: String, sourceName: String): String {
-        val lines = mutableListOf<String>()
-        ZipInputStream(FileInputStream(File(cachedPath))).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                if (entry.name == "word/document.xml") {
-                    val xml = zis.bufferedReader(Charsets.UTF_8).readText()
-                    Regex("<w:t[^>]*>(.*?)</w:t>").findAll(xml).forEach { m ->
-                        val t = m.groupValues[1].replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
-                        if (t.isNotEmpty()) lines.add(t)
+        val out=File(File(cacheDir,"exports").apply{mkdirs()},"tospik_docx_${System.currentTimeMillis()}.pdf")
+        val doc=PdfDocument()
+        var page:PdfDocument.Page?=null
+        var number=0
+        var y=80f
+        val paint=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=30f}
+        fun finish(){page?.let{doc.finishPage(it)};page=null;y=80f}
+        fun canvas():android.graphics.Canvas{
+            if(page==null){number++;page=doc.startPage(PdfDocument.PageInfo.Builder(1240,1754,number).create());page!!.canvas.drawColor(Color.WHITE)}
+            return page!!.canvas
+        }
+        try{
+            java.util.zip.ZipFile(File(cachedPath)).use{zip->
+                val blocks=DocxContentV64.read(zip)
+                require(blocks.any{it.kind=="image"||(it.kind=="text"&&it.value.isNotBlank())}){"DOCX içinde dönüştürülebilir içerik bulunamadı."}
+                blocks.forEachIndexed{index,block->
+                    when(block.kind){
+                        "page"->finish()
+                        "image"->{
+                            val entry=zip.getEntry(block.value)?:error("Belge görseli bulunamadı.")
+                            require(entry.size in 1L..(32L*1024*1024)){"Belge görseli çok büyük."}
+                            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                            zip.getInputStream(entry).use{BitmapFactory.decodeStream(it,null,bounds)}
+                            require(bounds.outWidth>0&&bounds.outHeight>0){"Belge görseli okunamadı."}
+                            var sample=1
+                            while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2600)sample*=2
+                            val bmp=zip.getInputStream(entry).use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}
+                                ?:error("Görsel biçimi desteklenmiyor.")
+                            try{
+                                val scale=minOf(1080f/bmp.width,1594f/bmp.height)
+                                val width=bmp.width*scale;val height=bmp.height*scale
+                                if(y+height>1674f)finish()
+                                canvas().drawBitmap(bmp,null,android.graphics.RectF((1240-width)/2,y,(1240+width)/2,y+height),Paint(Paint.FILTER_BITMAP_FLAG))
+                                y+=height+14
+                            }finally{bmp.recycle()}
+                        }
+                        "text"->{
+                            val content=block.value.ifEmpty{" "}
+                            val layout=android.text.StaticLayout.Builder.obtain(content,0,content.length,paint,1080)
+                                .setIncludePad(false).setLineSpacing(6f,1f).build()
+                            var first=0
+                            while(first<layout.lineCount){
+                                if(y+layout.getLineBottom(first)-layout.getLineTop(first)>1674f)finish()
+                                val base=layout.getLineTop(first)
+                                var last=first
+                                while(last+1<layout.lineCount&&y+layout.getLineBottom(last+1)-base<=1674f)last++
+                                val height=(layout.getLineBottom(last)-base).toFloat()
+                                val cv=canvas();cv.save()
+                                cv.clipRect(80f,y,1160f,y+height)
+                                cv.translate(80f,y-base);layout.draw(cv);cv.restore()
+                                y+=height+9;first=last+1
+                                if(first<layout.lineCount)finish()
+                            }
+                        }
                     }
+                    OperationProgressV64.units(index+1,blocks.size)
                 }
-                entry = zis.nextEntry
             }
-        }
-        if (lines.isEmpty()) lines.add("Bos DOCX: $sourceName")
-        val doc = PdfDocument()
-        val paint = Paint().apply { color = Color.BLACK; textSize = 32f; isAntiAlias = true }
-        var pageNum = 1
-        var y = 100f
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
-        page.canvas.drawColor(Color.WHITE)
-        for (line in lines) {
-            if (y > 1650f) {
-                doc.finishPage(page)
-                pageNum += 1
-                page = doc.startPage(PdfDocument.PageInfo.Builder(1240, 1754, pageNum).create())
-                page.canvas.drawColor(Color.WHITE)
-                y = 100f
-            }
-            page.canvas.drawText(line.take(95), 80f, y, paint)
-            y += 48f
-        }
-        doc.finishPage(page)
-        val outFile = File(File(cacheDir, "exports").apply { mkdirs() }, "tospik_docx_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(outFile).use { doc.writeTo(it) }
-        doc.close()
-        return outFile.absolutePath
+            finish();require(number>0){"PDF sayfası oluşturulamadı."}
+            FileOutputStream(out).use{doc.writeTo(it)}
+            return out.absolutePath
+        }catch(e:Exception){out.delete();throw e}finally{finish();doc.close()}
     }
 
+    override fun onResume(){
+        super.onResume()
+        cloudV64.onResume()
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        cloudV64.onRedirect(intent.data)
+    }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(cloudV64.onActivityResult(requestCode,resultCode,data))return
         facebookV600.onActivityResult(requestCode,resultCode,data)
         when (requestCode) {
             reqProfileV58 -> {

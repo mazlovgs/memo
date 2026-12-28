@@ -22,6 +22,7 @@ part 'studio_v57.dart';
 part 'account_v58.dart';
 part 'logo_studio_v599.dart';
 part 'logo_art_v602.dart';
+part 'cloud_access_v64.dart';
 
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
@@ -744,6 +745,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String processingStage = 'Hazırlanıyor...';
   String statusMessage = 'Bir araç seç, dosya al veya canlı kamerayla tara.';
   Timer? _progressTimer;
+  int _progressEpochV64=0;
+  double _progressBaseV64=0, _progressSpanV64=1;
 
   late final AnimationController _confettiController;
   late final List<_ConfettiParticle> _particles;
@@ -1009,11 +1012,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       showProcessing = true;
       showCompleted = false;
       fabMenuOpen = false;
-      progress = 0.08;
+      progress = 0;
+      _progressBaseV64=0; _progressSpanV64=1;
       processingStage = _tr('working');
     });
 
-    setState(()=>processingStage=_tr('working'));
+    final epoch=++_progressEpochV64;
+    unawaited(_channel.invokeMethod<void>('resetProgressV64').catchError((_){}));
+    _progressTimer=Timer.periodic(const Duration(milliseconds:260), (_) async {
+      try {
+        final raw=await _channel.invokeMethod<num>('progressV64');
+        if(!mounted||!showProcessing||epoch!=_progressEpochV64||raw==null)return;
+        final next=(_progressBaseV64+_progressSpanV64*raw.toDouble()).clamp(0.0,0.99).toDouble();
+        if(next>progress)setState(()=>progress=next);
+      }catch(_){}
+    });
   }
 
   void _finishProgress({required bool success}) {
@@ -1188,6 +1201,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     String? customName,
   }) async {
     if (paths.isEmpty) throw PlatformException(code: 'EMPTY_OUTPUT', message: 'Çıktı dosyası oluşmadı.');
+    if(mounted&&showProcessing)setState(()=>progress=math.max(progress,.90));
     final all = [...paths, ...pagePreviewPaths];
     final archived = await _channel.invokeListMethod<String>('archiveDocuments', {
       'paths': all, 'names': [
@@ -1215,7 +1229,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   String _shortOutputName(String source, String tool, int index, int total) {
-    // Do not change original names or intentionally chosen names.
+    // Generated UUIDs are implementation identifiers, not display names.
+    source=source.replaceAll(RegExp(r'[_-][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',caseSensitive:false),'');
     if (!RegExp(r'[_-]\d{10,}(?=[_.-]|$)').hasMatch(source)) return source;
     final dot = source.lastIndexOf('.');
     if (dot <= 0) return source;
@@ -2137,6 +2152,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final inputs = List<_ToolInput>.of(_toolInputs);
         for (var i = 0; i < inputs.length; i++) {
           final input = inputs[i];
+          _progressBaseV64=.90*i/inputs.length;_progressSpanV64=1.0/inputs.length;
+          await _channel.invokeMethod<void>('resetProgressV64');
           if (mounted) setState(() => processingStage = '${i + 1}/${inputs.length} • ${input.name}');
           final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
             'cachedPath': input.path, 'sourceName': input.name, 'level': compressLevel,
@@ -2144,6 +2161,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           final outPath = res?['path'] as String?;
           if (outPath == null || outPath.isEmpty) throw StateError('Sıkıştırma çıktısı oluşmadı.');
           paths.add(outPath);
+          if(mounted)setState(()=>progress=math.max(progress,.90*(i+1)/inputs.length));
           oldTotal += (res?['origBytes'] as num?)?.toInt() ?? 0;
           newTotal += (res?['newBytes'] as num?)?.toInt() ?? 0;
         }
@@ -2433,7 +2451,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 ],
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 12),
+            Text('%${(progress*100).floor()}',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:26)),
+            const SizedBox(height: 12),
             _UiText(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             _UiText(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
@@ -3078,9 +3098,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ButtonSegment(value:0,icon:Icon(Icons.description_outlined),label:_UiText('Belge')),
           ButtonSegment(value:1,icon:Icon(Icons.tune),label:_UiText('İşlem ayarları')),
         ],selected:{_workspaceTab},onSelectionChanged:isBusy?null:(v)=>setState(()=>_workspaceTab=v.first))),
+      if(_workspaceTab==1&&_toolInputs.isNotEmpty&&['Resmi Boyutlandır','Resim Sıkıştır'].contains(selectedTool))
+        SizedBox(height:MediaQuery.viewInsetsOf(context).bottom>0?60:150,child:Image.file(File(_toolInputs.first.path),fit:BoxFit.contain,cacheWidth:650,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))),
+      if(selectedTool=='Metinden DOCX') Container(height:MediaQuery.viewInsetsOf(context).bottom>0?60:120,margin:const EdgeInsets.fromLTRB(16,6,16,0),padding:const EdgeInsets.all(10),color:Colors.white,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(createPdfTitle,style:const TextStyle(color:Colors.black,fontWeight:FontWeight.bold,fontSize:15)),
+        Text(createPdfBody,style:const TextStyle(color:Colors.black,fontSize:12)),
+      ]))),
       Expanded(child:separate?IndexedStack(index:_workspaceTab,children:[
         ListView(primary:false,padding:const EdgeInsets.all(16),children:sourceWidgets),
-        ListView(primary:false,padding:const EdgeInsets.all(16),children:[
+        if(_v43Operation(selectedTool)!=null&&cachedPath!=null) Padding(padding:const EdgeInsets.all(12),child:optionWidgets.single) else ListView(primary:false,padding:const EdgeInsets.all(16),children:[
           ...optionWidgets,
           if(optionWidgets.isEmpty) const _UiText('Belge işlem için hazır.'),
         ]),
@@ -3316,29 +3342,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)));
       return;
     }
-    final action=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      ListTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:const _UiText('Hesabını sağlayıcı uygulamasında aç; dosyaları Android üzerinden seç.')),
-      if(!_commerce.premium)const ListTile(leading:Icon(Icons.science_outlined),title:_UiText('Premium test erişimi'),subtitle:_UiText('Gerçek abonelik veya ödeme değildir.')),
-      ListTile(leading:const Icon(Icons.person_outline),title:const _UiText('Hesabı aç / giriş yap'),onTap:()=>Navigator.pop(ctx,'account')),
-      ListTile(leading:const Icon(Icons.cloud_download_outlined),title:const _UiText('Buluttan dosya seç'),onTap:()=>Navigator.pop(ctx,'import')),
-      ListTile(leading:const Icon(Icons.cloud_upload_outlined),title:const _UiText('Buluta dosya kaydet'),onTap:()=>Navigator.pop(ctx,'export')),
-    ])));
-    if(!mounted||action==null||!_commerce.cloudAccessV602)return;
-    if(action=='account'){
-      final opened=await _channel.invokeMethod<bool>('openCloudAccountV600',{'provider':name});
-      if(mounted&&opened!=true)_notify('Sağlayıcının uygulamasını yükleyip giriş yapın.');
-    }else if(action=='import'){
-      _notify('Android dosya seçicide $name hesabını seçin.');
-      await _importFiles();
-    }else if(action=='export'){
-      if(processedItems.isEmpty){_notify('Dosya bulunamadı');return;}
-      final item=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:ListView(
-        shrinkWrap:true,children:[for(final f in processedItems)ListTile(leading:const Icon(Icons.description_outlined),
-          title:Text(f.name,maxLines:1,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,f))])));
-      if(!mounted||item==null||!_commerce.cloudAccessV602)return;
-      _notify('Kaydetme ekranında $name hesabını seçin.');
-      await savePaths([item.path]);
-    }
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_CloudAccessV64(
+      provider:name,channel:_channel,archive:List<ProcessedItem>.of(processedItems),
+      canAccess:()=>_commerce.cloudAccessV602,
+      testAccess:!_commerce.premium,
+      onImport:(path,filename)async{if(!_commerce.cloudAccessV602)throw StateError('Premium erişimi sona erdi.');await _registerOutputs([path],'Bulut depolama',customName:filename);},
+      onPicker:()async{if(mounted)await _importFiles();},
+    )));
   }
 
   Widget _archiveThumb(ProcessedItem item) {
@@ -3357,12 +3367,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     });
     files.sort((a,b){
       final order=switch(_fileSort){
-        'name'=>FileFoldersV52.fold(a.name).compareTo(FileFoldersV52.fold(b.name)),
+        'name'=>naturalFileCompareV64(a.name,b.name),
         'oldest'=>a.createdAt.compareTo(b.createdAt),
         'size'=>size(b).compareTo(size(a)),
         _=>b.createdAt.compareTo(a.createdAt),
       };
-      return order==0?a.path.compareTo(b.path):order;
+      return order==0?naturalFileCompareV64(a.name,b.name):order;
     });
     return files;
   }
@@ -3516,7 +3526,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ListTile(
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
-            trailing: Icon(_commerce.cloudAccessV602?Icons.open_in_new:Icons.workspace_premium_outlined, size: 20),
+            trailing: Icon(_commerce.cloudAccessV602?Icons.chevron_right:Icons.workspace_premium_outlined, size: 20),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
           ),
         ],
@@ -6303,18 +6313,18 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
     final rotate = widget.operation == 'rotate';
     final crop = widget.operation == 'crop';
     final image = v['kind']=='image';
-    return Card(child: Padding(padding:const EdgeInsets.all(14),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        _UiText('Ayarlar • ${_count>0?'$_count sayfa':'PDF'}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-        const SizedBox(height:12),
+    return LayoutBuilder(builder:(context,limits){
+      final previewHeight=(limits.maxHeight*.32).clamp(30.0,235.0).toDouble();
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        ConstrainedBox(constraints:BoxConstraints(maxHeight:limits.maxHeight*.70),child:SingleChildScrollView(child:Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
           IconButton(tooltip:_ui('Önceki sayfa'),onPressed:disabled||_index<=0?null:(){setState((){_index--;_image=null;_sourceImage=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_left)),
           _UiText('Sayfa ${_count==0?0:_index+1} / $_count'),
           IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:disabled||_index>=_count-1?null:(){setState((){_index++;_image=null;_sourceImage=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_right)),
         ]),
         if(_working) const LinearProgressIndicator(),
-        if(_image!=null) Container(height:crop?370:(number||watermark?390:300),color:Theme.of(context).colorScheme.surfaceContainerHighest,
-          child:crop&&!_modified?_CropPreviewV48(bytes:_image!,values:v,height:370,disabled:disabled,onChange:(m)=>setState(()=>v.addAll(m))):
+        if(_image!=null) Container(height:previewHeight,color:Theme.of(context).colorScheme.surfaceContainerHighest,
+          child:crop&&!_modified?_CropPreviewV48(bytes:_image!,values:v,height:previewHeight,disabled:disabled,onChange:(m)=>setState(()=>v.addAll(m))):
             rotate&&!_modified?RotatedBox(quarterTurns:(v['degrees'] as int? ?? 90)~/90,child:Image.memory(_image!,fit:BoxFit.contain)):
             (number||watermark)?_positionPreview(number):Image.memory(_image!,fit:BoxFit.contain)),
         if((number||watermark)&&_image!=null&&!_modified)const _UiText('Konumu seçmek için belgeye dokun veya sürükle.',textAlign:TextAlign.center),
@@ -6323,7 +6333,8 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
         OutlinedButton.icon(onPressed:disabled||_count==0?null:_modified?()=>setState((){_modified=false;_image=_sourceImage;}):_preview,
           icon:Icon(_modified?Icons.edit:Icons.visibility_outlined),
           label:_UiText(_modified?'Düzenlemeye dön':'Önizlemeyi oluştur')),
-        const SizedBox(height:12),
+        ]))))),
+        Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:4,vertical:10),children:[
         TextFormField(key:const ValueKey('v43-range'), initialValue:v['range'] as String? ?? '',
           enabled:!disabled, onChanged:(s)=>_set('range',s),
           decoration:InputDecoration(labelText:_ui('Sayfa aralıkları'),hintText:'1-3,5,7',helperText:_ui('Boş bırakılırsa tüm sayfalar.'),border:OutlineInputBorder())),
@@ -6381,8 +6392,9 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           const _UiText('Kırpma sayfanın görünür alanını değiştirir. Gizlenen içerik PDF’de kalabilir; güvenli sansür değildir.'),
         ],
         if(_error!=null) _UiText(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-      ],
-    )));
+      ])),
+      ]);
+    });
   }
 }
 

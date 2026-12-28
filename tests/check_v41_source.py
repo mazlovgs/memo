@@ -27,7 +27,7 @@ assert "processedItems = [];" not in dart.split("Future<void> clearCache()", 1)[
 assert 'renderer.pageCount <= 12' not in kotlin
 assert 'coerceAtMost(12)' not in kotlin
 assert '12 sayfa' not in dart
-assert 'OfficeDocuments.writePdfDocx(outFile, renderer.pageCount' in kotlin
+assert 'OfficeDocuments.writePdfDocx(outFile,renderer.pageCount' in kotlin
 assert 'DocxPageAsset' not in kotlin
 assert 'bitmap.recycle()' in kotlin
 java = (root / "native/OfficeDocuments.java").read_text()

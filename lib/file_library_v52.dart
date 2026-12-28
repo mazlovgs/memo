@@ -63,3 +63,17 @@ class FileFoldersV52 {
     'members': Map<String, String>.of(_membership),
   };
 }
+
+/// Natural number comparison avoids page_11 sorting before page_2.
+int naturalFileCompareV64(String a,String b){
+  final pattern=RegExp(r'\d+|\D+');
+  final x=pattern.allMatches(FileFoldersV52.fold(a)).map((m)=>m.group(0)!).toList();
+  final y=pattern.allMatches(FileFoldersV52.fold(b)).map((m)=>m.group(0)!).toList();
+  for(var i=0;i<(x.length<y.length?x.length:y.length);i++){
+    final n=BigInt.tryParse(x[i]),m=BigInt.tryParse(y[i]);
+    final cmp=n!=null&&m!=null?n.compareTo(m):x[i].compareTo(y[i]);
+    if(cmp!=0)return cmp;
+  }
+  final cmp=x.length.compareTo(y.length);
+  return cmp!=0?cmp:a.compareTo(b);
+}

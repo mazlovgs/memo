@@ -311,7 +311,7 @@ class PremiumPageV51 extends StatelessWidget {
           if(commerce.preview) Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(t('Premium görünüm testi açık','Premium appearance preview is on','Premium-Ansichtstest aktiv'),style:const TextStyle(color:Color(0xffffe3a4)))),
           const SizedBox(height:12),
           Card(child:Column(children:[
-            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('31 belge aracı','31 document tools','31 Dokumentwerkzeuge'))),
+            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Bütün araçlara sınırsız erişim','Unlimited access to all tools','Unbegrenzter Zugriff auf alle Werkzeuge'))),
             ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
             ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
           ])),

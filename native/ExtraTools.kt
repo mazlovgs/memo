@@ -216,11 +216,13 @@ class ExtraTools(private val context: Context,
     private fun renderPdf(source:File, maxSide:Int=2200, range:String="", callback:(Int,Bitmap,Int,Int)->Unit) {
         ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { renderer ->
-                for(i in ConversionRulesV46.pages(renderer.pageCount,range)) renderer.openPage(i).use { page ->
+                val pages=ConversionRulesV46.pages(renderer.pageCount,range)
+                for((index,i) in pages.withIndex()) renderer.openPage(i).use { page ->
                     val scale=maxSide.toFloat()/max(page.width,page.height)
                     val bmp=Bitmap.createBitmap(max(1,(page.width*scale).roundToInt()),max(1,(page.height*scale).roundToInt()),Bitmap.Config.ARGB_8888)
                     try { bmp.eraseColor(Color.WHITE);page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);callback(i,bmp,page.width,page.height) }
                     finally{bmp.recycle()}
+                    OperationProgressV64.units(index+1,pages.size)
                 }
             }
         }

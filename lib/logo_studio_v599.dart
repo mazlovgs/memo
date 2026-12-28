@@ -111,8 +111,8 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         for(var i=0;i<_LogoPresetsV602.styles.length;i++)Padding(padding:const EdgeInsets.only(right:6),
           child:ChoiceChip(label:_UiText(_LogoPresetsV602.styles[i]),selected:_collectionStyle==i,onSelected:(_)=>setState(()=>_collectionStyle=i))),
       ])),
-      SizedBox(height:110,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:12,
-        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,index){final i=_collectionStyle*12+index;return InkWell(
+      SizedBox(height:110,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:_LogoPresetsV602.motifCount,
+        separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,index){final i=_collectionStyle*_LogoPresetsV602.motifCount+index;return InkWell(
           onTap:()=>setState((){final old=_custom;_custom=null;old?.dispose();_preset=i;_layerColors[0]=_LogoPresetsV602.colors[i];}),
           child:Container(width:90,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:_preset==i?color:Colors.black12,width:_preset==i?2:1)),
             child:Column(children:[Expanded(child:CustomPaint(size:const Size(86,86),painter:_LogoArtV599(shape:0,preset:i,color:_LogoPresetsV602.colors[i],name:'',tag:'',depth:true,transparent:false,serif:false,scale:1.55,angle:0))),
