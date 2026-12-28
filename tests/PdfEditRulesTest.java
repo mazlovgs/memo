@@ -18,6 +18,13 @@ public class PdfEditRulesTest {
     fail(()->PdfEditRules.adjustment(1000,1001));fail(()->PdfEditRules.adjustment(0,0));
     fail(()->PdfEditRules.placement(600,800,0,50,50,20));
     fail(()->PdfEditRules.placement(600,800,2,101,50,20));
+    float[] fit=PdfEditRules.fitV600(1000,1250,true,100);
+    approx(fit[0],80);approx(fit[1],0);
+    fit=PdfEditRules.fitV600(1000,800,true,90);
+    approx(fit[0],90);approx(fit[1],-200);
+    fail(()->PdfEditRules.fitV600(1000,1800,true,100));
+    fail(()->PdfEditRules.fitV600(1000,1100,false,100));
+    fail(()->PdfEditRules.fitV600(1000,1100,true,0));
     PdfEditRules.password("Test-1234");PdfEditRules.password("Şifre-123");
     fail(()->PdfEditRules.password("1234567"));fail(()->PdfEditRules.password("        "));
     fail(()->PdfEditRules.password("ş".repeat(64)));

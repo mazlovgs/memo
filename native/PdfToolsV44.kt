@@ -22,6 +22,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import java.io.ByteArrayInputStream
@@ -35,9 +36,15 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
     private fun Map<*, *>.str(k:String,d:String="")=this[k] as? String ?: d
     private fun Map<*, *>.num(k:String,d:Int)=(this[k] as? Number)?.toInt() ?: d
     private fun memory()=MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)
-    private fun font(doc:PDDocument,subset:Boolean=true):PDType0Font {
-        val file=listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf",
-            "/system/fonts/Roboto-Regular.otf").map(::File).firstOrNull{it.isFile}
+    private fun font(doc:PDDocument,subset:Boolean=true,styleName:String=""):PDType0Font {
+        val style=styleName.lowercase()
+        val bold=listOf("bold","heavy","black","demi","semibold").any{style.contains(it)}
+        val italic=style.contains("italic")||style.contains("oblique")
+        val serif=style.contains("serif")&&!style.contains("sans")||style.contains("times")
+        val suffix=if(bold&&italic)"BoldItalic" else if(bold)"Bold" else if(italic)"Italic" else "Regular"
+        val family=if(serif)"NotoSerif" else "Roboto"
+        val file=(listOf("/system/fonts/$family-$suffix.ttf","/system/fonts/NotoSans-$suffix.ttf") + listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf",
+            "/system/fonts/Roboto-Regular.otf")).map(::File).firstOrNull{it.isFile}
             ?: error("Türkçe destekli yazı tipi bulunamadı.")
         return file.inputStream().use{PDType0Font.load(doc,it,subset)}
     }
@@ -172,15 +179,26 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         (tokens[i-2] as? Operator)?.name!="cm"||(tokens.getOrNull(i+1) as? Operator)?.name!="Q")continue
                     val name=tokens[i-1] as? COSName?:continue
                     val objectV599=page.resources?.getXObject(name)
-                    // Form bounding box/matrix can differ from the image unit square.
-                    // Keep non-unit form transforms out of the editable collection.
-                    if(objectV599 !is PDImageXObject)continue
+                    // Independent Form XObjects can contain vector logos. Compute
+                    // the effective local box; leave nested/rotated contexts alone.
+                    val local=when(objectV599){
+                        is PDImageXObject->floatArrayOf(0f,0f,1f,1f)
+                        is PDFormXObject->{
+                            val bb=objectV599.bBox?:continue
+                            val fm=objectV599.matrix
+                            if(abs(fm.shearX)>.001f||abs(fm.shearY)>.001f||fm.scaleX<=0f||fm.scaleY<=0f)continue
+                            floatArrayOf(bb.lowerLeftX*fm.scaleX+fm.translateX,bb.lowerLeftY*fm.scaleY+fm.translateY,bb.width*fm.scaleX,bb.height*fm.scaleY)
+                        }
+                        else->continue
+                    }
+                    if(local.any{!it.isFinite()}||local[2]<=0||local[3]<=0)continue
                     val m=(i-8..i-3).map{(tokens[it] as? COSNumber)?.floatValue()?:Float.NaN}
                     if(m.any{!it.isFinite()}||m[0]<=0||m[3]<=0||abs(m[1])>.001f||abs(m[2])>.001f)continue
-                    val x=m[4]/b.width;val y=1f-(m[5]+m[3])/b.height
-                    val w=m[0]/b.width;val h=m[3]/b.height
+                    val x=(m[4]+m[0]*local[0])/b.width
+                    val y=1f-(m[5]+m[3]*(local[1]+local[3]))/b.height
+                    val w=m[0]*local[2]/b.width;val h=m[3]*local[3]/b.height
                     if(x<0||y<0||x+w>1.00001f||y+h>1.00001f||w<.02f||h<.02f)continue
-                    out.add(mapOf("imageOp" to i,"imageName" to name.name,"text" to "Görsel",
+                    out.add(mapOf("imageOp" to i,"imageName" to name.name,"text" to "Görsel","localBoundsV600" to local.toList(),
                         "x" to x.toDouble(),"y" to y.toDouble(),"width" to w.toDouble(),"height" to h.toDouble()))
                     if(out.size>=100)break
                 }
@@ -218,6 +236,13 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                 3->floatArrayOf(0f,h,-w,0f,x+w,y)
                 else->floatArrayOf(w,0f,0f,h,x,y)
             }
+            val local=(old["localBoundsV600"] as List<*>).map{(it as Number).toFloat()}
+            // Convert the target unit-square transform back to the original
+            // object coordinate system, including the form's local origin.
+            matrix[0]/=local[2];matrix[1]/=local[2]
+            matrix[2]/=local[3];matrix[3]/=local[3]
+            matrix[4]-=matrix[0]*local[0]+matrix[2]*local[1]
+            matrix[5]-=matrix[1]*local[0]+matrix[3]*local[1]
             for(j in 0..5)tokens[i-8+j]=COSFloat(matrix[j])
         }
         for(i in removals.sortedDescending())tokens.subList(i-9,i+2).clear()
@@ -344,7 +369,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             }
         }
     }
-    private data class TextState(val font:PDFont?=null,val charSpace:Float=0f,val wordSpace:Float=0f,val fontName:COSName?=null,val fontSize:Float=0f)
+    private data class TextState(val font:PDFont?=null,val charSpace:Float=0f,val wordSpace:Float=0f,val fontName:COSName?=null,val fontSize:Float=0f,val horizontal:Float=100f,val fill:List<Any> = listOf(COSFloat(0f),Operator.getOperator("g")))
     private data class Decoded(val text:String,val width:Float)
     private fun decode(f:PDFont,bytes:ByteArray):Decoded? {
         val input=ByteArrayInputStream(bytes);val text=StringBuilder();var width=0f
@@ -363,8 +388,12 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         val moveX=(args["moveXV599"] as? Number)?.toDouble()?:0.0
         val moveY=(args["moveYV599"] as? Number)?.toDouble()?:0.0
         val moving=moveX!=0.0||moveY!=0.0
+        val sizeFactor=(args["textSizeV600"] as? Number)?.toFloat()?:1f
+        val selectedColor=(args["textColorV600"] as? Number)?.toInt()
+        require(sizeFactor.isFinite()&&sizeFactor in .7f..1.3f)
+        val styling=abs(sizeFactor-1f)>.001f||selectedColor!=null
         require(moveX.isFinite()&&moveY.isFinite()&&abs(moveX)<=1&&abs(moveY)<=1)
-        require(before.isNotBlank()&&before.length<=300&&after.length<=300&&!before.contains('\n')&&!after.contains('\n')&&(before!=after||moving)) {"Tek satırlık farklı metinler girin."}
+        require(before.isNotBlank()&&before.length<=300&&after.length<=300&&!before.contains('\n')&&!after.contains('\n')&&(before!=after||moving||styling)) {"Tek satırlık farklı metinler girin."}
         val bytes=ByteArrayOutputStream()
         page.contents?.use{input->
             val b=ByteArray(8192)
@@ -401,7 +430,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         }
         var state=TextState();val stack=ArrayDeque<TextState>()
         var inText=false;var match=-1;var newOperand:COSArray?=null;var count=0
-        var fallbackRes:COSName?=null;var originalRes:COSName?=null;var originalSize=0f
+        var fallbackRes:COSName?=null;var originalRes:COSName?=null;var originalSize=0f;var originalHorizontal=100f;var fitHorizontal=100f;var selectedRes:COSName?=null;var selectedSize=0f;var restoreFill=emptyList<Any>()
         for(i in tokens.indices){
             val op=tokens[i] as? Operator ?: continue
             when(op.name){
@@ -410,6 +439,13 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                 "BT"->inText=true
                 "ET"->inText=false
                 "Tf"->{val name=tokens.getOrNull(i-2) as? COSName;state=state.copy(font=if(name!=null)page.resources?.getFont(name) else null,fontName=name,fontSize=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:0f)}
+                "g","rg","k"->{
+                    val n=if(op.name=="g")1 else if(op.name=="rg")3 else 4
+                    if(i>=n&&tokens.subList(i-n,i).all{it is COSNumber})
+                        state=state.copy(fill=tokens.subList(i-n,i+1).toList())
+                }
+                "cs","sc","scn"->state=state.copy(fill=emptyList())
+                "Tz"->state=state.copy(horizontal=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:Float.NaN)
                 "Tc"->state=state.copy(charSpace=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:Float.NaN)
                 "Tw"->state=state.copy(wordSpace=(tokens.getOrNull(i-1) as? COSNumber)?.floatValue()?:Float.NaN)
                 "BI"->error("Bu sayfanın özel içerik yapısı güvenli metin değiştirme için desteklenmiyor. Metin ekleme kullanılabilir.")
@@ -468,7 +504,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     }catch(ex:Exception){
                         if(args["fallbackFontV599"]!=true)throw ex
                         require(state.fontName!=null && state.fontSize>0f)
-                        val replacementFont=font(doc,false)
+                        val replacementFont=font(doc,false,f.name)
                         fallbackFont=replacementFont
                         fallbackRes=page.resources.add(replacementFont)
                         originalRes=state.fontName;originalSize=state.fontSize
@@ -480,8 +516,13 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         converted.width
                     }
                     val width=decoded.fold(0f){sum,d->sum+d!!.width}-kern
-                    val adjustment=PdfEditRules.adjustment(width,convertedWidth)
-                    newOperand=COSArray().apply{add(COSString(encoded));if(abs(adjustment)>.001f)add(COSFloat(adjustment))}
+                    require(state.fontSize>0f&&state.fontName!=null)
+                    selectedRes=state.fontName;selectedSize=state.fontSize
+                    if(selectedColor!=null)require(state.fill.isNotEmpty()){"Özel renk uzayı değiştirilmez."}
+                    restoreFill=state.fill
+                    val fit=PdfEditRules.fitV600(width/sizeFactor,convertedWidth,args["fitTextV600"]==true,state.horizontal)
+                    originalHorizontal=state.horizontal;fitHorizontal=fit[0]
+                    newOperand=COSArray().apply{add(COSString(encoded));if(abs(fit[1])>.001f)add(COSFloat(fit[1]))}
                     match=i
                 }
             }
@@ -491,13 +532,26 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             else "Tek parça halinde eşleşen düzenlenebilir yazı bulunamadı. Taranmış, parçalı veya özel fontlu PDF desteklenmeyebilir."
         }
         if(moving)moveTextMatrixV599(page,tokens,match,moveX,moveY)
-        if(before!=after){
+        if(before!=after||styling){
         tokens[match-1]=newOperand!!
         tokens[match]=Operator.getOperator("TJ")
         }
-        if(fallbackRes!=null && originalRes!=null){
-            tokens.addAll(match+1,listOf(originalRes!!,COSFloat(originalSize),Operator.getOperator("Tf")))
-            tokens.addAll(match-1,listOf(fallbackRes!!,COSFloat(originalSize),Operator.getOperator("Tf")))
+        if(before!=after||styling){
+            val prefix=mutableListOf<Any>();val suffix=mutableListOf<Any>()
+            if(fallbackRes!=null||abs(sizeFactor-1f)>.001f){
+                prefix.addAll(listOf(fallbackRes?:selectedRes!!,COSFloat(selectedSize*sizeFactor),Operator.getOperator("Tf")))
+                suffix.addAll(listOf(selectedRes!!,COSFloat(selectedSize),Operator.getOperator("Tf")))
+            }
+            if(selectedColor!=null){
+                prefix.addAll(listOf(COSFloat(((selectedColor shr 16) and 255)/255f),COSFloat(((selectedColor shr 8) and 255)/255f),COSFloat((selectedColor and 255)/255f),Operator.getOperator("rg")))
+                suffix.addAll(restoreFill)
+            }
+            if(abs(fitHorizontal-originalHorizontal)>.001f){
+                prefix.addAll(listOf(COSFloat(fitHorizontal),Operator.getOperator("Tz")))
+                suffix.addAll(listOf(COSFloat(originalHorizontal),Operator.getOperator("Tz")))
+            }
+            tokens.addAll(match+1,suffix)
+            tokens.addAll(match-1,prefix)
         }
         val stream=PDStream(doc)
         stream.createOutputStream(COSName.FLATE_DECODE).use{ContentStreamWriter(it).writeTokens(tokens)}

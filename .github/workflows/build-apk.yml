@@ -104,9 +104,13 @@ jobs:
           python3 tests/check_v597_source.py
           python3 tests/check_v598_source.py
           python3 tests/check_v599_source.py
+          python3 tests/check_v600_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
+        env:
+          TOSPIK_FACEBOOK_APP_ID: ${{ vars.TOSPIK_FACEBOOK_APP_ID }}
+          TOSPIK_FACEBOOK_CLIENT_TOKEN: ${{ vars.TOSPIK_FACEBOOK_CLIENT_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -198,6 +202,16 @@ jobs:
           implementation 'androidx.camera:camera-view:{camerax_ver}'
           implementation 'com.tom-roush:pdfbox-android:2.0.27.0'"""
 
+          fb_id = os.environ.get("TOSPIK_FACEBOOK_APP_ID","").strip()
+          fb_token = os.environ.get("TOSPIK_FACEBOOK_CLIENT_TOKEN","").strip()
+          fb_enabled = bool(fb_id and fb_token)
+          if (fb_id or fb_token) and (not fb_enabled or not re.fullmatch(r"[0-9]{5,30}",fb_id) or not re.fullmatch(r"[A-Za-z0-9]{10,100}",fb_token)):
+              raise ValueError("Invalid Facebook App ID or Client Token")
+          if fb_enabled:
+              deps_kts += '\n    implementation("com.facebook.android:facebook-login:18.0.3")'
+              deps_groovy += "\n    implementation 'com.facebook.android:facebook-login:18.0.3'"
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("TOSPIK_FACEBOOK_ENABLED="+str(fb_enabled).lower()+"\n")
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
               g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)")
@@ -255,8 +269,23 @@ jobs:
           app_el = root.find("application")
           if app_el is not None:
               app_el.set(f"{{{ANDROID_NS}}}label", "TospikPDF")
-              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v57")
-              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v57")
+              app_el.set(f"{{{ANDROID_NS}}}icon", "@drawable/tospik_launcher_v60")
+              app_el.set(f"{{{ANDROID_NS}}}roundIcon", "@drawable/tospik_launcher_v60")
+              if fb_enabled:
+                  values_dir = app_main / "res" / "values"
+                  values_dir.mkdir(parents=True,exist_ok=True)
+                  fb_values = ET.Element("resources")
+                  for key,value in (("tospik_facebook_app_id",fb_id),("tospik_facebook_client_token",fb_token),("tospik_facebook_scheme","fb"+fb_id)):
+                      ET.SubElement(fb_values,"string",{"name":key,"translatable":"false"}).text=value
+                  ET.ElementTree(fb_values).write(values_dir/"tospik_facebook.xml",encoding="utf-8",xml_declaration=True)
+                  for name,value in (("com.facebook.sdk.ApplicationId","@string/tospik_facebook_app_id"),("com.facebook.sdk.ClientToken","@string/tospik_facebook_client_token"),("com.facebook.sdk.AutoLogAppEventsEnabled","false"),("com.facebook.sdk.AdvertiserIDCollectionEnabled","false")):
+                      ET.SubElement(app_el,"meta-data",{uses_perm_tag:name,f"{{{ANDROID_NS}}}value":value})
+                  tab=ET.SubElement(app_el,"activity",{uses_perm_tag:"com.facebook.CustomTabActivity",f"{{{ANDROID_NS}}}exported":"true"})
+                  filt=ET.SubElement(tab,"intent-filter")
+                  ET.SubElement(filt,"action",{uses_perm_tag:"android.intent.action.VIEW"})
+                  for category in ("android.intent.category.DEFAULT","android.intent.category.BROWSABLE"):
+                      ET.SubElement(filt,"category",{uses_perm_tag:category})
+                  ET.SubElement(filt,"data",{f"{{{ANDROID_NS}}}scheme":"@string/tospik_facebook_scheme"})
               # Google sample application ID: test APK only.
               ET.SubElement(app_el, "meta-data", {uses_perm_tag: "com.google.android.gms.ads.APPLICATION_ID", f"{{{ANDROID_NS}}}value": "ca-app-pub-3940256099942544~3347511713"})
               has_provider = any("FileProvider" in (p.attrib.get(uses_perm_tag) or "") for p in app_el.findall("provider"))
@@ -288,6 +317,8 @@ jobs:
           for kotlin in native_dir.glob("*.kt"):
               if kotlin.name != "MainActivity.kt":
                   (main_kt.parent / kotlin.name).write_text(pkg + "\n\n" + kotlin.read_text(encoding="utf-8"), encoding="utf-8")
+          if fb_enabled:
+              (main_kt.parent / "FacebookAccountV600.kt").write_text(pkg+"\n\n"+(native_dir/"FacebookAccountV600.kt.in").read_text(encoding="utf-8"),encoding="utf-8")
           assets = app_main / "assets"
           assets.mkdir(parents=True, exist_ok=True)
           import shutil
@@ -295,6 +326,7 @@ jobs:
           icon_dir.mkdir(parents=True, exist_ok=True)
           shutil.copy2(native_dir / "tospik_launcher_v56.png", icon_dir / "tospik_launcher_v56.png")
           shutil.copy2(native_dir / "tospik_launcher_v57.png", icon_dir / "tospik_launcher_v57.png")
+          shutil.copy2(native_dir / "tospik_launcher_v60.png", icon_dir / "tospik_launcher_v60.png")
           # Use Android's initial launch window, not a Flutter timer.
           splash_xml = '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@android:color/white"/><item android:width="120dp" android:height="120dp" android:gravity="center" android:drawable="@drawable/tospik_launcher_v56"/></layer-list>'
           for folder in ("drawable", "drawable-v21"):
@@ -423,7 +455,7 @@ jobs:
           max_attempts=3
           while true; do
             echo "APK build attempt $attempt" | tee -a "$log"
-            if flutter build apk --release --no-pub --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
+            if flutter build apk --release --no-pub --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
               break
             fi
             # Only retry temporary download/rate-limit failures. Code errors

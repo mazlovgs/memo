@@ -13,6 +13,20 @@ public final class PdfEditRules {
             throw new IllegalArgumentException("Yeni yazı eski alana sığmıyor. Daha kısa bir metin girin.");
         return replacement-original;
     }
+    // Fit a single PDF text-show operation without changing its baseline or
+    // font height. Restore prior horizontal scaling after the operation.
+    // TJ adjustment preserves the original advance of subsequent text.
+    public static float[] fitV600(float original,float replacement,boolean allowFit,float horizontal) {
+        if(!Float.isFinite(horizontal)||horizontal<=0||horizontal>1000)
+            throw new IllegalArgumentException("Metin ölçeği desteklenmiyor.");
+        if(replacement<=original+.01f||!allowFit)
+            return new float[]{horizontal,adjustment(original,replacement)};
+        if(!Float.isFinite(original)||!Float.isFinite(replacement)||original<=0||replacement<=0)
+            throw new IllegalArgumentException("Geçersiz metin ölçüsü.");
+        float ratio=original/replacement;
+        if(ratio<.65f)throw new IllegalArgumentException("Metin çok uzun. Kısaltın veya yeni metin kutusu ekleyin.");
+        return new float[]{horizontal*ratio,0f};
+    }
     public static void password(String p) {
         if(p==null||p.trim().isEmpty()||p.length()<8||p.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>127)
             throw new IllegalArgumentException("Parola en az 8 karakter ve en fazla 127 UTF-8 bayt olmalı.");

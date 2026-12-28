@@ -10,7 +10,7 @@ assert 'signPdfWithImage' not in native
 assert 'PdfRenderer' not in engine and 'PDPageContentStream' in engine
 assert 'PDFStreamParser' in engine and 'ContentStreamWriter' in engine
 assert 'f is PDType1Font&&!f.isEmbedded' in engine and 'count==1' in engine
-assert 'PdfEditRules.adjustment' in engine
+assert 'PdfEditRules.fitV600' in engine and 'adjustment(original,replacement)' in (root/'native/PdfEditRules.java').read_text()
 assert 'policy.setEncryptionKeyLength(256)' in engine
 assert 'isOwnerPermission' in engine and 'InvalidPasswordException' in engine
 assert 'doc.signatureDictionaries.isEmpty()' in engine and 'verifyContents(verified)' in engine

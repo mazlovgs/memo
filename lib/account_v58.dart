@@ -10,6 +10,8 @@ class _AccountV58 extends ChangeNotifier {
   static const apiKey=String.fromEnvironment('TOSPIK_FIREBASE_API_KEY');
   static const backend=String.fromEnvironment('TOSPIK_ACCOUNT_API');
   static const googleClientId=String.fromEnvironment('TOSPIK_GOOGLE_WEB_CLIENT_ID');
+  static const facebookEnabled=bool.fromEnvironment('TOSPIK_FACEBOOK_ENABLED');
+  bool get facebookConfigured=>configured&&facebookEnabled&&firebaseProject.isNotEmpty;
   static const firebaseProject=String.fromEnvironment('TOSPIK_FIREBASE_PROJECT');
   bool get googleConfigured=>configured&&googleClientId.endsWith('.apps.googleusercontent.com')&&firebaseProject.isNotEmpty;
   String? _token, _refresh;
@@ -163,6 +165,21 @@ class _AccountV58 extends ChangeNotifier {
       await _accept(r);return true;
     }finally{busy=false;_changed();}
   }
+  Future<void> facebookLogin(MethodChannel channel)async{
+    if(!facebookConfigured||busy||signedIn)throw StateError('Facebook not configured or account busy');
+    busy=true;_changed();
+    try{
+      final accessToken=await channel.invokeMethod<String>('facebookSignInV600');
+      if(accessToken==null||_closed)return;
+      final r=await _firebase('signInWithIdp',{
+        'postBody':Uri(queryParameters:{'access_token':accessToken,'providerId':'facebook.com'}).query,
+        'requestUri':'https://$firebaseProject.firebaseapp.com','returnSecureToken':true,'returnIdpCredential':true});
+      if(!_closed)await _accept(r);
+    }finally{
+      try{await channel.invokeMethod<void>('facebookClearV600');}catch(_){}
+      busy=false;_changed();
+    }
+  }
   Future<void> social(String provider,MethodChannel channel,Future<bool> Function(String) confirm) async{
     if(!configured||!serverConfigured)throw StateError('Provider not configured');
     final start=await server('/v1/device/start',{'provider':provider},auth:false);
@@ -305,7 +322,7 @@ class _AccountPageV58State extends State<_AccountPageV58> with WidgetsBindingObs
           if(!register)const Divider(),
           if(!register)for(final provider in ['Google','Facebook'])OutlinedButton.icon(
             icon:provider=='Google'?Image.asset('assets/google_g.png',width:20,height:20):const Icon(Icons.facebook,color:Color(0xff1877f2)),
-            onPressed:busy||a.busy||!a.configured?null:provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?()=>setState(()=>status=t('Facebook girişi için sunucu bağlantısı henüz etkin değil.','Facebook sign-in is not configured yet.','Facebook-Anmeldung ist noch nicht eingerichtet.')):()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
+            onPressed:busy||a.busy||!a.configured?null:provider=='Facebook'&&a.facebookConfigured?()=>run(()=>a.facebookLogin(widget.channel)):provider=='Google'&&a.googleConfigured?google:!a.serverConfigured?()=>setState(()=>status=t('Facebook girişi için sunucu bağlantısı henüz etkin değil.','Facebook sign-in is not configured yet.','Facebook-Anmeldung ist noch nicht eingerichtet.')):()=>run(()=>a.social(provider.toLowerCase(),widget.channel,(code)async{
               if(!mounted)return false;
               return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(provider),content:Text(t('Tarayıcıdaki kod bununla aynı olmalı: ','Match this code in your browser: ','Der Browsercode muss übereinstimmen: ')+code),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Devam','Continue','Weiter')))]))==true;
             })),

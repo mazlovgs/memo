@@ -252,10 +252,10 @@ class _LaunchRevealV599State extends State<LaunchRevealV592>{
           color:Theme.of(context).colorScheme.surface,child:Center(child:SizedBox(width:300,height:300,
             child:Stack(alignment:Alignment.center,children:[
               for(int i=0;i<10;i++) Transform.translate(
-                offset:Offset(math.cos(i*math.pi/5+v*5)*108,math.sin(i*math.pi/5+v*5)*108),
+                offset:Offset(math.cos(i*math.pi/5+v*6.28)*108,math.sin(i*math.pi/5+v*6.28)*108),
                 child:Transform.rotate(angle:math.sin(i+v*6)*.32,
                   child:Icon(const [Icons.picture_as_pdf,Icons.document_scanner,Icons.image_outlined,Icons.edit_outlined,Icons.folder_open,Icons.compress,Icons.text_fields,Icons.lock_outline,Icons.draw_outlined,Icons.description_outlined][i],
-                  color:const Color(0xff6ab69a).withValues(alpha:.28+.25*math.sin(i+v*4).abs()),size:30))),
+                  color:const Color(0xff6ab69a).withValues(alpha:.60+.30*math.sin(i+v*4).abs()),size:34))),
               Image.asset('assets/tospik_brand_v592.png',width:144,height:144),
             ]))))))
       ]));

@@ -40,6 +40,22 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const catalog = <String,List<String>>{
+    'Simge':['Symbol','Symbol'],
+    'Slogan':['Tagline','Slogan'],
+    'Seçili katmanı önizlemede sürükleyin.':['Drag the selected layer on the canvas.','Gewählte Ebene auf der Fläche ziehen.'],
+    'Mat':['Matte','Matt'],'Metalik':['Metallic','Metallisch'],'Altın':['Gold','Gold'],'Neon':['Neon','Neon'],'Cam':['Glass','Glas'],
+    'Gölge':['Shadow','Schatten'],'Konumu sıfırla':['Reset position','Position zurücksetzen'],
+    'Görüntü bulanık olabilir. Netliği kontrol edin.':['Image may be blurry. Check focus.','Das Bild könnte unscharf sein. Bitte prüfen.'],
+    'Ekran':['Screen','Bildschirm'],'Kâğıt':['Paper','Papier'],
+    'Uzun metni alana sığdır':['Fit longer text','Längeren Text einpassen'],
+    'Yazı yüksekliği korunur; harf genişliği azaltılabilir.':['Text height is preserved; glyphs may be narrower.','Schrifthöhe bleibt; Zeichen können schmaler werden.'],
+    'Özgün font ve renk önceliklidir. Uzun metin için yatay sığdırmayı seçebilirsiniz.':['Original font and color take priority. Choose horizontal fitting for longer text.','Originalschrift und Farbe haben Vorrang. Längeren Text horizontal einpassen.'],
+    'Hesabı aç / giriş yap':['Open account / sign in','Konto öffnen / anmelden'],
+    'Buluta dosya kaydet':['Save file to cloud','Datei in Cloud speichern'],
+    'Hesabını sağlayıcı uygulamasında aç; dosyaları Android üzerinden seç.':['Sign in with the provider app; select files through Android.','Beim Anbieter anmelden; Dateien über Android auswählen.'],
+    'Premium • Hesap üzerinden dosya al ve kaydet.':['Premium • Import and save files through your account.','Premium • Dateien über dein Konto importieren und speichern.'],
+    'Sağlayıcının uygulamasını yükleyip giriş yapın.':['Install the provider app and sign in.','Anbieter-App installieren und anmelden.'],
+
     'Logo Stüdyosu':['Logo Studio','Logo-Studio'],
     'Marka adı':['Brand name','Markenname'],
     'Slogan (isteğe bağlı)':['Tagline (optional)','Slogan (optional)'],

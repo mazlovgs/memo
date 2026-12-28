@@ -290,15 +290,15 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
-  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=false,double moveX=0,double moveY=0}) async {
+  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=false,bool fitText=true,double textSize=1,int? textColor,double moveX=0,double moveY=0}) async {
     if(_blocked)return;
     final before=region['text'] as String;
-    if(before==replacement&&moveX==0&&moveY==0){
+    if(before==replacement&&moveX==0&&moveY==0&&textSize==1&&textColor==null){
       final prior=_entries.where((e)=>e['kind']=='replace'&&e['page']==_page&&e['find']==before).toList();
       if(prior.isNotEmpty){_checkpoint();setState((){_entries.removeWhere((e)=>prior.any((p)=>identical(p,e)));_selected=null;_ocrMode=false;});}
       return;
     }
-    final item=<String,dynamic>{'kind':'replace','page':_page,'find':before,'replacement':replacement,'fallbackFontV599':fallbackFont,'moveXV599':moveX,'moveYV599':moveY};
+    final item=<String,dynamic>{'kind':'replace','page':_page,'find':before,'replacement':replacement,'fallbackFontV599':fallbackFont,'fitTextV600':fitText,'textSizeV600':textSize,'textColorV600':textColor,'moveXV599':moveX,'moveYV599':moveY};
     Map<String,dynamic>? prior;
     for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==before){prior=e;break;}}
     if(prior!=null&&moveX==0&&moveY==0){
@@ -312,6 +312,10 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(!mounted)return;
       if(result==null||result.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
       if(prior!=null){_checkpoint();setState((){prior!.addAll(item);_ocrMode=false;_selected=null;});}else{_add(item);}
+      if(widget.objectModeV599&&_entries.where((e)=>e['page']==_page).every((e)=>e['kind']=='replace'||e['kind']=='moveImageV598')){
+        final key=jsonEncode([widget.path,_page,_entries.where((e)=>e['page']==_page&&(e['kind']=='replace'||e['kind']=='moveImageV598')).toList()]);
+        setState((){_nativePreviewV598=result;_previewKeyV598=key;_previewRequestV598=key;_selected=null;});
+      }
       if(!widget.objectModeV599)await showDialog<void>(context:context,builder:(ctx)=>Dialog.fullscreen(child:Scaffold(
         appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
         body:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(result,fit:BoxFit.contain))))));
@@ -322,14 +326,14 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Future<void> _editOcr(Map<String,dynamic> region,{Map<String,dynamic>? existing}) async{
     String value=(existing?['text']??region['text']) as String;
     final native=region['native']==true&&existing==null;
-    bool fallbackFont=false;
-    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text'])value=e['replacement'] as String;}}
+    bool fallbackFont=false,fitText=true;double textSize=1;int? textColor;
+    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']){value=e['replacement'] as String;fallbackFont=e['fallbackFontV599']==true;fitText=e['fitTextV600']!=false;textSize=_n(e,'textSizeV600',1);textColor=e['textColorV600'] as int?;}}}
     double factor=_n(existing??region,'fontFactor',.78).clamp(.50,1.05).toDouble();
     int color=(existing?['color']??region['inkColor']??0x111111) as int;
     final result=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
       title:_UiText(native?'PDF metnini düzenle':'Seçili OCR satırını düzenle'),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        _UiText(native?'Özgün yazı tipi, boyutu, rengi ve konumu korunur. Desteklenmeyen metinler değiştirilmez.':'Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.'),
+        _UiText(native?'Özgün font ve renk önceliklidir. Uzun metin için yatay sığdırmayı seçebilirsiniz.':'Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.'),
         const SizedBox(height:10),
         TextFormField(initialValue:value,autofocus:true,maxLength:native?300:500,maxLines:1,
           decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),
@@ -340,6 +344,19 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           Wrap(children:[for(final c in [region['inkColor'] as int? ?? 0x111111,0x111111,0x12695e,0x1565c0,0xffffff].toSet())
             IconButton(tooltip:_ui('Renk'),onPressed:()=>update(()=>color=c),icon:Icon(color==c?Icons.check_circle:Icons.circle,color:Color(0xff000000|c)))]),
         ],
+        if(native)...[
+          _UiText('Yazı boyutu: ${(textSize*100).round()}%'),
+          Slider(min:.7,max:1.3,value:textSize,onChanged:(v)=>update(()=>textSize=v)),
+          Wrap(children:[
+            ActionChip(label:const _UiText('Özgün renk'),onPressed:()=>update(()=>textColor=null)),
+            for(final c in [0x111111,0xffffff,0x12695e,0x1565c0,0xc62828])
+              IconButton(tooltip:_ui('Renk'),onPressed:()=>update(()=>textColor=c),icon:Icon(textColor==c?Icons.check_circle:Icons.circle,color:Color(0xff000000|c))),
+          ]),
+        ],
+        if(native)CheckboxListTile(contentPadding:EdgeInsets.zero,value:fitText,
+          title:const _UiText('Uzun metni alana sığdır'),
+          subtitle:const _UiText('Yazı yüksekliği korunur; harf genişliği azaltılabilir.'),
+          onChanged:(v)=>update(()=>fitText=v??true)),
         if(native)CheckboxListTile(contentPadding:EdgeInsets.zero,value:fallbackFont,
           title:const _UiText('Gerekirse uyumlu font kullan'),
           subtitle:const _UiText('Özgün font eksik karakter içeriyorsa yazı tipi farklı olabilir.'),
@@ -349,7 +366,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         if(existing==null&&!native)TextButton(onPressed:()=>Navigator.pop(ctx,'native'),child:const _UiText('Özgün metni değiştir')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,native?'native':'visual'),child:_UiText(native?'Özgün metni değiştir':'Görsel olarak uygula'))])));
     if(!mounted||result==null)return;
-    if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont);return;}
+    if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont,fitText:fitText,textSize:textSize,textColor:textColor);return;}
     final item=<String,dynamic>{...region,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor};
     // Validate the actual PDF output before committing, including text width.
     setState((){_working=true;_error=null;});widget.onBusy(true);
@@ -477,7 +494,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h,ew=_n(e,'width',0)*w,eh=_n(e,'height',0)*h;
     final active=identical(_selected,e);
     final image=!patch&&e.containsKey('imageOp');
-    final movable=image||(!patch&&widget.objectModeV599&&e['native']==true);
+    final movable=image||(!patch&&!_signOnly&&e['native']==true);
     final delta=active&&movable?(_objectDragV599??Offset.zero):Offset.zero;
     return Positioned(left:(x+delta.dx).clamp(0.0,math.max(0.0,w-ew)).toDouble(),top:(y+delta.dy).clamp(0.0,math.max(0.0,h-eh)).toDouble(),width:ew,height:eh,child:GestureDetector(
       key:patch?ObjectKey(e):null,behavior:HitTestBehavior.opaque,
@@ -492,9 +509,9 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         final ny=((y+d.dy)/h).clamp(0.0,math.max(0.0,1-eh/h)).toDouble();
         if(image){await _commitImageV599({..._imageItemV599(e),'x':nx,'y':ny});}
         else {
-          String value=e['text'] as String;bool fallback=false;
-          for(final prior in _entries){if(prior['kind']=='replace'&&prior['page']==_page&&prior['find']==e['text']){value=prior['replacement'] as String;fallback=prior['fallbackFontV599']==true;}}
-          await _replaceOriginal(e,value,fallbackFont:fallback,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
+          String value=e['text'] as String;bool fallback=false,fit=true;double textSize=1;int? textColor;
+          for(final prior in _entries){if(prior['kind']=='replace'&&prior['page']==_page&&prior['find']==e['text']){value=prior['replacement'] as String;fallback=prior['fallbackFontV599']==true;fit=prior['fitTextV600']!=false;textSize=_n(prior,'textSizeV600',1);textColor=prior['textColorV600'] as int?;}}
+          await _replaceOriginal(e,value,fallbackFont:fallback,fitText:fit,textSize:textSize,textColor:textColor,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
         }
       },
       onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):()=>_editOcr(e),
@@ -832,7 +849,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ])),
-      if(_count>1&&_drawMode==null&&selected==null&&!_ocrMode&&!_zoomMode)_pageRailV57(),
+      if(_count>1&&_drawMode==null&&selected==null&&(!_ocrMode||widget.objectModeV599)&&!_zoomMode)_pageRailV57(),
       if(_drawMode!=null) SizedBox(height:44,child:Row(children:[
         if(_drawMode=='eraser')Expanded(child:Row(children:[
           const Padding(padding:EdgeInsets.only(left:8),child:Icon(Icons.auto_fix_normal,size:18)),

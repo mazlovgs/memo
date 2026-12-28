@@ -227,6 +227,7 @@ class ProcessedItem {
     if (lower.endsWith('.pptx')) return 'PPTX';
     if (lower.endsWith('.xlsx')) return 'XLSX';
     if (lower.endsWith('.png')) return 'PNG';
+    if (lower.endsWith('.svg')) return 'SVG';
     if (lower.endsWith('.webp')) return 'WEBP';
     return 'DOSYA';
   }
@@ -247,7 +248,8 @@ class _CapturedScan {
   final List<Offset> corners;
   final bool liveFallback;
   final List<Offset> liveCorners;
-  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners);
+  final bool softFocus;
+  const _CapturedScan(this.path, this.corners, this.liveFallback, this.liveCorners,{this.softFocus=false});
 }
 
 class _ScanSessionSettings {
@@ -271,6 +273,7 @@ class ScanPageDraft {
   final List<Offset> captureSeed;
   final bool captureFallback;
   final bool captureAnalyzed;
+  final bool softFocus;
 
   ScanPageDraft({
     required this.id,
@@ -288,6 +291,7 @@ class ScanPageDraft {
     this.captureSeed = const [],
     this.captureFallback = false,
     this.captureAnalyzed = false,
+    this.softFocus = false,
   })  : textOverlays = textOverlays ?? const [],
         corners = corners ??
             const [
@@ -1064,6 +1068,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (lower.endsWith('.pdf')) return 'application/pdf';
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
     if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
     if (lower.endsWith('.webp')) return 'image/webp';
     if (lower.endsWith('.gif')) return 'image/gif';
     if (lower.endsWith('.bmp')) return 'image/bmp';
@@ -1290,6 +1295,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       captureSeed: List<Offset>.of(existing?.captureSeed ?? captured?.corners ?? const <Offset>[]),
       captureFallback: existing == null && (captured?.liveFallback ?? false),
       captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
+      softFocus: existing?.softFocus ?? captured?.softFocus ?? false,
       distortionEnabled: existing?.distortionEnabled ?? (captured != null),
       rotateDeg: existing?.rotateDeg ?? 0,
       signaturePath: existing?.signaturePath,
@@ -1624,7 +1630,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
     if(id=='Logo Stüdyosu'){
-      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>LogoStudioV599(onExport:(bytes,format)async{
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>LogoStudioV599(pickImage:()async{final files=await _pickInputs('image/*',false);return files.isEmpty?null:files.first.path;},onExport:(bytes,format)async{
         final path=await _channel.invokeMethod<String>('saveLogoV599',{'bytes':bytes,'format':format});
         if(path==null||path.isEmpty)throw StateError('Logo kaydedilemedi.');
         await _registerOutputs([path],id);
@@ -3302,16 +3308,32 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   Future<void> _openCloudProvider(String name) async {
     if(isBusy)return;
-    // Android document providers perform their own real account authentication.
-    // No password or cloud token is collected by Tospik.
-    final proceed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(name),
-      content:Text(commerceTextV51(ctx,
-        'Android dosya seçicide yan menüden $name hesabını seç. Sağlayıcı görünmüyorsa kendi uygulamasını yükle ve hesabını aç. Doğrudan Tospik bulut eşitlemesi henüz bağlı değil.',
-        'Choose $name in the Android file picker sidebar. If unavailable, install its app and sign in. Direct Tospik cloud sync is not connected yet.',
-        'Wähle $name in der Android-Dateiauswahl. Falls nicht verfügbar, installiere die Anbieter-App und melde dich an. Direkte Tospik-Cloud-Synchronisierung ist noch nicht verbunden.')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Dosya seçiciyi aç'))]));
-    if(proceed==true&&mounted)await _importFiles();
+    if(!_commerce.premium){
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)));
+      return;
+    }
+    final action=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(title:Text(name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:const _UiText('Hesabını sağlayıcı uygulamasında aç; dosyaları Android üzerinden seç.')),
+      ListTile(leading:const Icon(Icons.person_outline),title:const _UiText('Hesabı aç / giriş yap'),onTap:()=>Navigator.pop(ctx,'account')),
+      ListTile(leading:const Icon(Icons.cloud_download_outlined),title:const _UiText('Buluttan dosya seç'),onTap:()=>Navigator.pop(ctx,'import')),
+      ListTile(leading:const Icon(Icons.cloud_upload_outlined),title:const _UiText('Buluta dosya kaydet'),onTap:()=>Navigator.pop(ctx,'export')),
+    ])));
+    if(!mounted||action==null||!_commerce.premium)return;
+    if(action=='account'){
+      final opened=await _channel.invokeMethod<bool>('openCloudAccountV600',{'provider':name});
+      if(mounted&&opened!=true)_notify('Sağlayıcının uygulamasını yükleyip giriş yapın.');
+    }else if(action=='import'){
+      _notify('Android dosya seçicide $name hesabını seçin.');
+      await _importFiles();
+    }else if(action=='export'){
+      if(processedItems.isEmpty){_notify('Dosya bulunamadı');return;}
+      final item=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:ListView(
+        shrinkWrap:true,children:[for(final f in processedItems)ListTile(leading:const Icon(Icons.description_outlined),
+          title:Text(f.name,maxLines:1,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,f))])));
+      if(!mounted||item==null||!_commerce.premium)return;
+      _notify('Kaydetme ekranında $name hesabını seçin.');
+      await savePaths([item.path]);
+    }
   }
 
   Widget _archiveThumb(ProcessedItem item) {
@@ -3481,7 +3503,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 24),
       _UiText('Bulut depolama' , style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      _UiText('Android’de kullanılabilen bulut sağlayıcılarından dosya seç.', style: Theme.of(context).textTheme.bodySmall),
+      _UiText('Premium • Hesap üzerinden dosya al ve kaydet.', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 10),
       Card(margin: EdgeInsets.zero, child: Column(children: [
         for (var i = 0; i < cloudSources.length; i++) ...[
@@ -3489,7 +3511,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ListTile(
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
-            trailing: const Icon(Icons.open_in_new, size: 20),
+            trailing: Icon(_commerce.premium?Icons.open_in_new:Icons.workspace_premium_outlined, size: 20),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
           ),
         ],
@@ -3805,6 +3827,7 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
     if (supplied && widget.page.captureFallback) {
       _notice = 'Canlı kamera çerçevesi aktarıldı. Köşeleri kontrol edin.';
     }
+    if (widget.page.softFocus && supplied) _notice = 'Görüntü bulanık olabilir. Netliği kontrol edin.';
     if (!supplied) {
       if (widget.page.captureAnalyzed) {
         _notice = 'Belge algılanamadı. Köşeleri elle ayarlayın veya Kenarlık algıla seçeneğine dokunun.';
@@ -4562,6 +4585,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _leaving = false;
   late bool _autoScan = widget.settings.autoScan;
   late bool _flashOff = widget.settings.flashOff;
+  bool _screenModeV600=false;
   late bool _awaitingNext = widget.waitForNext;
   late final List<ScanPageDraft> _sessionPages = List.of(widget.pages);
   late List<Offset> _previousLiveCorners = widget.previousLiveCorners;
@@ -4579,7 +4603,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   List<Offset> _liveCorners = const [];
   Timer? _livePollTimer;
 
-  String get _flashModeName => _flashOff ? 'off' : 'auto';
+  String get _flashModeName => _flashOff || _screenModeV600 ? 'off' : 'auto';
 
   @override
   void initState() {
@@ -4699,7 +4723,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       final path = photo?['path'] as String?;
       if (path != null && path.isNotEmpty) {
         final captured = _CapturedScan(path, _readScanQuad(photo?['corners']),
-          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners']));
+          photo?['source'] == 'live', _readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true);
         await _setScanPaused(true);
         if (!mounted || _leaving) return;
         ScanPageDraft? page;
@@ -4784,8 +4808,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     onPressed: _capturing ? null : () { _leaving = true; Navigator.pop(context); }),
                   const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
-                  _UiText(_autoScan?'Otomatik tarama':'Manuel çekim',
-                    style:const TextStyle(color:Colors.white70,fontSize:11)),
+                  TextButton.icon(
+                    onPressed:_capturing?null:(){setState(()=>_screenModeV600=!_screenModeV600);_syncFlashMode();},
+                    icon:Icon(_screenModeV600?Icons.monitor:Icons.description_outlined,color:Colors.white70,size:18),
+                    label:_UiText(_screenModeV600?'Ekran':'Kâğıt',style:const TextStyle(color:Colors.white,fontSize:12))),
+                  _UiText(_autoScan?'Otomatik':'Manuel',style:const TextStyle(color:Colors.white70,fontSize:11)),
                 ],
               ),
             ),
@@ -4870,13 +4897,13 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                   Column(
                     children: [
                       IconButton(
-                        icon: Icon(_flashOff ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
-                        onPressed: _capturing ? null : () {
+                        icon: Icon(_flashOff || _screenModeV600 ? Icons.flash_off : Icons.flash_auto, color: Colors.white),
+                        onPressed: _capturing || _screenModeV600 ? null : () {
                           setState(() => _flashOff = !_flashOff);
                           _syncFlashMode();
                         },
                       ),
-                      _UiText(_flashOff ? 'Flaş kapalı' : 'Otomatik flaş', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      _UiText(_flashOff || _screenModeV600 ? 'Flaş kapalı' : 'Otomatik flaş', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                   GestureDetector(

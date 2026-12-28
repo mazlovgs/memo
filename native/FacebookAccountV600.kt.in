@@ -1,0 +1,43 @@
+import android.app.Activity
+import android.content.Intent
+import com.facebook.CallbackManager
+import com.facebook.FacebookCallback
+import com.facebook.FacebookException
+import com.facebook.login.LoginManager
+import com.facebook.login.LoginResult
+import io.flutter.plugin.common.MethodChannel
+
+/** Configured build only; exchange access token for Firebase session in Dart. */
+internal class FacebookAccountV600(private val activity:Activity){
+    private val callbacks by lazy{CallbackManager.Factory.create()}
+    private var pending:MethodChannel.Result?=null
+    private fun finish(token:String?=null,error:String?=null){
+        val result=pending?:return
+        pending=null
+        if(error!=null)result.error("FACEBOOK_SIGN_IN",error,null) else result.success(token)
+    }
+    fun signIn(result:MethodChannel.Result){
+        if(pending!=null){result.error("FACEBOOK_BUSY","Sign-in in progress",null);return}
+        pending=result
+        try{
+            val manager=LoginManager.getInstance()
+            manager.logOut()
+            manager.registerCallback(callbacks,object:FacebookCallback<LoginResult>{
+                override fun onSuccess(loginResult:LoginResult){
+                    val token=loginResult.accessToken.token
+                    finish(token=token)
+                }
+                override fun onCancel(){finish()}
+                override fun onError(error:FacebookException){finish(error="Facebook sign-in failed")}
+            })
+            manager.logInWithReadPermissions(activity,listOf("public_profile","email"))
+        }catch(_:Exception){finish(error="Facebook sign-in unavailable")}
+    }
+    fun clear(result:MethodChannel.Result){
+        try{LoginManager.getInstance().logOut()}catch(_:Exception){}
+        result.success(null)
+    }
+    fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(pending!=null)try{callbacks.onActivityResult(requestCode,resultCode,data)}catch(_:Exception){finish(error="Facebook login failed")}
+    }
+}

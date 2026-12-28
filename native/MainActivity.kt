@@ -84,7 +84,9 @@ private object CameraXBridge {
     @Volatile var scanEpochV598 = 0L
     var autoEnabledAt: Long = 0L
     var lastTapAt: Long = 0L
-    var lastFocusSuccessAt: Long = 0L
+    @Volatile var focusStartedV600: Long = 0L
+    @Volatile var focusFinishedV600: Long = 0L
+    @Volatile var lastFocusSuccessAt: Long = 0L
     var lastFocusX: Float = .5f
     var lastFocusY: Float = .5f
     var tapX: Float = .5f
@@ -133,6 +135,7 @@ private class CameraXPreviewView(
         CameraXBridge.activePreviewView = previewView
         CameraXBridge.lastTapAt = 0L
         CameraXBridge.lastFocusSuccessAt = 0L
+        CameraXBridge.focusStartedV600=0L;CameraXBridge.focusFinishedV600=0L
         CameraXBridge.lastError = null
         CameraXBridge.scanState = LiveDocumentState()
         CameraXBridge.activeImageCapture = null
@@ -180,6 +183,8 @@ private class CameraXPreviewView(
                 .build()
             var analysisEpochV598 = -1L
             var meteredEpochV599 = -1L
+            var meteredCornersV600=emptyList<List<Double>>()
+            var meteredAtV600=0L
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
@@ -198,8 +203,9 @@ private class CameraXPreviewView(
                             CameraXBridge.scanState = LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
                                 tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
-                            if(tracked.fresh && tracked.count>=2 && tracked.corners.size==4 && meteredEpochV599!=epoch && CameraXBridge.autoCaptureEnabled){
+                            if(tracked.fresh && tracked.count>=2 && tracked.corners.size==4 && (meteredEpochV599!=epoch || (now-meteredAtV600>700L && cornersDelta(meteredCornersV600,CameraXBridge.scanState.corners)>.12)) && CameraXBridge.autoCaptureEnabled){
                                 meteredEpochV599=epoch
+                                meteredAtV600=now;meteredCornersV600=CameraXBridge.scanState.corners
                                 val x=tracked.corners.map{it[0]}.average().toFloat()
                                 val y=tracked.corners.map{it[1]}.average().toFloat()
                                 previewView.post{
@@ -209,7 +215,18 @@ private class CameraXPreviewView(
                                             try{
                                                 val point=previewView.meteringPointFactory.createPoint(x*previewView.width,y*previewView.height)
                                                 val action=FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE).setAutoCancelDuration(2,TimeUnit.SECONDS).build()
-                                                if(cam.cameraInfo.isFocusMeteringSupported(action))cam.cameraControl.startFocusAndMetering(action)
+                                                if(cam.cameraInfo.isFocusMeteringSupported(action)){
+                                                    val started=SystemClock.elapsedRealtime()
+                                                    CameraXBridge.focusStartedV600=started
+                                                    val future=cam.cameraControl.startFocusAndMetering(action)
+                                                    future.addListener({
+                                                        if(CameraXBridge.activePreviewView===previewView && CameraXBridge.focusStartedV600==started){
+                                                            CameraXBridge.focusFinishedV600=SystemClock.elapsedRealtime()
+                                                            if(try{future.get().isFocusSuccessful}catch(_:Exception){false})
+                                                                CameraXBridge.lastFocusSuccessAt=CameraXBridge.focusFinishedV600
+                                                        }
+                                                    },ContextCompat.getMainExecutor(appContext))
+                                                }
                                             }catch(_:Exception){}
                                         }
                                     }
@@ -317,6 +334,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
     private val channelName = "tospik/saf_picker"
     private val googleAccountV59 by lazy { GoogleAccountV59(this) }
+    private val facebookV600 by lazy { FacebookAccountV600(this) }
     private val reqPickFiles = 4091
     private val reqProfileV58 = 4581
     private val reqSaveFile = 4092
@@ -385,6 +403,22 @@ class MainActivity : FlutterFragmentActivity() {
                                 result.success(ByteArrayOutputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it);it.toByteArray()})
                             }finally{bitmap.recycle()}
                         }catch(_:Exception){result.success(null)}
+                    }
+                    "facebookSignInV600" -> facebookV600.signIn(result)
+                    "facebookClearV600" -> facebookV600.clear(result)
+                    "openCloudAccountV600" -> {
+                        val pkg=when(call.argument<String>("provider")){
+                            "Google Drive"->"com.google.android.apps.docs"
+                            "Dropbox"->"com.dropbox.android"
+                            "OneDrive"->"com.microsoft.skydrive"
+                            "SharePoint"->"com.microsoft.sharepoint"
+                            else->null
+                        }
+                        try{
+                            val intent=pkg?.let{packageManager.getLaunchIntentForPackage(it)}
+                            if(intent==null)result.success(false)
+                            else{startActivity(intent);result.success(true)}
+                        }catch(_:Exception){result.success(false)}
                     }
                     "googleSignInV59" -> googleAccountV59.signIn(call.argument<String>("clientId") ?: "", result)
                     "googleClearV59" -> googleAccountV59.clear(result)
@@ -900,8 +934,10 @@ class MainActivity : FlutterFragmentActivity() {
                                                 trusted && hint.isNotEmpty() && points == hint -> "live"
                                                 else -> "photo"
                                             }
+                                            val softFocus=try { softFocusV600(outFile.absolutePath) } catch (_:Exception){ false }
                                             runOnUiThread { result.success(mapOf(
                                                 "path" to outFile.absolutePath,
+                                                "softFocusV600" to softFocus,
                                                 "corners" to points,
                                                 "liveCorners" to (if (shutterAge in 0L..650L)
                                                     shutterQuad.map { it.toList() } else emptyList<List<Double>>()),
@@ -924,8 +960,17 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         try {
                             if (automatic) {
-                                // Continuous preview autofocus: no new blocking AF cycle on each auto shutter.
-                                takeFocusedPicture()
+                                // Allow the already requested AF/AE to settle briefly.
+                                // Do not block on a device that never reports AF success.
+                                val deadline=SystemClock.elapsedRealtime()+480L
+                                fun waitFocusV600(){
+                                    val now=SystemClock.elapsedRealtime()
+                                    val pending=CameraXBridge.focusStartedV600>CameraXBridge.focusFinishedV600 &&
+                                        now-CameraXBridge.focusStartedV600 in 0L..900L
+                                    if(pending&&now<deadline)handler.postDelayed({waitFocusV600()},60L)
+                                    else takeFocusedPicture()
+                                }
+                                waitFocusV600()
                             } else if (camera != null && cameraSession != null) {
                                 val tapped = !automatic && CameraXBridge.lastTapAt > 0 && SystemClock.elapsedRealtime() - CameraXBridge.lastTapAt < 5000L
                                 val x = if (tapped) CameraXBridge.tapX else if (initialCorners.size == 4) initialCorners.map { it[0] }.average().toFloat() else .5f
@@ -1131,7 +1176,15 @@ class MainActivity : FlutterFragmentActivity() {
                         val format=call.argument<String>("format") ?: "PNG"
                         ioExecutor.execute {
                             try {
-                                require(bytes!=null && bytes.size in 1..16000000 && format in listOf("PNG","JPG","PDF"))
+                                require(bytes!=null && bytes.size in 1..16000000 && format in listOf("PNG","JPG","PDF","SVG"))
+                                if(format=="SVG"){
+                                    val svg=bytes.toString(Charsets.UTF_8)
+                                    require(svg.startsWith("<svg xmlns=")&&svg.endsWith("</svg>"))
+                                    val file=File(File(cacheDir,"exports").apply{mkdirs()},"Logo_${System.currentTimeMillis()}.svg")
+                                    file.writeBytes(bytes)
+                                    runOnUiThread{result.success(file.absolutePath)}
+                                    return@execute
+                                }
                                 val bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.size) ?: error("Logo görüntüsü geçersiz.")
                                 try {
                                     require(bmp.width in 1..2048 && bmp.height in 1..2048)
@@ -1470,6 +1523,25 @@ class MainActivity : FlutterFragmentActivity() {
     private fun exifOrientation(path: String): Int = try {
         ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
     } catch (_: Exception) { ExifInterface.ORIENTATION_NORMAL }
+
+    // Conservative post-capture advisory, never blocks or discards a photo.
+    // Compare fine-scale gradients with wider gradients in the central area.
+    private fun softFocusV600(path:String):Boolean {
+        val bitmap=decodeOrientedBitmap(path,640)
+        try {
+            val w=bitmap.width;val h=bitmap.height
+            if(w<64||h<64)return false
+            val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+            fun gray(x:Int,y:Int):Int {val c=pixels[y*w+x];return (77*Color.red(c)+150*Color.green(c)+29*Color.blue(c)) shr 8}
+            var fine=0L;var wide=0L;var count=0L
+            for(y in h/5 until h-h/5 step 3)for(x in w/5 until w-w/5 step 3){
+                fine+=abs(gray(x+1,y)-gray(x-1,y))+abs(gray(x,y+1)-gray(x,y-1))
+                wide+=abs(gray(x+3,y)-gray(x-3,y))+abs(gray(x,y+3)-gray(x,y-3))
+                count++
+            }
+            return count>0 && wide>count*10 && fine*100<wide*24
+        }finally{bitmap.recycle()}
+    }
 
     private fun decodeOrientedBitmap(path: String, maxSide: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -2210,6 +2282,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        facebookV600.onActivityResult(requestCode,resultCode,data)
         when (requestCode) {
             reqProfileV58 -> {
                 val cb=pendingResult;pendingResult=null
