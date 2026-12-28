@@ -1,4 +1,14 @@
 import android.app.Activity
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import android.accounts.Account
 import android.accounts.AccountManager
 import android.graphics.Bitmap
@@ -39,6 +49,7 @@ class CloudAccessV64(private val activity:Activity){
     private val dbContent="https://content.dropboxapi.com/2"
     private val msBase="https://login.microsoftonline.com"
     private val googleScope="https://www.googleapis.com/auth/drive.file"
+    private val googleWriteScope="https://www.googleapis.com/auth/drive"
     private val googleReadScope="https://www.googleapis.com/auth/drive.readonly"
     private fun config(name:String):String {
         // Manifest values are kept by AAPT/R8 even when dynamic resources are shrunk.
@@ -56,6 +67,7 @@ class CloudAccessV64(private val activity:Activity){
     @Volatile private var waiting:String?=null
     private val providerErrors=java.util.concurrent.ConcurrentHashMap<String,String>()
     @Volatile private var requestingFullDrive=false
+    @Volatile private var requestingWriteDrive=false
     private var state=""
     private var verifier=""
     private var redirect=""
@@ -90,7 +102,7 @@ class CloudAccessV64(private val activity:Activity){
     }
     private fun accountCards(p:String):List<Map<String,Any?>> = array(rows(p)).map{r->
         val id=r.optString("id");val t=saved(p,id)
-        mapOf("id" to id,"name" to r.optString("name"),"email" to r.optString("email"),"photo" to r.optString("photo"),"used" to r.optLong("used",-1),"total" to r.optLong("total",-1),"connected" to (t!=null),"expired" to (p=="Google Drive"&&(t?.optLong("expires")?:0)<System.currentTimeMillis()),"fullRead" to (t?.optBoolean("full_read")==true))
+        mapOf("id" to id,"name" to r.optString("name"),"email" to r.optString("email"),"photo" to r.optString("photo"),"used" to r.optLong("used",-1),"total" to r.optLong("total",-1),"connected" to (t!=null),"expired" to (p=="Google Drive"&&(t?.optLong("expires")?:0)<System.currentTimeMillis()),"fullRead" to (t?.optBoolean("full_read")==true),"fullWrite" to (t?.optBoolean("full_write")==true))
     }
     fun accounts(p:String):List<Map<String,Any?>>{
         provider(p)
@@ -144,16 +156,16 @@ class CloudAccessV64(private val activity:Activity){
         val signature=Base64.encodeToString(MessageDigest.getInstance("SHA-1").digest(bytes),Base64.NO_WRAP)
         return "msauth://"+activity.packageName+"/"+Uri.encode(signature)
     }
-    fun connect(p:String,fullRead:Boolean=true,accountId:String=""){
+    fun connect(p:String,fullRead:Boolean=true,accountId:String="",fullWrite:Boolean=false,clientId:String=""){
         provider(p);require(waiting==null){"Başka bir hesap bağlantısı sürüyor."}
         authGeneration++;providerErrors.remove(p);waiting=p;requestingFullDrive=p=="Google Drive"&&fullRead;reconnectId=accountId
+        requestingWriteDrive=p=="Google Drive"&&(fullWrite||(accountId.isNotBlank()&&saved(p,accountId)?.optBoolean("full_write")==true))
         try{
             when(p){
                 "Google Drive"->{
                     val email=array(rows(p)).firstOrNull{it.optString("id")==accountId}?.optString("email").orEmpty()
                     if(email.isNotBlank())authorizeGoogle(email)
-                    else activity.startActivityForResult(AccountPicker.newChooseAccountIntent(AccountPicker.AccountChooserOptions.Builder()
-                        .setAllowableAccountsTypes(listOf("com.google")).setAlwaysShowAccountPicker(true).build()),GOOGLE_PICK)
+                    else chooseGoogleAccount(clientId)
                 }
                 "Dropbox"->{
                     require(dbKey.isNotBlank()){"Dropbox uygulama anahtarı yapılandırılmadı."}
@@ -172,10 +184,40 @@ class CloudAccessV64(private val activity:Activity){
             }
         }catch(e:Exception){fail(e.message?:"Bağlantı başlatılamadı.")}
     }
+    private fun chooseGoogleAccount(clientId:String){
+        val generation=authGeneration
+        fun fallback(){
+            if(waiting!="Google Drive"||generation!=authGeneration)return
+            try{activity.startActivityForResult(AccountPicker.newChooseAccountIntent(AccountPicker.AccountChooserOptions.Builder()
+                .setAllowableAccountsTypes(listOf("com.google")).setAlwaysShowAccountPicker(true).build()),GOOGLE_PICK)}
+            catch(_:Exception){fail("Google hesap seçici açılamadı.")}
+        }
+        if(!clientId.endsWith(".apps.googleusercontent.com")){fallback();return}
+        try{
+            val request=GetCredentialRequest.Builder().addCredentialOption(GetSignInWithGoogleOption.Builder(clientId).build()).build()
+            CredentialManager.create(activity).getCredentialAsync(activity,request,null,ContextCompat.getMainExecutor(activity),
+                object:CredentialManagerCallback<GetCredentialResponse,GetCredentialException>{
+                    override fun onResult(response:GetCredentialResponse){
+                        if(waiting!="Google Drive"||generation!=authGeneration)return
+                        try{
+                            val credential=response.credential
+                            require(credential is CustomCredential && credential.type==GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+                            val email=GoogleIdTokenCredential.createFrom(credential.data).id
+                            require(email.isNotBlank())
+                            authorizeGoogle(email)
+                        }catch(_:Exception){fallback()}
+                    }
+                    override fun onError(e:GetCredentialException){
+                        if(waiting!="Google Drive"||generation!=authGeneration)return
+                        if(e is GetCredentialCancellationException)fail("Google hesap seçimi iptal edildi.") else fallback()
+                    }
+                })
+        }catch(_:Exception){fallback()}
+    }
     private fun authorizeGoogle(email:String){
         val generation=authGeneration
         val request=AuthorizationRequest.builder().setAccount(Account(email,"com.google"))
-            .setRequestedScopes(if(requestingFullDrive)listOf(Scope(googleScope),Scope(googleReadScope))else listOf(Scope(googleScope))).build()
+            .setRequestedScopes(if(requestingWriteDrive)listOf(Scope(googleScope),Scope(googleReadScope),Scope(googleWriteScope)) else if(requestingFullDrive)listOf(Scope(googleScope),Scope(googleReadScope))else listOf(Scope(googleScope))).build()
         Identity.getAuthorizationClient(activity).authorize(request).addOnSuccessListener{r->
             try{if(waiting!="Google Drive"||generation!=authGeneration)return@addOnSuccessListener
                 if(r.hasResolution())activity.startIntentSenderForResult(r.pendingIntent!!.intentSender,GOOGLE_REQUEST,null,0,0,0)
@@ -185,8 +227,9 @@ class CloudAccessV64(private val activity:Activity){
     }
     private fun googleToken(token:String?,scopes:List<String>){
         if(waiting!="Google Drive")return
-        if(token.isNullOrBlank()||(!scopes.contains(googleScope)&&!scopes.contains(googleReadScope))){fail("Drive dosya izni verilmedi.");return}
-        finishConnection("Google Drive",JSONObject().put("access_token",token).put("full_read",scopes.contains(googleReadScope)).put("expires",System.currentTimeMillis()+3300000))
+        if(token.isNullOrBlank()||(!scopes.contains(googleScope)&&!scopes.contains(googleReadScope)&&!scopes.contains(googleWriteScope))){fail("Drive dosya izni verilmedi.");return}
+        if(requestingWriteDrive&&!scopes.contains(googleWriteScope)&&reconnectId.isNotBlank()&&saved("Google Drive",reconnectId)?.optBoolean("full_read")==true){fail("Düzenleme izni verilmedi. Mevcut okuma bağlantısı korundu.");return}
+        finishConnection("Google Drive",JSONObject().put("access_token",token).put("full_read",scopes.contains(googleReadScope)||scopes.contains(googleWriteScope)).put("full_write",scopes.contains(googleWriteScope)).put("expires",System.currentTimeMillis()+3300000))
     }
     fun onActivityResult(request:Int,result:Int,data:Intent?):Boolean{
         if(request!=GOOGLE_REQUEST&&request!=GOOGLE_PICK)return false

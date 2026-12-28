@@ -496,7 +496,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=call.argument<String>("path").orEmpty()
                         if(action in listOf("connect","status","cancel")){
                             try{
-                                if(action=="connect")cloudV64.connect(provider,call.argument<Boolean>("fullRead")!=false,accountId)
+                                if(action=="connect")cloudV64.connect(provider,call.argument<Boolean>("fullRead")!=false,accountId,call.argument<Boolean>("fullWrite")==true,call.argument<String>("clientId").orEmpty())
                                 if(action=="cancel")cloudV64.cancel(provider)
                                 result.success(cloudV64.status(provider,accountId))
                             }catch(e:Exception){result.error("CLOUD_V64",e.message,null)}

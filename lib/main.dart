@@ -23,6 +23,7 @@ part 'account_v58.dart';
 part 'logo_studio_v599.dart';
 part 'logo_art_v602.dart';
 part 'cloud_access_v64.dart';
+part 'legal_v663.dart';
 part 'professional_v65.dart';
 part 'professional_v66.dart';
 
@@ -2523,36 +2524,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   void _openLegalModal({required String title, required String content, bool adPrivacy=false}) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.82,
-          child: Column(
-            children: [
-              ListTile(
-                title: _UiText(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-                  child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                    if(adPrivacy&&widget.enableCommerce) OutlinedButton.icon(
-                      onPressed:_commerce.privacyOptions,icon:const Icon(Icons.privacy_tip_outlined),
-                      label:Text(commerceTextV51(context,'Reklam gizlilik tercihleri','Ad privacy choices','Werbe-Datenschutzoptionen'))),
-                    SelectableText(content, style: const TextStyle(height: 1.5, fontSize: 13.5)),
-                  ]),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    final kind=adPrivacy?'privacy':content==_tospikTermsText?'terms':'about';
+    Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_LegalPageV663(kind:kind,title:title,
+      version:_installedVersion,build:_installedBuild,
+      onAdPrivacy:adPrivacy&&widget.enableCommerce?()=>_commerce.privacyOptions():null)));
   }
 
   Widget _buildProcessingView() {
@@ -3376,13 +3351,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
     final selected = await showModalBottomSheet<String>(context: context,
       isScrollControlled: true, builder: (ctx) => SafeArea(child: SizedBox(
-        height: MediaQuery.sizeOf(ctx).height * .65,
+        height: MediaQuery.sizeOf(ctx).height * .82,
         child: Column(children: [
-          const Padding(padding: EdgeInsets.all(14), child: _UiText('Belgeye uygulanacak araç', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          const Padding(padding: EdgeInsets.all(14), child: _UiText('Belgeye uygulanacak araç', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+          Card(margin:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(item)),title:Text(item.name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(item.mimeType))),
           Expanded(child: available.isEmpty ? const Center(child: _UiText('Bu dosya türü için uygun araç bulunamadı.')) :
-            ListView.builder(itemCount: available.length, itemBuilder: (_, i) => ListTile(
-              leading: Icon(available[i].icon, color: available[i].color), title: _UiText(_toolLabel(available[i])),
-              onTap: () => Navigator.pop(ctx, available[i].id)))),
+            ListView.builder(padding:const EdgeInsets.all(10),itemCount: available.length, itemBuilder: (_, i) => Card(elevation:0,child:ListTile(
+              leading: SceneV597(asset:toolVisualV597(available[i].id),width:54,height:54), title: _UiText(_toolLabel(available[i])),trailing:const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(ctx, available[i].id))))),
         ]),
       )));
     if (selected != null && mounted) await _activateTool(selected, fromFiles: [item]);
@@ -3505,7 +3481,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       try{
         final info=Map<String,dynamic>.from(await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'account'}) as Map);
         if(!mounted)return;
-        await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(a['email']?.toString()??name),content:Text('${_formatSize((info['used'] as num?)?.toInt())} / ${_formatSize((info['total'] as num?)?.toInt())}'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));
+        await _showQuotaV663(context,name,{...a,...info},avatar:_cloudAvatarV662(name,a));
       }catch(e){if(mounted)_notify('Depo bilgisi alınamadı: $e');}return;
     }
     if(action=='remove'){
@@ -3718,7 +3694,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
             trailing: Row(mainAxisSize:MainAxisSize.min,children:[
-              Text(commerceTextV51(context,'Hesap ekle','Add account','Konto hinzufügen'),style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w600,fontSize:12)),
+              TextButton(onPressed:isBusy?null:()=>_openCloudProvider(cloudSources[i].$1,add:true),child:Text(commerceTextV51(context,'Hesap ekle','Add account','Konto hinzufügen'),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12))),
               const SizedBox(width:5),const _PremiumCrownV66(size:29),
             ]),
             onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1,add:true),

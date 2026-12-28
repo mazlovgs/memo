@@ -68,14 +68,34 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
     }catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{checking=false;}
   }
-  Future<void> connect({required bool add})async{
+  Future<void> connect({required bool add,bool write=false})async{
     if(busy||pending)return;
     setState((){pending=true;failure=null;});
     try{
-      await call('connect',{'fullRead':true,'accountId':add?'':accountId});
+      await call('connect',{'fullRead':true,'fullWrite':write,'clientId':_AccountV58.googleClientId,'accountId':add?'':accountId});
       await checkStatus();
       if(mounted&&pending){timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:800),(_)=>unawaited(checkStatus()));}
     }catch(e){if(mounted)setState((){pending=false;failure=message(e);});}
+  }
+  Future<void> switchAccount()async{
+    final chosen=await showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:_cloudLogoV663(widget.provider),title:Text(widget.provider,style:Theme.of(ctx).textTheme.titleLarge),subtitle:Text(t('Bağlı hesaplar','Connected accounts','Verbundene Konten'))),
+      Flexible(child:ListView(shrinkWrap:true,children:[for(final a in accounts)ListTile(leading:_cloudProfileV663(a),title:Text((a['name']??a['email']??'').toString()),subtitle:Text((a['email']??'').toString()),trailing:a['id']==accountId?const Icon(Icons.check_circle,color:Colors.green):const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,a['id'].toString()))])),
+      Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>Navigator.pop(ctx,'+'),icon:const Icon(Icons.person_add_alt_1),label:Text(t('Hesap ekle','Add account','Konto hinzufügen')))))
+    ])));
+    if(!mounted||chosen==null)return;
+    if(chosen=='+'){await connect(add:true);return;}
+    if(chosen==accountId)return;
+    setState((){accountId=chosen;connected=false;fullRead=false;folders.clear();items=[];thumbs.clear();tempPaths.clear();nextCursor='';failure=null;query='';searchController.clear();});
+    await checkStatus();if(mounted&&!connected)await connect(add:false);
+  }
+  Future<void> grantWrite()async{
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(icon:const Icon(Icons.security),title:Text(t('Drive düzenleme izni','Drive editing permission','Drive-Bearbeitungszugriff')),content:Text(t('Mevcut Drive dosyalarını yeniden adlandırmak, taşımak ve silmek için Google tam Drive erişimi ister. Bu izin isteğe bağlıdır. Onaylamazsanız mevcut okuma bağlantınız kullanılabilir.','Google requires full Drive access to rename, move and delete existing files. This is optional; your existing read access remains available.','Google benötigt für Umbenennen, Verschieben und Löschen vorhandener Dateien vollen Drive-Zugriff. Dies ist optional; der Lesezugriff bleibt verfügbar.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('Şimdi değil','Not now','Nicht jetzt'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Google ile onayla','Authorize with Google','Mit Google bestätigen')))]));
+    if(ok==true&&mounted)await connect(add:false,write:true);
+  }
+  Future<void> quota()async{
+    try{final info=map(await call('account'));if(mounted)await _showQuotaV663(context,widget.provider,{...profile,...info});}
+    catch(e){toast(message(e));}
   }
   Future<void> cancel()async{try{await call('cancel');if(mounted)setState(()=>pending=false);await checkStatus();}catch(e){toast(message(e));}}
   Future<void> refresh({bool append=false})async{
@@ -92,7 +112,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
   }
   void navigateFolder(Map<String,dynamic> e){setState((){folders.add(e);items=[];query='';searchController.clear();failure=null;});unawaited(refresh());}
   Future<void> breadcrumb(int index)async{
-    if(busy)return;setState((){folders.removeRange(index+1,folders.length);items=[];query='';searchController.clear();failure=null;});await refresh();
+    if(busy||index==folders.length-1)return;setState((){folders.removeRange(index+1,folders.length);items=[];query='';searchController.clear();failure=null;});await refresh();
   }
   String type(Map<String,dynamic> e){
     if(e['folder']==true)return 'folders';
@@ -150,13 +170,19 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
   Future<void> mutate(Map<String,dynamic> e,String action)async{
     String name=e['name'].toString(),target='';
     if(action=='rename'){
-      final c=TextEditingController(text:name);
-      final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Yeniden adlandır','Rename','Umbenennen')),content:TextField(controller:c,autofocus:true),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:Text(t('Kaydet','Save','Speichern')))]));
+      final dot=e['folder']==true?-1:name.lastIndexOf('.');
+      final extension=dot>0?name.substring(dot):'';
+      final c=TextEditingController(text:dot>0?name.substring(0,dot):name);
+      final form=GlobalKey<FormState>();
+      final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Yeniden adlandır','Rename','Umbenennen')),content:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(contentPadding:EdgeInsets.zero,leading:thumbnail(e),title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(metadata(e))),
+        const SizedBox(height:12),Form(key:form,child:TextFormField(controller:c,autofocus:true,decoration:InputDecoration(labelText:t('Dosya adı','File name','Dateiname'),suffixText:extension,border:const OutlineInputBorder()),validator:(v)=>v==null||v.trim().isEmpty||v.contains('/')||v.contains(String.fromCharCode(92))?t('Geçerli bir ad girin','Enter a valid name','Gültigen Namen eingeben'):null))
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton.icon(onPressed:(){if(form.currentState!.validate())Navigator.pop(ctx,c.text.trim()+extension);},icon:const Icon(Icons.check),label:Text(t('Kaydet','Save','Speichern')))]));
       c.dispose();if(result==null||result.isEmpty||result==name)return;name=result;
     }else if(action=='delete'){
       final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Buluttaki dosya silinsin mi?','Delete cloud item?','Cloud-Datei löschen?')),content:Text(name),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Sil','Delete','Löschen')))]));if(ok!=true)return;
     }else{
-      final chosen=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_CloudDestinationV662(channel:widget.channel,provider:widget.provider,accountId:accountId,site:site,sourceId:e['id'].toString(),title:action=='copy'?t('Kopyalanacak klasör','Copy destination','Kopierziel'):t('Taşınacak klasör','Move destination','Verschiebeziel'))));
+      final chosen=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_CloudDestinationV662(channel:widget.channel,provider:widget.provider,accountId:accountId,site:site,sourceId:e['id'].toString(),sourceName:name,title:action=='copy'?t('Kopyalanacak klasör','Copy destination','Kopierziel'):t('Taşınacak klasör','Move destination','Verschiebeziel'))));
       if(chosen==null)return;target=chosen;
     }
     if(!mounted)return;setState((){busy=true;failure=null;});
@@ -209,17 +235,17 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
   List<PopupMenuEntry<String>> menu(Map<String,dynamic> e){
     final dir=e['folder']==true,virtual=['site','drive','virtual'].contains(e['kind']);
     return [if(!dir)...[
-      PopupMenuItem(value:'open',child:Text(t('Aç ve önizle','Open & preview','Öffnen & Vorschau'))),
-      PopupMenuItem(value:'tool',child:Text(t('Araçlarla işle','Use tools','Werkzeuge verwenden'))),
-      PopupMenuItem(value:'archive',child:Text(t('Tospik arşivine kaydet','Save to Tospik','In Tospik speichern'))),
-      PopupMenuItem(value:'download',child:Text(t('Telefona indir','Save to device','Auf Gerät speichern'))),
-      PopupMenuItem(value:'share',child:Text(t('Paylaş','Share','Teilen'))),
+      PopupMenuItem(value:'open',child:_cloudActionV663(Icons.visibility_outlined,Colors.blue,Text(t('Aç ve önizle','Open & preview','Öffnen & Vorschau')))),
+      PopupMenuItem(value:'tool',child:_cloudActionV663(Icons.auto_fix_high,Colors.purple,Text(t('Araçlarla işle','Use tools','Werkzeuge verwenden')))),
+      PopupMenuItem(value:'archive',child:_cloudActionV663(Icons.folder_copy_outlined,Colors.teal,Text(t('Tospik arşivine kaydet','Save to Tospik','In Tospik speichern')))),
+      PopupMenuItem(value:'download',child:_cloudActionV663(Icons.download_rounded,Colors.indigo,Text(t('Telefona indir','Save to device','Auf Gerät speichern')))),
+      PopupMenuItem(value:'share',child:_cloudActionV663(Icons.share_outlined,Colors.cyan,Text(t('Paylaş','Share','Teilen')))),
     ],if(!virtual)...[
-      PopupMenuItem(value:'favorite',child:Text(e['favorite']==true?t('Favoriden kaldır','Remove favorite','Favorit entfernen'):t('Favoriye ekle','Favorite','Favorit hinzufügen'))),
-      PopupMenuItem(value:'rename',child:Text(t('Yeniden adlandır','Rename','Umbenennen'))),
-      if(!dir||widget.provider=='Dropbox')PopupMenuItem(value:'copy',child:Text(t('Kopyala','Copy','Kopieren'))),
-      if(folder!='shared_with_me')PopupMenuItem(value:'move',child:Text(t('Taşı','Move','Verschieben'))),
-      PopupMenuItem(value:'delete',child:Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      PopupMenuItem(value:'favorite',child:_cloudActionV663(Icons.star_rounded,Colors.amber,Text(e['favorite']==true?t('Favoriden kaldır','Remove favorite','Favorit entfernen'):t('Favoriye ekle','Favorite','Favorit hinzufügen')))),
+      PopupMenuItem(value:'rename',child:_cloudActionV663(Icons.drive_file_rename_outline,Colors.orange,Text(t('Yeniden adlandır','Rename','Umbenennen')))),
+      if(!dir||widget.provider=='Dropbox')PopupMenuItem(value:'copy',child:_cloudActionV663(Icons.content_copy_rounded,Colors.blue,Text(t('Kopyala','Copy','Kopieren')))),
+      if(folder!='shared_with_me')PopupMenuItem(value:'move',child:_cloudActionV663(Icons.drive_file_move_outline,Colors.teal,Text(t('Taşı','Move','Verschieben')))),
+      PopupMenuItem(value:'delete',child:_cloudActionV663(Icons.delete_outline,Colors.red,Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error)))),
     ]];
   }
   Widget entryMenu(Map<String,dynamic> e)=>['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
@@ -229,10 +255,10 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       ..sort((a,b){final n=(b['folder']==true?1:0)-(a['folder']==true?1:0);if(n!=0)return n;return switch(sort){'date'=>(b['modified']??'').toString().compareTo((a['modified']??'').toString()),'size'=>((b['size'] as num?)??-1).compareTo((a['size'] as num?)??-1),_=>naturalFileCompareV64(a['name'].toString(),b['name'].toString())};});
     final title=folders.isEmpty?widget.provider:folders.last['name'].toString();
     return PopScope(canPop:folders.isEmpty&&!busy,onPopInvokedWithResult:(didPop,_) {if(!didPop&&!busy&&folders.isNotEmpty)unawaited(breadcrumb(folders.length-2));},child:Scaffold(
-      appBar:AppBar(leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:busy?null:(){if(folders.isNotEmpty){unawaited(breadcrumb(folders.length-2));}else{Navigator.pop(context);}}),title:Text(title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
+      appBar:AppBar(leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:busy?null:(){if(folders.isNotEmpty){unawaited(breadcrumb(folders.length-2));}else{Navigator.pop(context);}}),title:Row(children:[_cloudLogoV663(widget.provider,size:30),const SizedBox(width:9),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)))]),actions:[
         if(connected)IconButton(icon:const Icon(Icons.refresh),tooltip:t('Yenile','Refresh','Aktualisieren'),onPressed:busy?null:()=>refresh()),
         if(connected)IconButton(icon:Icon(grid?Icons.view_list:Icons.grid_view),onPressed:()=>setState(()=>grid=!grid)),
-        PopupMenuButton<String>(enabled:!busy&&!pending,onSelected:(v){if(v=='site')manualSite();if(v=='add')connect(add:true);if(v=='disconnect')disconnect();if(v=='refresh')connect(add:false);if(v=='quota')showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(profile['email']?.toString()??widget.provider),content:Text('${size(profile['used'])} / ${size(profile['total'])}'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));},itemBuilder:(_)=>[
+        PopupMenuButton<String>(enabled:!busy&&!pending,onSelected:(v){if(v=='site')manualSite();if(v=='add')connect(add:true);if(v=='disconnect')disconnect();if(v=='refresh')connect(add:false);if(v=='quota')quota();},itemBuilder:(_)=>[
           PopupMenuItem(value:'add',child:Text(t('Hesap ekle','Add account','Konto hinzufügen'))),
           if(widget.provider=='SharePoint'&&connected)PopupMenuItem(value:'site',child:Text(t('Site adresiyle aç','Open site URL','Website-URL öffnen'))),
           if(accountId.isNotEmpty)PopupMenuItem(value:'refresh',child:Text(t('İzinleri yenile','Renew access','Zugriff erneuern'))),
@@ -251,6 +277,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       body:SafeArea(child:Column(children:[
         if(pending||busy)const LinearProgressIndicator(),
         if(widget.testAccess)Padding(padding:const EdgeInsets.fromLTRB(12,2,12,2),child:Text(t('Premium test erişimi • Gerçek abonelik veya ödeme değildir.','Premium test access • Not a real subscription or payment.','Premium-Testzugang • Kein echtes Abonnement und keine Zahlung.'),style:Theme.of(context).textTheme.labelSmall)),
+        if(pending&&connected)TextButton(onPressed:cancel,child:Text(t('İptal','Cancel','Abbrechen'))),
         if(task!=null)Padding(padding:const EdgeInsets.all(8),child:Text(task!)),
         if(failure!=null)Padding(padding:const EdgeInsets.all(10),child:Text(failure!,style:TextStyle(color:col.error))),
         if(!connected)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -260,12 +287,16 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
           if(pending)TextButton(onPressed:cancel,child:Text(t('İptal','Cancel','Abbrechen'))),
         ])))else ...[
           if(widget.provider=='Google Drive'&&!fullRead)ListTile(dense:true,leading:const Icon(Icons.info_outline),title:Text(t('Sınırlı erişim','Limited access','Eingeschränkter Zugriff')),trailing:TextButton(onPressed:busy||pending?null:()=>connect(add:false),child:Text(t('İzinleri yenile','Renew access','Erneuern')))),
-          if(profile['email']?.toString().isNotEmpty==true)Padding(padding:const EdgeInsets.fromLTRB(16,6,16,2),child:Row(children:[Icon(Icons.account_circle_outlined,size:16,color:col.primary),const SizedBox(width:6),Expanded(child:Text(profile['email'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall))])),
+          Padding(padding:const EdgeInsets.fromLTRB(12,6,12,4),child:Card(elevation:0,color:col.surfaceContainerHighest,child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+            Expanded(child:InkWell(borderRadius:BorderRadius.circular(12),onTap:busy||pending?null:switchAccount,child:Row(children:[_cloudProfileV663(profile),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((profile['name']??widget.provider).toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),Text((profile['email']??'').toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)])),const Icon(Icons.expand_more)]))),
+            TextButton(onPressed:busy||pending?null:()=>connect(add:true),child:Text(t('Hesap ekle','Add account','Konto hinzufügen'),style:const TextStyle(fontWeight:FontWeight.w700))),
+          ])))),
+          if(widget.provider=='Google Drive'&&profile['fullWrite']!=true)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:busy||pending?null:grantWrite,icon:const Icon(Icons.security,size:18),label:Text(t('Düzenleme izni','Editing permission','Bearbeitungszugriff'))))),
           SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
-            TextButton(onPressed:busy?null:()=>breadcrumb(-1),child:Text(widget.provider)),
+            if(folders.isEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Center(child:Text(widget.provider,style:TextStyle(color:col.primary,fontWeight:FontWeight.bold)))) else TextButton(onPressed:busy?null:()=>breadcrumb(-1),child:Text(widget.provider)),
             for(int i=0;i<folders.length;i++)...[
               const Icon(Icons.chevron_right,size:16),
-              TextButton(onPressed:busy?null:()=>breadcrumb(i),child:Text(folders[i]['name'].toString())),
+              if(i==folders.length-1)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Center(child:Text(folders[i]['name'].toString(),style:TextStyle(color:col.primary,fontWeight:FontWeight.bold)))) else TextButton(onPressed:busy?null:()=>breadcrumb(i),child:Text(folders[i]['name'].toString())),
             ]
           ])),
           Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
@@ -304,8 +335,8 @@ String _cloudMime(String name){
 }
 
 class _CloudDestinationV662 extends StatefulWidget{
-  final MethodChannel channel;final String provider,accountId,site,sourceId,title;
-  const _CloudDestinationV662({required this.channel,required this.provider,required this.accountId,required this.site,required this.sourceId,required this.title});
+  final MethodChannel channel;final String provider,accountId,site,sourceId,sourceName,title;
+  const _CloudDestinationV662({required this.channel,required this.provider,required this.accountId,required this.site,required this.sourceId,required this.sourceName,required this.title});
   @override State<_CloudDestinationV662> createState()=>_CloudDestinationV662State();
 }
 class _CloudDestinationV662State extends State<_CloudDestinationV662>{
@@ -321,13 +352,15 @@ class _CloudDestinationV662State extends State<_CloudDestinationV662>{
     }catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  String t(String tr,String en,String de)=>switch(Localizations.localeOf(context).languageCode){'tr'=>tr,'de'=>de,_=>en};
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
     if(busy)const LinearProgressIndicator(),
-    if(error!=null)Text(error!),
-    ListTile(leading:IconButton(icon:const Icon(Icons.arrow_upward),onPressed:stack.isEmpty||busy?null:(){setState(()=>stack.removeLast());load();}),title:Text(stack.isEmpty?'Kök klasör':stack.last['name'].toString())),
-    Expanded(child:ListView.builder(itemCount:entries.length,itemBuilder:(_,i)=>ListTile(leading:const Icon(Icons.folder),title:Text(entries[i]['name'].toString()),onTap:busy?null:(){setState(()=>stack.add(entries[i]));load();}))),
-    if(cursor.isNotEmpty)TextButton(onPressed:busy?null:()=>load(append:true),child:const Text('Daha fazla')),
-    SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(onPressed:busy||error!=null?null:()=>Navigator.pop(context,folder),child:const Text('Bu klasörü seç'))))
+    Card(margin:const EdgeInsets.all(12),child:ListTile(leading:_cloudLogoV663(widget.provider),title:Text(widget.sourceName,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(widget.provider))),
+    if(error!=null)Padding(padding:const EdgeInsets.all(12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+    ListTile(leading:IconButton(icon:const Icon(Icons.arrow_upward),onPressed:stack.isEmpty||busy?null:(){setState(()=>stack.removeLast());load();}),title:Text(stack.isEmpty?t('Kök klasör','Root folder','Stammordner'):stack.last['name'].toString()),subtitle:Text([widget.provider,...stack.map((e)=>e['name'].toString())].join(' / '),maxLines:2,overflow:TextOverflow.ellipsis)),
+    Expanded(child:entries.isEmpty&&!busy?Center(child:Text(t('Alt klasör yok','No subfolders','Keine Unterordner'))):ListView.builder(padding:const EdgeInsets.symmetric(horizontal:12),itemCount:entries.length,itemBuilder:(_,i)=>Card(elevation:0,child:ListTile(leading:const Icon(Icons.folder_rounded,color:Colors.amber,size:38),title:Text(entries[i]['name'].toString()),trailing:const Icon(Icons.chevron_right),onTap:busy?null:(){setState(()=>stack.add(entries[i]));load();})))),
+    if(cursor.isNotEmpty)TextButton(onPressed:busy?null:()=>load(append:true),child:Text(t('Daha fazla','Load more','Mehr laden'))),
+    SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||error!=null?null:()=>Navigator.pop(context,folder),icon:const Icon(Icons.check_circle_outline),label:Text(t('Bu klasörü seç','Select this folder','Diesen Ordner wählen'))))))
   ]));
 }
 
@@ -364,4 +397,47 @@ class _GoldCrownPainterV662 extends CustomPainter{
     canvas.restore();
   }
   @override bool shouldRepaint(covariant _GoldCrownPainterV662 old)=>old.dark!=dark;
+}
+
+Widget _cloudLogoV663(String provider,{double size=40}){
+  final asset=const {'Google Drive':'drive','Dropbox':'dropbox','OneDrive':'onedrive','SharePoint':'sharepoint'}[provider];
+  return Image.asset('assets/cloud_v598/$asset.png',width:size,height:size,fit:BoxFit.contain,errorBuilder:(_,__,___)=>Icon(Icons.cloud_outlined,size:size));
+}
+Widget _cloudProfileV663(Map<String,dynamic> info){
+  final name=(info['name']??info['email']??'').toString().trim(),photo=(info['photo']??'').toString();
+  final fallback=name.isEmpty?const Icon(Icons.person_outline):Text(name.substring(0,1).toUpperCase());
+  return CircleAvatar(radius:20,foregroundImage:Uri.tryParse(photo)?.scheme=='https'?NetworkImage(photo):null,onForegroundImageError:Uri.tryParse(photo)?.scheme=='https'?(_,__){}:null,child:fallback);
+}
+Widget _cloudActionV663(IconData icon,Color color,Widget label)=>Row(children:[
+  Container(width:34,height:34,decoration:BoxDecoration(borderRadius:BorderRadius.circular(10),gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[color.withOpacity(.16),color.withOpacity(.32)])),child:Icon(icon,color:color,size:21)),
+  const SizedBox(width:12),Expanded(child:label),
+]);
+String _quotaBytesV663(num n){
+  if(n<0)return '—';
+  if(n>=1073741824)return '${(n/1073741824).toStringAsFixed(2)} GB';
+  if(n>=1048576)return '${(n/1048576).toStringAsFixed(2)} MB';
+  if(n>=1024)return '${(n/1024).toStringAsFixed(1)} KB';
+  return '$n B';
+}
+Future<void> _showQuotaV663(BuildContext context,String provider,Map<String,dynamic> info,{Widget? avatar})async{
+  final used=(info['used'] as num?)??-1,total=(info['total'] as num?)??-1;
+  final known=used>=0&&total>0;
+  final ratio=known?(used/total).clamp(0.0,1.0).toDouble():0.0;
+  String t(String tr,String en,String de)=>switch(Localizations.localeOf(context).languageCode){'tr'=>tr,'de'=>de,_=>en};
+  await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx){
+    final col=Theme.of(ctx).colorScheme;
+    return SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,0,20,24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(contentPadding:EdgeInsets.zero,leading:_cloudLogoV663(provider),title:Text(t('Depolama alanı','Storage','Speicherplatz'),style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),subtitle:Text(provider),trailing:avatar??_cloudProfileV663(info)),
+      Text((info['email']??info['name']??'').toString(),maxLines:2,overflow:TextOverflow.ellipsis),
+      const SizedBox(height:24),SizedBox(width:158,height:158,child:Stack(alignment:Alignment.center,children:[
+        SizedBox.expand(child:CircularProgressIndicator(value:1,strokeWidth:14,color:col.surfaceContainerHighest)),
+        if(known)SizedBox.expand(child:CircularProgressIndicator(value:ratio,strokeWidth:14,color:col.primary,strokeCap:StrokeCap.round)),
+        Column(mainAxisSize:MainAxisSize.min,children:[Text(known?'${(used/total*100).toStringAsFixed(1)}%':'—',style:Theme.of(ctx).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.bold)),Text(t('Kullanılan','Used','Belegt'))])
+      ])),const SizedBox(height:24),
+      for(final row in [(t('Kullanılan','Used','Belegt'),used,col.primary),(t('Boş alan','Available','Frei'),known?math.max(0,total-used):-1,Colors.teal),(t('Toplam','Total','Gesamt'),total,col.onSurfaceVariant)])
+        Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[Icon(Icons.circle,size:12,color:row.$3),const SizedBox(width:10),Expanded(child:Text(row.$1)),Text(_quotaBytesV663(row.$2),style:const TextStyle(fontWeight:FontWeight.w700))])),
+      if(!known)Text(t('Sağlayıcı bu hesap için toplam kapasite bilgisi döndürmedi.','The provider did not return a total quota for this account.','Der Anbieter hat kein Gesamtkontingent für dieses Konto zurückgegeben.')),
+      const SizedBox(height:14),SizedBox(width:double.infinity,child:FilledButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('Kapat','Close','Schließen'))))
+    ])));
+  });
 }

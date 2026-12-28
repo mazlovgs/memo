@@ -13,11 +13,11 @@ assert c.index("'pdfCanvasTextV598'") < c.index("'pdfCanvasOcrV49'")
 assert 'nativeTextV598' in p and 'PDFTextStripper' in p and 'moveImagesV598' in p and 'COSFloat(matrix[j])' in p
 assert 'fontFactor' in c and 'fontFactor' in p and 'widthAtOne*fs' in p
 assert 'MintBackdropV598' in m and 'BrandMedallionV598' in s and 'RaisedIconV598' in m
-assert 'adPrivacy:true' in m and 'onPressed:_commerce.privacyOptions' in m
+assert 'adPrivacy:true' in m and '_commerce.privacyOptions()' in m and 'onPressed:onAdPrivacy' in (r/'lib/legal_v663.dart').read_text()
 assert '_internalStorageV598' in m and 'assets/cloud_v598/' in (r/'pubspec.yaml').read_text()
 assert all((r/'assets/cloud_v598'/f'{name}.png').is_file() for name in ['drive','dropbox','onedrive','sharepoint'])
 assert 'FacebookAuthProvider' in (r/'backend_v58/server.mjs').read_text() and 'serverConfigured' in a
 assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==43
 assert len(list((r/'assets/visual_v597').glob('*.jpg')))==68
-assert 'version: 1.4.45+48' in (r/'pubspec.yaml').read_text()
+assert 'version: 1.4.46+49' in (r/'pubspec.yaml').read_text()
 print('V5.9.8 source PASS: manual capture gate, crop session, source PDF edits, brand assets, storage and consent. Not device execution.')
