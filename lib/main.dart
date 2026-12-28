@@ -541,6 +541,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool _onlyFavorites = false;
   bool _onlyProcessed = false;
   bool _filesOverview = true;
+  final _cloudCardsV662=<String,List<Map<String,dynamic>>>{};
+  final _cloudAvatarsV662=<String,Future<Uint8List?>>{};
+  bool _cloudCardsLoadingV662=false;
   String _fileQuery = '';
   final _folders = FileFoldersV52();
   String? _activeFolder;
@@ -906,7 +909,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   String? _lastUidV58;
   bool _lastVerifiedV58=false;
-  void _commerceChangedV58(){if(mounted)setState((){});}
+  void _commerceChangedV58(){if(mounted){setState((){});if(currentTab==1&&_filesOverview)unawaited(_refreshCloudCardsV662());}}
   void _accountChangedV58(){
     if(!mounted)return;
     final changed=_lastUidV58!=_accountV58.uid;
@@ -1105,11 +1108,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (lower.endsWith('.webp')) return 'image/webp';
     if (lower.endsWith('.gif')) return 'image/gif';
     if (lower.endsWith('.bmp')) return 'image/bmp';
-    if (lower.endsWith('.heic') || lower.endsWith('.heif')) return 'image/heif';
+    if (lower.endsWith('.heic')) return 'image/heic';
+    if (lower.endsWith('.heif')) return 'image/heif';
     if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
     if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     if (lower.endsWith('.txt')) return 'text/plain';
     if (lower.endsWith('.csv')) return 'text/csv';
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+    if (lower.endsWith('.rtf')) return 'application/rtf';
+    if (lower.endsWith('.epub')) return 'application/epub+zip';
     if (lower.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
@@ -1748,7 +1756,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
     if(id=='Diğer Çeviriler'){
-      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickInputs(mime,multiple))));
+      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickInputs(mime,multiple),initial:fromFiles.map((f)=>_ToolInput(f.path,f.name,File(f.path).existsSync()?File(f.path).lengthSync():null)).toList())));
       if(mounted&&job!=null)await _runProJobV66(id,job);
       return;
     }
@@ -3359,10 +3367,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     } catch (e) { _notify('Ad değiştirilemedi: $e'); }
   }
 
-  Future<void> _chooseToolForFile(ProcessedItem item) async {
+  Future<void> _chooseToolForFile(ProcessedItem item,{bool includeConversions=false}) async {
     final available = tools.where((t) => !{'Kimlik Tara','Kitap Tara','Fiş ve Fatura Tara','Diğer Çeviriler'}.contains(t.id) && t.id != 'Metinden DOCX' && t.id != 'PDF Oluştur' &&
       (_mimeForTool(t.id) == item.mimeType ||
       (_mimeForTool(t.id) == 'image/*' && item.mimeType.startsWith('image/')))).toList();
+    if(includeConversions&&(item.mimeType=='application/pdf'||item.mimeType.startsWith('image/')||RegExp(r'\.(txt|csv|md|html|rtf|epub|svg)$',caseSensitive:false).hasMatch(item.name))){
+      available.addAll(tools.where((t)=>t.id=='Diğer Çeviriler'));
+    }
     final selected = await showModalBottomSheet<String>(context: context,
       isScrollControlled: true, builder: (ctx) => SafeArea(child: SizedBox(
         height: MediaQuery.sizeOf(ctx).height * .65,
@@ -3458,6 +3469,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _fileQuery = '';
       filesFilter = 'Tümü';
     });
+    unawaited(_refreshCloudCardsV662());
   }
 
   Widget _cloudIconV58(String name,IconData fallback,Color color){
@@ -3467,19 +3479,68 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       'assets/cloud_v598/$asset.png',width:42,height:42,fit:BoxFit.contain,
       errorBuilder:(_,__,___)=>Icon(fallback,color:color)));
   }
-  Future<void> _openCloudProvider(String name) async {
+  Future<void> _refreshCloudCardsV662()async{
+    if(_cloudCardsLoadingV662||!_commerce.cloudAccessV602)return;
+    _cloudCardsLoadingV662=true;
+    try{
+      for(final name in ['Google Drive','Dropbox','OneDrive','SharePoint']){
+        try{
+          final r=await _channel.invokeListMethod<dynamic>('cloudV64',{'provider':name,'action':'accounts'});
+          if(mounted)setState(()=>_cloudCardsV662[name]=(r??[]).map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+        }catch(_){}
+      }
+    }finally{_cloudCardsLoadingV662=false;}
+  }
+  Widget _cloudAvatarV662(String provider,Map<String,dynamic> a){
+    final photo=a['photo']?.toString()??'',email=a['email']?.toString()??'';
+    final fallback=CircleAvatar(radius:18,child:email.isEmpty?const Icon(Icons.person_outline):Text(email.substring(0,1).toUpperCase()));
+    if(Uri.tryParse(photo)?.scheme=='https')return CircleAvatar(radius:18,backgroundColor:Theme.of(context).colorScheme.surfaceContainerHighest,foregroundImage:NetworkImage(photo),onForegroundImageError:(_,__) {},child:fallback);
+    if(provider=='OneDrive'||provider=='SharePoint'){
+      final key='$provider/${a['id']}';return FutureBuilder<Uint8List?>(future:_cloudAvatarsV662.putIfAbsent(key,()async{try{return await _channel.invokeMethod<Uint8List>('cloudV64',{'provider':provider,'accountId':a['id'],'action':'avatar'});}catch(_){return null;}}),builder:(_,s)=>s.data==null?fallback:CircleAvatar(radius:18,backgroundImage:MemoryImage(s.data!)));
+    }
+    return fallback;
+  }
+  Future<void> _cloudCardActionV662(String name,Map<String,dynamic> a,String action)async{
+    if(action=='quota'){
+      try{
+        final info=Map<String,dynamic>.from(await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'account'}) as Map);
+        if(!mounted)return;
+        await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(a['email']?.toString()??name),content:Text('${_formatSize((info['used'] as num?)?.toInt())} / ${_formatSize((info['total'] as num?)?.toInt())}'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));
+      }catch(e){if(mounted)_notify('Depo bilgisi alınamadı: $e');}return;
+    }
+    if(action=='remove'){
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Bulut hesabını kaldır?'),content:const Text('Buluttaki dosyalar silinmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaldır'))]));
+      if(ok!=true)return;
+      try{await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'disconnect'});_cloudAvatarsV662.remove('$name/${a['id']}');await _refreshCloudCardsV662();}catch(e){if(mounted)_notify('Hesap kaldırılamadı: $e');}
+    }
+  }
+  Future<void> _openCloudProvider(String name,{String accountId='',bool add=false}) async {
     if(isBusy)return;
     if(!_commerce.cloudAccessV602){
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)));
+      if(mounted)await _refreshCloudCardsV662();
       return;
     }
     await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_CloudAccessV64(
       provider:name,channel:_channel,archive:List<ProcessedItem>.of(processedItems),
-      canAccess:()=>_commerce.cloudAccessV602,
-      testAccess:!_commerce.premium,
+      initialAccount:accountId,autoConnect:add,
+      canAccess:()=>_commerce.cloudAccessV602,testAccess:!_commerce.premium,
       onImport:(path,filename)async{if(!_commerce.cloudAccessV602)throw StateError('Premium erişimi sona erdi.');await _registerOutputs([path],'Bulut depolama',customName:filename);},
-      onPicker:()async{if(mounted)await _importFiles();},
+      onPicker:()=>_pickInputs('*/*',true),
+      onView:(path,filename)async{
+        if(!mounted)return;
+        final mime=_mimeForPath(path);
+        if(mime=='application/pdf')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(path:path,name:filename,channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
+        else if(mime.startsWith('image/')&&mime!='image/svg+xml')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(filename)),body:Center(child:InteractiveViewer(child:Image.file(File(path),fit:BoxFit.contain,errorBuilder:(_,__,___)=>Text('Bu görsel biçimi cihazda önizlenemedi.')))))));
+        else await _channel.invokeMethod<void>('openFile',{'sourcePath':path,'mimeType':mime});
+      },
+      onTool:(path,filename)async{
+        if(!mounted||!_commerce.cloudAccessV602)return;
+        await _chooseToolForFile(ProcessedItem(path:path,name:filename,tool:'Bulut depolama',mimeType:_mimeForPath(path),createdAt:DateTime.now()),includeConversions:true);
+      },
+      onTab:(i){if(!mounted)return;setState((){currentTab=i;fabMenuOpen=false;_fileSelection.clear();if(i==1){_filesOverview=true;_activeFolder=null;_showTrash=false;_onlyFavorites=false;_onlyProcessed=false;filesFilter="Tümü";_fileQuery="";}});if(i==1)unawaited(_refreshCloudCardsV662());},
     )));
+    if(mounted)await _refreshCloudCardsV662();
   }
 
   Widget _archiveThumb(ProcessedItem item) {
@@ -3649,7 +3710,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 24),
       _UiText('Bulut depolama' , style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      _UiText('Premium • Hesap üzerinden dosya al ve kaydet.', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 10),
       Card(margin: EdgeInsets.zero, child: Column(children: [
         for (var i = 0; i < cloudSources.length; i++) ...[
@@ -3657,9 +3717,21 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           ListTile(
             leading: _cloudIconV58(cloudSources[i].$1,cloudSources[i].$2,cloudSources[i].$3),
             title: _UiText(cloudSources[i].$1),
-            trailing: const Row(mainAxisSize:MainAxisSize.min,children:[_PremiumCrownV66(size:27),Icon(Icons.chevron_right,size:18)]),
-            onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1),
+            trailing: Row(mainAxisSize:MainAxisSize.min,children:[
+              Text(commerceTextV51(context,'Hesap ekle','Add account','Konto hinzufügen'),style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w600,fontSize:12)),
+              const SizedBox(width:5),const _PremiumCrownV66(size:29),
+            ]),
+            onTap: isBusy ? null : () => _openCloudProvider(cloudSources[i].$1,add:true),
           ),
+          if(_commerce.cloudAccessV602)for(final a in (_cloudCardsV662[cloudSources[i].$1]??[]).where((a)=>a['connected']==true))
+            Padding(padding:const EdgeInsets.fromLTRB(13,0,9,7),child:Card(elevation:0,color:Theme.of(context).colorScheme.surfaceContainerHighest,child:ListTile(
+              dense:true,leading:_cloudAvatarV662(cloudSources[i].$1,a),title:Text((a['email']?.toString().isNotEmpty==true?a['email']:a['name']).toString(),maxLines:1,overflow:TextOverflow.ellipsis),
+              onTap:()=>_openCloudProvider(cloudSources[i].$1,accountId:a['id'].toString()),
+              trailing:PopupMenuButton<String>(onSelected:(v)=>_cloudCardActionV662(cloudSources[i].$1,a,v),itemBuilder:(_)=>[
+                PopupMenuItem(value:'quota',child:Text(commerceTextV51(context,'Depo kapasitesi','Storage quota','Speicherplatz'))),
+                PopupMenuItem(value:'remove',child:Text(commerceTextV51(context,'Hesabı kaldır','Disconnect account','Konto trennen'))),
+              ]),
+            ))),
         ],
       ])),
     ]);
@@ -3868,6 +3940,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     _fileQuery = '';
                   }
                 });
+                if(i==1)unawaited(_refreshCloudCardsV662());
               },
               destinations: [
                 NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: _tr('home')),

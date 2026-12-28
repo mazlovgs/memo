@@ -369,7 +369,7 @@ class _AccountAvatarV58 extends StatelessWidget{
         foregroundImage:account.localPhoto!=null?MemoryImage(account.localPhoto!):(Uri.tryParse(account.photoUrl)?.scheme=='https'?NetworkImage(account.photoUrl):null),
         onForegroundImageError:(account.localPhoto!=null||Uri.tryParse(account.photoUrl)?.scheme=='https')?(_,__){}:null,
         child:account.signedIn&&account.name.isNotEmpty?Text(String.fromCharCode(account.name.runes.first).toUpperCase()):Icon(Icons.person_outline,size:size*.62)))),
-      if(premium)Positioned(right:-3,top:-5,child:Container(key:const ValueKey('premium-crown-v593'),padding:const EdgeInsets.all(2),decoration:const BoxDecoration(color:Color(0xffefc46a),shape:BoxShape.circle),child:Text('👑',style:TextStyle(fontSize:size*.36)))),
+      if(premium)Positioned(right:-3,top:-5,child:_GoldCrownV662(key:const ValueKey('premium-crown-v593'),size:size*.58,dark:true)),
     ]));
   }
 }

@@ -353,6 +353,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingMediaV54: MethodChannel.Result? = null
     private val cloudV64 by lazy { CloudAccessV64(this) }
     private val cloudExecutorV64=Executors.newSingleThreadExecutor()
+    private val cloudThumbExecutorV662=Executors.newFixedThreadPool(2)
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private fun executeProgressV64(action:()->Unit){
         OperationProgressV64.reset()
@@ -487,6 +488,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "cloudV64" -> {
                         val provider=call.argument<String>("provider").orEmpty()
                         val action=call.argument<String>("action").orEmpty()
+                        val accountId=call.argument<String>("accountId").orEmpty()
                         val folder=call.argument<String>("folder").orEmpty()
                         val site=call.argument<String>("site").orEmpty()
                         val id=call.argument<String>("id").orEmpty()
@@ -494,22 +496,30 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=call.argument<String>("path").orEmpty()
                         if(action in listOf("connect","status","cancel")){
                             try{
-                                if(action=="connect")cloudV64.connect(provider,call.argument<Boolean>("fullRead")==true)
+                                if(action=="connect")cloudV64.connect(provider,call.argument<Boolean>("fullRead")!=false,accountId)
                                 if(action=="cancel")cloudV64.cancel(provider)
-                                result.success(cloudV64.status(provider))
+                                result.success(cloudV64.status(provider,accountId))
                             }catch(e:Exception){result.error("CLOUD_V64",e.message,null)}
-                        }else cloudExecutorV64.execute{
+                        }else (if(action in listOf("thumbnail","avatar"))cloudThumbExecutorV662 else cloudExecutorV64).execute{
                             try{
-                                val value:Any?=when(action){
-                                    "account"->cloudV64.account(provider)
-                                    "list"->cloudV64.list(provider,folder,site)
-                                    "download"->cloudV64.download(provider,id,name,site)
-                                    "upload"->{cloudV64.upload(provider,folder,site,path,name);true}
-                                    "disconnect"->{cloudV64.disconnect(provider);true}
-                                    else->error("Bilinmeyen bulut işlemi.")
+                                val value:Any?=if(action=="accounts")cloudV64.accounts(provider) else cloudV64.withAccount(provider,accountId){
+                                    when(action){
+                                        "account"->cloudV64.account(provider)
+                                        "list"->cloudV64.list(provider,folder,site,call.argument<String>("cursor").orEmpty())
+                                        "download"->cloudV64.download(provider,id,name,site)
+                                        "thumbnail"->cloudV64.thumbnail(provider,id,name,site,call.argument<String>("modified").orEmpty(),(call.argument<Number>("size"))?.toLong()?:-1L,call.argument<String>("mime").orEmpty(),call.argument<String>("thumbnail").orEmpty())
+                                        "avatar"->cloudV64.avatar(provider)
+                                        "upload"->{cloudV64.upload(provider,folder,site,path,name);true}
+                                        "mkdir"->{cloudV64.createFolder(provider,folder,site,name);true}
+                                        "favorite"->{cloudV64.favorite(provider,id,call.argument<Boolean>("value")==true);true}
+                                        "disconnect"->{cloudV64.disconnect(provider);true}
+                                        "rename","delete","move","copy"->{cloudV64.mutate(provider,action,id,name,folder,site,call.argument<String>("target").orEmpty());true}
+                                        else->error("Bilinmeyen bulut işlemi.")
+                                    }
                                 }
                                 runOnUiThread{result.success(value)}
                             }catch(e:Exception){runOnUiThread{result.error("CLOUD_V64",e.message?:"Bulut işlemi tamamlanamadı.",null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("CLOUD_V64","Önizleme cihaz belleği için çok büyük.",null)}}
                         }
                     }
                     "cloudIconV58" -> {

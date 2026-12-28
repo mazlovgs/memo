@@ -1,228 +1,367 @@
 part of 'main.dart';
 
 class _CloudAccessV64 extends StatefulWidget {
-  final String provider;
+  final String provider, initialAccount;
   final MethodChannel channel;
   final List<ProcessedItem> archive;
   final bool Function() canAccess;
-  final bool testAccess;
-  final Future<void> Function(String,String) onImport;
-  final Future<void> Function() onPicker;
-  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker});
-  @override
-  State<_CloudAccessV64> createState()=>_CloudAccessV64State();
+  final bool testAccess, autoConnect;
+  final Future<void> Function(String,String) onImport,onView,onTool;
+  final Future<List<_ToolInput>> Function() onPicker;
+  final void Function(int) onTab;
+  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker,required this.onView,required this.onTool,required this.onTab,this.initialAccount='',this.autoConnect=false});
+  @override State<_CloudAccessV64> createState()=>_CloudAccessV64State();
 }
 
 class _CloudAccessV64State extends State<_CloudAccessV64> {
-  bool connected=false,pending=false,busy=false,more=false,fullRead=false,configured=true,grid=false;
-  String query="",filter="all";
-  String? failure;
-  Map<String,dynamic> account={};
-  List<Map<String,dynamic>> items=[];
-  final folders=<(String,String)>[];
-  final siteController=TextEditingController();
+  bool connected=false,pending=false,busy=false,fullRead=false,configured=true,grid=false,checking=false;
+  String query='',filter='all',sort='name',nextCursor='',accountId='';
+  String? failure,task;
+  List<Map<String,dynamic>> accounts=[],items=[];
+  final folders=<Map<String,dynamic>>[];
+  final searchController=TextEditingController();
+  final thumbs=<String,Future<Uint8List?>>{};
+  final tempPaths=<String,String>{};
   Timer? timer;
-  bool checking=false;
-  String get folder=>folders.isEmpty?'':folders.last.$1;
-  String get site=>siteController.text.trim();
+  String get folder=>folders.reversed.firstWhere((e)=>!['site','drive'].contains(e['kind']),orElse:()=>{})['id']?.toString()??'';
+  String get site=>folders.reversed.firstWhere((e)=>['site','drive'].contains(e['kind']),orElse:()=>{})['id']?.toString()??'';
+  bool get writableLocation=>connected&&folder!='shared_with_me'&&(widget.provider!='SharePoint'||site.startsWith('drive:')||site.startsWith('https://'));
+  Map<String,dynamic> get profile=>accounts.firstWhere((e)=>e['id']==accountId,orElse:()=>{});
   String t(String tr,String en,String de)=>switch(Localizations.localeOf(context).languageCode){'tr'=>tr,'de'=>de,_=>en};
+  Map<String,dynamic> map(dynamic value)=>Map<String,dynamic>.from(value as Map);
+  List<Map<String,dynamic>> rows(dynamic value)=>(value as List? ?? []).map(map).toList();
   Future<dynamic> call(String action,[Map<String,dynamic> args=const {}])async{
     if(!widget.canAccess()&&!['cancel','disconnect'].contains(action))throw StateError('Premium erişimi sona erdi.');
-    return widget.channel.invokeMethod<dynamic>('cloudV64',{
-    'provider':widget.provider,'action':action,'folder':folder,'site':site,...args,
-  });}
-  Map<String,dynamic> asMap(dynamic value)=>Map<String,dynamic>.from(value as Map);
-  @override
-  void initState(){super.initState();unawaited(checkStatus());}
-  @override
-  void dispose(){timer?.cancel();if(pending)unawaited(widget.channel.invokeMethod<void>('cloudV64',{'provider':widget.provider,'action':'cancel'}).catchError((_){}));siteController.dispose();super.dispose();}
+    return widget.channel.invokeMethod<dynamic>('cloudV64',{'provider':widget.provider,'action':action,'accountId':accountId,'folder':folder,'site':site,...args});
+  }
+  @override void initState(){
+    super.initState();accountId=widget.initialAccount;
+    WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(start()));
+  }
+  Future<void> start()async{
+    if(!mounted)return;
+    try{
+      final a=rows(await call('accounts'));if(!mounted)return;setState(()=>accounts=a);
+      if(widget.autoConnect){await connect(add:true);return;}
+      if(accountId.isEmpty&&a.isNotEmpty)accountId=a.first['id'].toString();
+      if(accountId.isEmpty){await connect(add:true);return;}
+      await checkStatus();
+      if(mounted&&(!connected||widget.provider=='Google Drive'&&!fullRead))await connect(add:false);
+    }catch(e){if(mounted)setState(()=>failure=message(e));}
+  }
+  @override void dispose(){timer?.cancel();if(pending)unawaited(widget.channel.invokeMethod<void>('cloudV64',{'provider':widget.provider,'action':'cancel'}).catchError((_){}));searchController.dispose();super.dispose();}
   String message(Object e)=>e is PlatformException?e.message??e.code:e.toString();
   void toast(String msg){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(msg)));}
   Future<void> checkStatus()async{
-    if(checking)return;
-    checking=true;
+    if(checking)return;checking=true;
     try{
-      final r=asMap(await call('status'));
-      if(!mounted)return;
-      final was=connected,wasFull=fullRead,wasPending=pending;
-      setState((){connected=r['connected']==true;pending=r['pending']==true;failure=r['error'] as String?;fullRead=r['fullRead']==true;configured=r['configured']!=false;});
+      final r=map(await call('status'));if(!mounted)return;
+      final wasPending=pending,wasConnected=connected,wasFull=fullRead;
+      final a=rows(r['accounts']);
+      if(wasPending&&r['pending']!=true&&a.isNotEmpty&&(r['error']==null||r['error'].toString().contains('Sınırlı erişim'))){
+        accountId=a.last['id'].toString();folders.clear();items=[];thumbs.clear();tempPaths.clear();nextCursor='';
+      }
+      final current=a.firstWhere((x)=>x['id']==accountId,orElse:()=>{});
+      setState((){accounts=a;connected=current['connected']==true&&current['expired']!=true;pending=r['pending']==true;fullRead=current['fullRead']==true;configured=r['configured']!=false;failure=r['error'] as String?;});
       if(!pending){timer?.cancel();timer=null;}
-      if(connected&&(!was||fullRead!=wasFull||wasPending&&!pending)){await refresh();}
+      if(connected&&!pending&&(!wasConnected||wasPending||wasFull!=fullRead))await refresh();
     }catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{checking=false;}
   }
-  Future<void> connect({bool allDrive=false})async{
+  Future<void> connect({required bool add})async{
     if(busy||pending)return;
     setState((){pending=true;failure=null;});
     try{
-      await call('connect',{'fullRead':allDrive});
+      await call('connect',{'fullRead':true,'accountId':add?'':accountId});
       await checkStatus();
       if(mounted&&pending){timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:800),(_)=>unawaited(checkStatus()));}
     }catch(e){if(mounted)setState((){pending=false;failure=message(e);});}
   }
-  Future<void> cancel()async{
-    try{await call('cancel');await checkStatus();}catch(e){toast(message(e));}
-  }
-  Future<void> refresh({bool profile=true})async{
-    if(busy||!connected)return;
-    setState((){busy=true;failure=null;});
+  Future<void> cancel()async{try{await call('cancel');if(mounted)setState(()=>pending=false);await checkStatus();}catch(e){toast(message(e));}}
+  Future<void> refresh({bool append=false})async{
+    if(busy||!connected||append&&nextCursor.isEmpty)return;
+    setState((){busy=true;task=null;if(!append){items=[];nextCursor='';}});
     try{
-      if(profile){
-        try{
-          final a=asMap(await call('account'));
-          if(mounted)setState(()=>account=a);
-        }catch(e){if(mounted)setState(()=>failure=message(e));}
-      }
-      if(widget.provider=='SharePoint'&&site.isEmpty){if(mounted)setState(()=>items=[]);return;}
-      final r=asMap(await call('list'));
-      final rows=(r['items'] as List? ?? []).map(asMap).toList();
-      rows.sort((a,b){
-        final n=(b['folder']==true?1:0)-(a['folder']==true?1:0);
-        return n==0?naturalFileCompareV64(a['name'].toString(),b['name'].toString()):n;
-      });
-      if(mounted)setState((){items=rows;more=r['more']==true;});
+      final r=map(await call('list',{'cursor':append?nextCursor:''}));
+      if(!mounted)return;
+      final old=append?items:<Map<String,dynamic>>[];
+      final merged=<String,Map<String,dynamic>>{for(final e in old)e['id'].toString():e,for(final e in rows(r['items']))e['id'].toString():e};
+      setState((){items=merged.values.toList();nextCursor=r['cursor']?.toString()??'';});
     }catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Future<void> open(Map<String,dynamic> entry)async{
-    if(busy)return;
-    if(entry['folder']==true){
-      setState((){folders.add((entry['id'].toString(),entry['name'].toString()));items=[];});
-      await refresh(profile:false);return;
-    }
-    if(entry['downloadable']==false){
-      toast(t('Bu Google belgesi doğrudan indirilemiyor.','This Google document cannot be downloaded directly.','Dieses Google-Dokument kann nicht direkt heruntergeladen werden.'));return;
-    }
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(entry['name'].toString()),
-      content:Text(t('Tospik arşivine indirilsin mi?','Download to the Tospik archive?','Ins Tospik-Archiv herunterladen?')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('Vazgeç','Cancel','Abbrechen'))),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('İndir','Download','Herunterladen')))],
-    ));
-    if(ok!=true||!mounted)return;
-    setState((){busy=true;failure=null;});
-    try{
-      final path=await call('download',{'id':entry['id'],'name':entry['name']}) as String;
-      await widget.onImport(path,path.split('/').last);
-      final f=File(path);
-      try{await f.delete();}catch(_){}
-      toast(t('Dosya arşive kaydedildi.','Saved to archive.','Im Archiv gespeichert.'));
-    }catch(e){if(mounted)setState(()=>failure=message(e));}
-    finally{if(mounted)setState(()=>busy=false);}
-  }
-  Future<void> upload()async{
-    if(busy||!connected)return;
-    final archive=widget.archive.where((x)=>File(x.path).existsSync()).toList();
-    if(archive.isEmpty){toast(t('Arşivde aktarılacak belge yok.','No documents in the archive.','Keine Dokumente im Archiv.'));return;}
-    final item=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
-      child:ListView(shrinkWrap:true,children:[
-        ListTile(title:Text(t('Arşivden yükle','Upload from archive','Aus Archiv hochladen'))),
-        for(final x in archive)ListTile(leading:const Icon(Icons.description_outlined),title:Text(x.name),onTap:()=>Navigator.pop(ctx,x)),
-      ]),
-    ));
-    if(item==null||!mounted)return;
-    setState((){busy=true;failure=null;});
-    var success=false;
-    try{
-      await call('upload',{'path':item.path,'name':item.name});
-      success=true;toast(t('Dosya yüklendi.','File uploaded.','Datei hochgeladen.'));
-    }catch(e){if(mounted)setState(()=>failure=message(e));}
-    finally{if(mounted)setState(()=>busy=false);}
-    if(success&&mounted)await refresh(profile:false);
-  }
-  Future<void> disconnect()async{
-    setState(()=>busy=true);
-    try{
-      await call('disconnect');
-      if(mounted)setState((){connected=false;pending=false;fullRead=false;account={};folders.clear();items=[];failure=null;});
-    }catch(e){toast(message(e));}
-    finally{if(mounted)setState(()=>busy=false);}
-  }
-  String size(dynamic value){
-    final n=value is num?value:0;
-    if(n<0)return '';
-    if(n>=1073741824)return '${(n/1073741824).toStringAsFixed(1)} GB';
-    if(n>=1048576)return '${(n/1048576).toStringAsFixed(1)} MB';
-    if(n>=1024)return '${(n/1024).toStringAsFixed(1)} KB';
-    return '$n B';
+  void navigateFolder(Map<String,dynamic> e){setState((){folders.add(e);items=[];query='';searchController.clear();failure=null;});unawaited(refresh());}
+  Future<void> breadcrumb(int index)async{
+    if(busy)return;setState((){folders.removeRange(index+1,folders.length);items=[];query='';searchController.clear();failure=null;});await refresh();
   }
   String type(Map<String,dynamic> e){
     if(e['folder']==true)return 'folders';
-    final name=(e['name']??'').toString().toLowerCase(),mime=(e['mime']??'').toString();
-    if(name.endsWith('.pdf')||mime=='application/pdf')return 'pdf';
-    if(mime.startsWith('image/')||RegExp(r'\.(jpg|jpeg|png|webp|gif|bmp|heic|tiff)$').hasMatch(name))return 'images';
+    final n=(e['name']??'').toString().toLowerCase(),m=(e['mime']??'').toString();
+    if(n.endsWith('.pdf')||m=='application/pdf'||m.startsWith('application/vnd.google-apps.'))return 'pdf';
+    if(m.startsWith('image/')||RegExp(r'\.(jpg|jpeg|png|webp|gif|bmp|heic|tiff)$').hasMatch(n))return 'images';
     return 'docs';
   }
   IconData iconFor(Map<String,dynamic> e)=>switch(type(e)){'folders'=>Icons.folder_rounded,'pdf'=>Icons.picture_as_pdf,'images'=>Icons.image_rounded,_=>Icons.description_rounded};
+  String size(dynamic v){
+    final n=v is num?v:-1;if(n<0)return '';if(n>=1073741824)return '${(n/1073741824).toStringAsFixed(1)} GB';if(n>=1048576)return '${(n/1048576).toStringAsFixed(1)} MB';if(n>=1024)return '${(n/1024).toStringAsFixed(1)} KB';return '$n B';
+  }
   String metadata(Map<String,dynamic> e){
-    final raw=(e['modified']??'').toString(),date=DateTime.tryParse(raw);
-    final day=date==null?'':date.toLocal().toIso8601String().substring(0,10);
-    return [if(e['folder']!=true&&size(e['size']).isNotEmpty)size(e['size']),if(day.isNotEmpty)day].join(' • ');
+    final date=DateTime.tryParse((e['modified']??'').toString());
+    return [if(e['folder']==true)t('Klasör','Folder','Ordner') else if(size(e['size']).isNotEmpty)size(e['size']),if(date!=null)date.toLocal().toIso8601String().substring(0,10),if(e['shared']==true)t('Paylaşılan','Shared','Geteilt'),if(e['favorite']==true)'★'].join(' • ');
   }
-  Future<void> requestFullDrive()async{
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Drive arşivini göster','Show Drive archive','Drive-Archiv anzeigen')),content:Text(t('Tospik tüm Drive dosyalarını listeleme ve okuma izni isteyecek. Dosyalar cihazında işlenir. İzin vermek zorunda değilsin; Android dosya seçici kullanılabilir.','Tospik will request read access to list and download your Drive archive. You can decline and use the Android picker.','Tospik bittet um Lesezugriff auf dein Drive-Archiv. Du kannst ablehnen und die Android-Dateiauswahl verwenden.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('İzin iste','Request access','Zugriff anfragen')))]));
-    if(ok==true&&mounted)await connect(allDrive:true);
+  String itemKey(Map<String,dynamic> e)=>'$accountId|$site|${e['id']}|${e['modified']}|${e['size']}';
+  Future<Uint8List?> thumb(Map<String,dynamic> e){
+    final k=itemKey(e);if(thumbs.length>160)thumbs.remove(thumbs.keys.first);
+    return thumbs.putIfAbsent(k,()async{try{return await call('thumbnail',{'id':e['id'],'name':e['name'],'size':e['size'],'modified':e['modified'],'mime':e['mime'],'thumbnail':e['thumbnail']}) as Uint8List?;}catch(_){return null;}});
   }
-  @override
-  Widget build(BuildContext context){
-    final colors=Theme.of(context).colorScheme;
-    final used=account['used'],total=account['total'];
-    final quota=used is num&&total is num&&used>=0&&total>0;
-    final scopeNote=widget.provider=='Google Drive'
-      ?(fullRead?t('Drive arşivi okuma izni etkin.','Drive archive read access enabled.','Drive-Archiv-Lesezugriff aktiv.'):t('Sınırlı erişim. Bütün arşiv için ek okuma izni iste veya Android dosya seçiciyi kullan.','Limited access. Request archive read access or use the Android picker.','Eingeschränkter Zugriff. Archivzugriff anfragen oder Android-Dateiauswahl verwenden.'))
-      :widget.provider=='SharePoint'?t('Kuruluş hesabı ve site erişim izni gerekir.','An organizational account and site access are required.','Organisationskonto und Websitezugriff erforderlich.'):null;
-    final visible=items.where((e)=>(filter=='all'||type(e)==filter)&&e['name'].toString().toLowerCase().contains(query.toLowerCase())).toList();
-    return Scaffold(
-      floatingActionButton:connected?FloatingActionButton(onPressed:busy||folder=='shared_with_me'?null:upload,child:const Icon(Icons.add)):null,
-      appBar:AppBar(title:Text(widget.provider),actions:[
-        if(connected)IconButton(icon:const Icon(Icons.refresh),onPressed:busy?null:()=>refresh(),tooltip:t('Yenile','Refresh','Aktualisieren')),
-        if(connected)IconButton(icon:const Icon(Icons.logout),onPressed:busy?null:disconnect,tooltip:t('Bağlantıyı kes','Disconnect','Trennen')),
+  Widget thumbnail(Map<String,dynamic> e,{double width=52,double height=60}){
+    final col=Theme.of(context).colorScheme;
+    final fallback=Center(child:Icon(iconFor(e),size:width*.62,color:col.primary));
+    return ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(width:width,height:height,child:ColoredBox(color:col.surfaceContainerHighest,child:!['pdf','images'].contains(type(e))?fallback:FutureBuilder<Uint8List?>(future:thumb(e),builder:(_,s)=>s.data==null?fallback:Image.memory(s.data!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>fallback)))));
+  }
+  Future<String> fetch(Map<String,dynamic> e)async{
+    final k=itemKey(e),old=tempPaths[itemKey(e)];
+    if(old!=null&&File(old).existsSync())return old;
+    if(e['downloadable']==false)throw StateError('Bu dosya için okuma/indirme izni yok.');
+    final path=await call('download',{'id':e['id'],'name':e['name']}) as String;
+    tempPaths[k]=path;return path;
+  }
+  Future<void> fileAction(Map<String,dynamic> e,String action)async{
+    if(busy)return;
+    if(action=='favorite'){try{await call('favorite',{'id':e['id'],'value':e['favorite']!=true});if(mounted)setState(()=>e['favorite']=e['favorite']!=true);}catch(x){toast(message(x));}return;}
+    if(['rename','delete','move','copy'].contains(action)){await mutate(e,action);return;}
+    setState((){busy=true;task=t('Dosya hazırlanıyor…','Preparing file…','Datei wird vorbereitet…');failure=null;});
+    try{
+      final path=await fetch(e),name=path.split('/').last;
+      if(!mounted)return;
+      setState(()=>task=null);
+      if(action=='open')await widget.onView(path,name);
+      if(action=='archive'){await widget.onImport(path,name);toast(t('Tospik arşivine kaydedildi.','Saved to Tospik archive.','Im Tospik-Archiv gespeichert.'));}
+      if(action=='download'){
+        final ok=await widget.channel.invokeMethod<bool>('saveFile',{'sourcePath':path,'fileName':name,'mimeType':_cloudMime(name)});
+        if(ok==true)toast(t('Dosya kaydedildi.','File saved.','Datei gespeichert.'));
+      }
+      if(action=='share')await widget.channel.invokeMethod<void>('shareFile',{'sourcePath':path,'mimeType':_cloudMime(name)});
+      if(action=='tool'){Navigator.of(context).pop();await widget.onTool(path,name);}
+    }catch(e){if(mounted)setState(()=>failure=message(e));}
+    finally{if(mounted)setState((){busy=false;task=null;});}
+  }
+  Future<void> open(Map<String,dynamic> e)async{if(busy)return;if(e['folder']==true){navigateFolder(e);return;}await fileAction(e,'open');}
+  Future<void> mutate(Map<String,dynamic> e,String action)async{
+    String name=e['name'].toString(),target='';
+    if(action=='rename'){
+      final c=TextEditingController(text:name);
+      final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Yeniden adlandır','Rename','Umbenennen')),content:TextField(controller:c,autofocus:true),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:Text(t('Kaydet','Save','Speichern')))]));
+      c.dispose();if(result==null||result.isEmpty||result==name)return;name=result;
+    }else if(action=='delete'){
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Buluttaki dosya silinsin mi?','Delete cloud item?','Cloud-Datei löschen?')),content:Text(name),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Sil','Delete','Löschen')))]));if(ok!=true)return;
+    }else{
+      final chosen=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_CloudDestinationV662(channel:widget.channel,provider:widget.provider,accountId:accountId,site:site,sourceId:e['id'].toString(),title:action=='copy'?t('Kopyalanacak klasör','Copy destination','Kopierziel'):t('Taşınacak klasör','Move destination','Verschiebeziel'))));
+      if(chosen==null)return;target=chosen;
+    }
+    if(!mounted)return;setState((){busy=true;failure=null;});
+    bool ok=false;
+    try{await call(action,{'id':e['id'],'name':name,'target':target});ok=true;toast(action=='copy'&&['OneDrive','SharePoint'].contains(widget.provider)?t('Kopyalama isteği gönderildi.','Copy requested.','Kopie angefordert.'):t('İşlem tamamlandı.','Action completed.','Vorgang abgeschlossen.'));}
+    catch(e){if(mounted)setState(()=>failure=message(e));}
+    finally{if(mounted)setState(()=>busy=false);}
+    if(ok&&mounted)await refresh();
+  }
+  Future<void> upload()async{
+    if(busy||!writableLocation)return;
+    final choice=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const Icon(Icons.phone_android),title:Text(t('Telefondan dosya yükle','Upload from device','Vom Gerät hochladen')),onTap:()=>Navigator.pop(ctx,'device')),
+      ListTile(leading:const Icon(Icons.folder_copy_outlined),title:Text(t('Tospik arşivinden yükle','Upload from Tospik archive','Aus Tospik-Archiv hochladen')),onTap:()=>Navigator.pop(ctx,'archive')),
+      ListTile(leading:const Icon(Icons.create_new_folder_outlined),title:Text(t('Yeni klasör','New folder','Neuer Ordner')),onTap:()=>Navigator.pop(ctx,'mkdir')),
+    ])));
+    if(choice==null||!mounted)return;
+    if(choice=='mkdir'){
+      final c=TextEditingController();final name=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Yeni klasör','New folder','Neuer Ordner')),content:TextField(controller:c,autofocus:true),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:Text(t('Oluştur','Create','Erstellen')))]));c.dispose();
+      if(name==null||name.isEmpty||!mounted)return;
+      setState(()=>busy=true);bool ok=false;
+      try{await call('mkdir',{'name':name});ok=true;}catch(e){if(mounted)setState(()=>failure=message(e));}
+      finally{if(mounted)setState(()=>busy=false);}if(ok&&mounted)await refresh();return;
+    }
+    List<_ToolInput> files=[];
+    if(choice=='device'){try{files=await widget.onPicker();}catch(e){toast(message(e));return;}}
+    else{
+      final archive=widget.archive.where((x)=>File(x.path).existsSync()).toList();
+      if(archive.isEmpty){toast(t('Tospik arşivi boş.','Tospik archive is empty.','Tospik-Archiv ist leer.'));return;}
+      final item=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:[for(final x in archive)ListTile(leading:const Icon(Icons.description_outlined),title:Text(x.name),onTap:()=>Navigator.pop(ctx,x))])));
+      if(item!=null)files=[_ToolInput(item.path,item.name,null)];
+    }
+    if(files.isEmpty||!mounted)return;setState((){busy=true;failure=null;task=t('Yükleniyor…','Uploading…','Wird hochgeladen…');});
+    int count=0;
+    try{for(final f in files){await call('upload',{'path':f.path,'name':f.name});count++;}}
+    catch(e){if(mounted)setState(()=>failure=message(e));}
+    finally{if(mounted)setState((){busy=false;task=null;});}
+    if(count>0&&mounted){toast('$count '+t('dosya yüklendi.','file(s) uploaded.','Datei(en) hochgeladen.'));await refresh();}
+  }
+  Future<void> manualSite()async{
+    final c=TextEditingController();final url=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('SharePoint site adresi','SharePoint site URL','SharePoint-Website-URL')),content:TextField(controller:c,keyboardType:TextInputType.url,decoration:const InputDecoration(hintText:'https://firma.sharepoint.com/sites/...')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:Text(t('Aç','Open','Öffnen')))]));c.dispose();
+    if(url==null||url.isEmpty||!mounted)return;final u=Uri.tryParse(url);
+    if(u==null||u.scheme!='https'||!u.host.endsWith('.sharepoint.com')){toast(t('Geçerli SharePoint adresi girin.','Enter a valid SharePoint URL.','Gültige SharePoint-URL eingeben.'));return;}
+    setState((){folders.clear();folders.add({'id':url,'kind':'site','name':u.pathSegments.isEmpty?u.host:u.pathSegments.last,'folder':true});failure=null;});await refresh();
+  }
+  Future<void> disconnect()async{
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(t('Hesabı kaldır?','Disconnect account?','Konto trennen?')),content:Text(t('Bulut dosyaları silinmez.','Cloud files will not be deleted.','Cloud-Dateien werden nicht gelöscht.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Kaldır','Disconnect','Trennen')))]));
+    if(ok!=true||!mounted)return;try{await call('disconnect');if(mounted)Navigator.pop(context);}catch(e){toast(message(e));}
+  }
+  List<PopupMenuEntry<String>> menu(Map<String,dynamic> e){
+    final dir=e['folder']==true,virtual=['site','drive','virtual'].contains(e['kind']);
+    return [if(!dir)...[
+      PopupMenuItem(value:'open',child:Text(t('Aç ve önizle','Open & preview','Öffnen & Vorschau'))),
+      PopupMenuItem(value:'tool',child:Text(t('Araçlarla işle','Use tools','Werkzeuge verwenden'))),
+      PopupMenuItem(value:'archive',child:Text(t('Tospik arşivine kaydet','Save to Tospik','In Tospik speichern'))),
+      PopupMenuItem(value:'download',child:Text(t('Telefona indir','Save to device','Auf Gerät speichern'))),
+      PopupMenuItem(value:'share',child:Text(t('Paylaş','Share','Teilen'))),
+    ],if(!virtual)...[
+      PopupMenuItem(value:'favorite',child:Text(e['favorite']==true?t('Favoriden kaldır','Remove favorite','Favorit entfernen'):t('Favoriye ekle','Favorite','Favorit hinzufügen'))),
+      PopupMenuItem(value:'rename',child:Text(t('Yeniden adlandır','Rename','Umbenennen'))),
+      if(!dir||widget.provider=='Dropbox')PopupMenuItem(value:'copy',child:Text(t('Kopyala','Copy','Kopieren'))),
+      if(folder!='shared_with_me')PopupMenuItem(value:'move',child:Text(t('Taşı','Move','Verschieben'))),
+      PopupMenuItem(value:'delete',child:Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
+    ]];
+  }
+  Widget entryMenu(Map<String,dynamic> e)=>['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
+  @override Widget build(BuildContext context){
+    final col=Theme.of(context).colorScheme;
+    final visible=items.where((e)=>(filter=='all'||filter=='favorites'&&e['favorite']==true||type(e)==filter)&&e['name'].toString().toLowerCase().contains(query.toLowerCase())).toList()
+      ..sort((a,b){final n=(b['folder']==true?1:0)-(a['folder']==true?1:0);if(n!=0)return n;return switch(sort){'date'=>(b['modified']??'').toString().compareTo((a['modified']??'').toString()),'size'=>((b['size'] as num?)??-1).compareTo((a['size'] as num?)??-1),_=>naturalFileCompareV64(a['name'].toString(),b['name'].toString())};});
+    final title=folders.isEmpty?widget.provider:folders.last['name'].toString();
+    return PopScope(canPop:folders.isEmpty&&!busy,onPopInvokedWithResult:(didPop,_) {if(!didPop&&!busy&&folders.isNotEmpty)unawaited(breadcrumb(folders.length-2));},child:Scaffold(
+      appBar:AppBar(leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:busy?null:(){if(folders.isNotEmpty){unawaited(breadcrumb(folders.length-2));}else{Navigator.pop(context);}}),title:Text(title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
+        if(connected)IconButton(icon:const Icon(Icons.refresh),tooltip:t('Yenile','Refresh','Aktualisieren'),onPressed:busy?null:()=>refresh()),
+        if(connected)IconButton(icon:Icon(grid?Icons.view_list:Icons.grid_view),onPressed:()=>setState(()=>grid=!grid)),
+        PopupMenuButton<String>(enabled:!busy&&!pending,onSelected:(v){if(v=='site')manualSite();if(v=='add')connect(add:true);if(v=='disconnect')disconnect();if(v=='refresh')connect(add:false);if(v=='quota')showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(profile['email']?.toString()??widget.provider),content:Text('${size(profile['used'])} / ${size(profile['total'])}'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));},itemBuilder:(_)=>[
+          PopupMenuItem(value:'add',child:Text(t('Hesap ekle','Add account','Konto hinzufügen'))),
+          if(widget.provider=='SharePoint'&&connected)PopupMenuItem(value:'site',child:Text(t('Site adresiyle aç','Open site URL','Website-URL öffnen'))),
+          if(accountId.isNotEmpty)PopupMenuItem(value:'refresh',child:Text(t('İzinleri yenile','Renew access','Zugriff erneuern'))),
+          if(accountId.isNotEmpty)PopupMenuItem(value:'quota',child:Text(t('Depo kapasitesi','Storage quota','Speicherplatz'))),
+          if(accountId.isNotEmpty)PopupMenuItem(value:'disconnect',child:Text(t('Hesabı kaldır','Disconnect','Konto trennen'))),
+        ])
       ]),
-      body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
-        ConstrainedBox(constraints:BoxConstraints(maxHeight:limits.maxHeight*(connected ? .48 : .78)),child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          if(widget.testAccess)Text(t('Premium test erişimi • Gerçek abonelik veya ödeme değildir.','Premium test access • Not a real subscription or payment.','Premium-Testzugang • Kein echtes Abonnement und keine Zahlung.'),style:Theme.of(context).textTheme.bodySmall),
-          if(!connected)...[
-            Icon(Icons.cloud_outlined,size:58,color:colors.primary),
-            Text(t('Bulut hesabını bağla','Connect your cloud account','Cloud-Konto verbinden'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height:8),
-            Text(t('Güvenli sağlayıcı girişi. Dosyalar Tospik içinde açılır.','Secure provider sign-in. Files open inside Tospik.','Sichere Anbieter-Anmeldung. Dateien öffnen in Tospik.'),textAlign:TextAlign.center),
-            const SizedBox(height:12),
-            FilledButton.icon(onPressed:pending||!configured?null:()=>connect(),icon:const Icon(Icons.login),label:Text(t('Giriş yap','Sign in','Anmelden'))),
-            if(!configured)Text(t('APK içinde sağlayıcı kimliği bulunamadı. GitHub yapılandırmasını ve derleme sürümünü kontrol edin.','Provider identifier is absent from the APK. Check GitHub configuration and build version.','Anbieterkennung fehlt in der APK. GitHub-Konfiguration prüfen.'),style:TextStyle(color:colors.error)),
-            if(pending)TextButton(onPressed:cancel,child:Text(t('Girişi iptal et','Cancel sign-in','Anmeldung abbrechen'))),
-          ]else...[
-            ListTile(contentPadding:EdgeInsets.zero,leading:CircleAvatar(child:Icon(Icons.person_outline,color:colors.primary)),title:Text(account['name']?.toString().isNotEmpty==true?account['name'].toString():t('Bağlı hesap','Connected account','Verbundenes Konto')),subtitle:Text(account['email']?.toString()??widget.provider)),
-            if(quota)...[
-              LinearProgressIndicator(value:(used/total).clamp(0.0,1.0).toDouble()),
-              const SizedBox(height:5),Text('${size(used)} / ${size(total)}'),
-            ],
-            if(widget.provider=='SharePoint')...[
-              TextField(controller:siteController,enabled:!busy,keyboardType:TextInputType.url,decoration:InputDecoration(labelText:t('SharePoint site adresi','SharePoint site URL','SharePoint-Website-URL'),hintText:'https://firma.sharepoint.com/sites/...')),
-              TextButton(onPressed:busy?null:(){setState((){folders.clear();items=[];});refresh(profile:false);},child:Text(t('Siteyi aç','Open site','Website öffnen'))),
-            ],
-            if((widget.provider!='SharePoint'||site.isNotEmpty)&&folder!='shared_with_me')FilledButton.icon(onPressed:busy?null:upload,icon:const Icon(Icons.cloud_upload_outlined),label:Text(t('Arşivden yükle','Upload from archive','Aus Archiv hochladen'))),
-            if(folders.isNotEmpty)TextButton.icon(onPressed:busy?null:(){setState((){folders.removeLast();items=[];});refresh(profile:false);},icon:const Icon(Icons.arrow_back),label:Text(folders.last.$2)),
-          ],
-          if(scopeNote!=null)Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(scopeNote,style:Theme.of(context).textTheme.bodySmall)),
-          if(widget.provider=='Google Drive'&&!fullRead)OutlinedButton.icon(onPressed:busy||pending?null:requestFullDrive,icon:const Icon(Icons.folder_open),label:Text(t('Tüm Drive arşivine eriş','Access entire Drive archive','Ganzes Drive-Archiv öffnen'))),
-          TextButton(onPressed:busy||pending||!widget.canAccess()?null:()async{Navigator.of(context).pop();await widget.onPicker();},child:Text(t('Android üzerinden başka dosya seç','Choose another file via Android','Andere Datei über Android auswählen'))),
-          if(failure!=null)Text(failure!,style:TextStyle(color:colors.error)),
-        ])))),
-        if(busy||pending)const LinearProgressIndicator(),
-        if(connected)Padding(padding:const EdgeInsets.fromLTRB(12,4,12,4),child:Column(children:[
-          Row(children:[Expanded(child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),isDense:true,hintText:t('Bu konumda dosya ara','Search this location','Hier suchen'),border:const OutlineInputBorder()))),IconButton(onPressed:()=>setState(()=>grid=!grid),icon:Icon(grid?Icons.view_list:Icons.grid_view))]),
-          SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-            for(final e in {'all':t('Tümü','All','Alle'),'folders':t('Klasörler','Folders','Ordner'),'pdf':'PDF','images':t('Resimler','Images','Bilder'),'docs':t('Belgeler','Documents','Dokumente')}.entries)
-              Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(e.value),selected:filter==e.key,onSelected:(_)=>setState(()=>filter=e.key)))
+      floatingActionButton:writableLocation?FloatingActionButton(heroTag:'cloud-upload-v662',onPressed:busy?null:upload,child:const Icon(Icons.add)):null,
+      bottomNavigationBar:NavigationBar(selectedIndex:1,onDestinationSelected:busy?null:(i){Navigator.pop(context);widget.onTab(i);},destinations:[
+        NavigationDestination(icon:const Icon(Icons.home_outlined),label:t('Ana Sayfa','Home','Start')),
+        NavigationDestination(icon:const Icon(Icons.folder_open),label:t('Dosyalar','Files','Dateien')),
+        NavigationDestination(icon:const Icon(Icons.build_outlined),label:t('Araçlar','Tools','Werkzeuge')),
+        NavigationDestination(icon:const Icon(Icons.document_scanner_outlined),label:t('Tarayıcı','Scanner','Scanner')),
+        NavigationDestination(icon:const Icon(Icons.settings_outlined),label:t('Ayarlar','Settings','Einstellungen')),
+      ]),
+      body:SafeArea(child:Column(children:[
+        if(pending||busy)const LinearProgressIndicator(),
+        if(widget.testAccess)Padding(padding:const EdgeInsets.fromLTRB(12,2,12,2),child:Text(t('Premium test erişimi • Gerçek abonelik veya ödeme değildir.','Premium test access • Not a real subscription or payment.','Premium-Testzugang • Kein echtes Abonnement und keine Zahlung.'),style:Theme.of(context).textTheme.labelSmall)),
+        if(task!=null)Padding(padding:const EdgeInsets.all(8),child:Text(task!)),
+        if(failure!=null)Padding(padding:const EdgeInsets.all(10),child:Text(failure!,style:TextStyle(color:col.error))),
+        if(!connected)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Icon(Icons.cloud_outlined,color:col.primary,size:64),
+          if(pending)Text(t('Hesap bağlantısı bekleniyor…','Waiting for account…','Kontoverbindung ausstehend…')),
+          if(!pending)FilledButton.icon(onPressed:configured?()=>connect(add:accountId.isEmpty):null,icon:const Icon(Icons.login),label:Text(t('Hesap bağla','Connect account','Konto verbinden'))),
+          if(pending)TextButton(onPressed:cancel,child:Text(t('İptal','Cancel','Abbrechen'))),
+        ])))else ...[
+          if(widget.provider=='Google Drive'&&!fullRead)ListTile(dense:true,leading:const Icon(Icons.info_outline),title:Text(t('Sınırlı erişim','Limited access','Eingeschränkter Zugriff')),trailing:TextButton(onPressed:busy||pending?null:()=>connect(add:false),child:Text(t('İzinleri yenile','Renew access','Erneuern')))),
+          if(profile['email']?.toString().isNotEmpty==true)Padding(padding:const EdgeInsets.fromLTRB(16,6,16,2),child:Row(children:[Icon(Icons.account_circle_outlined,size:16,color:col.primary),const SizedBox(width:6),Expanded(child:Text(profile['email'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall))])),
+          SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
+            TextButton(onPressed:busy?null:()=>breadcrumb(-1),child:Text(widget.provider)),
+            for(int i=0;i<folders.length;i++)...[
+              const Icon(Icons.chevron_right,size:16),
+              TextButton(onPressed:busy?null:()=>breadcrumb(i),child:Text(folders[i]['name'].toString())),
+            ]
           ])),
-        ])),
-        if(connected&&!busy&&visible.isEmpty)Padding(padding:const EdgeInsets.all(14),child:Text(t('Bu konumda eşleşen erişilebilir dosya yok.','No matching accessible files here.','Keine passenden zugänglichen Dateien.'))),
-        Expanded(child:grid?GridView.builder(padding:const EdgeInsets.all(10),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,childAspectRatio:1.35,crossAxisSpacing:8,mainAxisSpacing:8),itemCount:visible.length,itemBuilder:(_,i){final e=visible[i];return Card(child:InkWell(onTap:busy?null:()=>open(e),child:Padding(padding:const EdgeInsets.all(8),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(iconFor(e),size:30,color:colors.primary),Text(e['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center),Text(metadata(e),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)]))));}):ListView.separated(itemCount:visible.length,separatorBuilder:(_,__)=>const Divider(height:1),itemBuilder:(_,i){
-          final e=visible[i];final dir=e['folder']==true;
-          return ListTile(leading:Icon(iconFor(e),color:colors.primary),title:Text(e['name'].toString()),subtitle:Text(metadata(e)),trailing:Icon(dir?Icons.chevron_right:Icons.file_download_outlined),onTap:busy?null:()=>open(e));
-        })),
-        if(more)Padding(padding:const EdgeInsets.all(8),child:Text(t('İlk 1000 sonuç gösteriliyor.','Showing the first 1000 results.','Die ersten 1000 Ergebnisse werden angezeigt.'))),
-      ]))),
-    );
+          Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+            Expanded(child:TextField(controller:searchController,onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(isDense:true,prefixIcon:const Icon(Icons.search),hintText:t('Bu konumda ara','Search this folder','In diesem Ordner suchen'),border:const OutlineInputBorder()))),
+            PopupMenuButton<String>(icon:const Icon(Icons.sort),onSelected:(v)=>setState(()=>sort=v),itemBuilder:(_)=>[PopupMenuItem(value:'name',child:Text(t('Ad','Name','Name'))),PopupMenuItem(value:'date',child:Text(t('Tarih','Date','Datum'))),PopupMenuItem(value:'size',child:Text(t('Boyut','Size','Größe')))])
+          ])),
+          SizedBox(height:46,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:12),children:[for(final e in {'all':t('Tümü','All','Alle'),'folders':t('Klasörler','Folders','Ordner'),'pdf':'PDF','images':t('Resimler','Images','Bilder'),'docs':t('Belgeler','Documents','Dokumente'),'favorites':t('Favoriler','Favorites','Favoriten')}.entries)Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(e.value),selected:filter==e.key,onSelected:(_)=>setState(()=>filter=e.key)))])),
+          Expanded(child:visible.isEmpty&&!busy?Center(child:Text(t('Bu konumda dosya bulunamadı.','No files in this location.','Keine Dateien an diesem Ort.'))):grid?GridView.builder(padding:const EdgeInsets.fromLTRB(10,4,10,78),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,childAspectRatio:.88,crossAxisSpacing:8,mainAxisSpacing:8),itemCount:visible.length,itemBuilder:(_,i){final e=visible[i];return Card(child:InkWell(onTap:busy?null:()=>open(e),child:Column(children:[Expanded(child:Padding(padding:const EdgeInsets.all(6),child:thumbnail(e,width:130,height:140))),Padding(padding:const EdgeInsets.only(left:8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis),Text(metadata(e),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)])),entryMenu(e)]))])));}):ListView.separated(padding:const EdgeInsets.only(bottom:78),itemCount:visible.length,separatorBuilder:(_,__)=>const Divider(height:1,indent:80),itemBuilder:(_,i){final e=visible[i];return ListTile(leading:thumbnail(e),title:Text(e['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(metadata(e)),trailing:entryMenu(e),onTap:busy?null:()=>open(e));})),
+          if(nextCursor.isNotEmpty)TextButton(onPressed:busy?null:()=>refresh(append:true),child:Text(t('Daha fazla dosya göster','Load more files','Weitere Dateien laden'))),
+        ]
+      ]))
+    ));
   }
+}
+
+String _cloudMime(String name){
+  final n=name.toLowerCase();
+  if(n.endsWith('.pdf'))return 'application/pdf';
+  if(n.endsWith('.jpg')||n.endsWith('.jpeg'))return 'image/jpeg';
+  if(n.endsWith('.png'))return 'image/png';
+  if(n.endsWith('.webp'))return 'image/webp';
+  if(n.endsWith('.gif'))return 'image/gif';
+  if(n.endsWith('.bmp'))return 'image/bmp';
+  if(n.endsWith('.heic'))return 'image/heic';
+  if(n.endsWith('.svg'))return 'image/svg+xml';
+  if(n.endsWith('.txt'))return 'text/plain';
+  if(n.endsWith('.csv'))return 'text/csv';
+  if(n.endsWith('.md'))return 'text/markdown';
+  if(n.endsWith('.html'))return 'text/html';
+  if(n.endsWith('.rtf'))return 'application/rtf';
+  if(n.endsWith('.epub'))return 'application/epub+zip';
+  if(n.endsWith('.docx'))return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if(n.endsWith('.xlsx'))return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if(n.endsWith('.pptx'))return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  return 'application/octet-stream';
+}
+
+class _CloudDestinationV662 extends StatefulWidget{
+  final MethodChannel channel;final String provider,accountId,site,sourceId,title;
+  const _CloudDestinationV662({required this.channel,required this.provider,required this.accountId,required this.site,required this.sourceId,required this.title});
+  @override State<_CloudDestinationV662> createState()=>_CloudDestinationV662State();
+}
+class _CloudDestinationV662State extends State<_CloudDestinationV662>{
+  final stack=<Map<String,dynamic>>[];List<Map<String,dynamic>> entries=[];bool busy=false;String? error;String cursor='';
+  String get folder=>stack.isEmpty?'':stack.last['id'].toString();
+  @override void initState(){super.initState();unawaited(load());}
+  Future<void> load({bool append=false})async{
+    if(busy)return;setState((){busy=true;error=null;});
+    try{
+      final r=Map<String,dynamic>.from(await widget.channel.invokeMethod<dynamic>('cloudV64',{'provider':widget.provider,'accountId':widget.accountId,'site':widget.site,'folder':folder,'action':'list','cursor':append?cursor:''}) as Map);
+      final list=(r['items'] as List? ?? []).map((x)=>Map<String,dynamic>.from(x as Map)).where((e)=>e['folder']==true&&e['id']!=widget.sourceId&&!['site','drive','virtual'].contains(e['kind'])).toList();
+      if(mounted)setState((){entries=append?[...entries,...list]:list;cursor=r['cursor']?.toString()??'';});
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
+    if(busy)const LinearProgressIndicator(),
+    if(error!=null)Text(error!),
+    ListTile(leading:IconButton(icon:const Icon(Icons.arrow_upward),onPressed:stack.isEmpty||busy?null:(){setState(()=>stack.removeLast());load();}),title:Text(stack.isEmpty?'Kök klasör':stack.last['name'].toString())),
+    Expanded(child:ListView.builder(itemCount:entries.length,itemBuilder:(_,i)=>ListTile(leading:const Icon(Icons.folder),title:Text(entries[i]['name'].toString()),onTap:busy?null:(){setState(()=>stack.add(entries[i]));load();}))),
+    if(cursor.isNotEmpty)TextButton(onPressed:busy?null:()=>load(append:true),child:const Text('Daha fazla')),
+    SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(onPressed:busy||error!=null?null:()=>Navigator.pop(context,folder),child:const Text('Bu klasörü seç'))))
+  ]));
+}
+
+/// Original round, layered metal medallion. Path-based drawing stays crisp at tiny sizes.
+class _GoldCrownV662 extends StatelessWidget{
+  final double size;final bool dark;
+  const _GoldCrownV662({super.key,required this.size,this.dark=false});
+  @override Widget build(BuildContext context)=>Semantics(label:'Premium',child:SizedBox(width:size,height:size,child:CustomPaint(painter:_GoldCrownPainterV662(dark))));
+}
+class _GoldCrownPainterV662 extends CustomPainter{
+  final bool dark;const _GoldCrownPainterV662(this.dark);
+  @override void paint(Canvas canvas,Size size){
+    canvas.save();canvas.scale(size.width/100,size.height/100);
+    final rect=Rect.fromCircle(center:const Offset(50,49),radius:45);
+    final rim=Paint()..shader=const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFFFFCD8),Color(0xFFD8A935),Color(0xFF754200),Color(0xFFFFDD82),Color(0xFFAA6908)],stops:[0,.28,.52,.76,1]).createShader(rect);
+    canvas.drawCircle(const Offset(50,52),46,Paint()..color=const Color(0x55482A00)..maskFilter=const MaskFilter.blur(BlurStyle.normal,2));
+    canvas.drawCircle(const Offset(50,49),45,rim);
+    canvas.drawCircle(const Offset(50,49),40,Paint()..shader=RadialGradient(center:const Alignment(-.35,-.65),colors:dark?const [Color(0xFF535555),Color(0xFF131617),Color(0xFF080B0D)]:const [Color(0xFFFFF3B4),Color(0xFFDFAC3A),Color(0xFF9C5C05)]).createShader(rect));
+    canvas.drawCircle(const Offset(50,49),39,Paint()..style=PaintingStyle.stroke..strokeWidth=1.3..color=const Color(0x99FFF4C0));
+    final crown=Path()..moveTo(20,33)..lineTo(36,43)..lineTo(50,21)..lineTo(64,43)..lineTo(80,33)..lineTo(72,65)..quadraticBezierTo(50,70,28,65)..close();
+    canvas.save();canvas.translate(0,3);canvas.drawPath(crown,Paint()..color=const Color(0x990B0906));canvas.restore();
+    final gold=Paint()..shader=const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFFFF9C9),Color(0xFFFFD35B),Color(0xFF9A5A04),Color(0xFFF9D16A),Color(0xFFB36B04)],stops:[0,.26,.56,.78,1]).createShader(const Rect.fromLTRB(20,20,80,74));
+    canvas.drawPath(crown,gold);canvas.drawPath(crown,Paint()..style=PaintingStyle.stroke..strokeWidth=1.6..color=const Color(0xFFFCE59A));
+    final facet=Path()..moveTo(50,23)..lineTo(50,64)..lineTo(29,63)..lineTo(21,34)..lineTo(36,44)..close();
+    canvas.drawPath(facet,Paint()..color=const Color(0x33FFFFFF));
+    final base=RRect.fromRectAndRadius(const Rect.fromLTRB(28,69,72,76),const Radius.circular(3));
+    canvas.drawRRect(base,gold);canvas.drawRRect(base,Paint()..style=PaintingStyle.stroke..strokeWidth=1.2..color=const Color(0xFFF7D77B));
+    final jewel=Path()..moveTo(50,45)..lineTo(57,53)..lineTo(50,61)..lineTo(43,53)..close();
+    canvas.drawPath(jewel,Paint()..color=dark?const Color(0xFF141719):const Color(0xFF9F5F12));canvas.drawPath(jewel,Paint()..style=PaintingStyle.stroke..strokeWidth=1.3..color=const Color(0xFFFFEEB5));
+    for(final point in const [Offset(20,32),Offset(50,20),Offset(80,32)]){
+      canvas.drawCircle(point,4.7,gold);canvas.drawCircle(point.translate(-1,-1),1.6,Paint()..color=const Color(0xFFFFFBE2));
+    }
+    canvas.drawArc(const Rect.fromLTRB(9,8,91,90),3.7,1.25,false,Paint()..color=const Color(0xAAFFFFFF)..style=PaintingStyle.stroke..strokeWidth=2.2..strokeCap=StrokeCap.round);
+    canvas.restore();
+  }
+  @override bool shouldRepaint(covariant _GoldCrownPainterV662 old)=>old.dark!=dark;
 }
