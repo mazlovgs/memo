@@ -139,6 +139,7 @@ class CloudAccessV64(private val activity:Activity){
             try{
                 val info=identity(p,t.getString("access_token"))
                 if(waiting!=p||generation!=authGeneration)return@execute
+                if(p=="Google Drive"&&reconnectId.isNotBlank()&&hash(info["providerId"]?.toString().orEmpty()).take(32)!=reconnectId){fail("Farklı Google hesabı seçildi. Mevcut bağlantı korundu.");return@execute}
                 saveIdentity(p,t,info)
                 if(p=="Google Drive"&&!t.optBoolean("full_read"))providerErrors[p]="Tam arşiv okuma izni verilmedi. Sınırlı erişim kullanılabilir." else providerErrors.remove(p)
                 waiting=null;reconnectId=""
@@ -217,7 +218,7 @@ class CloudAccessV64(private val activity:Activity){
     private fun authorizeGoogle(email:String){
         val generation=authGeneration
         val request=AuthorizationRequest.builder().setAccount(Account(email,"com.google"))
-            .setRequestedScopes(if(requestingWriteDrive)listOf(Scope(googleScope),Scope(googleReadScope),Scope(googleWriteScope)) else if(requestingFullDrive)listOf(Scope(googleScope),Scope(googleReadScope))else listOf(Scope(googleScope))).build()
+            .setRequestedScopes(if(requestingWriteDrive)listOf(Scope(googleWriteScope)) else if(requestingFullDrive)listOf(Scope(googleScope),Scope(googleReadScope))else listOf(Scope(googleScope))).build()
         Identity.getAuthorizationClient(activity).authorize(request).addOnSuccessListener{r->
             try{if(waiting!="Google Drive"||generation!=authGeneration)return@addOnSuccessListener
                 if(r.hasResolution())activity.startIntentSenderForResult(r.pendingIntent!!.intentSender,GOOGLE_REQUEST,null,0,0,0)
@@ -228,7 +229,7 @@ class CloudAccessV64(private val activity:Activity){
     private fun googleToken(token:String?,scopes:List<String>){
         if(waiting!="Google Drive")return
         if(token.isNullOrBlank()||(!scopes.contains(googleScope)&&!scopes.contains(googleReadScope)&&!scopes.contains(googleWriteScope))){fail("Drive dosya izni verilmedi.");return}
-        if(requestingWriteDrive&&!scopes.contains(googleWriteScope)&&reconnectId.isNotBlank()&&saved("Google Drive",reconnectId)?.optBoolean("full_read")==true){fail("Düzenleme izni verilmedi. Mevcut okuma bağlantısı korundu.");return}
+        if(requestingWriteDrive&&!scopes.contains(googleWriteScope)){fail("Düzenleme izni verilmedi. Mevcut okuma bağlantısı korundu.");return}
         finishConnection("Google Drive",JSONObject().put("access_token",token).put("full_read",scopes.contains(googleReadScope)||scopes.contains(googleWriteScope)).put("full_write",scopes.contains(googleWriteScope)).put("expires",System.currentTimeMillis()+3300000))
     }
     fun onActivityResult(request:Int,result:Int,data:Intent?):Boolean{
@@ -300,7 +301,18 @@ class CloudAccessV64(private val activity:Activity){
     }
     private fun checked(c:HttpURLConnection){
         val status=c.responseCode
-        if(status !in 200..299)error(when(status){401->"Oturum geçersiz. Hesabı yeniden bağlayın.";403->"Sağlayıcı izni eksik veya erişim sınırlandırılmış.";429->"Sağlayıcı kullanım sınırı. Biraz sonra tekrar deneyin.";else->"Bulut işlemi başarısız (HTTP $status)."})
+        if(status !in 200..299){
+            val reason=try{c.errorStream?.bufferedReader()?.use{reader->
+                val buf=CharArray(8192);val n=reader.read(buf)
+                if(n>0)JSONObject(String(buf,0,n)).optJSONObject("error")?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty() else ""
+            }.orEmpty()}catch(_:Exception){""}
+            error(when(status){
+                401->"Oturum geçersiz. Hesabı yeniden bağlayın."
+                403->when(reason){"appNotAuthorizedToFile","insufficientPermissions"->"DRIVE_WRITE_SCOPE_REQUIRED";"insufficientFilePermissions","fileOwnerNotMemberOfTeamDrive"->"DRIVE_ITEM_PERMISSION_DENIED";"rateLimitExceeded","userRateLimitExceeded"->"Sağlayıcı kullanım sınırı. Biraz sonra tekrar deneyin.";else->"Sağlayıcı izni eksik veya erişim sınırlandırılmış."}
+                429->"Sağlayıcı kullanım sınırı. Biraz sonra tekrar deneyin."
+                else->"Bulut işlemi başarısız (HTTP $status)."
+            })
+        }
     }
     private fun request(url:String,method:String,token:String?,body:ByteArray?=null,type:String?=null):JSONObject{
         val c=connection(url,method,token,type)
@@ -337,13 +349,13 @@ class CloudAccessV64(private val activity:Activity){
                 if(cursor.isBlank()&&folder.isBlank()&&saved(p)?.optBoolean("full_read")==true)result.add(item("shared_with_me","Benimle paylaşılanlar",true,-1,kind="virtual"))
                 val parent=folder.replace("'","").replace("\\","")
                 val query=when(parent){"shared_with_me"->"sharedWithMe and trashed=false";""->if(saved(p)?.optBoolean("full_read")==true)"'root' in parents and trashed=false" else "trashed=false";else->"'$parent' in parents and trashed=false"}
-                val url="$drive/files?"+form(mapOf("q" to query,"fields" to "nextPageToken,files(id,name,mimeType,size,modifiedTime,shared,thumbnailLink,capabilities(canDownload))","pageSize" to "100","pageToken" to cursor).filterValues{it.isNotBlank()})
+                val url="$drive/files?"+form(mapOf("q" to query,"fields" to "nextPageToken,files(id,name,mimeType,size,modifiedTime,shared,thumbnailLink,isAppAuthorized,capabilities(canDownload,canRename,canTrash,canCopy,canMoveItemWithinDrive))","pageSize" to "100","pageToken" to cursor).filterValues{it.isNotBlank()})
                 val a=get(url,p)
                 for(f in array(a.optJSONArray("files"))){
                     val mime=f.optString("mimeType")
                     val exportable=mime in setOf("application/vnd.google-apps.document","application/vnd.google-apps.spreadsheet","application/vnd.google-apps.presentation")
                     val downloadable=f.optJSONObject("capabilities")?.optBoolean("canDownload",true)!=false&&(!mime.startsWith("application/vnd.google-apps.")||exportable)
-                    result.add(item(f.getString("id"),f.optString("name"),mime=="application/vnd.google-apps.folder",f.optLong("size",-1),downloadable,f.optString("modifiedTime"),mime,f.optBoolean("shared"),thumbnail=f.optString("thumbnailLink")))
+                    result.add(item(f.getString("id"),f.optString("name"),mime=="application/vnd.google-apps.folder",f.optLong("size",-1),downloadable,f.optString("modifiedTime"),mime,f.optBoolean("shared"),thumbnail=f.optString("thumbnailLink"))+mapOf("appAuthorized" to f.optBoolean("isAppAuthorized",false),"canRename" to (f.optJSONObject("capabilities")?.optBoolean("canRename",false)==true),"canTrash" to (f.optJSONObject("capabilities")?.optBoolean("canTrash",false)==true),"canCopy" to (f.optJSONObject("capabilities")?.optBoolean("canCopy",false)==true),"canMove" to (f.optJSONObject("capabilities")?.optBoolean("canMoveItemWithinDrive",false)==true)))
                 }
                 next=a.optString("nextPageToken")
             }
@@ -506,6 +518,11 @@ class CloudAccessV64(private val activity:Activity){
             }
             "Google Drive"->{
                 val url="$drive/files/${q(id)}";val token=access(p)
+                val info=get("$url?fields=isAppAuthorized,capabilities(canRename,canTrash,canCopy,canMoveItemWithinDrive)&supportsAllDrives=true",p)
+                require(saved(p)?.optBoolean("full_write")==true||info.optBoolean("isAppAuthorized",false)){"DRIVE_WRITE_SCOPE_REQUIRED"}
+                val cap=info.optJSONObject("capabilities")
+                val permitted=when(action){"rename"->"canRename";"delete"->"canTrash";"copy"->"canCopy";"move"->"canMoveItemWithinDrive";else->""}
+                require(permitted.isNotBlank()&&cap?.optBoolean(permitted,false)==true){"DRIVE_ITEM_PERMISSION_DENIED"}
                 when(action){
                     "rename"->request(url,"PATCH",token,JSONObject().put("name",safe).toString().toByteArray(),"application/json")
                     "delete"->request(url,"PATCH",token,JSONObject().put("trashed",true).toString().toByteArray(),"application/json")

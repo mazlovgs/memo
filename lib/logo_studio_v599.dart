@@ -9,7 +9,9 @@ class LogoStudioV599 extends StatefulWidget {
   @override State<LogoStudioV599> createState()=>_LogoStudioV599State();
 }
 class _LogoStudioV599State extends State<LogoStudioV599>{
-  final _name=TextEditingController(text:'MARKA');
+  final _name=TextEditingController();
+  bool _defaultNameSet=false;
+  @override void didChangeDependencies(){super.didChangeDependencies();if(!_defaultNameSet){_defaultNameSet=true;_name.text=UiStringsV472.translate('MARKA',Localizations.localeOf(context).languageCode);}}
   final _tag=TextEditingController();
   final _boundary=GlobalKey();
   int _shape=0,_motifChoice=-1,_preset=-1,_backgroundPreset=-1,_collectionStyle=0;
@@ -48,7 +50,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         if(!mounted){frame.image.dispose();return;}
         final old=_custom;setState(()=>_custom=frame.image);old?.dispose();
       }finally{codec.dispose();}
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
   }
   String _format='PNG';
   static const _colors=[Color(0xff16856b),Color(0xffc8983d),Color(0xff3165b4),Color(0xff9a4a9b),Color(0xff27333a),Color(0xffd66b32)];
@@ -75,7 +77,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       }finally{img.dispose();}
       }
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Logo dosyalarına kaydedildi.')));
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   _LogoArtV599 _art()=>_LogoArtV599(
@@ -87,8 +89,8 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
       Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Center(child:SizedBox(
         key:const ValueKey('logo-preview-v603'),
-        width:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
-        height:math.min(280.0,math.min(limits.maxWidth-24,limits.maxHeight*.40)),
+        width:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*.32)),
+        height:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*.32)),
         child:DecoratedBox(decoration:BoxDecoration(color:const Color(0xffeeeeee),borderRadius:BorderRadius.circular(12)),
           child:GestureDetector(
           onPanUpdate:(d)=>setState((){
@@ -116,7 +118,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
           onTap:()=>setState((){final old=_custom;_custom=null;old?.dispose();_preset=i;_layerColors[0]=_LogoPresetsV602.colors[i];}),
           child:Container(width:90,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(12),border:Border.all(color:_preset==i?color:Colors.black12,width:_preset==i?2:1)),
             child:Column(children:[Expanded(child:CustomPaint(size:const Size(86,86),painter:_LogoArtV599(shape:0,preset:i,color:_LogoPresetsV602.colors[i],name:'',tag:'',depth:true,transparent:false,serif:false,scale:1.55,angle:0))),
-              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(_LogoPresetsV602.names[i],maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.black87,fontSize:12)))])));})),
+              Padding(padding:const EdgeInsets.only(bottom:5),child:_UiText(_LogoPresetsV602.names[i],maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.black87,fontSize:12)))])));})),
       const SizedBox(height:12),
       const _UiText('Şablon seç',style:TextStyle(fontWeight:FontWeight.w700)),
       SizedBox(height:84,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:12,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(
@@ -147,7 +149,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
             child:Container(width:92,alignment:Alignment.center,padding:const EdgeInsets.all(5),decoration:BoxDecoration(
               gradient:LinearGradient(colors:palette,begin:Alignment.topLeft,end:Alignment.bottomRight),
               borderRadius:BorderRadius.circular(9),border:Border.all(color:_backgroundPreset==i?Colors.green:Colors.transparent,width:2)),
-              child:Text(_LogoBackgroundV603.names[i],textAlign:TextAlign.center,style:TextStyle(color:ink,fontSize:12))));
+              child:_UiText(_LogoBackgroundV603.names[i],textAlign:TextAlign.center,style:TextStyle(color:ink,fontSize:12))));
         })),
       Wrap(spacing:8,children:[
         FilterChip(label:const Text('3D'),selected:_depth,onSelected:(v)=>setState(()=>_depth=v)),
@@ -160,8 +162,9 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       Row(children:[const _UiText('Döndür'),Expanded(child:Slider(value:_angles[_layer],min:-math.pi,max:math.pi,onChanged:(v)=>setState(()=>_angles[_layer]=v)))]),
       TextButton.icon(onPressed:()=>setState((){_positions[_layer]=[const Offset(160,115),const Offset(160,230),const Offset(160,268)][_layer];_scales[_layer]=1;_angles[_layer]=0;}),icon:const Icon(Icons.restart_alt),label:const _UiText('Konumu sıfırla')),
       Wrap(spacing:8,children:[for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
-      const SizedBox(height:12),FilledButton.icon(onPressed:_busy?null:_export,icon:const Icon(Icons.download),label:_UiText(_busy?'Kaydediliyor…':'Logoyu kaydet')),
+      const SizedBox(height:12),
     ])),
+    Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_busy?null:_export,icon:const Icon(Icons.download),label:_UiText(_busy?'Kaydediliyor…':'Logoyu kaydet')))),
     ]))));
   }
 }

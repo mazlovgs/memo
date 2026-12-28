@@ -478,6 +478,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String selectedTool = 'PDF -> Word';
   String toolCategory = 'Tümü';
   String searchQuery = '';
+  final _toolSearchFocusV664=FocusNode();
   int imageQuality = 75;
   String compressLevel = 'medium';
   String splitRange = '1-2';
@@ -699,6 +700,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
     finally{if(mounted)setState(()=>isBusy=false);}
     if(item!=null&&mounted){if(toolsMenu)await _chooseToolForFile(item);else _viewItem(item);}
+  }
+  Future<void> _searchDocumentsV664() async {
+    final scanner=currentTab==3;
+    String query='';
+    final chosen=await showModalBottomSheet<ProcessedItem>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+      final docs=processedItems.where((e)=>File(e.path).existsSync()&&(!scanner||(scannerSubTab==0?e.isImageScan:!e.isImageScan&&e.ext=='PDF'))&&e.name.toLowerCase().contains(query.toLowerCase())).toList();
+      return SafeArea(child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.65,child:Column(children:[
+        Padding(padding:const EdgeInsets.fromLTRB(16,0,16,8),child:TextField(autofocus:true,onChanged:(v)=>update(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:_tr('search'),border:const OutlineInputBorder()))),
+        if(!scanner)TextButton.icon(onPressed:(){Navigator.pop(ctx);Future<void>.delayed(const Duration(milliseconds:300),(){if(mounted)_allDeviceV54();});},icon:const Icon(Icons.phone_android),label:_UiText(_tr('browse'))),
+        Expanded(child:docs.isEmpty?Center(child:_UiText(_tr('empty'))):ListView.builder(itemCount:docs.length,itemBuilder:(_,i)=>ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(docs[i])),title:Text(docs[i].name,maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,docs[i]))))
+      ])));
+    }));
+    if(chosen!=null&&mounted)_viewItem(chosen);
   }
   Future<void> _allDeviceV54() async {
     var grid=true;var query='';
@@ -980,7 +994,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         'ocrLangs':selectedOcrLangs.toList(),'theme':_themeChoice,
         'darkMode':_themeChoice=='dark','scanQuality':_scanQuality,'scanFormat':_scanFormat,
       });
-    }catch(e){if(mounted)_notify('Ayar kaydedilemedi: $e');}
+    }catch(e){if(mounted)_notify(_errorV664(e));}
   }
 
   Future<void> _shareApp() async {
@@ -1012,6 +1026,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   @override
   void dispose() {
+    _toolSearchFocusV664.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _deviceTimerV55?.cancel();
@@ -1189,7 +1204,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         });
       }
     } catch (e) {
-      if (mounted) _notify('Dosya listesi okunamadı: $e');
+      if (mounted) _notify(_errorV664(e));
     } finally {
       if (mounted) setState(() => _indexReady = true);
     }
@@ -1211,7 +1226,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       })});
     } catch (e) {
       if(strict)rethrow;
-      if (mounted) _notify('Dosya listesi kaydedilemedi: $e');
+      if (mounted) _notify(_errorV664(e));
     }
   }
 
@@ -1329,7 +1344,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _professionalScanV65(String profile) async{
     if(isBusy||_scannerRouteActive)return;
     final info=profile=='Kimlik Tara'?'Kimliğin ön ve arka yüzünü ayrı ayrı çek. İki yüzü kontrol ederek PDF kaydet.':profile=='Kitap Tara'?'Kitap sayfalarını ayrı ayrı çekebilir veya iki sayfalı çekimleri ortadan ayırabilirsin.':'Fiş ve faturayı çek, kaydederken satıcı ve tarih bilgisiyle dosya adını düzenle.';
-    final start=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(profile),content:Text(info),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Tarayıcıyı aç'))]));
+    final start=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:_UiText(profile),content:_UiText(info),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Tarayıcıyı aç'))]));
     if(start!=true||!mounted)return;
     _scannerRouteActive=true;
     try{
@@ -1339,7 +1354,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _notify('Kimlik için ön ve arka iki yüzü kontrol et; inceleme ekranında eksik yüzü ekleyebilirsin.');
       }
       if(profile=='Kitap Tara'){
-        final split=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Çift sayfa çekimi'),content:const Text('Her çekim iki açık kitap sayfası içeriyorsa ortadan sol ve sağ olarak ayır.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Tek sayfalar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Ortadan ayır'))]));
+        final split=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const _UiText('Çift sayfa çekimi'),content:const _UiText('Her çekim iki açık kitap sayfası içeriyorsa ortadan sol ve sağ olarak ayır.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Tek sayfalar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Ortadan ayır'))]));
         if(split==true){
           final divided=<ScanPageDraft>[];
           for(final d in pages){
@@ -1353,7 +1368,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         }
       }
       if(mounted)await _reviewScanBatch(pages,profile:profile);
-    }catch(e){_notify('Tarama tamamlanamadı: $e');}finally{_scannerRouteActive=false;}
+    }catch(e){_notify(_errorV664(e));}finally{_scannerRouteActive=false;}
   }
 
   Future<ScanPageDraft?> _editScanPath(String path, {
@@ -1459,7 +1474,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<bool> _saveScanDraftWithDialog(List<ScanPageDraft> drafts, {String? profile}) async {
-    final defaultName = profile!=null?profile+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
+    final defaultName = profile!=null?_ui(profile)+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:_scanFormat, strings:_strings),
@@ -1540,13 +1555,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     } on PlatformException catch (e) {
       if (!mounted) return false;
       _finishProgress(success: false);
-      setState(() => statusMessage = 'Kaydetme hatası: ${e.message ?? e.code}');
+      setState(() => statusMessage = _errorV664(e));
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(statusMessage)));
       return false;
     } catch (e) {
       if (!mounted) return false;
       _finishProgress(success: false);
-      setState(() => statusMessage = 'Kaydetme hatası: $e');
+      setState(() => statusMessage = _errorV664(e));
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(statusMessage)));
       return false;
     }
@@ -1725,7 +1740,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if(!met){
             if(!mounted)return;
             setState(()=>_proCancelEnabledV66=false);
-            final keep=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Hedef boyuta ulaşılamadı'),content:Text('En küçük sonuç: '+_formatSize(actual)+'. Bu sonucu kaydetmek ister misin?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaydet'))]));
+            final keep=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Hedef boyuta ulaşılamadı'),content:Text('En küçük sonuç: '+_formatSize(actual)+'. Bu sonucu kaydetmek ister misin?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaydet'))]));
             if(keep!=true){_finishProgress(success:false);return;}
           }
           _operationSummary=(met?'Hedefe ulaşıldı. ':'Hedefe ulaşılamadı; onaylanan sonuç. ')+_formatSize(original)+' → '+_formatSize(actual)+(original>0?' • %'+((original-actual)*100/original).toStringAsFixed(1)+' tasarruf':'');
@@ -1750,7 +1765,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _operationSummary??=paths.length.toString()+' dosya güvenli arşive kaydedildi.';
       filesFilter='Tümü';
       _finishProgress(success:true);
-    }catch(e){if(mounted){_finishProgress(success:false);_notify(_proCancelRequestedV66?'İşlem iptal edildi.':'İşlem tamamlanamadı: $e');}}
+    }catch(e){if(mounted){_finishProgress(success:false);_notify(_proCancelRequestedV66?'İşlem iptal edildi.':_errorV664(e));}}
     finally{if(mounted)setState(()=>_proCancelEnabledV66=false);}
   }
 
@@ -1811,7 +1826,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _splitChunk = '2';
       _splitLimitMb = '5';
       if (id == 'PDF Oluştur' || id == 'Metinden DOCX') {
-        createPdfTitle = 'Tospik Belge'; createPdfBody = '';
+        createPdfTitle = _ui('Tospik Belge'); createPdfBody = '';
         _createTitleController.text = createPdfTitle; _createBodyController.clear();
       }
       _v44Settings.clear();
@@ -1842,7 +1857,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _closeTool() async {
     if(isBusy||_leaveDialogOpen)return;
     final hadWork=_toolInputs.isNotEmpty||((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&createPdfBody.trim().isNotEmpty)||
-      ((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&(createPdfTitle!='Tospik Belge'||_v45Settings.isNotEmpty));
+      ((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&(createPdfTitle!=_ui('Tospik Belge')||_v45Settings.isNotEmpty));
     if(hadWork){
       _leaveDialogOpen=true;
       final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -1951,7 +1966,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       });
       await _persistFileIndex();
       _notify('${inputs.length} dosya eklendi.');
-    } catch(e) { _notify('İçe aktarma hatası: $e'); }
+    } catch(e) { _notify(_errorV664(e)); }
     finally { if (mounted) setState(() => isBusy = false); }
   }
 
@@ -2123,7 +2138,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     } catch(e) {
       if (!mounted) return;
       _finishProgress(success: false);
-      setState(() => statusMessage = e is PlatformException ? 'İşlem hatası: ${e.message ?? e.code}' : 'İşlem hatası: $e');
+      setState(() => statusMessage = _errorV664(e));
     } finally {
       args.remove('password');
       if (mounted && (operation == 'protect' || operation == 'unlock')) {
@@ -2352,11 +2367,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     } on PlatformException catch (e) {
       if (!mounted) return;
       _finishProgress(success: false);
-      setState(() => statusMessage = '$selectedTool hatası: ${e.message ?? e.code}');
+      setState(() => statusMessage = _errorV664(e));
     } catch (e) {
       if (!mounted) return;
       _finishProgress(success: false);
-      setState(() => statusMessage = 'Beklenmeyen hata: $e');
+      setState(() => statusMessage = _errorV664(e));
     }
   }
 
@@ -2384,7 +2399,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = 'İndirme hatası: ${e.message ?? e.code}';
+        statusMessage = _errorV664(e);
       });
       _notify(statusMessage);
     }
@@ -2412,7 +2427,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = 'Paylaşma hatası: ${e.message ?? e.code}';
+        statusMessage = _errorV664(e);
       });
     }
   }
@@ -2458,7 +2473,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         isBusy = false;
-        statusMessage = 'Önbellek temizlenemedi: ${e.message ?? e.code}';
+        statusMessage = _errorV664(e);
       });
     } on TimeoutException {
       if (!mounted) return;
@@ -2730,7 +2745,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan\nbelgelerine odaklan.','Focus on your\ndocuments without ads.','Ohne Werbung\nauf Dokumente konzentrieren.'),
         premium:true,
         onTap:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)))),
-      CompactShowcaseV593(
+      if(!_commerce.premiumAppearance) CompactShowcaseV593(
         expanded:true,title:commerceTextV51(context,'Belgelerinle tanış','Meet your workspace','Dein Arbeitsbereich'),
         subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
@@ -2932,7 +2947,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       (toolCategory == 'Tümü' || t.category == toolCategory) &&
       (_toolLabel(t).toLowerCase().contains(searchQuery.trim().toLowerCase())||t.label.toLowerCase().contains(searchQuery.trim().toLowerCase()))).toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
-      TextFormField(initialValue: searchQuery, decoration: InputDecoration(
+      TextFormField(focusNode:_toolSearchFocusV664,initialValue: searchQuery, decoration: InputDecoration(
         hintText: _tr('tool_search'), prefixIcon: const Icon(Icons.search),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
         onChanged: (v) => setState(() => searchQuery = v)),
@@ -3083,7 +3098,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       setState(()=>isBusy=false);
       await _activateTool("PDF'yi Düzenle",fromFiles:[item]);
       if(mounted)setState(()=>_toolOriginTab=origin);
-    }catch(e){if(mounted)_notify('İşlem hatası: $e');}
+    }catch(e){if(mounted)_notify(_errorV664(e));}
     finally{if(mounted)setState(()=>isBusy=false);}
   }
 
@@ -3295,7 +3310,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         } catch (_) { /* Document deletion has already succeeded. */ }
       }
       _notify(failed.isEmpty ? '${deleted.length} belge silindi.' : 'Bazı belgeler silinemedi.');
-    } catch (e) { _notify('Silme hatası: $e'); }
+    } catch (e) { _notify(_errorV664(e)); }
     finally { if (mounted) setState(() => isBusy = false); }
   }
 
@@ -3339,7 +3354,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         outputPaths=outputPaths.map((p)=>p==item.path?moved.path:p).toList();
       });
       await _persistFileIndex();
-    } catch (e) { _notify('Ad değiştirilemedi: $e'); }
+    } catch (e) { _notify(_errorV664(e)); }
   }
 
   Future<void> _chooseToolForFile(ProcessedItem item,{bool includeConversions=false}) async {
@@ -3482,12 +3497,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final info=Map<String,dynamic>.from(await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'account'}) as Map);
         if(!mounted)return;
         await _showQuotaV663(context,name,{...a,...info},avatar:_cloudAvatarV662(name,a));
-      }catch(e){if(mounted)_notify('Depo bilgisi alınamadı: $e');}return;
+      }catch(e){if(mounted)_notify(_errorV664(e));}return;
     }
     if(action=='remove'){
-      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Bulut hesabını kaldır?'),content:const Text('Buluttaki dosyalar silinmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaldır'))]));
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Bulut hesabını kaldır?'),content:const Text('Buluttaki dosyalar silinmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaldır'))]));
       if(ok!=true)return;
-      try{await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'disconnect'});_cloudAvatarsV662.remove('$name/${a['id']}');await _refreshCloudCardsV662();}catch(e){if(mounted)_notify('Hesap kaldırılamadı: $e');}
+      try{await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'disconnect'});_cloudAvatarsV662.remove('$name/${a['id']}');await _refreshCloudCardsV662();}catch(e){if(mounted)_notify(_errorV664(e));}
     }
   }
   Future<void> _openCloudProvider(String name,{String accountId='',bool add=false}) async {
@@ -3507,7 +3522,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if(!mounted)return;
         final mime=_mimeForPath(path);
         if(mime=='application/pdf')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(path:path,name:filename,channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
-        else if(mime.startsWith('image/')&&mime!='image/svg+xml')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(filename)),body:Center(child:InteractiveViewer(child:Image.file(File(path),fit:BoxFit.contain,errorBuilder:(_,__,___)=>Text('Bu görsel biçimi cihazda önizlenemedi.')))))));
+        else if(mime.startsWith('image/')&&mime!='image/svg+xml')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(filename)),body:Center(child:InteractiveViewer(child:Image.file(File(path),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const _UiText('Bu görsel biçimi cihazda önizlenemedi.')))))));
         else await _channel.invokeMethod<void>('openFile',{'sourcePath':path,'mimeType':mime});
       },
       onTool:(path,filename)async{
@@ -3858,12 +3873,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       child: Scaffold(
       appBar: AppBar(
         leading: showCompleted ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_leaveCompleted) : _toolSession && !showProcessing ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_closeTool) : null,
-        title:!_toolSession&&!showProcessing&&!showCompleted&&currentTab==0
+        title:!_toolSession&&!showProcessing&&!showCompleted
           ?Row(children:[const _TospikBrandV56(),const SizedBox(width:9),const Expanded(child:Text('TospikPDF',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800)))])
           :_UiText(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
         centerTitle: false,
         actions: [
-          if (!_toolSession && !showProcessing && !showCompleted && currentTab == 0)IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_allDeviceV54,icon:const Icon(Icons.search)),
+          if (!_toolSession && !showProcessing && !showCompleted && (currentTab == 0 || currentTab == 1 || currentTab == 3))IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_searchDocumentsV664,icon:const Icon(Icons.search)),
+          if (!_toolSession && !showProcessing && !showCompleted && currentTab == 2)IconButton(tooltip:_tr('tool_search'),onPressed:isBusy?null:()=>_toolSearchFocusV664.requestFocus(),icon:const Icon(Icons.search)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab == 3)
             IconButton(tooltip: _tr('clear_cache'), onPressed: isBusy ? null : clearCache, icon: const Icon(Icons.cleaning_services_outlined)),
           if (!_toolSession && !showProcessing && !showCompleted && currentTab >= 0 && currentTab <= 3)
@@ -7031,6 +7047,14 @@ class _InputPdfThumbState extends State<_InputPdfThumb>{
 }
 
 String _ui(String text) => UiStringsV472.translate(text);
+String _errorV664(Object e) {
+  final raw=e is PlatformException?(e.message??e.code):e.toString();
+  final clean=raw.replaceFirst(RegExp(r'^(Bad state: |Exception: )'),'');
+  final translated=_ui(clean);
+  if(UiStringsV472.language=='tr'||translated!=clean) return translated;
+  if(RegExp(r'^Bulut işlemi başarısız \(HTTP [0-9]+\)\.$').hasMatch(clean))return _ui('Bulut işlemi başarısız.')+' ('+RegExp(r'[0-9]+').firstMatch(clean)!.group(0)!+')';
+  return _ui('İşlem tamamlanamadı. Lütfen dosyayı ve izinleri kontrol edip tekrar deneyin.');
+}
 
 class _UiText extends StatelessWidget {
   final String data;

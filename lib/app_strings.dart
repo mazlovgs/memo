@@ -54,7 +54,7 @@ class AppStrings {
     'light':['Açık','Light','Hell'],
     'dark':['Koyu','Dark','Dunkel'],
     'app_lang':['Uygulama dili','App language','App-Sprache'],
-    'language_notice':['Ortak ekranlar ve araç ayarları seçilen dilde gösterilir. Bazı ayrıntılı hata mesajları kaynak dilinde kalabilir.','Shared screens and tool settings follow your language. Some detailed errors may remain in their original language.','Gemeinsame Ansichten und Werkzeugeinstellungen folgen Ihrer Sprache. Einige detaillierte Fehler können in der Ausgangssprache erscheinen.'],
+    'language_notice':['Uygulama ekranları seçilen dilde gösterilir. Android ve bulut sağlayıcısının kendi ekranları cihaz veya hesap dilini kullanabilir.','App screens follow your language. Android and provider-owned screens may use the device or account language.','App-Ansichten folgen deiner Sprache. Android und Anbieteransichten können die Geräte- oder Kontosprache verwenden.'],
     'ocr_lang':['TXT OCR modeli','TXT OCR model','TXT-OCR-Modell'],
     'quality':['Varsayılan tarama kalitesi','Default scan quality','Standard-Scanqualität'],
     'quality_high':['Yüksek (3600 px)','High (3600 px)','Hoch (3600 px)'],
