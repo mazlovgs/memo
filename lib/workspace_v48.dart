@@ -166,7 +166,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
 
   void _moveDrag(Map<String,dynamic> entry,Offset pointer,double w,double h,double limitX,double limitY){
     if(!identical(_dragEntry,entry)||_dragPointer==null||_dragAnchor==null)return;
-    final delta=pointer-_dragPointer!;
+    final delta=(pointer-_dragPointer!)/_zoom.value.getMaxScaleOnAxis();
     entry['x']=(_dragAnchor!.dx+delta.dx/w).clamp(0.0,limitX).toDouble();
     entry['y']=(_dragAnchor!.dy+delta.dy/h).clamp(0.0,limitY).toDouble();
   }
@@ -223,24 +223,28 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       _selected=item;_error=null;_rotateMode=false;_ocrMode=false;_drawMode=null;_draft=[];
     });
   }
-  Future<String?> _textDialog(String initial,{bool note=false}) async {
-    String value=initial;
-    return showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
-      title:_UiText(note?'Not ekle':'Metin ekle'),
-      content:TextFormField(initialValue:initial,autofocus:true,maxLines:4,maxLength:1000,
-        decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),
-        onChanged:(s)=>value=s),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:const _UiText('Ekle'))]));
-  }
+  TextStyle _textStyleV666(Map<String,dynamic> e,double size)=>TextStyle(fontSize:size,height:1.25,
+    fontWeight:e['boldV666']==true?FontWeight.bold:FontWeight.normal,
+    fontStyle:e['italicV666']==true?FontStyle.italic:FontStyle.normal,
+    decoration:e['underlineV666']==true?TextDecoration.underline:TextDecoration.none,
+    fontFamily:e['fontFamilyV666']=='NotoSerif'?'serif':'Roboto',
+    color:Color(0xff000000|(e['color'] as int? ?? 0x111111)));
   Future<void> _text({Map<String,dynamic>? existing,Offset? at,bool note=false}) async {
-    final value=await _textDialog(existing?['text'] as String? ?? '',note:note);
-    if(!mounted||value==null||value.isEmpty)return;
-    if(existing!=null){
-      _checkpoint();setState(()=>existing['text']=value);
-    }else{
-      _add({'kind':'text','page':_page,'text':value,'x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':note?0x12695e:0x111111,'angle':0.0});
-    }
+    final draft=<String,dynamic>{'kind':'text','page':_page,'text':'','x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':note?0x12695e:0x111111,'angle':0.0,...?existing};
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+      scrollable:true,title:_UiText(existing==null?(note?'Not ekle':'Metin ekle'):'Metni düzenle'),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(width:double.infinity,padding:const EdgeInsets.all(14),color:Colors.white,child:Text((draft['text'] as String).isEmpty?'Aa':draft['text'] as String,maxLines:4,overflow:TextOverflow.ellipsis,style:_textStyleV666(draft,(_n(draft,'scale',.035)*500).clamp(10.0,48.0).toDouble()))),
+        const SizedBox(height:12),
+        TextFormField(initialValue:draft['text'] as String,maxLines:4,maxLength:1000,decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),onChanged:(v)=>update(()=>draft['text']=v)),
+        DropdownButtonFormField<String>(value:draft['fontFamilyV666']=='NotoSerif'?'NotoSerif':'Roboto',decoration:InputDecoration(labelText:_ui('Yazı tipi')),items:const [DropdownMenuItem(value:'Roboto',child:Text('Roboto')),DropdownMenuItem(value:'NotoSerif',child:Text('Noto Serif'))],onChanged:(v)=>update(()=>draft['fontFamilyV666']=v)),
+        Wrap(spacing:6,children:[for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
+        const _UiText('Yazı boyutu'),Slider(min:.012,max:.12,value:_n(draft,'scale',.035).clamp(.012,.12).toDouble(),onChanged:(v)=>update(()=>draft['scale']=v)),
+        const _UiText('Renk'),Wrap(spacing:8,runSpacing:8,children:[for(final c in const [0x111111,0x12695e,0x1d4ed8,0xb91c1c,0x8b5e18,0x6d28d9,0xffffff])InkWell(onTap:()=>update(()=>draft['color']=c),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(0xff000000|c),shape:BoxShape.circle,border:Border.all(color:draft['color']==c?Colors.orange:Colors.grey,width:draft['color']==c?3:1)),child:draft['color']==c?Icon(Icons.check,size:18,color:c==0xffffff?Colors.black:Colors.white):null))]),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Uygula'))]))); 
+    if(!mounted||accepted!=true||(draft['text'] as String).trim().isEmpty)return;
+    draft['text']=(draft['text'] as String).trim();
+    if(existing!=null){_checkpoint();setState(()=>existing.addAll(draft));}else{_add(draft);}
   }
   Future<void> _replace() async {
     String before='',after='';
@@ -572,7 +576,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Size _elementSize(Map<String,dynamic> e,double w,double h){
     if(e['kind']=='text'){
       final painter=TextPainter(text:TextSpan(text:e['text'] as String,
-        style:TextStyle(fontSize:_n(e,'scale',0.035)*w,height:1.25,fontFamily:'Roboto')),
+        style:_textStyleV666(e,_n(e,'scale',0.035)*w)),
         textDirection:TextDirection.ltr)..layout();
       final size=Size(math.max(1.0,painter.width+2),math.max(1.0,painter.height));
       painter.dispose();
@@ -618,8 +622,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           child:Transform.rotate(angle:angle,child:DecoratedBox(decoration:BoxDecoration(
             border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
             child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
-              softWrap:false,overflow:TextOverflow.clip,style:TextStyle(fontSize:_n(e,'scale',0.035)*w*fit,
-                height:1.25,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))):
+              softWrap:false,overflow:TextOverflow.clip,style:_textStyleV666(e,_n(e,'scale',0.035)*w*fit))):
               Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:900,
                 errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))))));
   }
@@ -796,8 +799,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           final ratio=_size!.width/_size!.height;
           final w=math.min(math.max(1.0,box.maxWidth-24),math.max(1.0,box.maxHeight-24)*ratio);
           final h=w/ratio;
-          // InteractiveViewer uses a scale/pan gesture recognizer even when
-          // its panning is disabled. Install it ONLY in explicit zoom mode.
+          // Pinch zoom stays available in edit mode; one-finger panning is optional.
           // Background double-tap placement is a separate hit target, not an
           // ancestor of the selectable/draggable PDF objects.
           final page=Center(child:Container(key:_pageKey,width:w,height:h,color:Colors.white,
@@ -848,9 +850,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
                 child:CustomPaint(painter:_PdfMarkV53(_draft.length<2?[]:[_mark(_drawMode!,_draft)])))),
 
             ])));
-          return _zoomMode
-            ? InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,child:page)
-            : page;
+          return _drawMode!=null?page:InteractiveViewer(transformationController:_zoom,minScale:1,maxScale:5,panEnabled:_zoomMode,child:page);
         }))),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         _action(Icons.chevron_left,'Önceki sayfa',_blocked||_page==0?null:()=>_load(_page-1)),
@@ -858,7 +858,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(Icons.chevron_right,'Sonraki sayfa',_blocked||_page+1>=_count?null:()=>_load(_page+1)),
         _action(Icons.undo,'Geri al',_blocked||_undo.isEmpty?null:_restore),
         _action(Icons.redo,'Yinele',_blocked||_redo.isEmpty?null:_restoreRedo),
-        _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;if(!_zoomMode)_zoom.value=Matrix4.identity();})),
+        _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ])),
       if(_count>1&&_drawMode==null&&selected==null&&(!_ocrMode||widget.objectModeV599)&&!_zoomMode)_pageRailV57(),
@@ -884,7 +884,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         TextButton(onPressed:_blocked?null:()=>_recognize(detail:true),child:const _UiText('Ayrıntılı tara')),
         TextButton(onPressed:_blocked?null:()=>setState(()=>_ocrMode=false),child:const _UiText('Kapat')),
       ])),
-      if(_zoomMode) const _UiText('İki parmakla yakınlaştır. Düzenlemek için yakınlaştırma modunu kapat.',style:TextStyle(fontSize:11)),
+      if(_zoomMode) const _UiText('Tek parmakla kaydır. Düzenlemeye dönünce yakınlaştırma korunur.',style:TextStyle(fontSize:11)),
       if(replacement.isNotEmpty) SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[
         for(final e in replacement) Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:InputChip(
           label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] as String,maxLines:1,overflow:TextOverflow.ellipsis)),

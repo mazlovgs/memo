@@ -3,7 +3,7 @@ import re
 root=Path(__file__).resolve().parents[1]
 def r(f):return (root/f).read_text()
 m=r("lib/main.dart");k=r("native/CloudAccessV64.kt");c=r("lib/cloud_access_v64.dart");l=r("lib/ui_strings_v472.dart");a=r("lib/app_strings.dart")
-assert "version: 1.4.48+51" in r("pubspec.yaml")
+assert "version: 1.4.49+52" in r("pubspec.yaml")
 ids=[v for _,v in re.findall(r"ToolSpec\(id: (['\"])(.*?)\1,",m)]
 assert len(ids)==len(set(ids))==43
 for i in ids:assert re.search(r"['\"]"+re.escape(i)+r"['\"]\s*:",a),i

@@ -1157,7 +1157,7 @@ class MainActivity : FlutterFragmentActivity() {
                         executeProgressV64 {
                             try {
                                 val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true,
-                                    PreferencesV47.quality(call.argument<String>("scanQuality")), PreferencesV47.format(call.argument<String>("imageFormat")))
+                                    PreferencesV47.quality(call.argument<String>("scanQuality")), PreferencesV47.format(call.argument<String>("imageFormat")), call.argument<String>("idLayout") ?: "separate")
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("SCAN_PDF_ERR", e.message, null) }
@@ -2088,7 +2088,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF"): Map<String, Any> {
+    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF", idLayout: String = "separate"): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
@@ -2096,10 +2096,13 @@ class MainActivity : FlutterFragmentActivity() {
         val previewPaths = mutableListOf<String>()
 
         try {
+        val pairedPage = if(saveAsPdf && pages.size==2 && idLayout in setOf("vertical","horizontal"))
+            com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4).also { doc.addPage(it) }
+            else null
         pages.forEachIndexed { idx, rawPage ->
             val p = rawPage as? Map<*, *> ?: error("Geçersiz sayfa.")
             val path = p["path"] as? String ?: error("Sayfa dosyası yok.")
-            val src = decodeOrientedBitmap(path, PreferencesV47.maxSide(scanQuality))
+            val src = decodeOrientedBitmap(path, if(saveAsPdf) PreferencesV47.pdfMaxSide(scanQuality) else PreferencesV47.maxSide(scanQuality))
             val filter = p["filter"] as? String ?: "document"
             val rotateDeg = (p["rotateDeg"] as? Number)?.toInt() ?: 0
             val contrast = (p["contrast"] as? Number)?.toFloat() ?: 1.15f
@@ -2119,7 +2122,7 @@ class MainActivity : FlutterFragmentActivity() {
                 val png = !saveAsPdf && imageFormat == "PNG"
                 val ext = if(png) "png" else "jpg"
                 val previewFile = File(previewDir, "${imageName}_${idx + 1}.$ext")
-                FileOutputStream(previewFile).use { check(processed.compress(if(png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, PreferencesV47.jpegQuality(scanQuality), it)) }
+                FileOutputStream(previewFile).use { check(processed.compress(if(png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if(saveAsPdf) PreferencesV47.pdfJpegQuality(scanQuality) else PreferencesV47.jpegQuality(scanQuality), it)) }
                 previewPaths.add(previewFile.absolutePath)
 
                 if (saveAsPdf) {
@@ -2128,11 +2131,24 @@ class MainActivity : FlutterFragmentActivity() {
                 val pw = (processed.width * scale).coerceAtLeast(1f)
                 val ph = (processed.height * scale).coerceAtLeast(1f)
                 val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(pw, ph))
-                doc.addPage(page)
+                if(pairedPage==null)doc.addPage(page)
                 val image = FileInputStream(previewFile).use {
                     com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromStream(doc, it)
                 }
-                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
+                if(pairedPage==null) {
+                    com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
+                } else {
+                    val bw=85.6f*72f/25.4f
+                    val bh=54f*72f/25.4f
+                    val factor=minOf(bw/processed.width,bh/processed.height)
+                    val iw=processed.width*factor
+                    val ih=processed.height*factor
+                    val cx=pairedPage.mediaBox.width/2 + if(idLayout=="horizontal") (idx*2-1)*(bw+24f)/2 else 0f
+                    val cy=pairedPage.mediaBox.height/2 + if(idLayout=="vertical") (1-idx*2)*(bh+24f)/2 else 0f
+                    com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,pairedPage,com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,true,true).use {
+                        it.drawImage(image,cx-iw/2,cy-ih/2,iw,ih)
+                    }
+                }
                 }
             } finally { processed.recycle() }
             OperationProgressV64.units(idx+1,pages.size)

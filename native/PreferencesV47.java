@@ -17,4 +17,10 @@ public final class PreferencesV47 {
     public static String format(String raw){
         return "JPG".equals(raw)||"PNG".equals(raw)?raw:"PDF";
     }
+    public static int pdfMaxSide(String quality) {
+        return "small".equals(quality) ? 1600 : "high".equals(quality) ? 3000 : 2200;
+    }
+    public static int pdfJpegQuality(String quality) {
+        return "small".equals(quality) ? 72 : "high".equals(quality) ? 92 : 82;
+    }
 }

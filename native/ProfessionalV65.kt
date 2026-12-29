@@ -80,11 +80,15 @@ class ProfessionalV65(private val context: Context) {
     }
     fun receipt(values:Map<*,*>):String{
         val out=File(directory(),"fis-fatura.csv")
-        val seller=values["seller"] as? String ?: ""
-        val date=values["date"] as? String ?: ""
-        val total=values["total"] as? String ?: ""
-        require(listOf(seller,date,total).all{it.length<=250}&&listOf(seller,date,total).any{it.isNotBlank()})
-        out.writeText("\uFEFFSatıcı;Tarih;Toplam\r\n"+listOf(seller,date,total).joinToString(";"){ProRulesV65.csv(it)}+"\r\n",Charsets.UTF_8)
+        val keys=listOf("seller","date","total","time","tax","currency","number","category","payment")
+        val data=keys.map{values[it] as? String ?: ""}
+        require(data.all{it.length<=250}&&data.any{it.isNotBlank()})
+        val header=when(values["language"]){
+            "de"->"Händler;Datum;Summe;Uhrzeit;Steuer;Währung;Rechnungsnummer;Kategorie;Zahlungsmethode"
+            "en"->"Merchant;Date;Total;Time;Tax;Currency;Invoice number;Category;Payment method"
+            else->"Satıcı;Tarih;Toplam;Saat;Vergi;Para birimi;Fatura numarası;Kategori;Ödeme yöntemi"
+        }
+        out.writeText("\uFEFF"+header+"\r\n"+data.joinToString(";"){ProRulesV65.csv(it)}+"\r\n",Charsets.UTF_8)
         return out.absolutePath
     }
     fun bookmark(path:String,page:Int?):Int{

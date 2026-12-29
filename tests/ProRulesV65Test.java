@@ -11,6 +11,8 @@ public class ProRulesV65Test {
         check(ProRulesV65.receipt("no amount").get("total").isEmpty(),"missing total");
         check(ProRulesV65.csv("=1+1").equals("\"'=1+1\""),"formula escaped");
         check(ProRulesV65.csv("a\"b").equals("\"a\"\"b\""),"CSV quote");
+        Map<String,String> more=ProRulesV65.receipt("Shop\n12:35\nRechnungsnummer: AB-123\nGesamt EUR 12,45\nMwSt 2,10");
+        check(more.get("time").equals("12:35"),"time");check(more.get("currency").equals("EUR"),"currency");check(more.get("number").equals("AB-123"),"invoice number");check(more.get("tax").equals("2,10"),"tax");
         System.out.println("ProRulesV65 PASS");
     }
 }

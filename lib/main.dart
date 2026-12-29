@@ -235,6 +235,7 @@ class ProcessedItem {
     if (lower.endsWith('.png')) return 'PNG';
     if (lower.endsWith('.svg')) return 'SVG';
     if (lower.endsWith('.webp')) return 'WEBP';
+    for(final ext in ['md','html','rtf','epub','bmp','gif','heic','heif','tiff','tif']){if(lower.endsWith('.'+ext))return ext.toUpperCase();}
     return 'DOSYA';
   }
 }
@@ -1317,16 +1318,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final _scanSettingsV598 = _ScanSessionSettings();
 
   // Keep the scanner route alive during crop; Android analysis is suspended.
-  Future<List<ScanPageDraft>> _captureScanSession(List<ScanPageDraft> existing) async {
+  Future<List<ScanPageDraft>> _captureScanSession(List<ScanPageDraft> existing,{String? profile}) async {
     final added = <ScanPageDraft>[];
+    if(profile=='Kimlik Tara'&&existing.length>=2)return added;
     if (!await _ensureCameraPermission() || !mounted) return added;
     await Navigator.push<_CapturedScan>(context, PageRouteBuilder<_CapturedScan>(
       transitionDuration: Duration.zero, reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, __, ___) => _LiveCameraScannerPage(
-        channel: _channel, pages: existing, settings: _scanSettingsV598,
+        channel: _channel, pages: existing, settings: _scanSettingsV598, profile:profile,
         previousLiveCorners: const [], waitForNext: false,
         onCrop: (captured) async {
-          final page = await _editScanPath(captured.path, captured: captured, cropOnly: true);
+          final page = await _editScanPath(captured.path, captured: captured, cropOnly: true, profile:profile);
           if (page != null) { added.add(page); }
           else { try { await File(captured.path).delete(); } catch (_) {} }
           return page;
@@ -1351,7 +1353,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(!mounted)return;
     _scannerRouteActive=true;
     try{
-      var pages=await _captureScanSession(const []);
+      var pages=await _captureScanSession(const [],profile:profile);
       if(!mounted||pages.isEmpty)return;
       if(profile=='Kimlik Tara'&&pages.length!=2){
         _notify('Kimlik için ön ve arka iki yüzü kontrol et; inceleme ekranında eksik yüzü ekleyebilirsin.');
@@ -1376,14 +1378,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<ScanPageDraft?> _editScanPath(String path, {
     ScanPageDraft? existing, _CapturedScan? captured, bool cropOnly = false,
-    bool skipCrop = false,
+    bool skipCrop = false, String? profile,
   }) async {
     if (!mounted) return null;
     final draft = ScanPageDraft(
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? (captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
+      filter: existing?.filter ?? (profile=='Kimlik Tara'||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1468,7 +1470,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _reviewScanBatch(List<ScanPageDraft> pages, {String? profile}) async {
     while (mounted) {
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
-        builder: (_) => _ScanBatchPage(initialPages: pages, capture: _captureScanSession,
+        builder: (_) => _ScanBatchPage(initialPages: pages, capture: (existing)=>_captureScanSession(existing,profile:profile),
           gallery: _pickScanGalleryPages, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true))));
       if (!mounted || accepted == null || accepted.isEmpty) return;
       pages = accepted;
@@ -1480,7 +1482,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final defaultName = profile!=null?_ui(profile)+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:_scanFormat, strings:_strings),
+      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:profile=='Kimlik Tara'?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced'),
     );
     if (saveCfg == null || !mounted) return false;
 
@@ -1513,8 +1515,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'pages': payload,
           'docName': saveCfg.docName,
           'saveAsPdf': saveCfg.saveAsPdf,
-          'scanQuality':_scanQuality,
+          'scanQuality':saveCfg.quality,
           'imageFormat':saveCfg.format,
+          'idLayout':saveCfg.idLayout,
         },
       );
       final normalized = _normalizeExportResult(rawOut);
@@ -1535,11 +1538,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           isImageScan: false,
           customName: saveCfg.docName.toLowerCase().endsWith('.pdf') ? saveCfg.docName : '${saveCfg.docName}.pdf',
         );
+        _operationSummary=_formatSize(await File(outputPaths.first).length());
+        if(!mounted)return false;
         setState(() {
           scannerSubTab = 1;
           currentTab = 3;
           filesFilter = 'PDF';
-          statusMessage = '${drafts.length} sayfa tek PDF olarak kaydedildi.';
+          statusMessage = '${saveCfg.idLayout!='separate'&&drafts.length==2?1:drafts.length} sayfa tek PDF olarak kaydedildi.';
         });
       } else {
         await _registerOutputs(
@@ -2031,9 +2036,30 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _rememberOpened(item.path);
       Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
         _FullScreenPageViewer(path: item.path, pdfPath: item.path)));
+    } else if (['TXT','CSV','MD'].contains(item.ext)) {
+      _viewTextV666(item);
     } else {
       openItem(item);
     }
+  }
+
+  Future<void> _viewTextV666(ProcessedItem item) async {
+    try {
+      final file=File(item.path);
+      if(await file.length()>2097152){if(mounted)openItem(item);return;}
+      final content=utf8.decode(await file.readAsBytes(),allowMalformed:true);
+      if(!mounted)return;
+      _rememberOpened(item.path);
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(item.name),actions:[IconButton(onPressed:()=>sharePaths([item.path]),icon:const Icon(Icons.share))]),body:SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(20),child:SelectableText(content))))));
+    }catch(e){if(mounted)_notify(_errorV664(e));}
+  }
+
+  Future<void> _openCompletedV666() async {
+    final items=outputPaths.map(_itemForPath).whereType<ProcessedItem>().toList();
+    if(items.isEmpty)return;
+    if(items.length==1){_viewItem(items.first);return;}
+    final selected=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.7,child:ListView(children:[for(final item in items)ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(item)),title:Text(item.name),onTap:()=>Navigator.pop(ctx,item))]))));
+    if(mounted&&selected!=null)_viewItem(selected);
   }
 
   Widget _extraField(String key, String label, {String initial = '', bool number = false, bool secret = false, int lines = 1}) {
@@ -2688,6 +2714,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   ),
                 ),
                 const SizedBox(height: 12),
+                SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
+                if(_completedToolV665=='Fiş ve Fatura Tara'&&singleItem?.ext=='PDF')SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()async{setState(()=>showCompleted=false);await _activateTool('Fiş ve Fatura Bilgileri',fromFiles:[singleItem!]);},icon:const Icon(Icons.receipt_long),label:const _UiText('Fiş bilgilerini çıkar'))),
                 SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()async{
                   final tool=_completedToolV665??selectedTool;
                   setState((){showCompleted=false;_operationSummary=null;_clearToolSession();currentTab=2;});
@@ -2789,7 +2817,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ])))));
         })),
       const SizedBox(height:18),
-      Row(children:[Expanded(child:Row(children:[Icon(Icons.star_rounded,color:Colors.amber.shade700),const SizedBox(width:8),const _UiText('Favoriler',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))])),TextButton(onPressed:()=>_openFileSection('favorites'),child:_UiText(_tr('all_files')))]),
+      Row(children:[Expanded(child:Row(children:[ShaderMask(shaderCallback:(bounds)=>const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFFFB9A7),Color(0xFFF34D59),Color(0xFF8F1336)]).createShader(bounds),child:const Icon(Icons.favorite_rounded,color:Colors.white,size:28,shadows:[Shadow(color:Color(0x664A0012),offset:Offset(1,3),blurRadius:4)])),const SizedBox(width:8),const _UiText('Favoriler',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))])),TextButton(onPressed:()=>_openFileSection('favorites'),child:_UiText(_tr('all_files')))]),
       if(favoriteDocsV665.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:_UiText('Favori belgelerin burada görünür.'))else
         SizedBox(height:146,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:favoriteDocsV665.length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
           final item=favoriteDocsV665[i];
@@ -3417,7 +3445,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final available = tools.where((t) => !{'Kimlik Tara','Kitap Tara','Fiş ve Fatura Tara','Diğer Çeviriler'}.contains(t.id) && t.id != 'Metinden DOCX' && t.id != 'PDF Oluştur' &&
       (_mimeForTool(t.id) == item.mimeType ||
       (_mimeForTool(t.id) == 'image/*' && item.mimeType.startsWith('image/')))).toList();
-    if(includeConversions&&(item.mimeType=='application/pdf'||item.mimeType.startsWith('image/')||RegExp(r'\.(txt|csv|md|html|rtf|epub|svg)$',caseSensitive:false).hasMatch(item.name))){
+    if(item.mimeType=='application/pdf'||item.mimeType.startsWith('image/')||RegExp(r'\.(txt|csv|md|markdown|html|htm|rtf|epub|svg)$',caseSensitive:false).hasMatch(item.name)){
       available.addAll(tools.where((t)=>t.id=='Diğer Çeviriler'));
     }
     final selected = await showModalBottomSheet<String>(context: context,
@@ -3425,10 +3453,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         height: MediaQuery.sizeOf(ctx).height * .82,
         child: Column(children: [
           const Padding(padding: EdgeInsets.all(14), child: _UiText('Belgeye uygulanacak araç', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-          Card(margin:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(item)),title:Text(item.name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text(item.mimeType))),
+          Card(margin:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(item)),title:Text(item.name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text('${item.ext} • ${_formatSize(File(item.path).existsSync()?File(item.path).lengthSync():null)}'))),
           Expanded(child: available.isEmpty ? const Center(child: _UiText('Bu dosya türü için uygun araç bulunamadı.')) :
             ListView.builder(padding:const EdgeInsets.all(10),itemCount: available.length, itemBuilder: (_, i) => Card(elevation:0,child:ListTile(
-              leading: SceneV597(asset:toolVisualV597(available[i].id),width:54,height:54), title: _UiText(_toolLabel(available[i])),trailing:const Icon(Icons.chevron_right),
+              dense:true,leading: SceneV597(asset:toolVisualV597(available[i].id),width:48,height:48), title: _UiText(_toolLabel(available[i])),trailing:const Icon(Icons.chevron_right),
               onTap: () => Navigator.pop(ctx, available[i].id))))),
         ]),
       )));
@@ -4412,6 +4440,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   int _revision = 0;
   String? _renderError;
   String? _thumbnailPath;
+  bool _originalV666=false;
+  bool _adjustmentsV666=false;
   String? _thumbnailGeometry;
 
   @override
@@ -4443,7 +4473,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
       }
       String? thumbnail;
       if (out != null && _thumbnailGeometry != geometry) {
-        thumbnail = await widget.onRenderCroppedPreview(thumbnailDraft, maxSide: 300);
+        thumbnail = await widget.onRenderCroppedPreview(thumbnailDraft, maxSide: 1100);
         if (!mounted) return;
         if (revision != _revision) {
           try { await File(out).delete(); } catch (_) {}
@@ -4468,30 +4498,14 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     }
   }
 
-  Future<void> _adjustImage() async {
-    var contrast = _draft.contrast.clamp(0.6, 2.0).toDouble();
-    var brightness = _draft.brightness.clamp(-0.25, 0.25).toDouble();
-    final apply = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
-        title: const _UiText('Görüntü ayarları'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          _UiText('Kontrast: ${contrast.toStringAsFixed(2)}'),
-          Slider(min: 0.6, max: 2.0, value: contrast, onChanged: (v) => update(() => contrast = v)),
-          _UiText('Parlaklık: ${(brightness * 100).round()}'),
-          Slider(min: -0.25, max: 0.25, value: brightness, onChanged: (v) => update(() => brightness = v)),
-          TextButton(onPressed: () => update(() { contrast = 1; brightness = 0; }),
-            child: const _UiText('Varsayılana dön')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const _UiText('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const _UiText('Uygula')),
-        ],
-      )),
-    );
-    if (!mounted || apply != true) return;
-    setState(() { _draft.contrast = contrast; _draft.brightness = brightness; });
-    await _refreshPreview();
+  void _adjustImage() => setState(()=>_adjustmentsV666=!_adjustmentsV666);
+  void _toneV666({double? contrast,double? brightness}){
+    setState((){
+      _originalV666=false;
+      if(contrast!=null)_draft.contrast=contrast;
+      if(brightness!=null)_draft.brightness=brightness;
+    });
+    unawaited(_refreshPreview());
   }
 
   @override
@@ -4511,7 +4525,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
-                  IconButton(onPressed: _rendering ? null : _adjustImage,
+                  TextButton.icon(onPressed:_thumbnailPath==null?null:()=>setState(()=>_originalV666=!_originalV666),icon:const Icon(Icons.compare,color:Colors.white),label:_UiText(_originalV666?'Orijinal':'Düzenlenen',style:const TextStyle(color:Colors.white))),
+                  IconButton(onPressed: _adjustImage,
                     tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
                   TextButton(
                     onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
@@ -4527,7 +4542,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   alignment: Alignment.center,
                   children: [
                     if (hasCroppedPreview)
-                      Image.file(File(previewPath!), fit: BoxFit.contain, gaplessPlayback: true)
+                      InteractiveViewer(minScale:1,maxScale:5,child:Image.file(File(_originalV666?(_thumbnailPath??previewPath!):previewPath!), fit: BoxFit.contain, gaplessPlayback: true))
                     else if (_rendering)
                       const Center(child: CircularProgressIndicator(color: Colors.white))
                     else
@@ -4554,6 +4569,11 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   TextButton(onPressed: _refreshPreview, child: const _UiText('Tekrar dene')),
                 ],
               ),
+            if(_adjustmentsV666)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Column(mainAxisSize:MainAxisSize.min,children:[
+              Row(children:[const SizedBox(width:96,child:_UiText('Kontrast',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:.6,max:2,value:_draft.contrast.clamp(.6,2).toDouble(),onChanged:(v)=>_toneV666(contrast:v))),Text(_draft.contrast.toStringAsFixed(2),style:const TextStyle(color:Colors.white))]),
+              Row(children:[const SizedBox(width:96,child:_UiText('Parlaklık',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:-.25,max:.25,value:_draft.brightness.clamp(-.25,.25).toDouble(),onChanged:(v)=>_toneV666(brightness:v))),Text('${(_draft.brightness*100).round()}',style:const TextStyle(color:Colors.white))]),
+              TextButton(onPressed:()=>_toneV666(contrast:1,brightness:0),child:const _UiText('Varsayılana dön',style:TextStyle(color:Colors.white))),
+            ])),
             SizedBox(
               height: 92,
               child: ListView.separated(
@@ -4567,7 +4587,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   final thumbPath = _thumbnailPath ?? _draft.sourcePath;
                   return GestureDetector(
                     onTap: () async {
-                      setState(() => _draft.filter = f.nativeKey);
+                      setState(() { _draft.filter = f.nativeKey;_originalV666=false; });
                       await _refreshPreview();
                     },
                     child: Column(
@@ -4838,9 +4858,10 @@ class _LiveCameraScannerPage extends StatefulWidget {
   final List<Offset> previousLiveCorners;
   final bool waitForNext;
   final Future<ScanPageDraft?> Function(_CapturedScan) onCrop;
+  final String? profile;
 
   const _LiveCameraScannerPage({required this.channel, required this.pages,
-    required this.settings, required this.previousLiveCorners, required this.waitForNext, required this.onCrop});
+    required this.settings, required this.previousLiveCorners, required this.waitForNext, required this.onCrop,this.profile});
 
   @override
   State<_LiveCameraScannerPage> createState() => _LiveCameraScannerPageState();
@@ -4850,7 +4871,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _capturing = false;
   bool _ready = false;
   bool _leaving = false;
-  bool _autoScan = true;
+  bool get _idScanV666=>widget.profile=='Kimlik Tara';
+  late bool _autoScan = !_idScanV666;
   late bool _flashOff = widget.settings.flashOff;
   static const bool _screenModeV600=false;
   static const bool _objectModeV602=false;
@@ -5003,7 +5025,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
       if (!mounted || _leaving || ModalRoute.of(context)?.isCurrent != true) return;
       final path = photo?['path'] as String?;
       if (path != null && path.isNotEmpty) {
-        final captured = _CapturedScan(path, _objectModeV602 ? _fullScanFrame : _readScanQuad(photo?['corners']),
+        final captured = _CapturedScan(path, _idScanV666 ? const [Offset(.06,.29),Offset(.94,.29),Offset(.94,.71),Offset(.06,.71)] : _objectModeV602 ? _fullScanFrame : _readScanQuad(photo?['corners']),
           !_objectModeV602 && photo?['source'] == 'live', _objectModeV602?const <Offset>[]:_readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600,objectModeV602:_objectModeV602);
         await _setScanPaused(true);
         if (!mounted || _leaving) return;
@@ -5020,6 +5042,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           _liveCorners = const []; _docFound = false; _stable = false;
           _hintText = _autoScan ? 'Sonraki sayfayı yerleştirin.' : 'Manuel çekim';
         });
+        if(_idScanV666&&_sessionPages.length>=2){_leaving=true;Navigator.pop(context);return;}
         _startLiveStatePolling();
       } else {
         setState(() {
@@ -5088,7 +5111,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white),
                     onPressed: _capturing ? null : () { _leaving = true; Navigator.pop(context); }),
-                  const _UiText('Belge tara', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
+                  _UiText(_idScanV666?'Kimlik Tara':'Belge tara', style:const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 17)),
                   const Spacer(),
                   _UiText(_autoScan?'Otomatik':'Manuel',style:const TextStyle(color:Colors.white70,fontSize:11)),
                 ],
@@ -5120,7 +5143,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                         )),
                         if (!_ready && _error == null)
                           const IgnorePointer(child: Center(child: CircularProgressIndicator(color: Colors.white))),
-                        IgnorePointer(
+                        if(_idScanV666)IgnorePointer(child:Center(child:FractionallySizedBox(widthFactor:.88,child:AspectRatio(aspectRatio:85.6/54,child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:Colors.white,width:2),borderRadius:BorderRadius.circular(12))))))) else IgnorePointer(
                           child: CustomPaint(
                             painter: _AutoScanFramePainter(
                               corners: _liveCorners,
@@ -5137,7 +5160,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             ),
             const SizedBox(height: 10),
             _UiText(
-              _hintText,
+              _idScanV666?(_sessionPages.isEmpty?'Kimliğin ön yüzünü çerçeveye hizala.':'Kimliğin arka yüzünü çerçeveye hizala.'):_hintText,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: _docFound ? Colors.white : Colors.white70,
@@ -5204,7 +5227,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     children: [
                       IconButton(
                         icon: Icon(_autoScan ? Icons.autorenew : Icons.sync_disabled, color: _autoScan ? Colors.white : Colors.white54),
-                        onPressed: _capturing || _objectModeV602 ? null : () {
+                        onPressed: _capturing || _objectModeV602 || _idScanV666 ? null : () {
                           setState(() {
                             _autoScan = !_autoScan;
                             _movedRetries=0;_focusRetries=0;_retryAfter=null;
@@ -5368,7 +5391,8 @@ class _ScanSaveConfig {
   final String docName;
   final String format;
   bool get saveAsPdf=>format=='PDF';
-  const _ScanSaveConfig(this.docName, this.format);
+  final String quality,idLayout;
+  const _ScanSaveConfig(this.docName, this.format,this.quality,this.idLayout);
 }
 
 class _ScanSaveDialog extends StatefulWidget {
@@ -5376,7 +5400,9 @@ class _ScanSaveDialog extends StatefulWidget {
   final int pageCount;
   final String initialFormat;
   final AppStrings strings;
-  const _ScanSaveDialog({required this.defaultName, required this.pageCount,this.initialFormat='PDF',required this.strings});
+  final String? profile;
+  final String initialQuality;
+  const _ScanSaveDialog({required this.defaultName, required this.pageCount,this.initialFormat='PDF',required this.strings,this.profile,this.initialQuality='balanced'});
 
   @override
   State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
@@ -5385,6 +5411,8 @@ class _ScanSaveDialog extends StatefulWidget {
 class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.defaultName);
   late String _format=widget.initialFormat;
+  late String _quality=widget.initialQuality;
+  String _layout='vertical';
 
   @override
   void dispose() {
@@ -5396,6 +5424,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: _UiText('${widget.pageCount} ${widget.strings.get('pages_ready')}'),
+      scrollable:true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5407,6 +5436,13 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           ]),
           const SizedBox(height:8),
           _UiText(widget.strings.get(_format=='PDF'?'save_pdf_note':'save_image_note')),
+          const SizedBox(height:12),
+          const Align(alignment:Alignment.centerLeft,child:_UiText('Çıktı kalitesi')),
+          Wrap(spacing:6,children:[for(final entry in const {'small':'Küçük dosya','balanced':'Dengeli','high':'Yüksek kalite'}.entries)ChoiceChip(label:_UiText(entry.value),selected:_quality==entry.key,onSelected:(_)=>setState(()=>_quality=entry.key))]),
+          if(widget.profile=='Kimlik Tara'&&widget.pageCount==2&&_format=='PDF')... [
+            const Divider(),const _UiText('Kimlik yerleşimi'),
+            for(final e in const {'vertical':'A4 • Alt alta','horizontal':'A4 • Yan yana','separate':'Ayrı sayfalar'}.entries)RadioListTile<String>(contentPadding:EdgeInsets.zero,value:e.key,groupValue:_layout,onChanged:(v)=>setState(()=>_layout=v!),title:_UiText(e.value)),
+          ],
         ],
       ),
       actions: [
@@ -5414,7 +5450,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
         TextButton(
           onPressed: () {
             final name = _ctrl.text.trim();
-            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format));
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format,_quality,widget.profile=='Kimlik Tara'&&widget.pageCount==2?_layout:'separate'));
           },
           child: _UiText(widget.strings.get('save'),style:const TextStyle(fontWeight:FontWeight.bold)),
         ),

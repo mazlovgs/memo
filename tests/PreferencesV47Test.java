@@ -12,6 +12,8 @@ public class PreferencesV47Test {
         check(PreferencesV47.maxSide(null)==3600,"invalid quality");
         for(String f:new String[]{"PDF","JPG","PNG"})check(PreferencesV47.format(f).equals(f),"format "+f);
         check(PreferencesV47.format("bad").equals("PDF"),"invalid format");
+        check(PreferencesV47.pdfMaxSide("balanced")==2200 && PreferencesV47.pdfJpegQuality("balanced")==82,"balanced PDF");
+        check(PreferencesV47.pdfMaxSide("small")<PreferencesV47.pdfMaxSide("balanced") && PreferencesV47.pdfJpegQuality("small")<PreferencesV47.pdfJpegQuality("balanced"),"small PDF");
         System.out.println("PreferencesV47Test PASS: migration, themes, export quality, format.");
     }
 }

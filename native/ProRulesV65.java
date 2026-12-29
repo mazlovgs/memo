@@ -22,8 +22,13 @@ public final class ProRulesV65 {
         String amount="";
         while(total.find())amount=total.group(1);
         r.put("seller",seller);r.put("date",date.find()?date.group():"");r.put("total",amount);
+        r.put("time",first(text,"(?<![0-9])(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?(?![0-9])",0));
+        r.put("currency",first(text,"(?iu)(?:EUR|USD|CHF|GBP|TRY|€|₺|£)",0));
+        r.put("tax",first(text,"(?iu)(?:mwst|ust|vat|kdv|steuer|vergi)[^\\d\\n]{0,20}(?:[0-9]+[.,][0-9]+%?[^\\d\\n]{1,12})?([0-9]+[.,][0-9]{2})(?![0-9%])",1));
+        r.put("number",first(text,"(?iu)(?:rechnungsnummer|rechnungsnr\\.?|invoice\\s*(?:no\\.?|number)|fatura\\s*(?:no\\.?|numarası))\\s*[:#]?\\s*([A-Z0-9][A-Z0-9/-]{1,40})",1));
         return r;
     }
+    private static String first(String text,String pattern,int group){Matcher m=Pattern.compile(pattern).matcher(text);return m.find()?m.group(group):"";}
     public static String csv(String input){
         String value=input==null?"":input;
         // Treat user/OCR text as data, never as spreadsheet formula.

@@ -312,7 +312,8 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                 "text" -> {
                     val text=e.str("text").trim()
                     require(text.isNotBlank() && text.length<=1000 && !text.contains('\u0000')){"Geçersiz metin."}
-                    val f=fontCache.getOrPut("regular"){font(doc)}
+                    val style=e.str("fontFamilyV666","Roboto")+(if(e["boldV666"]==true)" Bold" else "")+(if(e["italicV666"]==true)" Italic" else "")
+                    val f=fontCache.getOrPut(style){font(doc,styleName=style)}
                     val fs=(PdfCanvasRulesV48.fraction(e["scale"],0.035)*w).toFloat().coerceIn(4f,144f)
                     val lines=text.lines()
                     val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}.coerceAtLeast(.1f)
@@ -326,6 +327,16 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         cs.beginText();cs.setFont(f,fitted);cs.newLineAtOffset(-tw*pose[2]/2,th*pose[2]/2-fitted)
                         lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fitted*1.25f);cs.showText(line)}
                         cs.endText()
+                        if(e["underlineV666"]==true){
+                            val rgb=e.num("color",0x111111)
+                            cs.setStrokingColor(((rgb shr 16) and 255)/255f,((rgb shr 8) and 255)/255f,(rgb and 255)/255f)
+                            cs.setLineWidth((fitted*.055f).coerceAtLeast(.3f))
+                            lines.forEachIndexed{i,line->
+                                val left=-tw*pose[2]/2
+                                val baseline=th*pose[2]/2-fitted-i*fitted*1.25f-fitted*.13f
+                                cs.moveTo(left,baseline);cs.lineTo(left+f.getStringWidth(line)/1000f*fitted,baseline);cs.stroke()
+                            }
+                        }
                     }
                 }
                 "ocrReplace" -> {
@@ -336,8 +347,9 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val f=fontCache.getOrPut("regular"){font(doc)}
                     val widthAtOne=if(text.isEmpty())1f else (f.getStringWidth(text)/1000f).coerceAtLeast(.1f)
                     val multiplier=(e["fontFactor"] as? Number)?.toFloat()?.coerceIn(.50f,1.05f)?:.78f
-                    val fs=(box[3]*multiplier).coerceAtLeast(.1f)
-                    require(text.isEmpty()||widthAtOne*fs<=box[2]*.96f){"Metin kutuya sığmıyor. Yazı boyutunu azaltın veya daha kısa metin kullanın."}
+                    val preferred=(box[3]*multiplier).coerceAtLeast(.1f)
+                    val fs=if(text.isEmpty())preferred else minOf(preferred,box[2]*.96f/widthAtOne)
+                    require(text.isEmpty()||(fs>=3f&&widthAtOne*fs<=box[2]*.961f)){"Metin kutuya sığmıyor. Yazı boyutunu azaltın veya daha kısa metin kullanın."}
                     visualStream(doc,page){cs->
                         color(cs,e.num("background",0xffffff))
                         cs.addRect(box[0],h-box[1]-box[3],box[2],box[3]);cs.fill()

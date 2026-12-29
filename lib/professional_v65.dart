@@ -30,6 +30,7 @@ class _ProV65State extends State<_ProV65Page>{
   Map<String,dynamic>? comparison;
   bool get receipt=>widget.mode=='Fiş ve Fatura Bilgileri';
   final receiptSeller=TextEditingController(),receiptDate=TextEditingController(),receiptTotal=TextEditingController();
+  final receiptExtra={for(final key in ['time','tax','currency','number','category','payment'])key:TextEditingController()};
   bool get reader=>widget.mode=='Profesyonel Okuyucu';
   bool get redact=>widget.mode=='Kalıcı Bilgi Gizle';
   bool get form=>widget.mode=='Akıllı Form Doldur';
@@ -39,7 +40,7 @@ class _ProV65State extends State<_ProV65Page>{
   @override
   void initState(){super.initState();if(files.isNotEmpty)WidgetsBinding.instance.addPostFrameCallback((_)=>work(load));}
   @override
-  void dispose(){if(reader)unawaited(widget.channel.invokeMethod<void>('ttsStopV65').catchError((Object _){}));target.dispose();note.dispose();receiptSeller.dispose();receiptDate.dispose();receiptTotal.dispose();super.dispose();}
+  void dispose(){if(reader)unawaited(widget.channel.invokeMethod<void>('ttsStopV65').catchError((Object _){}));target.dispose();note.dispose();receiptSeller.dispose();receiptDate.dispose();receiptTotal.dispose();for(final c in receiptExtra.values)c.dispose();super.dispose();}
   Future<void> work(Future<void> Function() task)async{
     if(busy||!mounted)return;
     setState((){busy=true;status='';});
@@ -49,7 +50,7 @@ class _ProV65State extends State<_ProV65Page>{
   Future<void> select()async{
     final picked=await widget.pick();if(!mounted||picked.isEmpty)return;
     files=compare?[...files,...picked].take(2).toList():[picked.first];
-    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();receiptSeller.clear();receiptDate.clear();receiptTotal.clear();
+    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
     await load();
   }
   Future<void> load()async{
@@ -59,6 +60,7 @@ class _ProV65State extends State<_ProV65Page>{
       for(final f in fields){values[f['name'] as String]=f['value']?.toString()??'';}
     }
     if(reader||redact||receipt||form||compress){count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':files.first.path})??0;if(count<1)throw StateError('PDF sayfası bulunamadı.');if(reader){final saved=await call('bookmark') as int? ?? 0;page=saved.clamp(0,count-1).toInt();}await preview();}
+    if(receipt&&mounted){try{await receiptHints();}catch(e){if(mounted)status=_errorV664(e);}}
   }
   Future<void> preview()async{
     final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':files.first.path,'page':page,'maxSide':1600});
@@ -77,7 +79,7 @@ class _ProV65State extends State<_ProV65Page>{
   }
   Future<void> run()async{
     if(receipt){
-      submit('receipt',{'values':{'seller':receiptSeller.text,'date':receiptDate.text,'total':receiptTotal.text}});
+      submit('receipt',{'values':{'seller':receiptSeller.text,'date':receiptDate.text,'total':receiptTotal.text,for(final e in receiptExtra.entries)e.key:e.value.text,'language':UiStringsV472.language}});
     }else if(form){
       final changed=<String,String>{for(final f in fields)if(values[f['name']]!=(f['value']?.toString()??''))(f['name'] as String):values[f['name']]??''};
       if(changed.isEmpty){if(filledPath!=null){submit('ready',{'paths':[filledPath!]});return;}status='Formda değişiklik yok.';return;}
@@ -97,7 +99,9 @@ class _ProV65State extends State<_ProV65Page>{
   }
   Future<void> receiptHints()async{
     final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page}) as Map);
+    if(!mounted)return;
     receiptSeller.text=r['seller']?.toString()??'';receiptDate.text=r['date']?.toString()??'';receiptTotal.text=r['total']?.toString()??'';
+    for(final e in receiptExtra.entries){final hint=r[e.key]?.toString()??'';if(hint.isNotEmpty)e.value.text=hint;}
     status='OCR önerilerini kontrol edip düzeltin; otomatik değerler doğrulanmış değildir.';
   }
   Future<void> read(bool speak)async{
@@ -214,7 +218,8 @@ class _ProV65State extends State<_ProV65Page>{
           OutlinedButton.icon(onPressed:busy?null:()=>work(receiptHints),icon:const Icon(Icons.document_scanner),label:const _UiText('Bu sayfadan OCR önerisi al')),
           TextField(controller:receiptSeller,decoration:const InputDecoration(label:_UiText('Satıcı'))),
           TextField(controller:receiptDate,decoration:const InputDecoration(label:_UiText('Tarih'))),
-          TextField(controller:receiptTotal,decoration:const InputDecoration(label:_UiText('Toplam ve para birimi'))),
+          TextField(controller:receiptTotal,decoration:const InputDecoration(label:_UiText('Toplam'))),
+          for(final e in const {'time':'Saat','tax':'Vergi','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)Padding(padding:const EdgeInsets.only(top:8),child:TextField(controller:receiptExtra[e.key],enabled:!busy,decoration:InputDecoration(labelText:_ui(e.value),border:const OutlineInputBorder()))),
           const _UiText('Alanları doğrulayarak CSV olarak arşivle.'),
         ],
         if(reader)...[

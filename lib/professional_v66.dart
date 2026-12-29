@@ -38,7 +38,7 @@ class _ConversionsPageV66 extends StatefulWidget{
   @override State<_ConversionsPageV66> createState()=>_ConversionsPageV66State();
 }
 class _ConversionsPageV66State extends State<_ConversionsPageV66>{
-  String kind='image',paper='auto';bool busy=false,reverse=false;String? error;
+  String kind='image',paper='auto',inputFormat='jpg';bool busy=false,reverse=false;String? error;
   int maxSide=2200,quality=90;
   final files=<_ToolInput>[];
   @override void initState(){
@@ -46,22 +46,27 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
     if(files.isEmpty)return;
     final n=files.first.name.toLowerCase();
     if(n.endsWith('.pdf')){reverse=true;kind='out_jpg';}
-    else if(n.endsWith('.svg'))kind='svg';
-    else if(n.endsWith('.csv'))kind='csv';
-    else if(n.endsWith('.html')||n.endsWith('.htm'))kind='html';
-    else if(n.endsWith('.rtf'))kind='rtf';
-    else if(n.endsWith('.epub'))kind='epub';
-    else if(n.endsWith('.txt')||n.endsWith('.md')||n.endsWith('.markdown'))kind='text';
+    else {
+      final ext=n.split('.').last;
+      inputFormat=const {'heif':'heic','htm':'html','markdown':'md','tif':'tiff'}[ext]??ext;
+      if(!options.containsKey(inputFormat))inputFormat='jpg';
+      kind=inputKinds[inputFormat]!;
+    }
+    final before=files.length;
+    files.removeWhere((f)=>!allowed.contains(f.name.toLowerCase().split('.').last));
+    if(files.length!=before)error=_ui('Seçilen dosya dönüşüm biçimiyle uyumlu değil.');
   }
-  static const options=<String,String>{
-    'image':'JPG / JPEG / PNG / WEBP / BMP / GIF / HEIC → PDF',
-    'text':'TXT / Markdown → PDF',
-    'csv':'CSV → PDF',
-    'html':'HTML → PDF (metin)',
-    'rtf':'RTF → PDF (metin)',
-    'epub':'EPUB → PDF (metin)',
-    'svg':'SVG → PDF',
+  static const inputKinds=<String,String>{
+    'jpg':'image','jpeg':'image','png':'image','webp':'image','bmp':'image','gif':'image','heic':'image','tiff':'image',
+    'svg':'svg','txt':'text','md':'text','csv':'csv','html':'html','rtf':'rtf','epub':'epub',
   };
+  static const options=<String,String>{
+    'jpg':'JPG → PDF','jpeg':'JPEG → PDF','png':'PNG → PDF','webp':'WEBP → PDF','bmp':'BMP → PDF',
+    'gif':'GIF → PDF','heic':'HEIC → PDF','tiff':'TIFF → PDF','svg':'SVG → PDF','txt':'TXT → PDF','md':'Markdown → PDF',
+    'csv':'CSV → PDF','html':'HTML → PDF (metin)','rtf':'RTF → PDF (metin)','epub':'EPUB → PDF (metin)',
+  };
+  List<String> get allowed=>reverse?['pdf']:const {'heic':['heic','heif'],'html':['html','htm'],'md':['md','markdown'],'tiff':['tif','tiff']}[inputFormat]??[inputFormat];
+  String get selection=>reverse?kind:inputFormat;
   static const reverseOptions=<String,String>{
     'out_jpg':'PDF → JPG',
     'out_jpeg':'PDF → JPEG',
@@ -83,7 +88,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
   String get mime=>reverse?'application/pdf':kind=='image'?'image/*':'*/*';
   void direction(bool value){
     if(busy||reverse==value)return;
-    setState((){reverse=value;kind=value?'out_jpg':'image';files.clear();error=null;});
+    setState((){reverse=value;kind=value?'out_jpg':'image';inputFormat='jpg';files.clear();error=null;});
   }
   Future<void> pick()async{
     if(busy)return;setState((){busy=true;error=null;});
@@ -92,7 +97,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
       if(!mounted)return;
       setState((){for(final f in added){
         final extension=f.name.toLowerCase().split('.').last;
-        final allowed=reverse?['pdf']:const {'image':['jpg','jpeg','png','webp','bmp','gif','heic','heif','tiff','tif'],'svg':['svg'],'text':['txt','md','markdown'],'csv':['csv'],'html':['html','htm'],'rtf':['rtf'],'epub':['epub']}[kind]??[];
+
         if(!allowed.contains(extension)){error=_ui('Seçilen dosya dönüşüm biçimiyle uyumlu değil.');continue;}
         if(!files.any((x)=>x.path==f.path))files.add(f);
       }});
@@ -109,9 +114,9 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’den dönüştür')),selected:reverse,onSelected:busy?null:(_)=>direction(true))),
       ]),
       const SizedBox(height:12),
-      Card(child:ListTile(leading:Icon(reverse?Icons.picture_as_pdf:Icons.swap_horiz,color:Theme.of(context).colorScheme.primary),title:const _UiText('Dönüşüm biçimi'),subtitle:_UiText((reverse?reverseOptions:options)[kind]??kind),trailing:const Icon(Icons.expand_more),onTap:busy?null:()async{
-        final picked=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.75,child:ListView(children:[for(final e in (reverse?reverseOptions:options).entries)ListTile(leading:Icon(e.key==kind?Icons.check_circle:Icons.description_outlined),title:_UiText(e.value),onTap:()=>Navigator.pop(ctx,e.key))]))));
-        if(mounted&&picked!=null&&picked!=kind)setState((){kind=picked;if(!reverse)files.clear();error=null;});
+      Card(child:ListTile(leading:Icon(reverse?Icons.picture_as_pdf:Icons.swap_horiz,color:Theme.of(context).colorScheme.primary),title:const _UiText('Dönüşüm biçimi'),subtitle:_UiText((reverse?reverseOptions:options)[selection]??selection),trailing:const Icon(Icons.expand_more),onTap:busy?null:()async{
+        final picked=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.75,child:ListView(children:[for(final e in (reverse?reverseOptions:options).entries)ListTile(leading:_FormatPairV666(format:e.key.replaceFirst('out_','').toUpperCase(),reverse:reverse),title:_UiText(e.value),trailing:e.key==selection?const Icon(Icons.check_circle,color:Color(0xff12695e)):const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,e.key))]))));
+        if(mounted&&picked!=null&&picked!=selection)setState((){if(reverse){kind=picked;}else{inputFormat=picked;kind=inputKinds[picked]!;files.clear();}error=null;});
       })),
 
       if(kind=='image'||kind=='svg')...[
@@ -119,7 +124,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
         DropdownButtonFormField<String>(value:paper,decoration:const InputDecoration(label:_UiText('Sayfa boyutu')),items:const [DropdownMenuItem(value:'auto',child:_UiText('Görsel oranı')),DropdownMenuItem(value:'a4',child:_UiText('A4'))],onChanged:busy?null:(v){if(v!=null)setState(()=>paper=v);}),
       ],
       if(['html','rtf','epub','text','csv'].contains(kind))const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('Yerel, metin odaklı dönüşüm; karmaşık biçimlendirme ve gömülü görseller aktarılmaz.')),
-      if(kind=='image')const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('HEIC cihaz desteğine bağlıdır. Animasyonlu GIF ilk kare olarak alınır. TIFF desteklenmezse açık hata gösterilir.')),
+      if(kind=='image')const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('HEIC cihaz desteğine bağlıdır. Animasyonlu GIF ilk kare olarak alınır.')),
       if(reverse&&raster)...[
         const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('Her PDF sayfası ayrı görsel olarak arşivlenir. En fazla 300 sayfa.')),
         DropdownButtonFormField<int>(value:maxSide,decoration:const InputDecoration(label:_UiText('Görsel çözünürlüğü (uzun kenar)')),items:const [
@@ -145,5 +150,18 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
       }),
     ])),
     SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||files.isEmpty?null:()=>Navigator.pop(context,_ProJobV66('convert',{'kind':kind,'paper':paper,'maxSide':maxSide,'quality':quality,'paths':files.map((f)=>f.path).toList()})),icon:const Icon(Icons.picture_as_pdf),label:const _UiText('Dönüştür'))))),
+  ]));
+}
+
+class _FormatPairV666 extends StatelessWidget {
+  final String format; final bool reverse;
+  const _FormatPairV666({required this.format,required this.reverse});
+  Widget page(String label,Color shade)=>Container(width:29,height:38,alignment:Alignment.center,
+    decoration:BoxDecoration(borderRadius:BorderRadius.circular(5),gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color.lerp(shade,Colors.white,.6)!,shade]),boxShadow:const [BoxShadow(color:Colors.black26,offset:Offset(1,3),blurRadius:3)]),
+    child:Text(label,style:const TextStyle(color:Colors.white,fontSize:8,fontWeight:FontWeight.w900)));
+  @override Widget build(BuildContext context)=>SizedBox(width:76,height:44,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+    page(reverse?'PDF':format,reverse?const Color(0xffbd3d45):const Color(0xff247b88)),
+    const Icon(Icons.arrow_forward_rounded,size:15,color:Color(0xffaa8132)),
+    page(reverse?format:'PDF',reverse?const Color(0xff247b88):const Color(0xffbd3d45)),
   ]));
 }
