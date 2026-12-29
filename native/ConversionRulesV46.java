@@ -21,6 +21,10 @@ public final class ConversionRulesV46 {
         public final String text; public final double x,y,w,h;
         public Fragment(String t,double x,double y,double w,double h){text=t;this.x=x;this.y=y;this.w=w;this.h=h;}
     }
+    private static boolean aligned(Fragment a,Fragment b){
+        double tol=Math.max(4,Math.min(a.h,b.h)*.75);
+        return Math.abs(a.x-b.x)<=tol||Math.abs(a.x+a.w-b.x-b.w)<=tol;
+    }
     public static List<List<String>> table(List<Fragment> input){
         List<Fragment> sorted=new ArrayList<>();
         for(Fragment f:input)if(f.text!=null&&!f.text.trim().isEmpty()&&Double.isFinite(f.x)&&Double.isFinite(f.y)&&Double.isFinite(f.w)&&Double.isFinite(f.h))sorted.add(f);
@@ -30,7 +34,7 @@ public final class ConversionRulesV46 {
             if(lines.isEmpty()||Math.abs(lines.get(lines.size()-1).get(0).y-f.y)>Math.max(2,f.h*.5))lines.add(new ArrayList<>());
             lines.get(lines.size()-1).add(f);
         }
-        List<List<Fragment>> cells=new ArrayList<>();List<Double> anchors=new ArrayList<>();
+        List<List<Fragment>> cells=new ArrayList<>();
         for(List<Fragment> line:lines){
             line.sort(Comparator.comparingDouble(f->f.x));List<Fragment> row=new ArrayList<>();
             for(Fragment f:line){
@@ -40,14 +44,29 @@ public final class ConversionRulesV46 {
                 row.set(row.size()-1,new Fragment(p.text+(gap>Math.max(1,f.h*.22)?" ":"")+f.text,p.x,p.y,Math.max(p.w,f.x+f.w-p.x),Math.max(p.h,f.h)));
             }
             cells.add(row);
-            for(Fragment f:row)if(anchors.stream().noneMatch(a->Math.abs(a-f.x)<=Math.max(4,f.h*.75)))anchors.add(f.x);
         }
-        Collections.sort(anchors);
+        // Seed with the fullest row, then recognize aligned left OR right edges
+        // (right-aligned prices often have different left positions).
+        List<Fragment> anchors=new ArrayList<>();
+        cells.stream().max(Comparator.comparingInt(List::size)).ifPresent(anchors::addAll);
+        for(List<Fragment> row:cells)for(Fragment f:row){
+            if(anchors.stream().noneMatch(a->aligned(a,f)))anchors.add(f);
+        }
+        anchors.sort(Comparator.comparingDouble(a->a.x));
         List<List<String>> result=new ArrayList<>();
         for(List<Fragment> row:cells){
             List<String> values=new ArrayList<>();
+            Set<Integer> used=new HashSet<>();
             for(Fragment f:row){
-                int best=0;for(int i=1;i<anchors.size();i++)if(Math.abs(anchors.get(i)-f.x)<Math.abs(anchors.get(best)-f.x))best=i;
+                int best=-1;double distance=Double.MAX_VALUE;
+                for(int i=0;i<anchors.size();i++){
+                    if(used.contains(i))continue;
+                    Fragment a=anchors.get(i);
+                    double d=Math.min(Math.abs(a.x-f.x),Math.abs(a.x+a.w-f.x-f.w));
+                    if(d<distance){distance=d;best=i;}
+                }
+                if(best<0)continue;
+                used.add(best);
                 while(values.size()<=best)values.add("");
                 values.set(best,(values.get(best)+" "+f.text).trim());
             }

@@ -59,6 +59,7 @@ class UiStringsV472 {
     "Boyut ve hizalama":["Size and alignment", "Größe und Ausrichtung"],
     "İmza resmi":["Signature image", "Unterschriftsbild"],
     "Özgün biçim tercih edilir.":["Original formatting is preferred.", "Das Originalformat wird bevorzugt."],
+    "İki yana hizala":["Justify", "Blocksatz"],
     "Düzenlemek için metne dokun.":["Tap text to edit.", "Tippe auf Text zum Bearbeiten."],
     "İşlenen dosyalar":["Processed files", "Bearbeitete Dateien"],
 

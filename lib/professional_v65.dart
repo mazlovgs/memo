@@ -17,6 +17,12 @@ class _ProV65State extends State<_ProV65Page>{
   bool busy=false,night=false,maskZoom=true;
   int formIndex=0,comparisonIndex=0;
   String receiptRaw="";
+  List<Map<String,dynamic>> receiptItemsV669=[];
+  bool receiptItemsManualV669=false,archiveReceiptV669=true;
+  final receiptPageDraftsV669=<int,Map<String,dynamic>>{};
+  Map<String,dynamic>? textDiffV669;
+  int? textDiffPageV669;
+  String t669(String tr,String en,String de)=>_smartTextV669(tr,en,de);
   final manualReceipt=<String>{};
   String status='',text='',unit='KB',compressionPreset='recommended';
   late String speechLanguage=const ['tr','de','en'].contains(widget.lang)?widget.lang:'tr';
@@ -54,7 +60,7 @@ class _ProV65State extends State<_ProV65Page>{
     final picked=await widget.pick();if(!mounted||picked.isEmpty)return;
     if(compare&&files.length+picked.length>2){status='Karşılaştırma için iki belge seç.';return;}
     files=compare?[...files,...picked]:[picked.first];
-    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();manualReceipt.clear();receiptRaw='';formIndex=0;comparisonIndex=0;receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
+    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();manualReceipt.clear();receiptRaw='';receiptItemsV669=[];receiptItemsManualV669=false;receiptPageDraftsV669.clear();textDiffV669=null;textDiffPageV669=null;formIndex=0;comparisonIndex=0;receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
     await load();
   }
   Future<void> load()async{
@@ -73,7 +79,21 @@ class _ProV65State extends State<_ProV65Page>{
     try{final frame=await codec.getNextFrame();aspect=frame.image.width/frame.image.height;frame.image.dispose();}finally{codec.dispose();}
     image=bytes;
   }
-  Future<void> go(int p)async{if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;await preview();if(receipt)await receiptHints();}
+  Future<void> go(int p)async{
+    if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');
+    if(receipt){
+      final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
+      receiptPageDraftsV669[page]={'values':{for(final e in controllers.entries)e.key:e.value.text},'manual':manualReceipt.toList(),'raw':receiptRaw,'items':[for(final row in receiptItemsV669)Map<String,dynamic>.from(row)],'manualItems':receiptItemsManualV669};
+      final saved=receiptPageDraftsV669[p];final savedValues=saved?['values'] as Map? ?? {};
+      for(final e in controllers.entries)e.value.text=savedValues[e.key]?.toString()??'';
+      manualReceipt..clear()..addAll((saved?['manual'] as List? ?? []).cast<String>());
+      receiptRaw=saved?['raw']?.toString()??'';
+      receiptItemsV669=(saved?['items'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      receiptItemsManualV669=saved?['manualItems']==true;
+    }
+    draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;
+    await preview();if(receipt&&!receiptPageDraftsV669.containsKey(p))await receiptHints();
+  }
   void submit(String action,Map<String,dynamic> args){
     widget.submit(_ProJobV66(action,{'path':files.first.path,...args}));
   }
@@ -83,11 +103,13 @@ class _ProV65State extends State<_ProV65Page>{
   }
   Future<void> run()async{
     if(receipt){
-      submit('receipt',{'values':{'seller':receiptSeller.text,'date':receiptDate.text,'total':receiptTotal.text,for(final e in receiptExtra.entries)e.key:e.value.text,'language':UiStringsV472.language}});
+      submit('receipt',{'page':page,'archive':archiveReceiptV669,'items':receiptItemsV669,'values':{'seller':receiptSeller.text,'date':receiptDate.text,'total':receiptTotal.text,for(final e in receiptExtra.entries)e.key:e.value.text,'language':UiStringsV472.language}});
     }else if(form){
       final changed=<String,String>{for(final f in fields)if(values[f['name']]!=(f['value']?.toString()??''))(f['name'] as String):values[f['name']]??''};
       if(changed.isEmpty){if(filledPath!=null){submit('ready',{'paths':[filledPath!]});return;}status='Formda değişiklik yok.';return;}
-      submit('fill',{'values':changed});
+      if(fields.any((f)=>f['candidate']==true)){
+        if(await confirm(t669('Algılanan alanlar','Detected fields','Erkannte Felder'),t669('Konumları önizlemede doğrula. Değerler yeni PDF üzerine yazılır.','Verify positions in the preview. Values are written on a new PDF.','Positionen in der Vorschau prüfen. Werte werden in eine neue PDF geschrieben.')))submit('fillDetected',{'entries':[for(final f in fields)if(changed.containsKey(f['name'])&&(changed[f['name']]??'').isNotEmpty){...f,'value':changed[f['name']]}]});
+      }else{submit('fill',{'values':changed});}
     }else if(compress){
       final n=double.tryParse(target.text.replaceAll(',','.'));
       final source=await File(files.first.path).length();
@@ -105,9 +127,10 @@ class _ProV65State extends State<_ProV65Page>{
     final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page,'enhanced':enhanced}) as Map);
     if(!mounted)return;
     receiptRaw=r['rawText']?.toString()??'';
+    if(!receiptItemsManualV669)receiptItemsV669=(r['items'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
     final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
     for(final e in controllers.entries){
-      final raw=r[e.key]?.toString()??'';
+      final raw=e.key=='category'&&(r['categoryId']?.toString()??'').isNotEmpty?_smartCategoryV669(r['categoryId'].toString()):r[e.key]?.toString()??'';
       final hint=e.key=='payment'?(raw=='card'?_ui('Kart'):raw=='cash'?_ui('Nakit'):raw):raw;
       if(!manualReceipt.contains(e.key))e.value.text=hint;
     }
@@ -132,6 +155,10 @@ class _ProV65State extends State<_ProV65Page>{
         child:Stack(fit:StackFit.expand,children:[
           Image.memory(image!,fit:BoxFit.fill),
           for(final m in current)Positioned.fromRect(rect:region(m),child:const ColoredBox(color:Colors.black)),
+          if(form&&fields.isNotEmpty&&formIndex<fields.length&&fields[formIndex]['candidate']==true&&fields[formIndex]['page']==page)
+            Positioned.fromRect(rect:region(fields[formIndex]),child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:Colors.teal,width:2),color:Colors.teal.withValues(alpha:.12)))),
+
+
           if(start!=null&&end!=null)Positioned.fromRect(rect:Rect.fromPoints(Offset(start!.dx*c.maxWidth,start!.dy*c.maxHeight),Offset(end!.dx*c.maxWidth,end!.dy*c.maxHeight)),child:const ColoredBox(color:Colors.black54))
         ]));
     }));
@@ -140,7 +167,9 @@ class _ProV65State extends State<_ProV65Page>{
   // in the same canvas. Cancel leaves the original fields and values intact.
   Future<void> editFormV665()async{
     final changed=<String,String>{for(final f in fields)if(values[f['name']]!=(f['value']?.toString()??''))(f['name'] as String):values[f['name']]??''};
-    final source=changed.isEmpty?files.first.path:await call('fill',{'values':changed}) as String;
+    final source=changed.isEmpty?files.first.path:fields.any((f)=>f['candidate']==true)?
+      await call('fillDetected',{'entries':[for(final f in fields)if(changed.containsKey(f['name'])&&(changed[f['name']]??'').isNotEmpty){...f,'value':changed[f['name']]}]}) as String:
+      await call('fill',{'values':changed}) as String;
     if(!mounted)return;
     final canvasValues=<String,dynamic>{};
     bool editorBusy=false;
@@ -168,11 +197,19 @@ class _ProV65State extends State<_ProV65Page>{
     final f=fields.isEmpty?null:fields[formIndex.clamp(0,fields.length-1).toInt()];
     return _controlGroupV668([
       if(f==null)const _UiText('Doldurulabilir PDF form alanı yok. Düz PDF için metin düzenleyiciyi kullan.'),
+      if(f==null||fields.any((f)=>f['candidate']==true))FilledButton.tonalIcon(onPressed:busy?null:()=>work(()async{
+        final raw=await call('detectFields',{'page':page}) as List? ?? [];
+        final found=raw.map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+        if(found.isEmpty){status=t669('Bu sayfada belirgin boş alan bulunamadı.','No explicit blank fields found on this page.','Keine eindeutigen Leerfelder auf dieser Seite gefunden.');return;}
+        for(final e in found){if(!fields.any((f)=>f['name']==e['name'])){fields.add(e);values[e['name'] as String]='';}}
+        formIndex=fields.indexWhere((f)=>f['page']==page).clamp(0,fields.length-1).toInt();
+        status=t669('Alan konumlarını belge üzerinde kontrol et.','Review field positions on the document.','Feldpositionen im Dokument prüfen.');
+      }),icon:const Icon(Icons.auto_awesome),label:Text(t669('Bu sayfada boş alan ara','Find blank fields on this page','Leerfelder auf dieser Seite suchen'))),
       if(f!=null)...[
         DropdownButtonFormField<int>(value:formIndex.clamp(0,fields.length-1).toInt(),isExpanded:true,
           decoration:const InputDecoration(label:_UiText('Form alanı')),
           items:[for(var i=0;i<fields.length;i++)DropdownMenuItem(value:i,child:Text(fields[i]['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis))],
-          onChanged:busy?null:(i){if(i!=null)setState(()=>formIndex=i);}),
+          onChanged:busy?null:(i){if(i!=null){setState(()=>formIndex=i);final p=fields[i]['page'];if(p is int&&p!=page)unawaited(work(()=>go(p)));}}),
         const SizedBox(height:8),
         if(f['kind']=='text')TextFormField(key:ValueKey(files.first.path+f['name'].toString()),initialValue:values[f['name']],enabled:!busy,
           decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v)=>values[f['name'] as String]=v)
@@ -197,6 +234,19 @@ class _ProV65State extends State<_ProV65Page>{
         IconButton(onPressed:comparisonIndex+1>=changed.length?null:()=>setState(()=>comparisonIndex++),icon:const Icon(Icons.chevron_right)),
       ]),
       const _UiText('Sayfa sırasına göre görsel karşılaştırma; iç PDF yapısının aynı olduğunu kanıtlamaz.'),
+      if(p<=(c['a'] as num)&&p<=(c['b'] as num))FilledButton.tonalIcon(onPressed:busy?null:()=>work(()async{
+        textDiffV669=Map<String,dynamic>.from(await call('textDiff',{'other':files[1].path,'page':p-1}) as Map);
+        textDiffPageV669=p;
+      }),icon:const Icon(Icons.difference_outlined),label:Text(t669('Metin farklarını bul','Find text differences','Textunterschiede suchen'))),
+      if(textDiffV669!=null&&textDiffPageV669==p)...[
+        for(final key in ['removed','added'])...[
+          Text(key=='removed'?t669('Çıkarılan','Removed','Entfernt'):t669('Eklenen','Added','Hinzugefügt'),style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text((textDiffV669![key] as List).isEmpty?'—':(textDiffV669![key] as List).join('\n'),style:TextStyle(color:key=='removed'?Theme.of(context).colorScheme.error:Theme.of(context).colorScheme.primary)),
+        ],
+        if(textDiffV669!['truncated']==true)Text(t669('Fark analizi satır sınırına ulaştı.','Text diff line limit reached.','Zeilenlimit erreicht.')),
+        Text(t669('OCR sonucu eksik olabilir; boş fark tam eşitlik kanıtı değildir.','OCR may be incomplete; no differences does not prove equality.','OCR kann unvollständig sein; keine Unterschiede beweisen keine Gleichheit.')),
+      ],
+
     ]);
   }
   Widget comparisonPreview(){
@@ -246,6 +296,24 @@ class _ProV65State extends State<_ProV65Page>{
       ]))));
   }
 
+  Future<void> editReceiptItemV669(int? index)async{
+    final data=<String,dynamic>{if(index!=null)...receiptItemsV669[index]};
+    final result=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(t669('Ürün bilgisi','Item details','Artikelangaben')),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final e in [('name',t669('Ürün','Item','Artikel')),('quantity',t669('Adet','Quantity','Menge')),('unitPrice',t669('Birim fiyat','Unit price','Stückpreis')),('amount',t669('Tutar','Amount','Betrag'))])
+          TextFormField(initialValue:data[e.$1]?.toString()??'',maxLength:200,decoration:InputDecoration(labelText:e.$2),onChanged:(v)=>data[e.$1]=v)
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Kaydet'))]));
+    if(result==true&&mounted&&(data['name']?.toString()??'').trim().isNotEmpty)setState((){
+      if(index==null){receiptItemsV669.add(data);}else{receiptItemsV669[index]=data;}receiptItemsManualV669=true;
+    });
+  }
+  Widget receiptItemsPanelV669()=>_controlGroupV668([
+    Text(t669('OCR ürün önerilerini doğrula.','Review OCR item suggestions.','OCR-Artikelvorschläge prüfen.')),
+    for(var i=0;i<receiptItemsV669.length;i++)ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(receiptItemsV669[i]['name']?.toString()??''),subtitle:Text(receiptItemsV669[i]['amount']?.toString()??''),onTap:busy?null:()=>editReceiptItemV669(i),trailing:IconButton(onPressed:busy?null:()=>setState((){receiptItemsV669.removeAt(i);receiptItemsManualV669=true;}),icon:const Icon(Icons.close))),
+    TextButton.icon(onPressed:busy||receiptItemsV669.length>=200?null:()=>editReceiptItemV669(null),icon:const Icon(Icons.add),label:Text(t669('Ürün ekle','Add item','Artikel hinzufügen'))),
+  ]);
   Widget _receiptField(String key,String label,TextEditingController controller)=>TextField(
     controller:controller,enabled:!busy,onChanged:(_)=>manualReceipt.add(key),
     decoration:InputDecoration(labelText:_ui(label),border:const OutlineInputBorder()));
@@ -271,6 +339,8 @@ class _ProV65State extends State<_ProV65Page>{
           actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Tamam'))])),icon:const Icon(Icons.text_snippet),label:const _UiText('OCR metni')),
         const _UiText('OCR önerileri otomatik olarak güncellenir; elle düzenlenen alanlar korunur.'),
       ])),
+      _WorkbenchPanelV668(t669('Ürünler','Items','Artikel'),Icons.shopping_basket_outlined,receiptItemsPanelV669()),
+      _WorkbenchPanelV668(t669('Arşiv','Archive','Archiv'),Icons.inventory_2_outlined,SwitchListTile(contentPadding:EdgeInsets.zero,value:archiveReceiptV669,onChanged:busy?null:(v)=>setState(()=>archiveReceiptV669=v),title:Text(t669('Doğrulanan fişi arşivle','Archive confirmed receipt','Bestätigten Beleg archivieren')),subtitle:Text(t669('Fiş arşivi ve raporları Smart Workflow içindedir.','Receipt archive and reports are in Smart Workflow.','Belegarchiv und Berichte befinden sich in Smart Workflow.')))),
       _WorkbenchPanelV668('Satıcı',Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),_receiptField('date','Tarih',receiptDate)])),
       _WorkbenchPanelV668('Tutar',Icons.payments_outlined,_controlGroupV668([_receiptField('total','Toplam',receiptTotal),const SizedBox(height:8),_receiptField('tax','Vergi',receiptExtra['tax']!)])),
       for(final e in const {'time':'Saat','net':'Net tutar','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)
@@ -280,6 +350,16 @@ class _ProV65State extends State<_ProV65Page>{
     if(compress)return [_WorkbenchPanelV668('Hedef boyut',Icons.compress,compressionOptionsV665())];
     if(redact)return [
       _WorkbenchPanelV668('Alan seç',Icons.crop_free,_controlGroupV668([
+        OutlinedButton.icon(onPressed:busy?null:()=>work(()async{
+          final raw=await call('sensitive',{'page':page}) as List? ?? [];
+          final found=raw.map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+          if(found.isEmpty){status=t669('Bu sayfada hassas bilgi adayı bulunamadı. Elle kontrol et.','No sensitive-data candidate found. Review manually.','Keine Kandidaten gefunden. Manuell prüfen.');return;}
+          if(await confirm(t669('Hassas bilgi adayları','Sensitive data candidates','Kandidaten für sensible Daten'),t669('Bulunan OCR bölgeleri işaretlenecek. Kaydetmeden önce her alanı kontrol et.','Detected OCR regions will be marked. Review each area before saving.','Erkannte OCR-Bereiche werden markiert. Vor dem Speichern alle prüfen.'))){
+            masks.addAll(found.where((f)=>!masks.any((m)=>m['page']==f['page']&&m['x']==f['x']&&m['y']==f['y']&&m['w']==f['w']&&m['h']==f['h'])));
+            maskZoom=true;
+          }
+        }),icon:const Icon(Icons.privacy_tip_outlined),label:Text(t669('Hassas bilgileri ara','Find sensitive data','Sensible Daten suchen'))),
+
         FilledButton.tonalIcon(onPressed:busy?null:()=>setState((){maskZoom=!maskZoom;start=null;end=null;}),icon:Icon(maskZoom?Icons.draw:Icons.zoom_in),label:_UiText(maskZoom?'Çizim modunu aç':'Yakınlaştır')),
         _UiText(maskZoom?'Gizlemek için çizim modunu aç.':'Gizlenecek alanı sürükleyerek seç.'),
         Text('${masks.length} • '+_ui('Seçili alanlar')),

@@ -15,5 +15,5 @@ assert 'onPanStart:redact&&!busy&&!maskZoom?' in p and 'onTapUp:redact' not in p
 assert 'textOnlyV668' in e and 'textOnlyV668:selectedTool==' in m
 assert 'comparisonPreview()' in p
 assert "'daily':" in read('lib/studio_v57.dart') and "'letter':" in read('lib/studio_v57.dart')
-assert 'version: 1.4.51+54' in read('pubspec.yaml')
+assert 'version: 1.4.52+55' in read('pubspec.yaml')
 print('V6.6.8 source integration PASS (not runtime).')

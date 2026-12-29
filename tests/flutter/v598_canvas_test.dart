@@ -30,7 +30,7 @@ void main(){
     await tester.pumpAndSettle();
     await tester.tap(find.text('Metni değiştir'));await tester.pumpAndSettle();
     expect(nativeCalls,1);expect(ocrCalls,0);
-    expect(find.text('Düzenlemek için mavi satıra dokun.'),findsOneWidget);
+    expect(find.text('Düzenlemek için metne dokun.'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
 }

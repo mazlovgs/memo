@@ -1,5 +1,9 @@
 part of 'main.dart';
 
+const fontFamiliesV669=<String>['BarlowCondensed','BodoniModa','Carlito','CormorantGaramond','DMSans','Fraunces','IBMPlexSans','Inter','Jost','LiberationSerif','Lora','Merriweather','Montserrat','Nunito','OpenSans','PlayfairDisplay','Poppins','Raleway','Roboto','WorkSans'];
+String _canvasFontV669(dynamic value)=>fontFamiliesV669.contains(value)?value as String:value=='NotoSerif'?'LiberationSerif':'Roboto';
+
+
 Future<Size> _v48ImageSize(Uint8List bytes) async {
   // Native page previews are PNGs: read IHDR dimensions without decompressing again.
   if(bytes.length>=24&&bytes[0]==137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71&&
@@ -235,10 +239,10 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(e['underlineV666']==true)TextDecoration.underline,
       if(e['strikeV667']==true)TextDecoration.lineThrough,
     ]),
-    fontFamily:e['fontFamilyV666']=='NotoSerif'?'serif':'Roboto',
+    fontFamily:_canvasFontV669(e['fontFamilyV666']),
     color:Color(0xff000000|(e['color'] as int? ?? 0x111111)));
   TextAlign _alignV667(Map<String,dynamic> e)=>switch(e['alignV667']){
-    'center'=>TextAlign.center,'right'=>TextAlign.right,_=>TextAlign.left};
+    'center'=>TextAlign.center,'right'=>TextAlign.right,'justify'=>TextAlign.justify,_=>TextAlign.left};
   Future<int?> _chooseTextColorV667(int initial) async {
     String value=initial.toRadixString(16).padLeft(6,'0').toUpperCase();
     return showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
@@ -262,12 +266,12 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
 
         ])),
         _WorkbenchPanelV668('Biçim',Icons.format_bold,_controlGroupV668([
-        DropdownButtonFormField<String>(value:draft['fontFamilyV666']=='NotoSerif'?'NotoSerif':'Roboto',decoration:InputDecoration(labelText:_ui('Yazı tipi')),items:const [DropdownMenuItem(value:'Roboto',child:Text('Roboto')),DropdownMenuItem(value:'NotoSerif',child:Text('Noto Serif'))],onChanged:(v)=>update(()=>draft['fontFamilyV666']=v)),
+        DropdownButtonFormField<String>(value:_canvasFontV669(draft['fontFamilyV666']),isExpanded:true,decoration:InputDecoration(labelText:_ui('Yazı tipi')),items:[for(final f in fontFamiliesV669)DropdownMenuItem(value:f,child:Text(f.replaceAllMapped(RegExp(r'([a-z])([A-Z])'),(m)=>m[1]!+' '+m[2]!),style:TextStyle(fontFamily:f),overflow:TextOverflow.ellipsis))],onChanged:(v)=>update(()=>draft['fontFamilyV666']=v)),
         _horizontalV668([for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili','strikeV667':'Üstü çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
 
         ])),
         _WorkbenchPanelV668('Boyut ve hizalama',Icons.format_align_left,_controlGroupV668([
-        Wrap(spacing:4,children:[for(final option in const [('left',Icons.format_align_left,'Sola hizala'),('center',Icons.format_align_center,'Ortala'),('right',Icons.format_align_right,'Sağa hizala')])
+        Wrap(spacing:4,children:[for(final option in const [('left',Icons.format_align_left,'Sola hizala'),('center',Icons.format_align_center,'Ortala'),('right',Icons.format_align_right,'Sağa hizala'),('justify',Icons.format_align_justify,'İki yana hizala')])
           IconButton.filledTonal(tooltip:_ui(option.$3),isSelected:draft['alignV667']==option.$1,icon:Icon(option.$2),onPressed:()=>update(()=>draft['alignV667']=option.$1))]),
         const _UiText('Metin kutusu genişliği'),Slider(min:.20,max:.95,value:_n(draft,'wrapV667',.85).clamp(.20,.95).toDouble(),onChanged:(v)=>update(()=>draft['wrapV667']=v)),
         if(_pagePointsV667!=null)...[

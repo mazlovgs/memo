@@ -22,6 +22,24 @@ public class OfficeDocumentsTest {
         File xlsx=new File(out,"sample.xlsx");OfficeDocuments.xlsx(xlsx,sheets);
         List<OfficeDocuments.Worksheet> read=OfficeDocuments.readXlsx(xlsx);
         check(read.size()==2&&read.get(0).rows.equals(sheets.get(0)),"XLSX editable cell data");
+        check(read.get(0).widths.size()==2&&read.get(0).widths.get(0)>=10,"XLSX read stored column widths");
+        var layout=new OfficeDocuments.LayoutPage(600,800,List.of(
+            new OfficeDocuments.PositionedText("Heading",40,50,130,20,16,"Arial",true,false),
+            new OfficeDocuments.PositionedText("Value",300,50,100,20,14,"Times New Roman",false,true)));
+        File positionedDoc=new File(out,"positioned.docx");
+        OfficeDocuments.writePdfDocx(positionedDoc,1,true,(i,sink)->sink.positioned(layout));
+        try(ZipFile zip=new ZipFile(positionedDoc)){
+            var xml=OfficeDocuments.xml(zip,"word/document.xml");
+            check(OfficeDocuments.elements(xml,"tab").size()>=2,"positioned editable tab stops");
+            check(OfficeDocuments.elements(xml,"b").size()==1&&OfficeDocuments.elements(xml,"i").size()==1,"positioned run style");
+        }
+        File positionedPpt=new File(out,"positioned.pptx");
+        OfficeDocuments.pptxPositioned(positionedPpt,List.of(layout),false);
+        try(ZipFile zip=new ZipFile(positionedPpt)){
+            var xml=OfficeDocuments.xml(zip,"ppt/slides/slide1.xml");
+            check(OfficeDocuments.elements(xml,"sp").size()==2,"positioned editable slide boxes");
+            check(OfficeDocuments.elements(xml,"rPr").get(0).getAttribute("b").equals("1"),"positioned slide style");
+        }
         check(OfficeDocuments.col(0).equals("A")&&OfficeDocuments.col(26).equals("AA"),"column names");
         File typed=new File(out,"typed.xlsx");
         OfficeDocuments.xlsx(typed,List.of(List.of(List.of("12.50","00123","1234567890123456","=2+2","3,14"))),true);

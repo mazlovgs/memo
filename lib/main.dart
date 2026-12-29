@@ -27,6 +27,7 @@ part 'legal_v663.dart';
 part 'professional_v65.dart';
 part 'professional_v66.dart';
 part 'workbench_v668.dart';
+part 'smart_v669.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
 const defaultFavoriteToolsV667 = <String>[
@@ -2833,6 +2834,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ),
   );
 
+  Future<void> _openSmartV669()async{
+    if(isBusy||!_indexReady)return;
+    final result=await Navigator.push<_SmartDestinationV669>(context,MaterialPageRoute(builder:(_)=>_SmartHubV669(channel:_channel,pick:_pickToolSourcesV665)));
+    if(!mounted||result?.path==null)return;
+    final path=result!.path!;
+    if(result.tool!=null){
+      await _activateTool(result.tool!,fromFiles:[ProcessedItem(path:path,name:_fileNameFromPath(path),tool:'Smart Workflow',mimeType:'application/pdf',createdAt:DateTime.now())]);
+    }else{
+      await _runProJobV66('Smart Workflow',_ProJobV66('ready',{'paths':[path]}));
+    }
+  }
+
   Widget _buildHomeTab() {
     final byPath={for(final item in processedItems)item.path:item};
     final recent=(_homeHistory=='opened'
@@ -2886,6 +2899,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
+      Card(child:ListTile(leading:const Icon(Icons.auto_awesome_outlined),title:const Text('Smart Workflow'),
+        subtitle:Text(_smartTextV669('İş akışları, fiş arşivi ve şifreli kasa','Workflows, receipt archive and encrypted vault','Abläufe, Belegarchiv und verschlüsselter Tresor')),
+        trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:_openSmartV669)),
       const SizedBox(height:14),
       Row(children:[
         ShaderMask(
@@ -3092,6 +3108,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         hintText: _tr('tool_search'), prefixIcon: const Icon(Icons.search),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
         onChanged: (v) => setState(() => searchQuery = v)),
+      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.route),title:const Text('Smart Workflow'),trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:_openSmartV669),
       const SizedBox(height: 10),
       Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
@@ -5018,7 +5035,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 
         final ready = state['ready'] == true;
         final valid = !_objectModeV602 && detected && _validScanQuad(parsed) &&
-          (!_idScanV666 || idCardGeometryV667(parsed, 3 / 4));
+          (!_idScanV666 || idCardGeometryV667(parsed, (state['imageAspectV669'] as num?)?.toDouble() ?? 3 / 4));
         if (ready) {
           _readySince ??= DateTime.now();
           if (_awaitingNext && frameTimestamp > _lastEvidenceFrame &&

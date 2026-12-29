@@ -10,6 +10,9 @@ public final class DocxContentV64 {
     private static final String PR="http://schemas.openxmlformats.org/package/2006/relationships";
     public static final class Block {
         public final String kind, value;
+        public String font="", alignment="", color="";
+        public double size=14, indent=0, before=0, after=4;
+        public boolean bold=false,italic=false;
         Block(String kind,String value){this.kind=kind;this.value=value;}
     }
     public static List<Block> read(ZipFile zip)throws Exception{
@@ -39,8 +42,27 @@ public final class DocxContentV64 {
             visit(p,buf,blocks,images);
             if(buf.length()>0)flush(buf,blocks);
             else if(start==blocks.size())blocks.add(new Block("text",""));
+            for(int j=start;j<blocks.size();j++)if(blocks.get(j).kind.equals("text"))style(p,blocks.get(j));
         }
         return blocks;
+    }
+    private static Element first(Element p,String key){
+        if(p==null)return null;NodeList n=p.getElementsByTagNameNS(W,key);return n.getLength()>0?(Element)n.item(0):null;
+    }
+    private static String attr(Element e,String key){return e==null?"":e.getAttributeNS(W,key);}
+    private static double number(String value,double fallback){try{double d=Double.parseDouble(value);return Double.isFinite(d)?d:fallback;}catch(Exception e){return fallback;}}
+    private static boolean on(Element e){return e!=null&&!Arrays.asList("0","false","off").contains(attr(e,"val").toLowerCase(Locale.ROOT));}
+    private static void style(Element p,Block b){
+        Element r=first(p,"r"),rp=first(r,"rPr"),pp=first(p,"pPr");
+        if(rp==null)rp=first(pp,"rPr");
+        b.font=attr(first(rp,"rFonts"),"ascii");
+        b.size=Math.max(5,Math.min(96,number(attr(first(rp,"sz"),"val"),28)/2));
+        b.bold=on(first(rp,"b"));b.italic=on(first(rp,"i"));b.color=attr(first(rp,"color"),"val");
+        b.alignment=attr(first(pp,"jc"),"val");
+        Element ind=first(pp,"ind"),space=first(pp,"spacing");
+        b.indent=Math.max(0,Math.min(300,number(attr(ind,"left"),0)/20));
+        b.before=Math.max(0,Math.min(100,number(attr(space,"before"),0)/20));
+        b.after=Math.max(0,Math.min(100,number(attr(space,"after"),80)/20));
     }
     private static void flush(StringBuilder b,List<Block> blocks){
         if(b.length()>0){blocks.add(new Block("text",b.toString()));b.setLength(0);}

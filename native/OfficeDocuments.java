@@ -40,6 +40,34 @@ public final class OfficeDocuments {
             put(z,"word/document.xml",d.toString());
         }
     }
+    public static final class PositionedText {
+        public final String text,family;public final double x,y,w,h,size;public final boolean bold,italic;
+        public PositionedText(String text,double x,double y,double w,double h,double size,String family,boolean bold,boolean italic){
+            this.text=text;this.x=x;this.y=y;this.w=w;this.h=h;this.size=size;this.family=family;this.bold=bold;this.italic=italic;
+        }
+    }
+    public static final class LayoutPage {
+        public final double width,height;public final List<PositionedText> text;
+        public LayoutPage(double w,double h,List<PositionedText> text){this.width=w;this.height=h;this.text=text;}
+    }
+    private static boolean valid(PositionedText t,LayoutPage p){
+        return t.text!=null&&!t.text.isEmpty()&&Double.isFinite(t.x)&&Double.isFinite(t.y)&&Double.isFinite(t.w)&&Double.isFinite(t.h)&&Double.isFinite(t.size)&&t.x>=0&&t.y>=0&&t.w>0&&t.h>0&&t.size>0&&t.x+t.w<=p.width+.1&&t.y+t.h<=p.height+.1;
+    }
+    private static long clamp(long n,long lo,long hi){return Math.max(lo,Math.min(hi,n));}
+    private static String pptPositioned(LayoutPage p,long w,long h){
+        if(p.width<=0||p.height<=0)return "";
+        double scale=Math.min(w/p.width,h/p.height);
+        long ox=Math.round((w-p.width*scale)/2),oy=Math.round((h-p.height*scale)/2);
+        StringBuilder shapes=new StringBuilder();int id=2;
+        for(PositionedText t:p.text){
+            if(!valid(t,p)||id>1201)continue;
+            long x=clamp(ox+Math.round(t.x*scale),0,w-1),y=clamp(oy+Math.round(t.y*scale),0,h-1);
+            long tw=clamp(Math.round((t.w+t.size*.3)*scale),1,w-x),th=clamp(Math.round(Math.max(t.h,t.size*1.25)*scale),1,h-y);
+            long fs=clamp(Math.round(t.size*scale/12700.0*100),200,14400);
+            shapes.append("<p:sp><p:nvSpPr><p:cNvPr id=\"").append(id++).append("\" name=\"Text\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"").append(x).append("\" y=\"").append(y).append("\"/><a:ext cx=\"").append(tw).append("\" cy=\"").append(th).append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap=\"none\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr sz=\"").append(fs).append("\" b=\"").append(t.bold?1:0).append("\" i=\"").append(t.italic?1:0).append("\"><a:latin typeface=\"").append(esc(t.family)).append("\"/></a:rPr><a:t>").append(esc(t.text)).append("</a:t></a:r></a:p></p:txBody></p:sp>");
+        }
+        return shapes.toString();
+    }
     // Streaming PDF -> Word packaging. Only the current page is produced in memory.
     // Keep the original image bounds and JPEG quality. A4 page geometry and
     // pageBreakBefore prevent oversized inline drawings from creating blank pages.
@@ -93,6 +121,35 @@ public final class OfficeDocuments {
                 +"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
             complete();
         }
+        public void positioned(LayoutPage p) throws IOException {
+            requireUnused(true);
+            if(p.width<=0||p.height<=0)throw new IOException("Invalid PDF geometry");
+            List<PositionedText> fragments=new ArrayList<>();
+            for(PositionedText t:p.text)if(valid(t,p))fragments.add(t);
+            fragments.sort(Comparator.comparingDouble(t->t.y));
+            List<List<PositionedText>> rows=new ArrayList<>();
+            for(PositionedText t:fragments){
+                if(rows.isEmpty()||Math.abs(rows.get(rows.size()-1).get(0).y-t.y)>Math.max(2,t.size*.35))rows.add(new ArrayList<>());
+                rows.get(rows.size()-1).add(t);
+            }
+            double scale=Math.min(10466.0/p.width,15398.0/p.height);double previous=0;
+            if(rows.isEmpty())body.write("<w:p/>");
+            for(List<PositionedText> line:rows){
+                line.sort(Comparator.comparingDouble(t->t.x));
+                PositionedText first=line.get(0);long left=clamp(Math.round(first.x*scale),0,10000);
+                long before=clamp(Math.round((first.y-previous)*scale),0,3000);
+                body.write("<w:p><w:pPr><w:tabs>");
+                for(int i=1;i<line.size();i++){long x=clamp(Math.round(line.get(i).x*scale),0,10400);body.write("<w:tab w:val=\"left\" w:pos=\""+x+"\"/>");}
+                body.write("</w:tabs><w:spacing w:before=\""+before+"\" w:after=\"0\"/><w:ind w:left=\""+left+"\"/></w:pPr>");
+                for(int i=0;i<line.size();i++){
+                    PositionedText t=line.get(i);long size=clamp(Math.round(t.size*scale/10),8,144);
+                    if(i>0)body.write("<w:r><w:tab/></w:r>");
+                    body.write("<w:r><w:rPr><w:rFonts w:ascii=\""+esc(t.family)+"\" w:hAnsi=\""+esc(t.family)+"\"/>"+(t.bold?"<w:b/>":"")+(t.italic?"<w:i/>":"")+"<w:sz w:val=\""+size+"\"/></w:rPr><w:t xml:space=\"preserve\">"+esc(t.text)+"</w:t></w:r>");
+                }
+                body.write("</w:p>");previous=line.stream().mapToDouble(t->t.y+Math.max(t.h,t.size*1.1)).max().orElse(first.y);
+            }
+            complete();
+        }
         public void text(List<String> lines) throws IOException {
             requireUnused(true);
             if(lines.isEmpty())body.write("<w:p/>");
@@ -130,6 +187,7 @@ public final class OfficeDocuments {
                         if(!sink.written)throw new IOException("Word sayfası eksik: "+(i+1));
                     }
                     if(!editable)body.write("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"480\" w:right=\"480\" w:bottom=\"480\" w:left=\"480\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/></w:sectPr>");
+                    else body.write("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"720\" w:right=\"720\" w:bottom=\"720\" w:left=\"720\"/></w:sectPr>");
                     body.write("</w:body></w:document>");
                     relWriter.write("</Relationships>");
                 }
@@ -204,13 +262,14 @@ public final class OfficeDocuments {
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
     private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}
     public static void pptx(File file,List<File> images,List<int[]> sizes)throws IOException{
-        pptxInternal(file,images,sizes,null,false);
+        pptxInternal(file,images,sizes,null,null,false);
     }
-    public static void pptx(File file,List<File> images,List<int[]> sizes,boolean wide)throws IOException{pptxInternal(file,images,sizes,null,wide);}
-    public static void pptxText(File file,List<String> pages,boolean wide)throws IOException{pptxInternal(file,null,null,pages,wide);}
-    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,boolean wide)throws IOException{
-        int count=pages!=null?pages.size():images.size();
-        if(count==0||(pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
+    public static void pptx(File file,List<File> images,List<int[]> sizes,boolean wide)throws IOException{pptxInternal(file,images,sizes,null,null,wide);}
+    public static void pptxText(File file,List<String> pages,boolean wide)throws IOException{pptxInternal(file,null,null,pages,null,wide);}
+    public static void pptxPositioned(File file,List<LayoutPage> pages,boolean wide)throws IOException{pptxInternal(file,null,null,null,pages,wide);}
+    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide)throws IOException{
+        int count=positioned!=null?positioned.size():pages!=null?pages.size():images.size();
+        if(count==0||(positioned==null&&pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
         long w=wide?12192000L:9144000L,h=6858000L; // consistent 4:3 canvas; images contained without clipping
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
             StringBuilder types=new StringBuilder(defaults()).append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
@@ -222,6 +281,11 @@ public final class OfficeDocuments {
                 types.append(type(path,"presentationml.slide+xml"));
                 list.append("<p:sldId id=\"").append(255+k).append("\" r:id=\"rId").append(k+1).append("\"/>");
                 links.append(rel("rId"+(k+1),"slide","slides/slide"+k+".xml"));
+                if(positioned!=null){
+                    put(z,path,"<p:sld"+pns()+"><p:cSld>"+spTree(pptPositioned(positioned.get(i),w,h))+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+                    put(z,"ppt/slides/_rels/slide"+k+".xml.rels",rels(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml")));
+                    continue;
+                }
                 if(pages!=null){
                     StringBuilder body=new StringBuilder();
                     for(String line:pages.get(i).split("\\R",-1))body.append("<a:p><a:r><a:rPr lang=\"tr-TR\" sz=\"1800\"/><a:t>").append(esc(line)).append("</a:t></a:r></a:p>");
@@ -293,8 +357,8 @@ public final class OfficeDocuments {
         }return out;
     }
     public static class Worksheet {
-        public final String name;public final List<List<String>> rows;
-        Worksheet(String n,List<List<String>> r){name=n;rows=r;}
+        public final String name;public final List<List<String>> rows;public final Map<Integer,Double> widths;
+        Worksheet(String n,List<List<String>> r,Map<Integer,Double> w){name=n;rows=r;widths=Collections.unmodifiableMap(w);}
     }
     public static List<Worksheet> readXlsx(File file)throws Exception{
         List<Worksheet> out=new ArrayList<>();
@@ -306,7 +370,14 @@ public final class OfficeDocuments {
                 
                 String target=rels.get(rid(sheet,"id"));if(target==null)throw new IOException("Çalışma sayfası ilişkisi yok.");
                 List<List<String>> rows=new ArrayList<>();
-                for(Element row:elements(xml(zip,target),"row")){
+                Document sheetDoc=xml(zip,target);
+                Map<Integer,Double> widths=new HashMap<>();
+                for(Element c:elements(sheetDoc,"col"))try{
+                    int lo=Math.max(1,Integer.parseInt(c.getAttribute("min"))),hi=Math.min(256,Integer.parseInt(c.getAttribute("max")));
+                    double w=Double.parseDouble(c.getAttribute("width"));
+                    if(Double.isFinite(w)&&w>=1&&w<=255)for(int col=lo;col<=hi;col++)widths.put(col-1,w);
+                }catch(NumberFormatException ignored){}
+                for(Element row:elements(sheetDoc,"row")){
                     List<String> cells=new ArrayList<>();
                     for(Element c:elements(row,"c")){
                         if(++count>50000)throw new IOException("En çok 50.000 hücre.");
@@ -323,7 +394,7 @@ public final class OfficeDocuments {
                     }
                     if(!cells.isEmpty())rows.add(cells);
                 }
-                out.add(new Worksheet(sheet.getAttribute("name"),rows));
+                out.add(new Worksheet(sheet.getAttribute("name"),rows,widths));
             }
         }
         if(out.isEmpty())throw new IOException("Çalışma sayfası yok.");

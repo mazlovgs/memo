@@ -42,6 +42,12 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         val italic=style.contains("italic")||style.contains("oblique")
         val serif=style.contains("serif")&&!style.contains("sans")||style.contains("times")
         val suffix=if(bold&&italic)"BoldItalic" else if(bold)"Bold" else if(italic)"Italic" else "Regular"
+        val bundled=setOf("BarlowCondensed","BodoniModa","Carlito","CormorantGaramond","DMSans","Fraunces","IBMPlexSans","Inter","Jost","LiberationSerif","Lora","Merriweather","Montserrat","Nunito","OpenSans","PlayfairDisplay","Poppins","Raleway","Roboto","WorkSans")
+        val requested=styleName.substringBefore(" ")
+        val mapped=if(requested=="NotoSerif")"LiberationSerif" else requested
+        if(mapped in bundled){
+            return context.assets.open("flutter_assets/assets/fonts_v669/$mapped/$suffix.ttf").use{PDType0Font.load(doc,it,subset)}
+        }
         val family=if(serif)"NotoSerif" else "Roboto"
         val file=(listOf("/system/fonts/$family-$suffix.ttf","/system/fonts/NotoSans-$suffix.ttf") + listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf",
             "/system/fonts/Roboto-Regular.otf")).map(::File).firstOrNull{it.isFile}
@@ -339,7 +345,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val fs=(PdfCanvasRulesV48.fraction(e["scale"],0.035)*w).toFloat().coerceIn(4f,144f)
                     val wrap=(e["wrapV667"] as? Number)?.toFloat()?.takeIf{it.isFinite()}?.coerceIn(.20f,.95f)
                     val lines=if(wrap!=null)wrapCanvasTextV667(text,f,fs,w*wrap)else text.lines()
-                    val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}.coerceAtLeast(.1f)
+                    val tw=(if(e.str("alignV667")=="justify"&&wrap!=null&&lines.size>1)w*wrap else lines.maxOf{f.getStringWidth(it)/1000f*fs}).coerceAtLeast(.1f)
                     val th=fs*(1.25f*lines.size)
                     val angle=PdfCanvasRulesV49.angle(e["angle"])
                     val pose=PdfCanvasRulesV49.pose(w,h,x.toFloat(),top.toFloat(),tw,th,angle)
@@ -357,7 +363,19 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         }
                         lines.forEachIndexed{i,line->
                             val baseline=th*pose[2]/2-fitted-i*fitted*1.25f
-                            cs.beginText();cs.setFont(f,fitted);cs.newLineAtOffset(lineX(line),baseline);cs.showText(line);cs.endText()
+                            val justify=e.str("alignV667")=="justify"&&i<lines.lastIndex&&line.contains(" ")
+                            cs.beginText();cs.setFont(f,fitted)
+                            if(justify){
+                                val words=line.split(Regex("\\s+")).filter{it.isNotBlank()}
+                                val total=words.sumOf{(f.getStringWidth(it)/1000f*fitted).toDouble()}.toFloat()
+                                val gap=if(words.size>1)(tw*pose[2]-total)/(words.size-1)else 0f
+                                var xx=lineX(line)
+                                for(word in words){
+                                    cs.setTextMatrix(Matrix.getTranslateInstance(xx,baseline));cs.showText(word)
+                                    xx+=f.getStringWidth(word)/1000f*fitted+gap.coerceAtLeast(0f)
+                                }
+                            }else{cs.newLineAtOffset(lineX(line),baseline);cs.showText(line)}
+                            cs.endText()
                         }
                         if(e["underlineV666"]==true||e["strikeV667"]==true){
                             val rgb=e.num("color",0x111111)

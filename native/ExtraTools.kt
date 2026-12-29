@@ -232,9 +232,25 @@ class ExtraTools(private val context: Context,
         val range=args.str("range")
         val wide=args["wide"]==true
         if(args["editable"]==true){
-            val pages=extractPages(source,args,false)
-            require(pages.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
-            OfficeDocuments.pptxText(target,pages.map{rows->rows.joinToString("\n"){it.joinToString(" ") }},wide)
+            val selected=mutableListOf<Int>()
+            val pages=mutableListOf<OfficeDocuments.LayoutPage>()
+            PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
+                selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
+                require(selected.size<=300){"1–300 pages."}
+                for(i in selected)pages.add(PdfLayoutV669.page(doc,i))
+            }
+            val missing=selected.filterIndexed{idx,_->pages[idx].text.isEmpty()}
+            if(missing.isNotEmpty()&&args["ocr"]!=false){
+                val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                try{
+                    renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
+                        val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
+                        pages[selected.indexOf(i)]=PdfLayoutV669.ocr(vision,bmp.width,bmp.height)
+                    }
+                }finally{recognizer.close()}
+            }
+            require(pages.any{it.text.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            OfficeDocuments.pptxPositioned(target,pages,wide)
             return
         }
         val tmp=File(context.cacheDir,"ppt_${System.nanoTime()}").apply{mkdirs()}
@@ -378,20 +394,25 @@ class ExtraTools(private val context: Context,
                 val maxCols=rows.maxOfOrNull{it.size}?:1
                 for(start in 0 until maxCols.coerceAtLeast(1) step band) {
                     val cols=min(band,maxCols-start).coerceAtLeast(1)
-                    val cw=(pw-2*margin)/cols
+                    val weights=FloatArray(cols){ c->
+                        (sheet.widths[start+c]?.toFloat()?:((rows.maxOfOrNull{it.getOrElse(start+c){""}.length}?:8).coerceIn(8,40).toFloat())).coerceIn(4f,80f)
+                    }
+                    val space=pw-2*margin;val minimum=min(42f,space/cols)
+                    val widths=FloatArray(cols){minimum+(space-minimum*cols)*weights[it]/weights.sum()}
+                    val xs=FloatArray(cols){c->margin+(0 until c).sumOf{widths[it].toDouble()}.toFloat()}
                     fun newPage():PdfDocument.Page {
                         number++
                         return doc.startPage(PdfDocument.PageInfo.Builder(pw,ph,number).create()).also{
                             it.canvas.drawColor(Color.WHITE)
                             drawText(it.canvas,"${sheet.name} • Sütun ${OfficeDocuments.col(start)}–${OfficeDocuments.col(start+cols-1)}",heading,margin,20f,pw-56)
-                            for(c in 0 until cols)it.canvas.drawText(OfficeDocuments.col(start+c),margin+cw*c+4,58f,body)
+                            for(c in 0 until cols)it.canvas.drawText(OfficeDocuments.col(start+c),xs[c]+4,58f,body)
                         }
                     }
                     var page=newPage();var y=65f
                     try{
                         for(row in rows){
                             val cells=(0 until cols).map{row.getOrElse(start+it){""}}
-                            val layouts=cells.map{layout(it,body,(cw-8).toInt())}
+                            val layouts=cells.mapIndexed{c,value->layout(value,body,(widths[c]-8).toInt())}
                             val rowHeight=max(22f,(layouts.maxOfOrNull{it.height}?:0)+8f)
                             if(rowHeight<=ph-87&&y+rowHeight>ph-22){doc.finishPage(page);page=newPage();y=65f}
                             val longest=layouts.maxByOrNull{it.height}!!
@@ -404,7 +425,7 @@ class ExtraTools(private val context: Context,
                                 if(available==null){doc.finishPage(page);page=newPage();y=65f;continue}
                                 val segment=available-offset
                                 for(c in 0 until cols){
-                                    val x=margin+c*cw
+                                    val x=xs[c];val cw=widths[c]
                                     page.canvas.drawRect(x,y,x+cw,y+segment,line)
                                     page.canvas.save();page.canvas.clipRect(x+1,y,x+cw-1,y+segment)
                                     page.canvas.translate(x+4,y+4-offset);layouts[c].draw(page.canvas);page.canvas.restore()
@@ -471,8 +492,16 @@ class ExtraTools(private val context: Context,
                                 val props=OfficeDocuments.first(node,"rPr")
                                 val size=((props?.getAttribute("sz")?.toFloatOrNull()?:1800f)/100f*12700f*scale.toFloat()).coerceIn(8f,44f)
                                 val textColor=props?.let{OfficeDocuments.first(it,"srgbClr")}?.getAttribute("val")
-                                val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=try{if(textColor==null)Color.BLACK else Color.parseColor("#"+textColor)}catch(_:IllegalArgumentException){Color.BLACK};textSize=size; if(props?.getAttribute("b")=="1")typeface=Typeface.DEFAULT_BOLD}
-                                val actual=drawText(canvas,text,paint,x,y,w.roundToInt().coerceIn(1,pw))
+                                val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=try{if(textColor==null)Color.BLACK else Color.parseColor("#"+textColor)}catch(_:IllegalArgumentException){Color.BLACK};textSize=size
+                                    val style=when{props?.getAttribute("b")=="1"&&props?.getAttribute("i")=="1"->Typeface.BOLD_ITALIC;props?.getAttribute("b")=="1"->Typeface.BOLD;props?.getAttribute("i")=="1"->Typeface.ITALIC;else->Typeface.NORMAL}
+                                    val family=props?.let{OfficeDocuments.first(it,"latin")}?.getAttribute("typeface")?:"sans-serif"
+                                    typeface=Typeface.create(family,style)
+                                }
+                                canvas.save()
+                                val rotation=(xf?.getAttribute("rot")?.toFloatOrNull()?:0f)/60000f
+                                if(rotation.isFinite()&&rotation!=0f)canvas.rotate(rotation,x+w/2,y+h/2)
+                                canvas.clipRect(x,y,x+w,y+h)
+                                val actual=try{drawText(canvas,text,paint,x,y,w.roundToInt().coerceIn(1,pw))}finally{canvas.restore()}
                                 fallbackY=y+actual+8f
                             }
                         }

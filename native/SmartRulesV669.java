@@ -1,0 +1,167 @@
+import java.math.BigDecimal;
+import java.text.Normalizer;
+import java.util.*;
+import java.util.regex.*;
+
+/** Pure, bounded local document heuristics. All extracted values are candidates. */
+public final class SmartRulesV669 {
+    private SmartRulesV669(){}
+    private static final String AMOUNT="[-−]?(?:\\d{1,3}(?:[., \\u00a0]\\d{3})+|\\d+)[.,]\\d{2}";
+    private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])("+AMOUNT+")(?![\\d.,%])");
+    private static final Pattern ITEM=Pattern.compile("(?iu)^(.{2,140}?)\\s+("+AMOUNT+")\\s*(?:EUR|USD|CHF|GBP|TRY|€|₺|£)?\\s*[A-D*]?$");
+    private static final Pattern META=Pattern.compile("(?iu)^(?:total|subtotal|sub total|summe|gesamt(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|netto|brutto|mwst|ust|vat|kdv|steuer|vergi|net|gross|bar|cash|card|kart|bankomat|visa|mastercard|rückgeld|change|gegeben|bezahlt|toplam|ara toplam|ödenecek|nakit|para üstü|datum|date|tarih|rechnung|beleg|bon|fatura|receipt|invoice|terminal|uid|tel|telefon|danke|thank you|rabatt|discount|indirim|zwischen)(?:\\b|:)");
+
+    public static BigDecimal amount(String raw){
+        if(raw==null)return null;
+        String s=raw.trim().replace("−","-").replaceAll("[\\s\\u00a0]","");
+        if(!s.matches(AMOUNT))return null;
+        int split=Math.max(s.lastIndexOf(','),s.lastIndexOf('.'));
+        try{return new BigDecimal(s.substring(0,split).replace(",","").replace(".","")+"."+s.substring(split+1));}
+        catch(NumberFormatException e){return null;}
+    }
+    public static String currency(String raw){
+        String s=raw==null?"":raw.trim().toUpperCase(Locale.ROOT);
+        switch(s){case "€":return "EUR";case "₺":case "TL":return "TRY";case "£":return "GBP";case "EUR":case "TRY":case "GBP":case "USD":case "CHF":return s;default:return "";}
+    }
+    public static String category(String raw){
+        String s=normalize(raw);
+        if(s.matches("(?s).*\\b(?:supermarkt|supermarket|lebensmittel|grocery|billa|spar|hofer|lidl|aldi|migros|market|weizenmehl|milch|brot|ekmek|sut|obst)\\b.*"))return "groceries";
+        if(s.matches("(?s).*\\b(?:apotheke|pharmacy|eczane|arzt|doctor|hospital|hastane)\\b.*"))return "health";
+        if(s.matches("(?s).*\\b(?:restaurant|cafe|gasthaus|lokanta|imbiss|pizza|kaffee)\\b.*"))return "food";
+        if(s.matches("(?s).*\\b(?:tankstelle|fuel|diesel|benzin|otopark|parking|fahrkarte|ticket|bahn)\\b.*"))return "transport";
+        if(s.matches("(?s).*\\b(?:rechnung|invoice|fatura|quittung|kassenbon|receipt|fis)\\b.*"))return "receipt";
+        if(s.matches("(?s).*\\b(?:lebenslauf|resume|curriculum vitae|ozgecmis)\\b.*"))return "resume";
+        if(s.matches("(?s).*\\b(?:vertrag|contract|sozlesme)\\b.*"))return "contract";
+        if(s.matches("(?s).*\\b(?:formular|application form|basvuru formu)\\b.*"))return "form";
+        return "";
+    }
+    private static String normalize(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).replace('ı','i');}
+    public static List<Map<String,String>> receiptItems(String raw){
+        List<Map<String,String>> out=new ArrayList<>();
+        boolean finished=false;
+        for(String line:raw.split("\\R")){
+            String s=line.trim(); if(s.length()>180||s.isEmpty())continue;
+            if(META.matcher(s).find()){
+                if(s.matches("(?iu)^(?:total|summe|gesamt(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|toplam|ödenecek)(?:\\b|:).*"))finished=true;
+                continue;
+            }
+            if(finished)continue;
+            Matcher m=ITEM.matcher(s);
+            if(!m.matches())continue;
+            String name=m.group(1).trim();
+            if(!name.matches(".*\\p{L}.*")||name.contains("@")||name.matches("(?iu).*(?:www\\.|https?://|straße|strasse|straße|gasse).*"))continue;
+            String qty="",unit="";
+            Matcher q=Pattern.compile("(?iu)^(\\d+(?:[.,]\\d{1,3})?)\\s*[x×*]\\s*(?:("+AMOUNT+")\\s+)?(.+)").matcher(name);
+            if(q.matches()){qty=q.group(1);unit=q.group(2)==null?"":q.group(2);name=q.group(3).trim();}
+            if(!name.matches(".*\\p{L}.*"))continue;
+            BigDecimal price=amount(m.group(2));if(price==null)continue;
+            Map<String,String> r=new LinkedHashMap<>();
+            r.put("name",name);r.put("quantity",qty);r.put("unitPrice",unit);r.put("amount",price.toPlainString());out.add(r);
+            if(out.size()>=200)break;
+        }
+        return out;
+    }
+    public static String cleanName(String name){
+        String s=(name==null?"":name).replaceAll("[^\\p{L}\\p{N} _.-]"," ").replaceAll("\\s+"," ").replaceAll("^[. ]+|[. ]+$","").trim();
+        if(s.length()>70)s=s.substring(0,70).trim();
+        return s.isEmpty()?"Tospik":s;
+    }
+    public static Map<String,Object> receipt(String raw){
+        Map<String,String> base=ProRulesV65.receipt(raw);
+        Map<String,Object> result=new LinkedHashMap<>(base);
+        String cat=category(raw);
+        List<Map<String,String>> rows=receiptItems(raw);
+        // Reject a guessed merchant if it is actually a detected product.
+        String seller=base.get("seller");
+        if(rows.stream().anyMatch(r->r.get("name").equalsIgnoreCase(seller))||normalize(seller).matches("(?s).*\\b(?:weizenmehl|vollmilch|milch|brot|eier|butter|zucker|mehl|ekmek|un|sut|yumurta|flour|milk|bread|eggs)\\b.*")&&!normalize(seller).matches("(?s).*\\b(?:ag|gmbh|kg|ltd|market|supermarkt|supermarket|billa|spar|hofer|lidl|aldi|migros)\\b.*"))result.put("seller","");
+        result.put("items",rows);
+        result.put("categoryId",cat);
+        result.put("suggestedName",cleanName(String.join(" ",Arrays.asList((String)result.get("seller"),base.get("date"))))+".pdf");
+        return result;
+    }
+
+    private static final Map<String,Pattern> SENSITIVE=new LinkedHashMap<>();
+    static{
+        SENSITIVE.put("email",Pattern.compile("(?iu)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"));
+        SENSITIVE.put("iban",Pattern.compile("(?i)\\b[A-Z]{2}\\s*\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b"));
+        SENSITIVE.put("phone",Pattern.compile("(?<!\\d)(?:\\+|00)\\d{1,3}(?:[ .()-]*\\d){7,13}(?!\\d)"));
+        SENSITIVE.put("identity",Pattern.compile("(?iu)(?:TC\\s*(?:Kimlik|No)|Sozialversicherung(?:snummer)?|SSN|ID\\s*(?:No|Number))\\s*[:#]?\\s*[\\d -]{6,24}"));
+    }
+    public static List<Map<String,Object>> sensitive(List<? extends Map<String,?>> regions,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        for(Map<String,?> r:regions){
+            String text=String.valueOf(r.get("text"));String type=null;
+            for(Map.Entry<String,Pattern> p:SENSITIVE.entrySet())if(p.getValue().matcher(text).find()){type=p.getKey();break;}
+            if(type==null)continue;
+            try{
+                double x=num(r,"x"),y=num(r,"y"),w=num(r,"width"),h=num(r,"height");
+                // Redact the entire OCR region rather than assume uniform glyph widths.
+                ProRulesV65.maskPixels(x,y,w,h,1000,1000);
+                Map<String,Object> m=new LinkedHashMap<>();m.put("page",page);m.put("x",x);m.put("y",y);m.put("w",w);m.put("h",h);m.put("type",type);out.add(m);
+                if(out.size()>=100)break;
+            }catch(RuntimeException ignored){}
+        }
+        return out;
+    }
+    private static double num(Map<String,?> r,String k){return ((Number)r.get(k)).doubleValue();}
+    public static boolean blank(int[] argb,int w,int h){
+        if(w<1||h<1||argb.length!=(long)w*h)return false;
+        int nonWhite=0,dark=0;
+        for(int p:argb){
+            int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+            if(Math.min(r,Math.min(g,b))<245)nonWhite++;
+            if(Math.min(r,Math.min(g,b))<200)dark++;
+        }
+        // Extremely conservative: a tiny dark mark is not a blank page.
+        return dark==0 && nonWhite<=Math.max(1,argb.length/10000);
+    }
+    public static int gutter(int[] argb,int w,int h){
+        if(w<40||h<40||argb.length!=(long)w*h)return w/2;
+        int start=(int)(w*.40),end=(int)(w*.60),best=w/2;double bestScore=0;
+        for(int x=start;x<=end;x++){
+            int dark=0,samples=0;
+            for(int y=h/10;y<h*9/10;y+=2){
+                int p=argb[y*w+x],l=((p>>16)&255)*3+((p>>8)&255)*6+(p&255);
+                if(l<1150)dark++;samples++;
+            }
+            double score=(double)dark/samples;
+            // Do not mistake ordinary text for a continuous book gutter.
+            if(score>bestScore){bestScore=score;best=x;}
+        }
+        return bestScore>=.72?best:w/2;
+    }
+    public static Map<String,Object> diff(String a,String b){
+        List<String> x=lines(a),y=lines(b);
+        Map<String,Object> result=new LinkedHashMap<>();
+        boolean truncated=x.size()>400||y.size()>400;
+        x=x.subList(0,Math.min(x.size(),400));y=y.subList(0,Math.min(y.size(),400));
+        int[][] lcs=new int[x.size()+1][y.size()+1];
+        for(int i=x.size()-1;i>=0;i--)for(int j=y.size()-1;j>=0;j--)lcs[i][j]=x.get(i).equals(y.get(j))?1+lcs[i+1][j+1]:Math.max(lcs[i+1][j],lcs[i][j+1]);
+        List<String> removed=new ArrayList<>(),added=new ArrayList<>();int i=0,j=0;
+        while(i<x.size()||j<y.size()){
+            if(i<x.size()&&j<y.size()&&x.get(i).equals(y.get(j))){i++;j++;}
+            else if(j==y.size()||(i<x.size()&&lcs[i+1][j]>=lcs[i][j+1]))removed.add(x.get(i++));
+            else added.add(y.get(j++));
+        }
+        result.put("removed",removed);result.put("added",added);result.put("truncated",truncated);return result;
+    }
+    private static List<String> lines(String s){
+        List<String> out=new ArrayList<>();for(String r:s.split("\\R")){String v=r.trim().replaceAll("\\s+"," ");if(!v.isEmpty())out.add(v.length()>500?v.substring(0,500):v);}return out;
+    }
+    public static List<Map<String,Object>> formCandidates(List<? extends Map<String,?>> regions,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        Pattern marker=Pattern.compile("(?iu)^\\s*(.{2,70}?)(?:\\s*[:：]\\s*|\\s+)(_{3,}|[.·]{4,})\\s*$");
+        for(Map<String,?> r:regions)try{
+            String t=String.valueOf(r.get("text"));Matcher m=marker.matcher(t);
+            if(!m.matches())continue;
+            double x=num(r,"x"),y=num(r,"y"),w=num(r,"width"),h=num(r,"height");
+            // Only explicit printed blank lines; never invent a field next to arbitrary text.
+            double start=x+w*((double)m.start(2)/t.length()),end=x+w;
+            if(end-start<.025||h<.006)continue;
+            ProRulesV65.maskPixels(start,y,end-start,h,1000,1000);
+            Map<String,Object> f=new LinkedHashMap<>();f.put("name",(page+1)+": "+m.group(1).trim()+" ["+(out.size()+1)+"]");f.put("kind","text");f.put("options",Collections.emptyList());f.put("value","");f.put("candidate",true);f.put("page",page);f.put("x",start);f.put("y",y);f.put("w",end-start);f.put("h",h);out.add(f);
+            if(out.size()>=100)break;
+        }catch(RuntimeException ignored){}
+        return out;
+    }
+}

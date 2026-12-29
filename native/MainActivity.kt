@@ -12,6 +12,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -70,7 +71,8 @@ private data class LiveDocumentState(
     val timestamp: Long = 0L,
     val stableSince: Long = 0L,
     val fresh: Boolean = false,
-    val observedAt: Long = 0L
+    val observedAt: Long = 0L,
+    val imageAspectV669: Double = .75
 )
 
 private object CameraXBridge {
@@ -202,7 +204,8 @@ private class CameraXPreviewView(
                         if (!disposed && !CameraXBridge.scanPausedV598 && epoch == CameraXBridge.scanEpochV598 && CameraXBridge.activePreviewView === previewView) {
                             CameraXBridge.scanState = LiveDocumentState(
                                 tracked.corners.map { it.toList() }, tracked.count, lowLight,
-                                tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt)
+                                tracked.timestamp, tracked.since, tracked.fresh, tracked.observedAt,
+                                if(proxy.imageInfo.rotationDegrees%180==0)proxy.cropRect.width().toDouble()/maxOf(1,proxy.cropRect.height()) else proxy.cropRect.height().toDouble()/maxOf(1,proxy.cropRect.width()))
                             if(tracked.fresh && tracked.count>=2 && tracked.corners.size==4 && (meteredEpochV599!=epoch || (now-meteredAtV600>700L && cornersDelta(meteredCornersV600,CameraXBridge.scanState.corners)>.12)) && CameraXBridge.autoCaptureEnabled){
                                 meteredEpochV599=epoch
                                 meteredAtV600=now;meteredCornersV600=CameraXBridge.scanState.corners
@@ -409,6 +412,70 @@ class MainActivity : FlutterFragmentActivity() {
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("CONVERT66_MEMORY","Dosya cihaz belleği için çok büyük.",null)}}
                         }
                     }
+                    "vaultV669" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        val action=args["action"] as? String ?: ""
+                        if(android.os.Build.VERSION.SDK_INT<30){
+                            result.error("VAULT669","Android 11+ required.",null)
+                        }else{
+                            val authenticators=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                            val manager=getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                            if(manager==null||manager.canAuthenticate(authenticators)!=android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS){
+                                result.error("VAULT669","Secure screen lock required.",null)
+                            }else try{
+                                val prompt=android.hardware.biometrics.BiometricPrompt.Builder(this)
+                                    .setTitle("TospikPDF")
+                                    .setSubtitle(when(java.util.Locale.getDefault().language){"tr"->"Şifreli kasa";"de"->"Verschlüsselter Tresor";else->"Encrypted vault"})
+                                    .setAllowedAuthenticators(authenticators).build()
+                                prompt.authenticate(android.os.CancellationSignal(),mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                                    override fun onAuthenticationError(errorCode:Int,errString:CharSequence){result.error("VAULT669_AUTH",errString.toString(),null)}
+                                    override fun onAuthenticationSucceeded(auth:android.hardware.biometrics.BiometricPrompt.AuthenticationResult){
+                                        ioExecutor.execute{
+                                            try{
+                                                val v=SecureVaultV669(this@MainActivity)
+                                                val value:Any=when(action){
+                                                    "list"->v.list()
+                                                    "add"->v.add(args["path"] as? String ?: "",args["name"] as? String ?: "")
+                                                    "export"->v.export(args["id"] as? String ?: "")
+                                                    "delete"->v.delete(args["id"] as? String ?: "")
+                                                    else->error("Unknown vault action.")
+                                                }
+                                                runOnUiThread{result.success(value)}
+                                            }catch(e:Exception){runOnUiThread{result.error("VAULT669",e.message,null)}}
+                                        }
+                                    }
+                                })
+                            }catch(e:Exception){result.error("VAULT669",e.message,null)}
+                        }
+                    }
+                    "smartV669" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        val action=args["action"] as? String ?: ""
+                        val path=args["path"] as? String ?: ""
+                        executeProgressV64 {
+                            try{
+                                val smart=SmartDocumentsV669(this,::decodeOrientedBitmap)
+                                val value:Any=when(action){
+                                    "analyze"->smart.analyze(path){ProRulesV65.receiptRows(canvasOcrV49(path,0))}
+                                    "blankPages"->smart.blankPages(path)
+                                    "removeBlank"->smart.removeBlank(path,(args["pages"] as? List<*>)?.map{(it as Number).toInt()}?:emptyList())
+                                    "jobs"->smart.jobs()
+                                    "prepare"->smart.prepare(path,args["stages"] as? List<*> ?: emptyList<Any>(),args["name"] as? String ?: File(path).name)
+                                    "resume"->smart.resume(args["id"] as? String ?: "")
+                                    "version"->smart.version(args["id"] as? String ?: "",(args["index"] as? Number)?.toInt() ?: 0)
+                                    "deleteJob"->smart.deleteJob(args["id"] as? String ?: "")
+                                    "templates"->smart.templates()
+                                    "saveTemplate"->smart.saveTemplate(args["name"] as? String ?: "",args["stages"] as? List<*> ?: emptyList<Any>())
+                                    "receipts"->smart.receipts()
+                                    "deleteReceipt"->{smart.deleteReceipt(args["id"] as? String ?: "");true}
+                                    "receiptReport"->smart.receiptReport(args["format"] as? String ?: "csv",args["language"] as? String ?: "tr")
+                                    else->error("Unknown Smart Workflow action.")
+                                }
+                                OperationProgressV64.finish();runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("SMART669",e.message,null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("SMART669_MEMORY","Document too large for device memory.",null)}}
+                        }
+                    }
                     "professionalV65" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         val action=args["action"] as? String ?: ""
@@ -418,15 +485,37 @@ class MainActivity : FlutterFragmentActivity() {
                                 val engine=ProfessionalV65(this)
                                 val value:Any=when(action){
                                     "fields"->engine.fields(path)
+                                    "detectFields"->{
+                                        val page=(args["page"] as? Number)?.toInt()?:0
+                                        SmartRulesV669.formCandidates(canvasOcrV49(path,page,detail=true),page)
+                                    }
+                                    "fillDetected"->SmartDocumentsV669(this,::decodeOrientedBitmap).fillDetected(path,args["entries"] as? List<*> ?: emptyList<Any>())
+                                    "sensitive"->{
+                                        val page=(args["page"] as? Number)?.toInt()?:0
+                                        SmartRulesV669.sensitive(canvasOcrV49(path,page,detail=true),page)
+                                    }
+                                    "textDiff"->{
+                                        val page=(args["page"] as? Number)?.toInt()?:0
+                                        val other=args["other"] as? String ?: ""
+                                        fun read(p:String):String=engine.text(p,page).ifBlank{
+                                            ProRulesV65.receiptRows(canvasOcrV49(p,page,detail=true))
+                                        }
+                                        SmartRulesV669.diff(read(path),read(other))
+                                    }
                                     "receiptHints"->{
                                         val page=(args["page"] as? Number)?.toInt() ?: 0
                                         val retry=args["enhanced"]==true
                                         val embedded=engine.text(path,page)
                                         val text=if(embedded.isNotBlank()&&!retry)embedded else
                                             ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true))
-                                        ProRulesV65.receipt(text.ifBlank{embedded})
+                                        SmartRulesV669.receipt(text.ifBlank{embedded})
                                     }
-                                    "receipt"->engine.receipt(args["values"] as? Map<*,*> ?: emptyMap<String,Any>())
+                                    "receipt"->{
+                                        val values=args["values"] as? Map<*,*> ?: emptyMap<String,Any>()
+                                        val out=engine.receipt(values)
+                                        if(args["archive"]==true)SmartDocumentsV669(this,::decodeOrientedBitmap).saveReceipt(path,values,args["items"] as? List<*> ?: emptyList<Any>(),(args["page"] as? Number)?.toInt()?:0)
+                                        out
+                                    }
                                     "bookmark"->engine.bookmark(path,(args["page"] as? Number)?.toInt())
                                     "note"->engine.note(path,(args["page"] as? Number)?.toInt() ?: 0,args["text"] as? String ?: "")
                                     "fill"->engine.fill(path,args["values"] as? Map<*,*> ?: emptyMap<String,Any>())
@@ -661,7 +750,7 @@ class MainActivity : FlutterFragmentActivity() {
                             "ready" to ready, "error" to CameraXBridge.lastError,
                             "detected" to detected, "stable" to stable,
                             "freshDetection" to (detected && state.fresh), "frameTimestamp" to state.observedAt,
-                            "stabilityCount" to state.stabilityCount,
+                            "stabilityCount" to state.stabilityCount, "imageAspectV669" to state.imageAspectV669,
                             "lowLight" to state.lowLight,
                             "autoCaptureEnabled" to CameraXBridge.autoCaptureEnabled,
                             "shouldAutoCapture" to autoOk, "statusText" to statusText,
@@ -2415,7 +2504,8 @@ class MainActivity : FlutterFragmentActivity() {
                             stripper.startPage=i+1;stripper.endPage=i+1;stripper.getText(nativeText).trim()
                         }else ""
                         if(editable&&native.isNotBlank()){
-                            sink.text(native.lines())
+                            val layout=PdfLayoutV669.page(nativeText!!,i)
+                            if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
                         }else renderer.openPage(i).use{page->
                             val scale=minOf(2f,1800f/page.width,2546f/page.height)
                             val width=(page.width*scale).toInt().coerceAtLeast(1)
@@ -2428,8 +2518,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
                                 }else{
                                     val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),60,java.util.concurrent.TimeUnit.SECONDS)
-                                    val blocks=vision.textBlocks.sortedWith(compareBy({it.boundingBox?.top?:0},{it.boundingBox?.left?:0}))
-                                    sink.text(blocks.flatMap{block->block.lines.map{it.text}})
+                                    sink.positioned(PdfLayoutV669.ocr(vision,width,height))
                                 }
                             }finally{bitmap.recycle()}
                         }
@@ -2480,8 +2569,18 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         "text"->{
                             val content=block.value.ifEmpty{" "}
-                            val layout=android.text.StaticLayout.Builder.obtain(content,0,content.length,paint,1080)
-                                .setIncludePad(false).setLineSpacing(6f,1f).build()
+                            paint.textSize=(block.size*2.08).toFloat()
+                            paint.typeface=Typeface.create(block.font.ifBlank{"sans-serif"},when{
+                                block.bold&&block.italic->Typeface.BOLD_ITALIC;block.bold->Typeface.BOLD;block.italic->Typeface.ITALIC;else->Typeface.NORMAL
+                            })
+                            paint.color=if(block.color.matches(Regex("[0-9A-Fa-f]{6}")))Color.parseColor("#"+block.color) else Color.BLACK
+                            val x=80f+(block.indent*2.08).toFloat()
+                            val alignment=when(block.alignment){
+                                "center"->android.text.Layout.Alignment.ALIGN_CENTER;"right","end"->android.text.Layout.Alignment.ALIGN_OPPOSITE;else->android.text.Layout.Alignment.ALIGN_NORMAL
+                            }
+                            y+=(block.before*2.08).toFloat()
+                            val layout=android.text.StaticLayout.Builder.obtain(content,0,content.length,paint,(1160f-x).toInt().coerceAtLeast(160))
+                                .setAlignment(alignment).setIncludePad(false).setLineSpacing(4f,1f).build()
                             var first=0
                             while(first<layout.lineCount){
                                 if(y+layout.getLineBottom(first)-layout.getLineTop(first)>1674f)finish()
@@ -2490,9 +2589,9 @@ class MainActivity : FlutterFragmentActivity() {
                                 while(last+1<layout.lineCount&&y+layout.getLineBottom(last+1)-base<=1674f)last++
                                 val height=(layout.getLineBottom(last)-base).toFloat()
                                 val cv=canvas();cv.save()
-                                cv.clipRect(80f,y,1160f,y+height)
-                                cv.translate(80f,y-base);layout.draw(cv);cv.restore()
-                                y+=height+9;first=last+1
+                                cv.clipRect(x,y,1160f,y+height)
+                                cv.translate(x,y-base);layout.draw(cv);cv.restore()
+                                y+=height+(block.after*2.08).toFloat();first=last+1
                                 if(first<layout.lineCount)finish()
                             }
                         }

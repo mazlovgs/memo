@@ -1,7 +1,7 @@
 name: tospik_pdf_app
 description: Tospik PDF donusturucu
 publish_to: "none"
-version: 1.4.51+54
+version: 1.4.52+55
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -27,3 +27,225 @@ flutter:
     - assets/visual_v597/
     - assets/pro_v66/
     - assets/cloud_v598/
+    - assets/fonts_v669/BarlowCondensed/LICENSE.txt
+    - assets/fonts_v669/BodoniModa/LICENSE.txt
+    - assets/fonts_v669/Carlito/LICENSE.txt
+    - assets/fonts_v669/CormorantGaramond/LICENSE.txt
+    - assets/fonts_v669/DMSans/LICENSE.txt
+    - assets/fonts_v669/Fraunces/LICENSE.txt
+    - assets/fonts_v669/IBMPlexSans/LICENSE.txt
+    - assets/fonts_v669/Inter/LICENSE.txt
+    - assets/fonts_v669/Jost/LICENSE.txt
+    - assets/fonts_v669/LiberationSerif/LICENSE.txt
+    - assets/fonts_v669/Lora/LICENSE.txt
+    - assets/fonts_v669/Merriweather/LICENSE.txt
+    - assets/fonts_v669/Montserrat/LICENSE.txt
+    - assets/fonts_v669/Nunito/LICENSE.txt
+    - assets/fonts_v669/OpenSans/Apache-2.0.txt
+    - assets/fonts_v669/OpenSans/LICENSE.txt
+    - assets/fonts_v669/PlayfairDisplay/LICENSE.txt
+    - assets/fonts_v669/Poppins/LICENSE.txt
+    - assets/fonts_v669/Raleway/LICENSE.txt
+    - assets/fonts_v669/Roboto/LICENSE.txt
+    - assets/fonts_v669/WorkSans/LICENSE.txt
+  fonts:
+    - family: BarlowCondensed
+      fonts:
+        - asset: assets/fonts_v669/BarlowCondensed/Regular.ttf
+        - asset: assets/fonts_v669/BarlowCondensed/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/BarlowCondensed/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/BarlowCondensed/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: BodoniModa
+      fonts:
+        - asset: assets/fonts_v669/BodoniModa/Regular.ttf
+        - asset: assets/fonts_v669/BodoniModa/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/BodoniModa/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/BodoniModa/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Carlito
+      fonts:
+        - asset: assets/fonts_v669/Carlito/Regular.ttf
+        - asset: assets/fonts_v669/Carlito/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Carlito/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Carlito/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: CormorantGaramond
+      fonts:
+        - asset: assets/fonts_v669/CormorantGaramond/Regular.ttf
+        - asset: assets/fonts_v669/CormorantGaramond/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/CormorantGaramond/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/CormorantGaramond/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: DMSans
+      fonts:
+        - asset: assets/fonts_v669/DMSans/Regular.ttf
+        - asset: assets/fonts_v669/DMSans/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/DMSans/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/DMSans/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts_v669/Fraunces/Regular.ttf
+        - asset: assets/fonts_v669/Fraunces/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Fraunces/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Fraunces/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: IBMPlexSans
+      fonts:
+        - asset: assets/fonts_v669/IBMPlexSans/Regular.ttf
+        - asset: assets/fonts_v669/IBMPlexSans/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/IBMPlexSans/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/IBMPlexSans/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Inter
+      fonts:
+        - asset: assets/fonts_v669/Inter/Regular.ttf
+        - asset: assets/fonts_v669/Inter/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Inter/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Inter/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Jost
+      fonts:
+        - asset: assets/fonts_v669/Jost/Regular.ttf
+        - asset: assets/fonts_v669/Jost/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Jost/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Jost/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: LiberationSerif
+      fonts:
+        - asset: assets/fonts_v669/LiberationSerif/Regular.ttf
+        - asset: assets/fonts_v669/LiberationSerif/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/LiberationSerif/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/LiberationSerif/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Lora
+      fonts:
+        - asset: assets/fonts_v669/Lora/Regular.ttf
+        - asset: assets/fonts_v669/Lora/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Lora/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Lora/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Merriweather
+      fonts:
+        - asset: assets/fonts_v669/Merriweather/Regular.ttf
+        - asset: assets/fonts_v669/Merriweather/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Merriweather/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Merriweather/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts_v669/Montserrat/Regular.ttf
+        - asset: assets/fonts_v669/Montserrat/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Montserrat/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Montserrat/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts_v669/Nunito/Regular.ttf
+        - asset: assets/fonts_v669/Nunito/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Nunito/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Nunito/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: OpenSans
+      fonts:
+        - asset: assets/fonts_v669/OpenSans/Regular.ttf
+        - asset: assets/fonts_v669/OpenSans/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/OpenSans/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/OpenSans/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fonts_v669/PlayfairDisplay/Regular.ttf
+        - asset: assets/fonts_v669/PlayfairDisplay/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/PlayfairDisplay/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/PlayfairDisplay/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts_v669/Poppins/Regular.ttf
+        - asset: assets/fonts_v669/Poppins/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Poppins/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Poppins/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Raleway
+      fonts:
+        - asset: assets/fonts_v669/Raleway/Regular.ttf
+        - asset: assets/fonts_v669/Raleway/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Raleway/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Raleway/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts_v669/Roboto/Regular.ttf
+        - asset: assets/fonts_v669/Roboto/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/Roboto/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/Roboto/BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: WorkSans
+      fonts:
+        - asset: assets/fonts_v669/WorkSans/Regular.ttf
+        - asset: assets/fonts_v669/WorkSans/Italic.ttf
+          style: italic
+        - asset: assets/fonts_v669/WorkSans/Bold.ttf
+          weight: 700
+        - asset: assets/fonts_v669/WorkSans/BoldItalic.ttf
+          weight: 700
+          style: italic

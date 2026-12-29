@@ -30,7 +30,7 @@ const _templateNamesV57=<String,List<String>>{
 };
 String _studioLangV57(BuildContext ctx,List<String> t)=>t[switch(Localizations.localeOf(ctx).languageCode){'de'=>2,'en'=>1,_=>0}];
 /// Normalized drawing instructions shared by preview and PDF export.
-List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang){
+List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang,{int variant=0}){
   final result=<Map<String,dynamic>>[];
   final ix=lang=='en'?1:lang=='de'?2:0;
   String tr(List<String> labels)=>labels[ix];
@@ -128,6 +128,35 @@ List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang
       final days=[['Pzt','Mon','Mo'],['Sal','Tue','Di'],['Çar','Wed','Mi'],['Per','Thu','Do'],['Cum','Fri','Fr'],['Cmt','Sat','Sa'],['Paz','Sun','So']];
       for(int i=0;i<7;i++){final y=.17+i*.109;rect(.08,y,.84,.10,muted);rect(.08,y,.16,.10,accent,fill:true);label(.10,y+.06,tr(days[i]),color:0xffffff);}break;
   }
+  if(variant>0&&variant<5){
+    // Four practical layout variants share the same vector command stream
+    // with export, including the allocated notes/filing space.
+    final (sx,sy,dx,dy)=switch(variant){
+      1=>(.88,1.0,.11,0.0), // binding margin
+      2=>(.77,1.0,.02,0.0), // notes column
+      3=>(1.0,.82,0.0,.02), // notes at bottom
+      _=>(1.0,.84,0.0,.14), // document metadata at top
+    };
+    for(final cmd in result){
+      for(final k in ['x','x2']){if(cmd.containsKey(k))cmd[k]=(cmd[k] as num)*sx+dx;}
+      for(final k in ['y','y2']){if(cmd.containsKey(k))cmd[k]=(cmd[k] as num)*sy+dy;}
+      if(cmd.containsKey('w'))cmd['w']=(cmd['w'] as num)*sx;
+      if(cmd.containsKey('h'))cmd['h']=(cmd['h'] as num)*sy;
+      if(cmd.containsKey('size'))cmd['size']=(cmd['size'] as num)*math.min(sx,sy);
+    }
+    if(variant==1){line(.08,.06,.08,.94,accent);}
+    if(variant==2){
+      line(.79,.07,.79,.94,accent);label(.81,.09,tr(['Not','Notes','Notiz']),size:.022);
+      for(double y=.14;y<.95;y+=.045){line(.81,y,.95,y);}
+    }
+    if(variant==3){
+      line(.06,.84,.94,.84,accent);label(.08,.87,tr(['Notlar','Notes','Notizen']),size:.022);line(.08,.91,.92,.91);line(.08,.95,.92,.95);
+    }
+    if(variant==4){
+      label(.08,.065,tr(['Belge / konu','Document / subject','Dokument / Thema']),size:.023);line(.08,.10,.55,.10,accent);
+      label(.68,.065,tr(['Tarih','Date','Datum']),size:.022);line(.68,.10,.92,.10,accent);
+    }
+  }
   return result;
 }
 class _TemplatePainterV57 extends CustomPainter{
@@ -158,7 +187,7 @@ class TemplateStudioV57 extends StatefulWidget{
 }
 class _TemplateStudioV57State extends State<TemplateStudioV57>{
   String kind='blank',paper='A4';bool landscape=false;
-  int count=1,accent=0x12695e,background=0xffffff;
+  int count=1,accent=0x12695e,background=0xffffff,variant=0;
   final name=TextEditingController();
   @override void dispose(){name.dispose();super.dispose();}
   @override Widget build(BuildContext context){
@@ -166,7 +195,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     final lang=Localizations.localeOf(context).languageCode;
     final ratio=switch(paper){'A5'=>148/210,'Letter'=>612/792,'Legal'=>612/1008,_=>210/297};
     final aspect=landscape?1/ratio:ratio;
-    final commands=templateCommandsV57(kind,accent,lang);
+    final commands=templateCommandsV57(kind,accent,lang,variant:variant);
     return Column(children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         SceneV597(asset:toolVisualV597('PDF Oluştur',operation:true),height:48,width:60),const SizedBox(width:8),
@@ -181,6 +210,10 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
           Text(tr(entry.value),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
         ])));
       })),
+      SizedBox(height:42,child:_horizontalV668([
+        for(final v in [(0,['Klasik','Classic','Klassisch']),(1,['Cilt payı','Binding','Bindung']),(2,['Yan notlar','Side notes','Randnotizen']),(3,['Alt notlar','Bottom notes','Fußnotizen']),(4,['Başlık alanı','Header fields','Kopffelder'])])
+          ChoiceChip(label:Text(tr(v.$2)),selected:variant==v.$1,onSelected:widget.busy?null:(_)=>setState(()=>variant=v.$1)),
+      ])),
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Expanded(child:DropdownButton<String>(isExpanded:true,value:paper,items:['A4','A5','Letter','Legal'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:widget.busy?null:(v)=>setState(()=>paper=v!))),
         IconButton(tooltip:tr(['Yön','Orientation','Ausrichtung']),onPressed:widget.busy?null:()=>setState(()=>landscape=!landscape),icon:Icon(landscape?Icons.stay_current_landscape:Icons.stay_current_portrait)),

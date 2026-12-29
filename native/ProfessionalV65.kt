@@ -109,7 +109,13 @@ class ProfessionalV65(private val context: Context) {
         val dir=directory()
         try{
             require(bmp.width>=2&&bmp.height>0)
-            val split=bmp.width/2
+            val scale=minOf(1.0,720.0/maxOf(bmp.width,bmp.height))
+            val tiny=Bitmap.createScaledBitmap(bmp,(bmp.width*scale).roundToInt().coerceAtLeast(1),(bmp.height*scale).roundToInt().coerceAtLeast(1),true)
+            val split=try{
+                val pixels=IntArray(tiny.width*tiny.height)
+                tiny.getPixels(pixels,0,tiny.width,0,0,tiny.width,tiny.height)
+                (SmartRulesV669.gutter(pixels,tiny.width,tiny.height).toDouble()/tiny.width*bmp.width).roundToInt().coerceIn(1,bmp.width-1)
+            }finally{if(tiny!==bmp)tiny.recycle()}
             return listOf(0 to split,split to bmp.width-split).mapIndexed{i,(x,w)->
                 val half=Bitmap.createBitmap(bmp,x,0,w,bmp.height)
                 try{
@@ -245,6 +251,23 @@ class ProfessionalV65(private val context: Context) {
         val out=File(directory(),"pdf-karsilastirma.txt")
         val changes=(result["changed"] as List<*>).joinToString(", ")
         out.writeText("TospikPDF — Görsel karşılaştırma\nA: "+File(a).name+" ("+result["a"]+" sayfa)\nB: "+File(b).name+" ("+result["b"]+" sayfa)\nFarklı / eksik sayfalar: "+changes.ifBlank{"Yok"}+"\n1000 piksel sayfa önizleme karşılaştırması; PDF iç yapısının eşitliğini kanıtlamaz.",Charsets.UTF_8)
+        // Native text differences for corresponding changed pages; scanned pages
+        // are explicitly identified rather than described as textually equal.
+        open(a).use{da->open(b).use{db->
+            out.appendText("\n\nText differences (native text, up to 40 pages):\n")
+            val both=minOf(da.numberOfPages,db.numberOfPages)
+            val pages=(result["changed"] as List<*>).mapNotNull{(it as? Number)?.toInt()}.filter{it in 1..both}.take(40)
+            for(i in pages){
+                val stripper=PDFTextStripper().apply{setSortByPosition(true);startPage=i;endPage=i}
+                val ta=stripper.getText(da).trim().take(40000);val tb=stripper.getText(db).trim().take(40000)
+                out.appendText("\nPage $i\n")
+                if(ta.isBlank()||tb.isBlank()){out.appendText("OCR required for at least one page.\n");continue}
+                val diff=SmartRulesV669.diff(ta,tb)
+                for(v in diff["removed"] as List<*>)out.appendText("- $v\n")
+                for(v in diff["added"] as List<*>)out.appendText("+ $v\n")
+                if(diff["truncated"]==true)out.appendText("Line limit reached.\n")
+            }
+        }}
         return out.absolutePath
     }
     fun compare(a:String,b:String):Map<String,Any>{

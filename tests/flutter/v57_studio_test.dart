@@ -11,10 +11,14 @@ void main(){
   test('all vector templates are bounded in three languages',(){
     for(final language in ['tr','en','de']){
       for(final type in ['blank','ruled','grid','dots','notebook','meeting','checklist','music','labels','invoice','cv','weekly','daily','budget','expenses','shopping','attendance','schedule','project','contact','inventory','order','minutes','letter']){
-        final rows=templateCommandsV57(type,0x12695e,language);
+        final variants=<String>{};
+        for(int variant=0;variant<5;variant++){
+        final rows=templateCommandsV57(type,0x12695e,language,variant:variant);
+        expect(variants.add(rows.toString()),isTrue);
         expect(rows.length,lessThanOrEqualTo(1500));
-        if(type!='blank')expect(rows,isNotEmpty);
+        if(type!='blank'||variant>0)expect(rows,isNotEmpty);
         for(final row in rows){for(final k in ['x','y','x2','y2','w','h','size']){if(row.containsKey(k))expect(row[k],inInclusiveRange(0,1));}}
+        }
       }
     }
   });
