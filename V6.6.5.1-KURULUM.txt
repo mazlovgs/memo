@@ -1,0 +1,12 @@
+TospikPDF V6.6.5.1 — Derleme düzeltmesi
+Temel: V6.6.5 Professional. Beklenen Android sürümü 1.4.48+51.
+1. ZIP dosyasını aç.
+2. lib/logo_studio_v599.dart dosyasını memo deposundaki aynı dosyanın üzerine yaz.
+3. Commit ve Actions > Build Android APK işlemini yeniden başlat.
+4. Başka dosya değiştirme veya silme. Önceki V6.6.5 paketini tekrar yükleme gerekmez.
+
+94 ve 95. satırlardaki Dart koşullu ifadesinde >0?.19:.39 yazımı düzeltilmiştir.
+TickerMode.of bildirimi derlemeyi durduran hata değildir; değiştirilmedi.
+41 yerel kaynak denetimi geçti, Firebase yapılandırmasına bağlı 1 test atlandı.
+Flutter SDK olmadığından Android derlemesi burada çalıştırılmadı.
+İlk V6.6.5 derlemesi başarısız olduğu için pubspec sürümü değiştirilmedi.

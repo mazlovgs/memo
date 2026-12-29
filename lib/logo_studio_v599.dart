@@ -91,8 +91,8 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
       Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Center(child:SizedBox(
         key:const ValueKey('logo-preview-v603'),
-        width:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom>0?.19:.39))),
-        height:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom>0?.19:.39))),
+        width:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.19 : 0.39))),
+        height:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.19 : 0.39))),
         child:DecoratedBox(decoration:BoxDecoration(color:const Color(0xffeeeeee),borderRadius:BorderRadius.circular(12)),
           child:GestureDetector(
           onScaleStart:_busy?null:(_){_gestureScaleV665=_scales[_layer];_gestureRotationV665=_angles[_layer];},
