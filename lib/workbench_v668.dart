@@ -40,9 +40,9 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
               onTap:widget.busy?null:(){FocusManager.instance.primaryFocus?.unfocus();setState(()=>_index=i);},
               child:AnimatedContainer(duration:const Duration(milliseconds:120),constraints:const BoxConstraints(minWidth:76),
                 padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
-                decoration:BoxDecoration(color:selected?colors.primaryContainer:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(12)),
+                decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:selected?[colors.primaryContainer,colors.primary.withValues(alpha:.20)]:[colors.surface,colors.surfaceContainerHighest]),border:Border.all(color:selected?colors.primary:colors.outlineVariant),borderRadius:BorderRadius.circular(14)),
                 child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                  Icon(p.icon,size:21,color:selected?colors.primary:colors.onSurfaceVariant),
+                  Icon(p.icon,size:24,color:selected?colors.primary:colors.onSurfaceVariant,shadows:[Shadow(color:colors.shadow.withValues(alpha:.16),offset:const Offset(1,2),blurRadius:3)]),
                   const SizedBox(height:3),_UiText(p.label,maxLines:1,style:TextStyle(fontSize:11,fontWeight:selected?FontWeight.w700:FontWeight.w500)),
                 ]))));
           }))),

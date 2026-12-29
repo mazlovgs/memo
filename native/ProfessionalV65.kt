@@ -104,18 +104,26 @@ class ProfessionalV65(private val context: Context) {
         out.writeText("Belge: "+File(path).name+"\nSayfa: "+(page+1)+"\n\n"+text,Charsets.UTF_8)
         return out.absolutePath
     }
-    fun splitBook(path:String):List<String>{
+    fun bookGutterV670(path:String):Double {
+        val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
+        try {
+            val scale=minOf(1.0,720.0/maxOf(bmp.width,bmp.height))
+            val tiny=Bitmap.createScaledBitmap(bmp,(bmp.width*scale).roundToInt().coerceAtLeast(1),(bmp.height*scale).roundToInt().coerceAtLeast(1),true)
+            try {
+                val pixels=IntArray(tiny.width*tiny.height)
+                tiny.getPixels(pixels,0,tiny.width,0,0,tiny.width,tiny.height)
+                return SmartRulesV669.gutter(pixels,tiny.width,tiny.height).toDouble()/tiny.width
+            }finally{if(tiny!==bmp)tiny.recycle()}
+        }finally{bmp.recycle()}
+    }
+    fun splitBook(path:String,ratio:Double?=null):List<String>{
         val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
         val dir=directory()
         try{
             require(bmp.width>=2&&bmp.height>0)
-            val scale=minOf(1.0,720.0/maxOf(bmp.width,bmp.height))
-            val tiny=Bitmap.createScaledBitmap(bmp,(bmp.width*scale).roundToInt().coerceAtLeast(1),(bmp.height*scale).roundToInt().coerceAtLeast(1),true)
-            val split=try{
-                val pixels=IntArray(tiny.width*tiny.height)
-                tiny.getPixels(pixels,0,tiny.width,0,0,tiny.width,tiny.height)
-                (SmartRulesV669.gutter(pixels,tiny.width,tiny.height).toDouble()/tiny.width*bmp.width).roundToInt().coerceIn(1,bmp.width-1)
-            }finally{if(tiny!==bmp)tiny.recycle()}
+            val chosen=ratio?:bookGutterV670(path)
+            require(chosen.isFinite()&&chosen in 0.15..0.85)
+            val split=(chosen*bmp.width).roundToInt().coerceIn(1,bmp.width-1)
             return listOf(0 to split,split to bmp.width-split).mapIndexed{i,(x,w)->
                 val half=Bitmap.createBitmap(bmp,x,0,w,bmp.height)
                 try{

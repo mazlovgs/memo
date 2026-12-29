@@ -588,16 +588,16 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         child:ClipRect(child:Align(alignment:Alignment.centerLeft,
           child:Text(e['text'] as String,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
             style:TextStyle(fontSize:eh*_n(e,'fontFactor',.78),height:1,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))))):
-        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):Colors.transparent,border:active?Border.all(color:const Color(0xff12695e),width:2):null)),
+        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):const Color(0x0d1565c0),border:Border.all(color:active?const Color(0xff12695e):const Color(0x991565c0),width:active?2:1))),
     ));
   }
-  Future<void> _image(bool signature) async {
+  Future<void> _image(bool signature,{bool typed=false,bool importedSignature=false}) async {
     if(_blocked)return;
     setState(()=>_working=true);widget.onBusy(true);
     try {
       String? path;
-      if(signature){
-        final png=await showDialog<Uint8List>(context:context,builder:(_)=>const _SignaturePadDialog());
+      if(signature&&!importedSignature){
+        final png=await showDialog<Uint8List>(context:context,builder:(_)=>typed?const _TypedSignatureV670():const _SignaturePadDialog());
         if(png==null||!mounted)return;
         path=await widget.channel.invokeMethod<String>('saveSignaturePng',{'bytes':png});
       }else{
@@ -824,7 +824,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
           if(!_signOnly&&!widget.textOnlyV668)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
           if(!widget.textOnlyV668)_tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
-          if(_signOnly)_tool(Icons.image_outlined,'İmza resmi',_blocked||_bytes==null?null:()=>_image(false)),
+          if(_signOnly)_tool(Icons.image_outlined,'İmza resmi',_blocked||_bytes==null?null:()=>_image(true,importedSignature:true)),
+          if(_signOnly)_tool(Icons.gesture,_v670('Yazılı imza','Typed signature','Getippte Unterschrift'),_blocked||_bytes==null?null:()=>_image(true,typed:true)),
           if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:()async{if(_ocrMode&&_ocrRegions.any((e)=>e.containsKey('imageOp')))setState(()=>_ocrMode=false);await _recognize();}),
           if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
             onSelected:(v){if(v=='images'&&!widget.textOnlyV668)_recognizeImagesV598();else if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);

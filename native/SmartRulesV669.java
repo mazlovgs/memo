@@ -74,6 +74,25 @@ public final class SmartRulesV669 {
         // Reject a guessed merchant if it is actually a detected product.
         String seller=base.get("seller");
         if(rows.stream().anyMatch(r->r.get("name").equalsIgnoreCase(seller))||normalize(seller).matches("(?s).*\\b(?:weizenmehl|vollmilch|milch|brot|eier|butter|zucker|mehl|ekmek|un|sut|yumurta|flour|milk|bread|eggs)\\b.*")&&!normalize(seller).matches("(?s).*\\b(?:ag|gmbh|kg|ltd|market|supermarkt|supermarket|billa|spar|hofer|lidl|aldi|migros)\\b.*"))result.put("seller","");
+        // A VAT breakdown may be printed as: 10,00% 3,58 0,28 3,86.
+        // Accept it only when the arithmetic agrees exactly and gross matches
+        // an independently recognized total, or a single unambiguous tax row.
+        Pattern breakdown=Pattern.compile("(?iu)^\\s*[A-Z]?\\s*(\\d{1,2}(?:[.,]\\d{1,2})?)\\s*%\\s+("+AMOUNT+")\\s+("+AMOUNT+")\\s+("+AMOUNT+")\\s*$");
+        BigDecimal netSum=BigDecimal.ZERO,taxSum=BigDecimal.ZERO,grossSum=BigDecimal.ZERO;
+        int valid=0;
+        for(String line:raw.split("\\R")){
+            Matcher m=breakdown.matcher(line);
+            if(!m.matches())continue;
+            BigDecimal net=amount(m.group(2)),tax=amount(m.group(3)),gross=amount(m.group(4));
+            if(net==null||tax==null||gross==null||net.signum()<0||tax.signum()<0||net.add(tax).compareTo(gross)!=0)continue;
+            BigDecimal rate=new BigDecimal(m.group(1).replace(',','.'));
+            if(net.multiply(rate).movePointLeft(2).subtract(tax).abs().compareTo(new BigDecimal("0.02"))>0)continue;
+            netSum=netSum.add(net);taxSum=taxSum.add(tax);grossSum=grossSum.add(gross);valid++;
+        }
+        BigDecimal recognized=amount(base.get("total"));
+        if(valid>0&&recognized!=null&&grossSum.compareTo(recognized)==0){
+            result.put("net",netSum.toPlainString());result.put("tax",taxSum.toPlainString());
+        }
         result.put("items",rows);
         result.put("categoryId",cat);
         result.put("suggestedName",cleanName(String.join(" ",Arrays.asList((String)result.get("seller"),base.get("date"))))+".pdf");

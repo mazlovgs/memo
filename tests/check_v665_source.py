@@ -4,12 +4,12 @@ import re
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart'); c=read('lib/cloud_access_v64.dart'); p=read('lib/professional_v65.dart'); l=read('lib/locale.dart') if (r/'lib/locale.dart').exists() else read('lib/ui_strings_v472.dart'); n=read('native/MainActivity.kt'); logo=read('lib/logo_studio_v599.dart')
-assert '1.4.52+55' in read('pubspec.yaml')
+assert '1.4.53+56' in read('pubspec.yaml')
 assert len(set(re.findall(r"ToolSpec\(id: (['\"])(.*?)\1,",m)))==43
 assert "favoriteDocsV665" not in m and 'itemCount:favorites.length' in m
 assert "favorite-tools-heart-v667" in m and "favoriteDefaultsAppliedV667" in m
 assert 'favorites.isEmpty?tools.take' not in m
-assert '_pickToolSourcesV665' in m and "startLocation:'gallery'" in m
+assert '_pickToolSourcesV665' in m and "_devicePickV670('image/*',pdf||multiple,'gallery')" in m and "startLocation:source=='device'?'default':source" in m
 assert '"android.provider.action.PICK_IMAGES"' in n
 assert 'selectMime:mime' in m and 'compatibleV665' in c
 assert 'pendingMutationV665=mutation' in c and "mutation['account']==accountId" in c and "mutation['site']==site" in c and "mutation['folder']==folder" in c

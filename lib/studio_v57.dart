@@ -172,8 +172,10 @@ class _TemplatePainterV57 extends CustomPainter{
       if(cmd['type']=='line')canvas.drawLine(Offset(x,y),Offset(n('x2')*size.width,n('y2')*size.height),p);
       if(cmd['type']=='rect'){p.style=cmd['fill']==true?PaintingStyle.fill:PaintingStyle.stroke;canvas.drawRect(Rect.fromLTWH(x,y,n('w')*size.width,n('h')*size.height),p);}
       if(cmd['type']=='text'){
-        final tp=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:n('size')*size.width,color:color,height:1)),textDirection:TextDirection.ltr,maxLines:1)..layout(maxWidth:size.width-x);
-        tp.paint(canvas,Offset(x,y-tp.height));
+        final tp=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:n('size')*size.width,color:color,height:1)),textDirection:TextDirection.ltr,maxLines:1)..layout();
+        final available=math.max(1.0,size.width-x-size.width*.013);
+        final scale=tp.width>available?available/tp.width:1.0;
+        canvas.save();canvas.translate(x,y);canvas.scale(scale);tp.paint(canvas,Offset(0,-tp.height));canvas.restore();tp.dispose();
       }
     }
   }
@@ -189,20 +191,43 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
   String kind='blank',paper='A4';bool landscape=false;
   int count=1,accent=0x12695e,background=0xffffff,variant=0;
   final name=TextEditingController();
+  final edits=<String,Map<String,dynamic>>{};
+  String editKey(int index)=>'$kind/$variant/$index';
+  Future<void> editText(int index,Map<String,dynamic> command)async{
+    final controller=TextEditingController(text:command['text'] as String);
+    int color=command['color'] as int;
+    final value=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+      title:Text(_v670('Şablon metni','Template text','Vorlagentext')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:controller,maxLength:150,autofocus:true),Wrap(spacing:8,children:[for(final v in {color,0x12695e,0x111111,0xc62828,0x1565c0,0xffffff})InkWell(onTap:()=>update(()=>color=v),child:CircleAvatar(radius:15,backgroundColor:Color(0xff000000|v),child:v==color?const Icon(Icons.check,color:Colors.grey):null))])]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,{'text':controller.text,'color':color}),child:const _UiText('Tamam'))],
+    )));
+    controller.dispose();
+    if(mounted&&value!=null)setState(()=>edits[editKey(index)]=value);
+  }
+  void hitText(Offset local,Size size,List<Map<String,dynamic>> commands){
+    for(var i=commands.length-1;i>=0;i--){
+      final cmd=commands[i];if(cmd['type']!='text')continue;
+      final x=(cmd['x'] as num).toDouble()*size.width,y=(cmd['y'] as num).toDouble()*size.height,font=(cmd['size'] as num).toDouble()*size.width;
+      final p=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:font,height:1)),textDirection:TextDirection.ltr,maxLines:1)..layout(maxWidth:math.max(1.0,size.width-x));
+      final rect=Rect.fromLTWH(x,y-p.height,p.width,p.height).inflate(5);p.dispose();
+      if(rect.contains(local)){unawaited(editText(i,cmd));return;}
+    }
+  }
   @override void dispose(){name.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     String tr(List<String> t)=>_studioLangV57(context,t);
     final lang=Localizations.localeOf(context).languageCode;
     final ratio=switch(paper){'A5'=>148/210,'Letter'=>612/792,'Legal'=>612/1008,_=>210/297};
     final aspect=landscape?1/ratio:ratio;
-    final commands=templateCommandsV57(kind,accent,lang,variant:variant);
+    final base=templateCommandsV57(kind,accent,lang,variant:variant);
+    final commands=[for(var i=0;i<base.length;i++) <String,dynamic>{...base[i],...?edits[editKey(i)]}];
     return Column(children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         SceneV597(asset:toolVisualV597('PDF Oluştur',operation:true),height:48,width:60),const SizedBox(width:8),
         Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium)),
         TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(tr(['Metin / fotoğraf','Text / photos','Text / Fotos']))),
       ])),
-      Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(child:Padding(padding:const EdgeInsets.all(14),child:AspectRatio(aspectRatio:aspect,child:DecoratedBox(decoration:const BoxDecoration(boxShadow:[BoxShadow(color:Colors.black26,blurRadius:6)]),child:CustomPaint(painter:_TemplatePainterV57(commands,background)))))))),
+      Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(child:Padding(padding:const EdgeInsets.all(14),child:AspectRatio(aspectRatio:aspect,child:DecoratedBox(decoration:const BoxDecoration(boxShadow:[BoxShadow(color:Colors.black26,blurRadius:6)]),child:LayoutBuilder(builder:(_,box)=>GestureDetector(onTapUp:widget.busy?null:(d)=>hitText(d.localPosition,box.biggest,commands),child:CustomPaint(painter:_TemplatePainterV57(commands,background)))))))))),
       SizedBox(height:100,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(8),itemCount:_templateNamesV57.length,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i){
         final entry=_templateNamesV57.entries.elementAt(i);
         return InkWell(onTap:widget.busy?null:()=>setState(()=>kind=entry.key),child:Container(width:86,padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),border:Border.all(color:kind==entry.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,width:kind==entry.key?2:1)),child:Column(children:[

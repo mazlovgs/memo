@@ -42,6 +42,7 @@ public final class ProRulesV65 {
         String candidate="";boolean header=true;
         for(int i=0;i<Math.min(lines.length,18);i++){
             String l=lines[i].trim();
+            if(i<10&&l.matches("(?iu)^(?:LIDL|ALDI|HOFER|BILLA(?: PLUS)?|SPAR|INTERSPAR|MIGROS)(?:\\s+(?:Österreich|Austria|GmbH|AG))?\\s*$"))return l;
             if(DATE.matcher(l).find()||MONEY.matcher(l).find()||l.matches("(?iu)^(?:artikel|bezeichnung|menge|produkt|amount|preis|qty|product|ürün)\\b.*")) header=false;
             if(l.length()<3||!l.matches(".*\\p{L}.*")||HEADER.matcher(l).find()||
                 DATE.matcher(l).find()||MONEY.matcher(l).find()||l.contains("@")||
@@ -76,11 +77,26 @@ public final class ProRulesV65 {
         }
         return chosen;
     }
+    private static String validDate(String text){
+        Matcher m=DATE.matcher(text);
+        while(m.find()){
+            String value=m.group().replaceAll("\\s+","");
+            String[] parts=value.split("[./-]");
+            try{
+                int a=Integer.parseInt(parts[0]),b=Integer.parseInt(parts[1]),c=Integer.parseInt(parts[2]);
+                int year=parts[0].length()==4?a:(c<100?2000+c:c);
+                int day=parts[0].length()==4?c:a;
+                if(year<1900||year>2100)continue;
+                GregorianCalendar calendar=new GregorianCalendar();calendar.clear();calendar.setLenient(false);calendar.set(year,b-1,day);calendar.getTime();
+                return value;
+            }catch(RuntimeException ignored){}
+        }
+        return "";
+    }
     public static Map<String,String> receipt(String text){
         Map<String,String> r=new LinkedHashMap<>();
         String[] lines=text.split("\\R");
-        Matcher date=DATE.matcher(text);
-        String dateValue=date.find()?date.group().replaceAll("\\s+",""):"";
+        String dateValue=validDate(text);
         r.put("seller",seller(lines));r.put("date",dateValue);r.put("total",total(lines));
         Matcher clock=CLOCK.matcher(text);String time=clock.find()?clock.group().replaceAll("\\s+",""):"";
         // Period separators are common on Austrian receipts, but only admit

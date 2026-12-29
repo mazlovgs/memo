@@ -28,6 +28,7 @@ part 'professional_v65.dart';
 part 'professional_v66.dart';
 part 'workbench_v668.dart';
 part 'smart_v669.dart';
+part 'release_v670.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
 const defaultFavoriteToolsV667 = <String>[
@@ -1398,22 +1399,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(profile=='Kimlik Tara'&&pages.length!=2){
         _notify('Kimlik için ön ve arka iki yüzü kontrol et; inceleme ekranında eksik yüzü ekleyebilirsin.');
       }
-      if(profile=='Kitap Tara'){
-        final split=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const _UiText('Çift sayfa çekimi'),content:const _UiText('Her çekim iki açık kitap sayfası içeriyorsa ortadan sol ve sağ olarak ayır.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Tek sayfalar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Ortadan ayır'))]));
-        if(split==true){
-          final divided=<ScanPageDraft>[];
-          for(final d in pages){
-            final preview=await _renderCroppedPreview(d,maxSide:2600);
-            if(preview==null)throw StateError('Kitap sayfası okunamadı.');
-            final halves=await _channel.invokeListMethod<String>('splitBookV65',{'path':preview})??[];
-            if(halves.length!=2)throw StateError('Kitap sayfası ayrılamadı.');
-            for(final path in halves){divided.add(ScanPageDraft(id:path,sourcePath:path,filter:'original',contrast:1,brightness:0,corners:const [Offset.zero,Offset(1,0),Offset(1,1),Offset(0,1)]));}
-          }
-          pages=divided;
-        }
-      }
+      if(profile=='Kitap Tara'){pages=await _splitBookPagesV670(pages);if(pages.isEmpty)return;}
       if(mounted)await _reviewScanBatch(pages,profile:profile);
     }catch(e){_notify(_errorV664(e));}finally{_scannerRouteActive=false;}
+  }
+
+  Future<List<ScanPageDraft>> _splitBookPagesV670(List<ScanPageDraft> pages)async{
+    final result=<ScanPageDraft>[];
+    for(final d in pages){
+      final path=await _renderCroppedPreview(d,maxSide:2600);
+      if(path==null||!mounted)continue;
+      final paths=await Navigator.push<List<String>>(context,MaterialPageRoute(builder:(_)=>_BookSplitV670(path:path,channel:_channel)));
+      if(paths==null)return [];
+      if(paths.length==1){result.add(d);continue;}
+      for(final half in paths){result.add(ScanPageDraft(id:half,sourcePath:half,filter:'original',contrast:1,brightness:0,corners:const [Offset.zero,Offset(1,0),Offset(1,1),Offset(0,1)]));}
+    }
+    return result;
   }
 
   Future<ScanPageDraft?> _editScanPath(String path, {
@@ -1425,7 +1426,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? (profile=='Kimlik Tara'||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
+      filter: existing?.filter ?? (profile=='Kimlik Tara'||profile=='Kitap Tara'||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1511,8 +1512,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     while (mounted) {
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
         builder: (_) => _ScanBatchPage(initialPages: pages, idMode:profile=='Kimlik Tara',
-          retake:profile=='Kimlik Tara'?(int side)=>_captureScanSession(const [],profile:profile,retakeIdSide:side):null, capture: (existing)=>_captureScanSession(existing,profile:profile),
-          gallery: _pickScanGalleryPages, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true))));
+          retake:profile=='Kimlik Tara'?(int side)=>_captureScanSession(const [],profile:profile,retakeIdSide:side):null, capture: (existing)async{final added=await _captureScanSession(existing,profile:profile);return profile=='Kitap Tara'?_splitBookPagesV670(added):added;},
+          gallery: ()async{final added=await _pickScanGalleryPages();return profile=='Kitap Tara'?_splitBookPagesV670(added):added;}, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true))));
       if (!mounted || accepted == null || accepted.isEmpty) return;
       pages = accepted;
       if (await _saveScanDraftWithDialog(pages,profile:profile)) return;
@@ -1968,7 +1969,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final pdf=mime=='application/pdf', image=mime=='image/*';
     final source=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       Padding(padding:const EdgeInsets.fromLTRB(20,0,20,12),child:Row(children:[Icon(Icons.folder_open_rounded,color:Theme.of(ctx).colorScheme.primary),const SizedBox(width:12),Expanded(child:_UiText('Dosya kaynağı',style:Theme.of(ctx).textTheme.titleLarge))])),
-      for(final entry in <(String,IconData,String)>[('device',Icons.phone_android,'Cihazdaki dosyalar'),('downloads',Icons.download_rounded,'İndirmeler'),('archive',Icons.folder_copy_outlined,'İşlenen dosyalar'),('all_archive',Icons.folder_outlined,'Tüm belgeler'),if(pdf||image)...[('gallery',Icons.photo_library_outlined,'Galeri'),('camera',Icons.document_scanner_outlined,'Kamera ile Tara')]])
+      for(final entry in <(String,IconData,String)>[('device',Icons.phone_android,'Cihazdaki dosyalar'),('downloads',Icons.download_rounded,'İndirmeler'),('archive',Icons.folder_copy_outlined,_v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien')),if(pdf||image)...[('gallery',Icons.photo_library_outlined,'Galeri'),('camera',Icons.document_scanner_outlined,'Kamera ile Tara')]])
         ListTile(leading:Icon(entry.$2,color:Theme.of(ctx).colorScheme.primary),title:_UiText(entry.$3),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,entry.$1)),
       const Divider(),
       Padding(padding:const EdgeInsets.fromLTRB(20,8,20,4),child:Align(alignment:Alignment.centerLeft,child:_UiText('Bulut depolama',style:Theme.of(ctx).textTheme.titleMedium))),
@@ -1977,16 +1978,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height:12),
     ]))));
     if(!mounted||source==null)return [];
-    if(source=='archive'||source=='all_archive'){
+    if(source=='archive'){
       return await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_ToolFilePickerV47(
-        title:_ui(source=='archive'?'İşlenen dosyalar':'Tüm belgeler'),strings:_strings,files:source=='archive'?_matchingSavedInputs(mime).where((f)=>_itemForPath(f.path)?.tool!='İçe aktarıldı').toList():_matchingSavedInputs(mime),multiple:multiple,folders:_folders,channel:_channel,
+        title:_v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien'),strings:_strings,files:_matchingSavedInputs(mime).where((f)=>_itemForPath(f.path)?.tool!='İçe aktarıldı').toList(),multiple:multiple,folders:_folders,channel:_channel,
         onBrowse:()=>_pickInputs(mime,multiple))))??[];
     }
-    if(source=='device'||source=='downloads')return _pickInputs(mime,multiple,startLocation:source=='downloads'?'downloads':'default');
+    if(source=='device'||source=='downloads')return _devicePickV670(mime,multiple,source);
     if(source=='gallery'||source=='camera'){
       final List<_ToolInput> pictures;
       if(source=='gallery'){
-        pictures=await _pickInputs('image/*',pdf||multiple,startLocation:'gallery');
+        pictures=await _devicePickV670('image/*',pdf||multiple,'gallery');
       }else{
         final drafts=await _captureScanSession(const []);
         pictures=[];
@@ -2010,6 +2011,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       onImport:(_,__)async{},onView:(_,__)async{},onTool:(_,__)async{},onPicker:()async=>[],onTab:(_){})));
     if(mounted)unawaited(_refreshCloudCardsV662());
     return chosen??[];
+  }
+
+  Future<List<_ToolInput>> _devicePickV670(String mime,bool multiple,String source)async{
+    return await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_DevicePickerV670(channel:_channel,mime:mime,multiple:multiple,location:source,browse:()=>_pickInputs(mime,multiple,startLocation:source=='device'?'default':source))))??[];
   }
 
   Future<void> pickFileNative({bool append=false,bool initial=false}) async {
@@ -2759,8 +2764,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ),
           ),
         ),
-        Column(children:[
-          Expanded(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,10,20,8),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(14),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:460),child:Column(mainAxisSize:MainAxisSize.min,children:[
             Container(width:76,height:76,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:const Color(0xFF34C759),width:5)),child:const Icon(Icons.check_rounded,size:46,color:Color(0xFF34C759))),
             const SizedBox(height:6),
             const Text('100%',style:TextStyle(color:Color(0xFF218B4B),fontSize:24,fontWeight:FontWeight.w800)),
@@ -2769,8 +2773,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:_UiText(_tr('rename'))),
             if(_sizeAnalysisV668!=null)_SizeAnalysisV668(before:_sizeAnalysisV668!.$1,after:_sizeAnalysisV668!.$2,format:_formatSize)
             else if(_operationSummary!=null)_UiText(_operationSummary!,textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w600)),
-          ])))),
-          SafeArea(top:false,child:Card(margin:const EdgeInsets.fromLTRB(10,4,10,8),child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const SizedBox(height:12),
+          Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
                   icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
                 const SizedBox(height:8),
@@ -2790,8 +2794,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               Expanded(child:OutlinedButton.icon(onPressed:isBusy?null:()=>sharePaths(outputPaths),icon:const Icon(Icons.share),label:_UiText(_tr('share')))),
             ]),
             TextButton.icon(onPressed:isBusy?null:()=>setState((){showCompleted=false;_operationSummary=null;_sizeAnalysisV668=null;_clearToolSession();currentTab=2;}),icon:const Icon(Icons.arrow_back),label:const _UiText('Araçlara dön')),
-          ])))),
-        ]),
+          ]))),
+        ]))))),
       ],
     );
   }
@@ -2834,15 +2838,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ),
   );
 
-  Future<void> _openSmartV669()async{
+  Future<void> _openSmartV669(String tab)async{
     if(isBusy||!_indexReady)return;
-    final result=await Navigator.push<_SmartDestinationV669>(context,MaterialPageRoute(builder:(_)=>_SmartHubV669(channel:_channel,pick:_pickToolSourcesV665)));
+    final result=await Navigator.push<_SmartDestinationV669>(context,MaterialPageRoute(builder:(_)=>_SmartHubV669(channel:_channel,pick:_pickToolSourcesV665,initialTab:tab)));
     if(!mounted||result?.path==null)return;
     final path=result!.path!;
     if(result.tool!=null){
-      await _activateTool(result.tool!,fromFiles:[ProcessedItem(path:path,name:_fileNameFromPath(path),tool:'Smart Workflow',mimeType:'application/pdf',createdAt:DateTime.now())]);
+      await _activateTool(result.tool!,fromFiles:[ProcessedItem(path:path,name:_fileNameFromPath(path),tool:'İçe aktarıldı',mimeType:'application/pdf',createdAt:DateTime.now())]);
     }else{
-      await _runProJobV66('Smart Workflow',_ProJobV66('ready',{'paths':[path]}));
+      await _runProJobV66(tab=='receipts'?'Fiş ve Fatura Bilgileri':'Belge',_ProJobV66('ready',{'paths':[path]}));
     }
   }
 
@@ -2899,9 +2903,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         subtitle:commerceTextV51(context,'Tarama, düzenleme ve dosya yönetimi için kısa bir tur.','A quick tour of scanning, editing and file management.','Kurztour zu Scannen, Bearbeiten und Dateiverwaltung.'),
         onTap:isBusy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TourV58(openQuick:()=>_openBuiltinV54('quick'))))),
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
-      Card(child:ListTile(leading:const Icon(Icons.auto_awesome_outlined),title:const Text('Smart Workflow'),
-        subtitle:Text(_smartTextV669('İş akışları, fiş arşivi ve şifreli kasa','Workflows, receipt archive and encrypted vault','Abläufe, Belegarchiv und verschlüsselter Tresor')),
-        trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:_openSmartV669)),
       const SizedBox(height:14),
       Row(children:[
         ShaderMask(
@@ -3108,7 +3109,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         hintText: _tr('tool_search'), prefixIcon: const Icon(Icons.search),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
         onChanged: (v) => setState(() => searchQuery = v)),
-      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.route),title:const Text('Smart Workflow'),trailing:const Icon(Icons.chevron_right),onTap:isBusy?null:_openSmartV669),
       const SizedBox(height: 10),
       Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
@@ -3836,14 +3836,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _UiText('Tospik arşivi', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       Card(margin: EdgeInsets.zero, child: Column(children: [
-        _storageListRow('Tüm belgeler', Icons.folder_copy_outlined, processedItems.length, 'all'),
-        const Divider(height: 1, indent: 56),
-        _storageListRow('İşlem gören dosyalar', Icons.task_outlined, processedCount, 'processed'),
+        _storageListRow(_v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien'), Icons.task_outlined, processedCount, 'processed'),
         const Divider(height: 1, indent: 56),
         _storageListRow('Favoriler', Icons.star_outline, favoriteCount, 'favorites'),
         const Divider(height: 1, indent: 56),
         _storageListRow('Çöp kutusu', Icons.delete_outline, _trashItems.length, 'trash'),
       ])),
+      Card(child:Column(children:[ListTile(leading:const Icon(Icons.history),title:Text(_v670('İşlem geçmişi ve sürümler','Job and version history','Vorgangs- und Versionsverlauf')),onTap:isBusy?null:()=>_openSmartV669('jobs')),ListTile(leading:const Icon(Icons.lock_outline),title:Text(_v670('Şifreli kasa','Encrypted vault','Verschlüsselter Tresor')),onTap:isBusy?null:()=>_openSmartV669('vault'))])),
       const SizedBox(height: 18),
       Row(children:[
         Expanded(child:Text(_tr('folders'),style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700))),
@@ -3902,7 +3901,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Row(children: [
           IconButton(tooltip: _ui('Depolama konumlarına dön'), onPressed: isBusy ? null : _openStorageOverview,
             icon: const Icon(Icons.arrow_back)),
-          Expanded(child: _activeFolder!=null ? Text(_activeFolder!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)) : _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? 'İşlem gören dosyalar' : 'Tüm belgeler',
+          Expanded(child: _activeFolder!=null ? Text(_activeFolder!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)) : _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? _v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien') : 'Tüm belgeler',
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
           _fileSortMenu(),
           IconButton(tooltip:_ui(gridViewFiles?'Liste görünümü':'Izgara görünümü'),icon:Icon(gridViewFiles?Icons.view_list:Icons.grid_view),onPressed:(){setState(()=>gridViewFiles=!gridViewFiles);_persistFileIndex();}),
@@ -5381,10 +5380,10 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             final velocity = details.primaryVelocity ?? 0;
             if (velocity.abs() > 100) _movePage(velocity < 0 ? 1 : -1);
           },
-          child: Center(child: Image.file(File(page.processedPreviewPath ?? page.sourcePath),
+          child: Center(child: Container(padding:widget.idMode?const EdgeInsets.all(8):EdgeInsets.zero,decoration:widget.idMode?BoxDecoration(border:Border.all(color:Theme.of(context).colorScheme.primary,width:2),borderRadius:BorderRadius.circular(14)):null,child:Image.file(File(page.processedPreviewPath ?? page.sourcePath),
             key: ValueKey(page.processedPreviewPath ?? page.sourcePath),
             fit: BoxFit.contain, cacheWidth: 1300,
-            errorBuilder: (_, __, ___) => const _UiText('Sayfa önizlemesi açılamadı.'))),
+            errorBuilder: (_, __, ___) => const _UiText('Sayfa önizlemesi açılamadı.')))),
         ),
       )),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -5396,6 +5395,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       ]),
       TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
         icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
+      if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(widget.idMode&&widget.retake!=null)TextButton.icon(
         onPressed:_busy?null:()=>_act(()=>_retakeIdV667(index)),icon:const Icon(Icons.camera_alt_outlined),label:const _UiText('Bu yüzü yeniden çek')),
     ]);
@@ -5568,7 +5568,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           Wrap(spacing:6,children:[for(final entry in const {'small':'Küçük dosya','balanced':'Dengeli','high':'Yüksek kalite'}.entries)ChoiceChip(label:_UiText(entry.value),selected:_quality==entry.key,onSelected:(_)=>setState(()=>_quality=entry.key))]),
           if(widget.profile=='Kimlik Tara'&&widget.pageCount==2&&_format=='PDF')... [
             const Divider(),const _UiText('Kimlik yerleşimi'),
-            for(final e in const {'vertical':'A4 • Alt alta','horizontal':'A4 • Yan yana','separate':'Ayrı sayfalar'}.entries)RadioListTile<String>(contentPadding:EdgeInsets.zero,value:e.key,groupValue:_layout,onChanged:(v)=>setState(()=>_layout=v!),title:_UiText(e.value)),
+            Row(children:[for(final e in const {'vertical':'A4 • Alt alta','horizontal':'A4 • Yan yana','separate':'Ayrı sayfalar'}.entries)Expanded(child:Padding(padding:const EdgeInsets.all(3),child:InkWell(onTap:()=>setState(()=>_layout=e.key),borderRadius:BorderRadius.circular(12),child:Container(padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:_layout==e.key?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(12),border:Border.all(color:_layout==e.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant)),child:Column(children:[Icon(e.key=='vertical'?Icons.view_agenda_outlined:e.key=='horizontal'?Icons.view_column_outlined:Icons.copy_outlined),const SizedBox(height:4),_UiText(e.value,textAlign:TextAlign.center,style:const TextStyle(fontSize:11))])))))]),
           ],
         ],
       ),
@@ -5780,6 +5780,7 @@ class _SignaturePadDialog extends StatefulWidget {
 
 class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   final List<List<Offset>> _strokes = [];
+  Color ink=const Color(0xFF102A43);double width=3.5;
 
   Future<void> _exportPng() async {
     if (_strokes.isEmpty) {
@@ -5797,7 +5798,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
     final h = ((maxY-minY+16)*scale).ceil();
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)..scale(scale)..translate(8-minX,8-minY);
-    _SignaturePainter(_strokes).paint(canvas, Size(w.toDouble(),h.toDouble()));
+    _SignaturePainter(_strokes,ink:ink,width:width).paint(canvas, Size(w.toDouble(),h.toDouble()));
     final picture = recorder.endRecording();
     final img = await picture.toImage(w,h);
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
@@ -5810,7 +5811,7 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const _UiText('İmza Çiz'),
-      content: SizedBox(
+      content: Column(mainAxisSize:MainAxisSize.min,children:[Wrap(spacing:8,children:[for(final color in [const Color(0xFF102A43),Colors.black,Colors.blue.shade800,Colors.red.shade800])InkWell(onTap:()=>setState(()=>ink=color),child:CircleAvatar(radius:15,backgroundColor:color,child:ink==color?const Icon(Icons.check,color:Colors.white):null))]),Slider(value:width,min:1.5,max:7,onChanged:(v)=>setState(()=>width=v)),SizedBox(
         width: 340,
         height: 180,
         child: Container(
@@ -5818,10 +5819,10 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
           child: GestureDetector(
             onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
             onPanUpdate: (d) => setState(() => _strokes.last.add(d.localPosition)),
-            child: CustomPaint(painter: _SignaturePainter(_strokes), size: Size.infinite),
+            child: CustomPaint(painter: _SignaturePainter(_strokes,ink:ink,width:width), size: Size.infinite),
           ),
         ),
-      ),
+      )]),
       actions: [
         TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast()), child: const _UiText('Geri al')),
         TextButton(onPressed: () => setState(() => _strokes.clear()), child: const _UiText('Temizle')),
@@ -5834,11 +5835,12 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
 
 class _SignaturePainter extends CustomPainter {
   final List<List<Offset>> strokes;
-  const _SignaturePainter(this.strokes);
+  final Color ink;final double width;
+  const _SignaturePainter(this.strokes,{this.ink=const Color(0xFF102A43),this.width=3.5});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF102A43)..strokeWidth = 3.5..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    final paint = Paint()..color = ink..strokeWidth = width..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
     for (final s in strokes) {
       if (s.isEmpty) continue;
       if (s.length == 1) {
@@ -7164,7 +7166,7 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
   bool _has(_ToolInput file)=>_selected.any((v)=>v.path==file.path);
   void _toggle(_ToolInput file){
     if(_busy)return;
-    if(!widget.multiple){Navigator.pop(context,[file]);return;}
+    if(!widget.multiple){setState((){final had=_has(file);_selected.clear();if(!had)_selected.add(file);});return;}
     setState((){if(_has(file))_selected.removeWhere((v)=>v.path==file.path);else _selected.add(file);});
   }
   Future<void> _browse() async {
@@ -7174,7 +7176,7 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
       final files=await widget.onBrowse();
       if(!mounted)return;
       if(files.isEmpty)return;
-      if(!widget.multiple){Navigator.pop(context,[files.first]);return;}
+      if(!widget.multiple){setState(()=>_selected..clear()..add(files.first));return;}
       setState((){
         for(final file in files){if(!_has(file))_selected.add(file);}
       });
@@ -7218,11 +7220,11 @@ class _ToolFilePickerV47State extends State<_ToolFilePickerV47> {
               title:Text(file.name,maxLines:2,overflow:TextOverflow.ellipsis),
               subtitle:_UiText('$ext${file.size==null?'':' • ${(file.size!/1024).toStringAsFixed(1)} KB'}'),
               selected:chosen,onTap:_busy?null:()=>_toggle(file),
-              trailing:Icon(widget.multiple?(chosen?Icons.check_circle:Icons.radio_button_unchecked):Icons.chevron_right,color:chosen?colors.primary:null),
+              trailing:Icon(chosen?Icons.check_circle:Icons.radio_button_unchecked,color:chosen?colors.primary:null),
             );
           })),
         if(widget.multiple && _selected.isNotEmpty) SizedBox(height:50,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:16),itemCount:_selected.length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i){final file=_selected[i];return InputChip(label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:145),child:Text(file.name,overflow:TextOverflow.ellipsis)),onDeleted:_busy?null:()=>_toggle(file));})),
-        if(widget.multiple)SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(
+        SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(
           onPressed:_busy||_selected.isEmpty?null:()=>Navigator.pop(context,List<_ToolInput>.of(_selected)),
           child:_UiText('${_ui('Tamam')} (${_selected.length})')))),
       ]),

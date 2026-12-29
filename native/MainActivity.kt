@@ -506,9 +506,16 @@ class MainActivity : FlutterFragmentActivity() {
                                         val page=(args["page"] as? Number)?.toInt() ?: 0
                                         val retry=args["enhanced"]==true
                                         val embedded=engine.text(path,page)
-                                        val text=if(embedded.isNotBlank()&&!retry)embedded else
-                                            ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true))
-                                        SmartRulesV669.receipt(text.ifBlank{embedded})
+                                        val original=SmartRulesV669.receipt(embedded)
+                                        fun score(r:Map<String,Any>):Int =
+                                            listOf("seller","date","total","tax","net","time").count{!r[it]?.toString().isNullOrBlank()}+
+                                            (if(!r["total"]?.toString().isNullOrBlank())3 else 0)+
+                                            (if(!r["date"]?.toString().isNullOrBlank())2 else 0)
+                                        if(!retry&&score(original)>=7)original else {
+                                            val recognized=ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true,receiptEnhanced=retry))
+                                            val candidate=SmartRulesV669.receipt(recognized)
+                                            if(embedded.isNotBlank()&&score(original)>score(candidate))original else candidate
+                                        }
                                     }
                                     "receipt"->{
                                         val values=args["values"] as? Map<*,*> ?: emptyMap<String,Any>()
@@ -537,10 +544,17 @@ class MainActivity : FlutterFragmentActivity() {
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("PRO65_MEMORY","Belge cihaz belleği için çok büyük.",null)}}
                         }
                     }
+                    "bookGutterV670" -> {
+                        val path=call.argument<String>("path")?:""
+                        ioExecutor.execute{
+                            try{val ratio=ProfessionalV65(this).bookGutterV670(path);runOnUiThread{result.success(ratio)}}
+                            catch(e:Exception){runOnUiThread{result.error("BOOK_GUTTER",e.message,null)}}
+                        }
+                    }
                     "splitBookV65" -> {
                         val path=call.argument<String>("path").orEmpty()
                         ioExecutor.execute{
-                            try{val paths=ProfessionalV65(this).splitBook(path);runOnUiThread{result.success(paths)}}
+                            try{val paths=ProfessionalV65(this).splitBook(path,call.argument<Number>("ratio")?.toDouble());runOnUiThread{result.success(paths)}}
                             catch(e:Exception){runOnUiThread{result.error("BOOK65",e.message,null)}}
                         }
                     }
@@ -2362,8 +2376,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
-    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false,receiptMode:Boolean=false):List<Map<String,Any>> {
-        val png=renderReaderPage(path,index,if(receiptMode)3400 else 2200)
+    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false,receiptMode:Boolean=false,receiptEnhanced:Boolean=false):List<Map<String,Any>> {
+        val png=renderReaderPage(path,index,if(receiptEnhanced)4200 else if(receiptMode)3400 else 2200)
         val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var pendingInput:Bitmap?=null
@@ -2424,7 +2438,9 @@ class MainActivity : FlutterFragmentActivity() {
                     else addRegion(line.boundingBox,line.text)
                 }
             }
-            read(bmp,0,0,25)
+            if(!receiptEnhanced)read(bmp,0,0,25)
+            // Enhanced receipt retry starts with contrast-corrected strips so
+            // an incorrect full-page rectangle cannot suppress a better read.
             // Opt-in detail pass: bounded overlapping tiles, same local OCR model.
             // Retain full-page results and add only non-overlapping missed lines.
             if(detail&&w>=300&&h>=300){
@@ -2453,6 +2469,7 @@ class MainActivity : FlutterFragmentActivity() {
                     finally { if(tile!==bmp&&tile!==pendingInput)tile.recycle() }
                 }
             }
+            if(receiptEnhanced&&regions.isEmpty()&&pendingInput==null)read(bmp,0,0,15)
             return regions
         } finally { if(pendingInput==null)recognizer.close(); if(bmp!==pendingInput)bmp.recycle() }
     }

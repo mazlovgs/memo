@@ -21,7 +21,7 @@ class DeviceFilesV54(private val context: Context) {
                 val cols=arrayOf("_id","_display_name","_size","date_modified")
                 // Images collection is important on scoped-storage Android versions.
                 // Keep one metadata row per MediaStore volume/id even if Files also exposes it.
-                for(base in listOf(MediaStore.Images.Media.getContentUri(volume),MediaStore.Files.getContentUri(volume))){
+                for(base in (if(Build.VERSION.SDK_INT>=29)listOf(MediaStore.Downloads.getContentUri(volume)) else emptyList())+listOf(MediaStore.Images.Media.getContentUri(volume),MediaStore.Files.getContentUri(volume))){
                     try {
                         resolver.query(base,cols,null,null,"date_modified DESC")?.use { cursor ->
                             var checked=0
@@ -33,7 +33,7 @@ class DeviceFilesV54(private val context: Context) {
                                 if(result.containsKey(key))continue
                                 val uri=ContentUris.withAppendedId(base,id)
                                 val readable=try{resolver.openFileDescriptor(uri,"r")?.use{true}?:false}catch(_:Exception){false}
-                                if(readable)result[key]=row(uri,name,cursor.getLong(2),cursor.getLong(3)*1000,"device")
+                                if(readable)result[key]=row(uri,name,cursor.getLong(2),cursor.getLong(3)*1000,if(base.toString().contains("/downloads"))"downloads" else "device")
                             }
                         }
                     }catch(_:Exception){}

@@ -6,7 +6,6 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import java.io.File
-import java.io.FileInputStream
 import java.util.UUID
 
 /** Converts the preview's bounded normalized vector instructions into a real PDF. */
@@ -24,7 +23,7 @@ class TemplateStudioV57(private val context:Context){
         PDFBoxResourceLoader.init(context.applicationContext)
         try{
             PDDocument().use{doc->
-                val font=if(commands.any{it["type"]=="text"})FileInputStream(listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf","/system/fonts/Roboto-Regular.otf").map(::File).first{it.isFile}).use{PDType0Font.load(doc,it,false)}else null
+                val font=if(commands.any{it["type"]=="text"})context.assets.open("flutter_assets/assets/fonts_v669/Roboto/Regular.ttf").use{PDType0Font.load(doc,it,false)}else null
                 fun color(value:Any?):Int=(value as? Number)?.toInt()?.and(0xffffff)?:0xffffff
                 fun rgb(c:Int)=floatArrayOf(((c shr 16)and 255)/255f,((c shr 8)and 255)/255f,(c and 255)/255f)
                 repeat(count){
@@ -39,10 +38,11 @@ class TemplateStudioV57(private val context:Context){
                             when(command["type"]){
                                 "line"->{cs.moveTo(x,y);cs.lineTo(n("x2")*w,h-n("y2")*h);cs.stroke()}
                                 "rect"->{val rw=n("w")*w;val rh=n("h")*h;cs.addRect(x,y-rh,rw,rh);if(command["fill"]==true)cs.fill()else cs.stroke()}
-                                "text"->{val text=(command["text"] as? String ?: "").take(120);val face=font?:error("Missing font")
+                                "text"->{val text=(command["text"] as? String ?: "").take(150);val face=font?:error("Missing font")
                                     val fs=(n("size")*w).coerceIn(5f,42f)
                                     val width=face.getStringWidth(text)/1000f*fs
-                                    val fitted=if(width>w-x-8)fs*(w-x-8)/width else fs
+                                    val available=(w-x-8).coerceAtLeast(1f)
+                                    val fitted=if(width>available)fs*available/width else fs
                                     cs.beginText();cs.setFont(face,fitted);cs.newLineAtOffset(x,y);cs.showText(text);cs.endText()}
                                 else->error("Unsupported drawing command")
                             }

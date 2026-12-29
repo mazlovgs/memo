@@ -100,7 +100,7 @@ void main(){
     expect(index,contains('/mock/archive/generated.docx'));
     await tester.tap(find.byTooltip('Geri'));await tester.pumpAndSettle();
     expect(find.text('İşlem tamamlandı'),findsNothing);
-    expect(find.text('İşlem gören dosyalar'),findsOneWidget);
+    expect(find.text('İşlem yaptığınız dosyalar'),findsOneWidget);
     expect(toolTile,findsNothing);
     expect(index,contains('/mock/archive/generated.docx'));
     expect(tester.takeException(),isNull);

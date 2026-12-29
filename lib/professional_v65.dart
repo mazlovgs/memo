@@ -340,8 +340,14 @@ class _ProV65State extends State<_ProV65Page>{
         const _UiText('OCR önerileri otomatik olarak güncellenir; elle düzenlenen alanlar korunur.'),
       ])),
       _WorkbenchPanelV668(t669('Ürünler','Items','Artikel'),Icons.shopping_basket_outlined,receiptItemsPanelV669()),
-      _WorkbenchPanelV668(t669('Arşiv','Archive','Archiv'),Icons.inventory_2_outlined,SwitchListTile(contentPadding:EdgeInsets.zero,value:archiveReceiptV669,onChanged:busy?null:(v)=>setState(()=>archiveReceiptV669=v),title:Text(t669('Doğrulanan fişi arşivle','Archive confirmed receipt','Bestätigten Beleg archivieren')),subtitle:Text(t669('Fiş arşivi ve raporları Smart Workflow içindedir.','Receipt archive and reports are in Smart Workflow.','Belegarchiv und Berichte befinden sich in Smart Workflow.')))),
-      _WorkbenchPanelV668('Satıcı',Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),_receiptField('date','Tarih',receiptDate)])),
+      _WorkbenchPanelV668(t669('Arşiv','Archive','Archiv'),Icons.inventory_2_outlined,_controlGroupV668([
+        SwitchListTile(contentPadding:EdgeInsets.zero,value:archiveReceiptV669,onChanged:busy?null:(v)=>setState(()=>archiveReceiptV669=v),title:Text(t669('Doğrulanan fişi arşivle','Archive confirmed receipt','Bestätigten Beleg archivieren'))),
+        FilledButton.tonalIcon(onPressed:busy?null:()async{
+          final result=await Navigator.push<_SmartDestinationV669>(context,MaterialPageRoute(builder:(_)=>_SmartHubV669(channel:widget.channel,initialTab:'receipts',pick:(_,__)async=>[])));
+          if(mounted&&result?.path!=null)submit('ready',{'paths':[result!.path!]});
+        },icon:const Icon(Icons.receipt_long),label:Text(t669('Fiş arşivi ve raporlar','Receipt archive and reports','Belegarchiv und Berichte'))),
+      ])),
+      _WorkbenchPanelV668(t669('Bilgiler','Details','Angaben'),Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),_receiptField('date','Tarih',receiptDate)])),
       _WorkbenchPanelV668('Tutar',Icons.payments_outlined,_controlGroupV668([_receiptField('total','Toplam',receiptTotal),const SizedBox(height:8),_receiptField('tax','Vergi',receiptExtra['tax']!)])),
       for(final e in const {'time':'Saat','net':'Net tutar','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)
         _WorkbenchPanelV668(e.value,Icons.edit_outlined,_receiptField(e.key,e.value,receiptExtra[e.key]!)),

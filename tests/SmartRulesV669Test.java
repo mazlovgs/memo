@@ -12,6 +12,11 @@ public class SmartRulesV669Test{
   check(SmartRulesV669.currency("€").equals("EUR"),"currency");
   check(SmartRulesV669.receipt("Weizenmehl Glatt 1,29\nSumme 1,29").get("seller").equals(""),"no product as seller");
   check(SmartRulesV669.receipt("Weizenmehl Glatt\nGesamt").get("seller").equals(""),"unpriced product is not seller");
+  Map<String,Object> receipt670=SmartRulesV669.receipt("31.02.2026\nLIDL\n28.12.2026 17:20\nMehl 1,29 A\nSUMME EUR 3,86\nA 7,82% 3,58 0,28 3,86\nRückgeld 6,14");
+  check(receipt670.get("date").equals("28.12.2026"),"invalid date ignored");
+  check(receipt670.get("seller").equals("LIDL"),"explicit merchant");
+  check(receipt670.get("total").equals("3,86"),"total not change");
+  check(receipt670.get("tax").equals("0.28")&&receipt670.get("net").equals("3.58"),"reconciled VAT columns");
   Map<String,Object> reg=Map.of("text","Mail: user@example.org","x",.1,"y",.2,"width",.5,"height",.03);
   check(SmartRulesV669.sensitive(List.of(reg),2).size()==1,"sensitive location");
   check(SmartRulesV669.formCandidates(List.of(Map.of("text","Name: __________","x",.1,"y",.2,"width",.5,"height",.03)),0).size()==1,"explicit blank");

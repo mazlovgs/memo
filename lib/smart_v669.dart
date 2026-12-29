@@ -25,13 +25,15 @@ class _SmartDestinationV669{
   const _SmartDestinationV669({this.path,this.tool});
 }
 class _SmartHubV669 extends StatefulWidget{
-  const _SmartHubV669({required this.channel,required this.pick});
+  const _SmartHubV669({required this.channel,required this.pick,this.initialTab='jobs'});
+  final String initialTab;
   final MethodChannel channel;
   final Future<List<_ToolInput>> Function(String,bool) pick;
   @override State<_SmartHubV669> createState()=>_SmartHubStateV669();
 }
 class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserver{
-  String tab='workflow',error='';
+  late String tab=widget.initialTab;
+  String error='';
   bool busy=false;
   _ToolInput? file;
   Map<String,dynamic>? analysis;
@@ -179,9 +181,8 @@ class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserve
     ]);
   }
   @override Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(
-    appBar:AppBar(title:const Text('Smart Workflow')),
+    appBar:AppBar(title:Text(switch(tab){'receipts'=>t('Fiş arşivi ve raporlar','Receipt archive and reports','Belegarchiv und Berichte'),'vault'=>t('Şifreli kasa','Encrypted vault','Verschlüsselter Tresor'),_=>t('İşlem geçmişi','Job history','Vorgangsverlauf')})),
     body:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(12,4,12,10),child:Column(children:[
-      _horizontalV668([for(final item in [('workflow',t('İş akışı','Workflow','Ablauf'),Icons.route),('jobs',t('Sürümler','Versions','Versionen'),Icons.history),('receipts',t('Fiş arşivi','Receipts','Belege'),Icons.receipt_long),('vault',t('Kasa','Vault','Tresor'),Icons.lock_outline)])ChoiceChip(avatar:Icon(item.$3,size:16),label:Text(item.$2),selected:tab==item.$1,onSelected:busy?null:(_)=>setState((){tab=item.$1;error='';if(tab!='vault')vault=[];}))]),
       if(busy)const LinearProgressIndicator(),
       if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(6),child:Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       Expanded(child:switch(tab){'jobs'=>jobPanel(),'receipts'=>receiptPanel(),'vault'=>vaultPanel(),_=>SingleChildScrollView(child:documentPanel())}),
