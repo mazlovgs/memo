@@ -69,7 +69,7 @@ class _ProV65State extends State<_ProV65Page>{
     try{final frame=await codec.getNextFrame();aspect=frame.image.width/frame.image.height;frame.image.dispose();}finally{codec.dispose();}
     image=bytes;
   }
-  Future<void> go(int p)async{await widget.channel.invokeMethod<void>('ttsStopV65');draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;await preview();}
+  Future<void> go(int p)async{if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;await preview();}
   void submit(String action,Map<String,dynamic> args){
     widget.submit(_ProJobV66(action,{'path':files.first.path,...args}));
   }
@@ -100,8 +100,12 @@ class _ProV65State extends State<_ProV65Page>{
   Future<void> receiptHints()async{
     final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page}) as Map);
     if(!mounted)return;
-    receiptSeller.text=r['seller']?.toString()??'';receiptDate.text=r['date']?.toString()??'';receiptTotal.text=r['total']?.toString()??'';
-    for(final e in receiptExtra.entries){final hint=r[e.key]?.toString()??'';if(hint.isNotEmpty)e.value.text=hint;}
+    final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
+    for(final e in controllers.entries){
+      final raw=r[e.key]?.toString()??'';
+      final hint=e.key=='payment'?(raw=='card'?_ui('Kart'):raw=='cash'?_ui('Nakit'):raw):raw;
+      if(e.value.text.trim().isEmpty&&hint.isNotEmpty)e.value.text=hint;
+    }
     status='OCR önerilerini kontrol edip düzeltin; otomatik değerler doğrulanmış değildir.';
   }
   Future<void> read(bool speak)async{
@@ -193,12 +197,41 @@ class _ProV65State extends State<_ProV65Page>{
     if(compressionPreset=='manual')Row(children:[Expanded(child:TextField(controller:target,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(label:_UiText('Hedef boyut')))),const SizedBox(width:12),DropdownButton<String>(value:unit,items:const [DropdownMenuItem(value:'KB',child:Text('KB')),DropdownMenuItem(value:'MB',child:Text('MB'))],onChanged:busy?null:(v){if(v!=null)setState(()=>unit=v);})]),
     const SizedBox(height:8),const _UiText('Hedef garanti değildir. Ulaşılamazsa en küçük geçerli sonuç gösterilir.'),
   ])));
+  Widget _receiptHeaderV667() {
+    final color=Theme.of(context).colorScheme;
+    return Padding(padding:const EdgeInsets.fromLTRB(12,10,12,4),child:Card(
+      elevation:0,color:color.primaryContainer,
+      child:Padding(padding:const EdgeInsets.all(10),child:Row(children:[
+        InkWell(onTap:image==null||busy?null:()async{
+          final bytes=image;
+          if(bytes==null)return;
+          await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(
+            appBar:AppBar(title:Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis)),
+            body:SafeArea(child:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(bytes,fit:BoxFit.contain)))))));
+        },child:Container(width:70,height:96,decoration:BoxDecoration(color:color.surface,borderRadius:BorderRadius.circular(6)),
+          clipBehavior:Clip.antiAlias,child:image==null?const Icon(Icons.receipt_long_outlined):Image.memory(image!,fit:BoxFit.contain))),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(files.first.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+          Text(File(files.first.path).existsSync()?'${(File(files.first.path).lengthSync()/1024).toStringAsFixed(1)} KB • PDF':'PDF'),
+          if(count>0)Row(children:[
+            IconButton(tooltip:_ui('Önceki sayfa'),visualDensity:VisualDensity.compact,onPressed:busy||page==0?null:()=>work(()=>go(page-1)),icon:const Icon(Icons.chevron_left)),
+            Text('${page+1}/$count'),
+            IconButton(tooltip:_ui('Sonraki sayfa'),visualDensity:VisualDensity.compact,onPressed:busy||page+1>=count?null:()=>work(()=>go(page+1)),icon:const Icon(Icons.chevron_right)),
+          ]),
+        ])),
+        IconButton(tooltip:_ui('PDF değiştir'),onPressed:busy?null:()=>work(select),icon:const Icon(Icons.swap_horiz)),
+      ]))));
+  }
+
   @override
-  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),body:Column(children:[Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),body:SafeArea(top:false,child:Column(children:[
+    if(receipt&&files.isNotEmpty&&MediaQuery.viewInsetsOf(context).bottom==0)_receiptHeaderV667(),
+    Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
     if(busy)const LinearProgressIndicator(),
     if(files.isEmpty) SceneV597(asset:toolVisualV597(widget.mode),height:120),
-    for(var i=0;i<files.length;i++)Card(child:ListTile(leading:SizedBox(width:42,height:54,child:_InputPdfThumb(key:ValueKey(files[i].path),path:files[i].path,channel:widget.channel)),title:Text(files[i].name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:_UiText((compare?(i==0?'A • ':'B • '):'')+(File(files[i].path).existsSync()?(File(files[i].path).lengthSync()/1024).toStringAsFixed(1)+' KB':'PDF')),trailing:compare?IconButton(tooltip:_ui('Kaldır'),onPressed:busy?null:()=>setState((){files.removeAt(i);comparison=null;}),icon:const Icon(Icons.close)):null)),
-    if(!compare||files.length<2)FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
+    if(!receipt)for(var i=0;i<files.length;i++)Card(child:ListTile(leading:SizedBox(width:42,height:54,child:_InputPdfThumb(key:ValueKey(files[i].path),path:files[i].path,channel:widget.channel)),title:Text(files[i].name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:_UiText((compare?(i==0?'A • ':'B • '):'')+(File(files[i].path).existsSync()?(File(files[i].path).lengthSync()/1024).toStringAsFixed(1)+' KB':'PDF')),trailing:compare?IconButton(tooltip:_ui('Kaldır'),onPressed:busy?null:()=>setState((){files.removeAt(i);comparison=null;}),icon:const Icon(Icons.close)):null)),
+    if((!receipt&&(!compare||files.length<2))||files.isEmpty)FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
     if(compare&&files.isNotEmpty)TextButton(onPressed:busy?null:()=>setState((){files=[];comparison=null;}),child:const _UiText('Seçimi temizle')),
     if(files.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:_UiText('Başlamak için PDF seç.',textAlign:TextAlign.center)),
     if(files.isNotEmpty)...[
@@ -206,6 +239,7 @@ class _ProV65State extends State<_ProV65Page>{
       if(compress)compressionOptionsV665(),
       if(!form&&!compress&&!reader&&!redact&&!compare&&!receipt)const _UiText('Gömülü JPEG akışı uygunsa doğrudan çıkarılır; diğer desteklenen resimler PNG olarak kaydedilir.'),
       if((reader||redact||receipt||form||compress)&&count>0)...[
+        if(!receipt)...[
         if(redact)_UiText('İki karşı köşeye dokun veya alanı sürükleyerek çiz. Alan sayısı: '+masks.length.toString()),
         if(reader||redact)Row(children:[if(reader)TextButton.icon(onPressed:()=>setState(()=>night=!night),icon:const Icon(Icons.dark_mode),label:const _UiText('Gece modu')),if(redact)TextButton.icon(onPressed:()=>setState(()=>maskZoom=!maskZoom),icon:Icon(maskZoom?Icons.edit:Icons.zoom_in),label:_UiText(maskZoom?'Alan seçimine dön':'Yakınlaştır'))]),
         if(reader||redact&&maskZoom)InteractiveViewer(minScale:1,maxScale:4,child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:pageView()))else Center(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:math.min(MediaQuery.sizeOf(context).width-32,math.max(100.0,MediaQuery.sizeOf(context).height*.43*aspect))),child:pageView())),
@@ -214,11 +248,14 @@ class _ProV65State extends State<_ProV65Page>{
           Text((page+1).toString()+' / '+count.toString()),
           IconButton(onPressed:busy||page+1>=count?null:()=>work(()=>go(page+1)),icon:const Icon(Icons.chevron_right))]),
         if(redact)OutlinedButton(onPressed:busy||(masks.isEmpty&&start==null)?null:()=>setState((){if(start!=null){start=null;end=null;}else{masks.removeLast();}}),child:const _UiText('Son alanı geri al')),
+        ],
         if(receipt)...[
+          const _UiText('Fiş ve fatura bilgileri',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+          const SizedBox(height:8),
           OutlinedButton.icon(onPressed:busy?null:()=>work(receiptHints),icon:const Icon(Icons.document_scanner),label:const _UiText('Bu sayfadan OCR önerisi al')),
-          TextField(controller:receiptSeller,decoration:const InputDecoration(label:_UiText('Satıcı'))),
-          TextField(controller:receiptDate,decoration:const InputDecoration(label:_UiText('Tarih'))),
-          TextField(controller:receiptTotal,decoration:const InputDecoration(label:_UiText('Toplam'))),
+          TextField(controller:receiptSeller,enabled:!busy,decoration:const InputDecoration(label:_UiText('Satıcı'))),
+          TextField(controller:receiptDate,enabled:!busy,decoration:const InputDecoration(label:_UiText('Tarih'))),
+          TextField(controller:receiptTotal,enabled:!busy,decoration:const InputDecoration(label:_UiText('Toplam'))),
           for(final e in const {'time':'Saat','tax':'Vergi','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)Padding(padding:const EdgeInsets.only(top:8),child:TextField(controller:receiptExtra[e.key],enabled:!busy,decoration:InputDecoration(labelText:_ui(e.value),border:const OutlineInputBorder()))),
           const _UiText('Alanları doğrulayarak CSV olarak arşivle.'),
         ],
@@ -243,6 +280,6 @@ class _ProV65State extends State<_ProV65Page>{
     ],
     if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:SelectableText(_ui(status))),
   ])),
-    if(files.isNotEmpty&&!reader)SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},icon:Icon(compare?Icons.compare:Icons.check),label:_UiText(compare?(comparison!=null?'Karşılaştırma raporunu kaydet':'Karşılaştır'):'İşlemi başlat'))))),
-  ])));
+    if(files.isNotEmpty&&!reader)SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||(receipt&&count==0)||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},icon:Icon(compare?Icons.compare:Icons.check),label:_UiText(compare?(comparison!=null?'Karşılaştırma raporunu kaydet':'Karşılaştır'):receipt?'CSV olarak kaydet':'İşlemi başlat'))))),
+  ]))));
 }

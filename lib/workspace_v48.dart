@@ -62,7 +62,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       }catch(_){/* Output preview remains available; keep source page if not rendered. */}
     });
   }
-  Size? _size;
+  Size? _size,_pagePointsV667;
   Map<String,dynamic>? _selected;
   final List<List<Map<String,dynamic>>> _undo=[],_redo=[];
   final TransformationController _zoom=TransformationController();
@@ -189,14 +189,19 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Future<void> _load(int page) async {
     final seq=++_sequence;
-    setState((){_page=page;_loading=true;_bytes=null;_size=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_draft=[];_drawMode=null;_zoom.value=Matrix4.identity();});
+    setState((){_page=page;_loading=true;_bytes=null;_size=null;_pagePointsV667=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_draft=[];_drawMode=null;_zoom.value=Matrix4.identity();});
     try {
       final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
         {'path':widget.path,'page':page,'maxSide':1600});
       if(bytes==null||bytes.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
       final size=await _v48ImageSize(bytes);
+      Size? points;
+      try{
+        final v=await widget.channel.invokeListMethod<num>('pdfReaderSizeV50',{'path':widget.path,'page':page});
+        if(v!=null&&v.length==2&&v[0]>0&&v[1]>0)points=Size(v[0].toDouble(),v[1].toDouble());
+      }catch(_){}
       if(mounted&&seq==_sequence){
-        setState((){_bytes=bytes;_size=size;_loading=false;});
+        setState((){_bytes=bytes;_size=size;_pagePointsV667=points;_loading=false;});
         if(widget.objectModeV599)await _recognize();
       }
     }catch(e){if(mounted&&seq==_sequence)setState((){_error=e.toString();_loading=false;});}
@@ -226,21 +231,49 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   TextStyle _textStyleV666(Map<String,dynamic> e,double size)=>TextStyle(fontSize:size,height:1.25,
     fontWeight:e['boldV666']==true?FontWeight.bold:FontWeight.normal,
     fontStyle:e['italicV666']==true?FontStyle.italic:FontStyle.normal,
-    decoration:e['underlineV666']==true?TextDecoration.underline:TextDecoration.none,
+    decoration:TextDecoration.combine([
+      if(e['underlineV666']==true)TextDecoration.underline,
+      if(e['strikeV667']==true)TextDecoration.lineThrough,
+    ]),
     fontFamily:e['fontFamilyV666']=='NotoSerif'?'serif':'Roboto',
     color:Color(0xff000000|(e['color'] as int? ?? 0x111111)));
+  TextAlign _alignV667(Map<String,dynamic> e)=>switch(e['alignV667']){
+    'center'=>TextAlign.center,'right'=>TextAlign.right,_=>TextAlign.left};
+  Future<int?> _chooseTextColorV667(int initial) async {
+    String value=initial.toRadixString(16).padLeft(6,'0').toUpperCase();
+    return showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+      final valid=RegExp(r'^#?[0-9A-Fa-f]{6}$').hasMatch(value.trim());
+      return AlertDialog(title:const _UiText('Özel renk'),
+        content:TextFormField(initialValue:value,decoration:InputDecoration(labelText:_ui('Renk kodu (HEX)'),prefixText:'#',
+          errorText:valid?null:_ui('Geçerli 6 haneli renk kodu girin.')),onChanged:(v)=>update(()=>value=v)),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+          FilledButton(onPressed:valid?()=>Navigator.pop(ctx,int.parse(value.trim().replaceFirst('#',''),radix:16)):null,child:const _UiText('Uygula'))]);
+    }));
+  }
   Future<void> _text({Map<String,dynamic>? existing,Offset? at,bool note=false}) async {
-    final draft=<String,dynamic>{'kind':'text','page':_page,'text':'','x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':note?0x12695e:0x111111,'angle':0.0,...?existing};
+    final draft=<String,dynamic>{'kind':'text','page':_page,'text':'','x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':note?0x12695e:0x111111,'angle':0.0,'wrapV667':.85,'alignV667':'left',...?existing};
     final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
       scrollable:true,title:_UiText(existing==null?(note?'Not ekle':'Metin ekle'):'Metni düzenle'),
       content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:double.infinity,padding:const EdgeInsets.all(14),color:Colors.white,child:Text((draft['text'] as String).isEmpty?'Aa':draft['text'] as String,maxLines:4,overflow:TextOverflow.ellipsis,style:_textStyleV666(draft,(_n(draft,'scale',.035)*500).clamp(10.0,48.0).toDouble()))),
+        Container(width:double.infinity,padding:const EdgeInsets.all(14),color:Colors.white,child:Text((draft['text'] as String).isEmpty?'Aa':draft['text'] as String,maxLines:4,overflow:TextOverflow.ellipsis,textAlign:_alignV667(draft),style:_textStyleV666(draft,(_n(draft,'scale',.035)*500).clamp(10.0,48.0).toDouble()))),
         const SizedBox(height:12),
         TextFormField(initialValue:draft['text'] as String,maxLines:4,maxLength:1000,decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),onChanged:(v)=>update(()=>draft['text']=v)),
         DropdownButtonFormField<String>(value:draft['fontFamilyV666']=='NotoSerif'?'NotoSerif':'Roboto',decoration:InputDecoration(labelText:_ui('Yazı tipi')),items:const [DropdownMenuItem(value:'Roboto',child:Text('Roboto')),DropdownMenuItem(value:'NotoSerif',child:Text('Noto Serif'))],onChanged:(v)=>update(()=>draft['fontFamilyV666']=v)),
-        Wrap(spacing:6,children:[for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
-        const _UiText('Yazı boyutu'),Slider(min:.012,max:.12,value:_n(draft,'scale',.035).clamp(.012,.12).toDouble(),onChanged:(v)=>update(()=>draft['scale']=v)),
+        Wrap(spacing:6,children:[for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili','strikeV667':'Üstü çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
+        Wrap(spacing:4,children:[for(final option in const [('left',Icons.format_align_left,'Sola hizala'),('center',Icons.format_align_center,'Ortala'),('right',Icons.format_align_right,'Sağa hizala')])
+          IconButton.filledTonal(tooltip:_ui(option.$3),isSelected:draft['alignV667']==option.$1,icon:Icon(option.$2),onPressed:()=>update(()=>draft['alignV667']=option.$1))]),
+        const _UiText('Metin kutusu genişliği'),Slider(min:.20,max:.95,value:_n(draft,'wrapV667',.85).clamp(.20,.95).toDouble(),onChanged:(v)=>update(()=>draft['wrapV667']=v)),
+        if(_pagePointsV667!=null)...[
+          Row(children:[const Expanded(child:_UiText('Yazı boyutu')),Text('${(_n(draft,'scale',.035)*_pagePointsV667!.width).clamp(4.0,144.0).round()} pt',style:const TextStyle(fontWeight:FontWeight.w700))]),
+          Slider(min:4,max:144,divisions:140,value:(_n(draft,'scale',.035)*_pagePointsV667!.width).clamp(4.0,144.0).toDouble(),onChanged:(v)=>update(()=>draft['scale']=(v/_pagePointsV667!.width).clamp(.001,1.0).toDouble())),
+        ]else ...[
+          const _UiText('Yazı boyutu'),Slider(min:.012,max:.12,value:_n(draft,'scale',.035).clamp(.012,.12).toDouble(),onChanged:(v)=>update(()=>draft['scale']=v)),
+        ],
         const _UiText('Renk'),Wrap(spacing:8,runSpacing:8,children:[for(final c in const [0x111111,0x12695e,0x1d4ed8,0xb91c1c,0x8b5e18,0x6d28d9,0xffffff])InkWell(onTap:()=>update(()=>draft['color']=c),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(0xff000000|c),shape:BoxShape.circle,border:Border.all(color:draft['color']==c?Colors.orange:Colors.grey,width:draft['color']==c?3:1)),child:draft['color']==c?Icon(Icons.check,size:18,color:c==0xffffff?Colors.black:Colors.white):null))]),
+        TextButton.icon(icon:const Icon(Icons.colorize),label:const _UiText('Özel renk'),onPressed:()async{
+          final c=await _chooseTextColorV667(draft['color'] as int? ?? 0x111111);
+          if(c!=null&&ctx.mounted)update(()=>draft['color']=c);
+        }),
       ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:_UiText(existing==null?'Ekle':'Uygula'))]))); 
     if(!mounted||accepted!=true||(draft['text'] as String).trim().isEmpty)return;
     draft['text']=(draft['text'] as String).trim();
@@ -573,11 +606,16 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
+  double _displayTextSizeV667(Map<String,dynamic> e,double width){
+    final scale=_n(e,'scale',.035);
+    final ptWidth=_pagePointsV667?.width;
+    return ptWidth==null?scale*width:(scale*ptWidth).clamp(4.0,144.0).toDouble()*width/ptWidth;
+  }
   Size _elementSize(Map<String,dynamic> e,double w,double h){
     if(e['kind']=='text'){
       final painter=TextPainter(text:TextSpan(text:e['text'] as String,
-        style:_textStyleV666(e,_n(e,'scale',0.035)*w)),
-        textDirection:TextDirection.ltr)..layout();
+        style:_textStyleV666(e,_displayTextSizeV667(e,w))),
+        textDirection:TextDirection.ltr,textAlign:_alignV667(e))..layout(maxWidth:e.containsKey('wrapV667')?math.max(1.0,w*_n(e,'wrapV667',.85)):double.infinity);
       final size=Size(math.max(1.0,painter.width+2),math.max(1.0,painter.height));
       painter.dispose();
       return size;
@@ -622,7 +660,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           child:Transform.rotate(angle:angle,child:DecoratedBox(decoration:BoxDecoration(
             border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
             child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
-              softWrap:false,overflow:TextOverflow.clip,style:_textStyleV666(e,_n(e,'scale',0.035)*w*fit))):
+              softWrap:e.containsKey('wrapV667'),textAlign:_alignV667(e),overflow:TextOverflow.clip,style:_textStyleV666(e,_displayTextSizeV667(e,w)*fit))):
               Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:900,
                 errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))))));
   }
@@ -972,7 +1010,8 @@ class _WorkspacePreviewV48 extends StatefulWidget {
   final MethodChannel channel;
   final String path;
   final bool pdf,image;
-  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image});
+  final double previewHeight;
+  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image,this.previewHeight=250});
   @override
   State<_WorkspacePreviewV48> createState()=>_WorkspacePreviewV48State();
 }
@@ -994,7 +1033,7 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
   @override
   Widget build(BuildContext context){
     return Card(clipBehavior:Clip.antiAlias,child:Column(children:[
-      Container(height:250,color:Theme.of(context).colorScheme.surfaceContainerHighest,alignment:Alignment.center,
+      Container(height:widget.previewHeight,color:Theme.of(context).colorScheme.surfaceContainerHighest,alignment:Alignment.center,
         child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,cacheWidth:1200,
           errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined,size:40)):
           !widget.pdf?const Icon(Icons.description_outlined,size:60):

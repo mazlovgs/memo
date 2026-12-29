@@ -123,6 +123,7 @@ jobs:
           python3 tests/check_v664_source.py
           python3 tests/check_v665_source.py
           python3 tests/check_v666_source.py
+          python3 tests/check_v667_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project

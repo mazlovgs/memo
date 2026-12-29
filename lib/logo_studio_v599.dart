@@ -40,6 +40,31 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   bool _shadow=true;
   final _positions=[const Offset(160,115),const Offset(160,230),const Offset(160,268)];
   final _scales=[1.0,1.0,1.0],_angles=[0.0,0.0,0.0];
+  final _transformUndoV667=<(List<Offset>,List<double>,List<double>)>[];
+  void _checkpointTransformV667(){
+    if(_transformUndoV667.length>=30)_transformUndoV667.removeAt(0);
+    _transformUndoV667.add((List.of(_positions),List.of(_scales),List.of(_angles)));
+  }
+  void _undoTransformV667(){
+    if(_transformUndoV667.isEmpty)return;
+    setState((){
+      final s=_transformUndoV667.removeLast();
+      _positions.setAll(0,s.$1);_scales.setAll(0,s.$2);_angles.setAll(0,s.$3);
+    });
+  }
+  void _selectLayerAtV667(Offset local){
+    final width=(_boundary.currentContext?.findRenderObject() as RenderBox?)?.size.width??320;
+    if(width<=0)return;
+    final p=local*(320/width);
+    int? nearest;double distance=double.infinity;
+    for(var i=0;i<3;i++){
+      if(i==1&&_name.text.isEmpty||i==2&&_tag.text.isEmpty)continue;
+      final delta=p-_positions[i];
+      final score=delta.distance;
+      if(score<(i==0?82*_scales[i]:43*_scales[i])&&score<distance){nearest=i;distance=score;}
+    }
+    if(nearest!=null&&nearest!=_layer)setState(()=>_layer=nearest!);
+  }
   final _layerColors=[const Color(0xff16856b),const Color(0xff172c29),const Color(0xff172c29)];
   ui.Image? _custom;
   Future<void> _import()async{
@@ -95,7 +120,8 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         height:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.19 : 0.39))),
         child:DecoratedBox(decoration:BoxDecoration(color:const Color(0xffeeeeee),borderRadius:BorderRadius.circular(12)),
           child:GestureDetector(
-          onScaleStart:_busy?null:(_){_gestureScaleV665=_scales[_layer];_gestureRotationV665=_angles[_layer];},
+          onTapUp:_busy?null:(d)=>_selectLayerAtV667(d.localPosition),
+          onScaleStart:_busy?null:(d){_selectLayerAtV667(d.localFocalPoint);_checkpointTransformV667();_gestureScaleV665=_scales[_layer];_gestureRotationV665=_angles[_layer];},
           onScaleUpdate:_busy?null:(d)=>setState((){
             final width=(_boundary.currentContext?.findRenderObject() as RenderBox?)?.size.width??320;
             final next=_positions[_layer]+d.focalPointDelta*(320/math.max(1.0,width));
@@ -103,13 +129,17 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
             _scales[_layer]=(_gestureScaleV665*d.scale).clamp(.35,1.65).toDouble();
             _angles[_layer]=(_gestureRotationV665+d.rotation).clamp(-math.pi,math.pi).toDouble();
           }),
-          child:RepaintBoundary(key:_boundary,child:CustomPaint(painter:_art()))))))),
+          child:RepaintBoundary(key:_boundary,child:CustomPaint(painter:_LogoCheckerV667(),foregroundPainter:_art()))))))),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+        Expanded(child:_UiText(['Simge','Marka adı','Slogan'][_layer],style:const TextStyle(fontWeight:FontWeight.w700))),
+        IconButton(tooltip:_ui('Konumu geri al'),onPressed:_busy||_transformUndoV667.isEmpty?null:_undoTransformV667,icon:const Icon(Icons.undo)),
+      ])),
       SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:12),children:[
         for(final panel in const [(0,Icons.layers_outlined,'Katmanlar'),(1,Icons.dashboard_customize_outlined,'Şablonlar'),(2,Icons.palette_outlined,'Stil'),(3,Icons.open_with,'Konum'),(4,Icons.file_download_outlined,'Dışa aktar')])
           Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(key:ValueKey("logo-panel-v665-${panel.$1}"),avatar:Icon(panel.$2,size:17),label:_UiText(panel.$3),selected:_panelV665==panel.$1,onSelected:_busy?null:(_)=>setState(()=>_panelV665=panel.$1))),
       ])),
       Expanded(child:ListView(key:const ValueKey('logo-controls-v603'),padding:const EdgeInsets.fromLTRB(16,6,16,16),children:[
-      if(_panelV665==0||_panelV665==3)...[
+      if(_panelV665==0||_panelV665==2||_panelV665==3)...[
       const SizedBox(height:8),
       Wrap(spacing:6,children:[for(var i=0;i<3;i++)ChoiceChip(label:_UiText(['Simge','Marka adı','Slogan'][i]),selected:_layer==i,onSelected:(_)=>setState(()=>_layer=i))]),
       const _UiText('Katmanı sürükle, iki parmakla boyutlandır veya döndür.'),
@@ -176,9 +206,9 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         FilterChip(label:const _UiText('Gölge'),selected:_shadow,onSelected:(v)=>setState(()=>_shadow=v))]),
       ],
       if(_panelV665==3)...[
-      Row(children:[const _UiText('Boyut'),Expanded(child:Slider(value:_scales[_layer],min:.35,max:1.65,onChanged:(v)=>setState(()=>_scales[_layer]=v)))]),
-      Row(children:[const _UiText('Döndür'),Expanded(child:Slider(value:_angles[_layer],min:-math.pi,max:math.pi,onChanged:(v)=>setState(()=>_angles[_layer]=v)))]),
-      TextButton.icon(onPressed:()=>setState((){_positions[_layer]=[const Offset(160,115),const Offset(160,230),const Offset(160,268)][_layer];_scales[_layer]=1;_angles[_layer]=0;}),icon:const Icon(Icons.restart_alt),label:const _UiText('Konumu sıfırla')),
+      Row(children:[const _UiText('Boyut'),Expanded(child:Slider(value:_scales[_layer],min:.35,max:1.65,onChangeStart:(_)=>_checkpointTransformV667(),onChanged:(v)=>setState(()=>_scales[_layer]=v)))]),
+      Row(children:[const _UiText('Döndür'),Expanded(child:Slider(value:_angles[_layer],min:-math.pi,max:math.pi,onChangeStart:(_)=>_checkpointTransformV667(),onChanged:(v)=>setState(()=>_angles[_layer]=v)))]),
+      TextButton.icon(onPressed:()=>setState((){_checkpointTransformV667();_positions[_layer]=[const Offset(160,115),const Offset(160,230),const Offset(160,268)][_layer];_scales[_layer]=1;_angles[_layer]=0;}),icon:const Icon(Icons.restart_alt),label:const _UiText('Konumu sıfırla')),
       ],
       if(_panelV665==4)...[
       Wrap(spacing:8,children:[for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
@@ -188,6 +218,21 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
     Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_busy?null:_export,icon:const Icon(Icons.download),label:_UiText(_busy?'Kaydediliyor…':'Logoyu kaydet')))),
     ]))));
   }
+}
+
+/// Only the on-screen preview uses a checkerboard; exports call _art directly.
+class _LogoCheckerV667 extends CustomPainter{
+  @override void paint(Canvas canvas,Size size){
+    final paint=Paint();
+    const cell=12.0;
+    for(var y=0;y*cell<size.height;y++){
+      for(var x=0;x*cell<size.width;x++){
+        paint.color=(x+y).isEven?const Color(0xfff9faf9):const Color(0xffe6e9e7);
+        canvas.drawRect(Rect.fromLTWH(x*cell,y*cell,math.min(cell,size.width-x*cell),math.min(cell,size.height-y*cell)),paint);
+      }
+    }
+  }
+  @override bool shouldRepaint(covariant _LogoCheckerV667 oldDelegate)=>false;
 }
 
 class _LogoArtV599 extends CustomPainter{

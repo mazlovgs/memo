@@ -13,6 +13,13 @@ public class ProRulesV65Test {
         check(ProRulesV65.csv("a\"b").equals("\"a\"\"b\""),"CSV quote");
         Map<String,String> more=ProRulesV65.receipt("Shop\n12:35\nRechnungsnummer: AB-123\nGesamt EUR 12,45\nMwSt 2,10");
         check(more.get("time").equals("12:35"),"time");check(more.get("currency").equals("EUR"),"currency");check(more.get("number").equals("AB-123"),"invoice number");check(more.get("tax").equals("2,10"),"tax");
+        Map<String,String> a=ProRulesV65.receipt("Kassenbon\nMarkt GmbH\nZwischensumme 9,00\nGesamtbetrag\nEUR 12,45\nRückgeld 1,00\nKartenzahlung 12,45");
+        check(a.get("seller").equals("Markt GmbH"),"header skipped");
+        check(a.get("total").equals("12,45"),"next line total");
+        check(a.get("payment").equals("card"),"card payment");
+        check(ProRulesV65.receipt("Ara toplam 4,25\nSubtotal 9.00\nToplam KDV 1,00").get("total").isEmpty(),"not a final total");
+        check(ProRulesV65.receipt("Grand total 22.00\nTotal 5.00").get("total").equals("22.00"),"priority");
+        check(ProRulesV65.receipt("Cash 10.00\nCard 2.00").get("payment").isEmpty(),"mixed payment unverified");
         System.out.println("ProRulesV65 PASS");
     }
 }

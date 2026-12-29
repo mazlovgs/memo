@@ -48,6 +48,28 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
             ?: error("Türkçe destekli yazı tipi bulunamadı.")
         return file.inputStream().use{PDType0Font.load(doc,it,subset)}
     }
+    // Wrap using the same embedded font that will be written into the PDF.
+    private fun wrapCanvasTextV667(text:String,font:PDFont,size:Float,maxWidth:Float):List<String>{
+        val out=mutableListOf<String>()
+        for(paragraph in text.lines()){
+            if(paragraph.isEmpty()){out.add("");continue}
+            var rest=paragraph
+            while(rest.isNotEmpty()){
+                if(font.getStringWidth(rest)/1000f*size<=maxWidth){out.add(rest);break}
+                var end=0;var space=-1
+                while(end<rest.length){
+                    val next=end+Character.charCount(rest.codePointAt(end))
+                    if(end>0&&font.getStringWidth(rest.substring(0,next))/1000f*size>maxWidth)break
+                    if(rest[end].isWhitespace())space=end
+                    end=next
+                }
+                val split=if(space>0)space else end.coerceAtLeast(1)
+                out.add(rest.substring(0,split).trimEnd())
+                rest=rest.substring(split).trimStart()
+            }
+        }
+        return out
+    }
     private fun pageSize(page:PDPage):FloatArray {
         val box=page.cropBox
         val r=PdfDisplayGeometry.rotation(page.rotation)
@@ -315,7 +337,8 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val style=e.str("fontFamilyV666","Roboto")+(if(e["boldV666"]==true)" Bold" else "")+(if(e["italicV666"]==true)" Italic" else "")
                     val f=fontCache.getOrPut(style){font(doc,styleName=style)}
                     val fs=(PdfCanvasRulesV48.fraction(e["scale"],0.035)*w).toFloat().coerceIn(4f,144f)
-                    val lines=text.lines()
+                    val wrap=(e["wrapV667"] as? Number)?.toFloat()?.takeIf{it.isFinite()}?.coerceIn(.20f,.95f)
+                    val lines=if(wrap!=null)wrapCanvasTextV667(text,f,fs,w*wrap)else text.lines()
                     val tw=lines.maxOf{f.getStringWidth(it)/1000f*fs}.coerceAtLeast(.1f)
                     val th=fs*(1.25f*lines.size)
                     val angle=PdfCanvasRulesV49.angle(e["angle"])
@@ -324,17 +347,27 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     visualStream(doc,page){cs->
                         objectTransform(cs,pose,h,angle)
                         color(cs,e.num("color",0x111111))
-                        cs.beginText();cs.setFont(f,fitted);cs.newLineAtOffset(-tw*pose[2]/2,th*pose[2]/2-fitted)
-                        lines.forEachIndexed{i,line->if(i>0)cs.newLineAtOffset(0f,-fitted*1.25f);cs.showText(line)}
-                        cs.endText()
-                        if(e["underlineV666"]==true){
+                        fun lineX(line:String):Float{
+                            val lineWidth=f.getStringWidth(line)/1000f*fitted
+                            return when(e.str("alignV667","left")){
+                                "center"->-lineWidth/2
+                                "right"->tw*pose[2]/2-lineWidth
+                                else ->-tw*pose[2]/2
+                            }
+                        }
+                        lines.forEachIndexed{i,line->
+                            val baseline=th*pose[2]/2-fitted-i*fitted*1.25f
+                            cs.beginText();cs.setFont(f,fitted);cs.newLineAtOffset(lineX(line),baseline);cs.showText(line);cs.endText()
+                        }
+                        if(e["underlineV666"]==true||e["strikeV667"]==true){
                             val rgb=e.num("color",0x111111)
                             cs.setStrokingColor(((rgb shr 16) and 255)/255f,((rgb shr 8) and 255)/255f,(rgb and 255)/255f)
                             cs.setLineWidth((fitted*.055f).coerceAtLeast(.3f))
                             lines.forEachIndexed{i,line->
-                                val left=-tw*pose[2]/2
-                                val baseline=th*pose[2]/2-fitted-i*fitted*1.25f-fitted*.13f
-                                cs.moveTo(left,baseline);cs.lineTo(left+f.getStringWidth(line)/1000f*fitted,baseline);cs.stroke()
+                                val left=lineX(line);val end=left+f.getStringWidth(line)/1000f*fitted
+                                val baseline=th*pose[2]/2-fitted-i*fitted*1.25f
+                                if(e["underlineV666"]==true){val y=baseline-fitted*.13f;cs.moveTo(left,y);cs.lineTo(end,y);cs.stroke()}
+                                if(e["strikeV667"]==true){val y=baseline+fitted*.30f;cs.moveTo(left,y);cs.lineTo(end,y);cs.stroke()}
                             }
                         }
                     }

@@ -1085,6 +1085,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             runOnUiThread { result.success(mapOf(
                                                 "path" to outFile.absolutePath,
                                                 "softFocusV600" to softFocus,
+                                                "imageAspectV667" to (if(bounds.outHeight>0) bounds.outWidth.toDouble()/bounds.outHeight else 0.0),
                                                 "corners" to points,
                                                 "liveCorners" to (if (shutterAge in 0L..650L)
                                                     shutterQuad.map { it.toList() } else emptyList<List<Double>>()),
