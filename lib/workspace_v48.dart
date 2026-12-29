@@ -241,7 +241,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         Wrap(spacing:6,children:[for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
         const _UiText('Yazı boyutu'),Slider(min:.012,max:.12,value:_n(draft,'scale',.035).clamp(.012,.12).toDouble(),onChanged:(v)=>update(()=>draft['scale']=v)),
         const _UiText('Renk'),Wrap(spacing:8,runSpacing:8,children:[for(final c in const [0x111111,0x12695e,0x1d4ed8,0xb91c1c,0x8b5e18,0x6d28d9,0xffffff])InkWell(onTap:()=>update(()=>draft['color']=c),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(0xff000000|c),shape:BoxShape.circle,border:Border.all(color:draft['color']==c?Colors.orange:Colors.grey,width:draft['color']==c?3:1)),child:draft['color']==c?Icon(Icons.check,size:18,color:c==0xffffff?Colors.black:Colors.white):null))]),
-      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Uygula'))]))); 
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:_UiText(existing==null?'Ekle':'Uygula'))]))); 
     if(!mounted||accepted!=true||(draft['text'] as String).trim().isEmpty)return;
     draft['text']=(draft['text'] as String).trim();
     if(existing!=null){_checkpoint();setState(()=>existing.addAll(draft));}else{_add(draft);}
