@@ -507,14 +507,19 @@ class MainActivity : FlutterFragmentActivity() {
                                         val retry=args["enhanced"]==true
                                         val embedded=engine.text(path,page)
                                         val original=SmartRulesV669.receipt(embedded)
-                                        fun score(r:Map<String,Any>):Int =
-                                            listOf("seller","date","total","tax","net","time").count{!r[it]?.toString().isNullOrBlank()}+
-                                            (if(!r["total"]?.toString().isNullOrBlank())3 else 0)+
-                                            (if(!r["date"]?.toString().isNullOrBlank())2 else 0)
-                                        if(!retry&&score(original)>=7)original else {
-                                            val recognized=ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true,receiptEnhanced=retry))
-                                            val candidate=SmartRulesV669.receipt(recognized)
-                                            if(embedded.isNotBlank()&&score(original)>score(candidate))original else candidate
+                                        fun complete(r:Map<String,Any>)=listOf("seller","date","total").all{!r[it]?.toString().isNullOrBlank()}
+                                        if(!retry&&complete(original))original else {
+                                            val passes=mutableListOf<Map<String,Any>>()
+                                            if(embedded.isNotBlank())passes.add(original)
+                                            val recognized=ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true))
+                                            val first=SmartRulesV669.receipt(recognized);passes.add(first)
+                                            if(retry||!complete(first)){
+                                                try{
+                                                    val enhanced=ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true,receiptEnhanced=true))
+                                                    if(enhanced.isNotBlank()&&enhanced!=recognized)passes.add(SmartRulesV669.receipt(enhanced))
+                                                }catch(_:Exception){/* Preserve successful first pass. */}
+                                            }
+                                            SmartRulesV669.mergeReceiptsV671(passes)
                                         }
                                     }
                                     "receipt"->{
@@ -544,6 +549,19 @@ class MainActivity : FlutterFragmentActivity() {
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("PRO65_MEMORY","Belge cihaz belleği için çok büyük.",null)}}
                         }
                     }
+                    "bookGutterLineV671", "idGlareV671" -> {
+                        val path=call.argument<String>("path")?:""
+                        val glare=call.method=="idGlareV671"
+                        ioExecutor.execute{
+                            try{
+                                val value:Any=if(glare){
+                                    val bmp=decodeOrientedBitmap(path,320)
+                                    try{val pixels=IntArray(bmp.width*bmp.height);bmp.getPixels(pixels,0,bmp.width,0,0,bmp.width,bmp.height);SmartRulesV669.glareV671(pixels,bmp.width,bmp.height)}finally{bmp.recycle()}
+                                }else ProfessionalV65(this).bookGutterLineV671(path)
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("SCAN_QUALITY",e.message,null)}}
+                        }
+                    }
                     "bookGutterV670" -> {
                         val path=call.argument<String>("path")?:""
                         ioExecutor.execute{
@@ -554,7 +572,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "splitBookV65" -> {
                         val path=call.argument<String>("path").orEmpty()
                         ioExecutor.execute{
-                            try{val paths=ProfessionalV65(this).splitBook(path,call.argument<Number>("ratio")?.toDouble());runOnUiThread{result.success(paths)}}
+                            try{val paths=ProfessionalV65(this).splitBook(path,call.argument<Number>("ratio")?.toDouble(),call.argument<Number>("bottomRatio")?.toDouble());runOnUiThread{result.success(paths)}}
                             catch(e:Exception){runOnUiThread{result.error("BOOK65",e.message,null)}}
                         }
                     }
@@ -1026,7 +1044,7 @@ class MainActivity : FlutterFragmentActivity() {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = mime
                             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 val initialUri = when (startLocation) {
                                     "internal" -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:")
@@ -1459,6 +1477,25 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("LOGO_EXPORT",e.message,null)}}
                         }
                     }
+                    "signatureV671" -> {
+                        val action=call.argument<String>("action")?:""
+                        val id=call.argument<String>("id")?:""
+                        val path=call.argument<String>("path")?:""
+                        ioExecutor.execute{
+                            try{
+                                val vault=SignatureVaultV671(this)
+                                val response:Any=when(action){
+                                    "list"->vault.list()
+                                    "store"->vault.store(path)
+                                    "use"->vault.use(id)
+                                    "delete"->vault.delete(id)
+                                    "transparent"->vault.transparent(path)
+                                    else->error("Unsupported signature action")
+                                }
+                                runOnUiThread{result.success(response)}
+                            }catch(e:Exception){runOnUiThread{result.error("SIGNATURE",e.message,null)}}
+                        }
+                    }
                     "saveSignaturePng" -> {
                         val bytes = call.argument<ByteArray>("bytes")
                         if (bytes == null || bytes.isEmpty()) {
@@ -1512,7 +1549,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "templateV57" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
-                        ioExecutor.execute {
+                        executeProgressV64 {
                             try {
                                 val path=TemplateStudioV57(this).create(args)
                                 runOnUiThread { result.success(path) }
@@ -2246,7 +2283,7 @@ class MainActivity : FlutterFragmentActivity() {
                     com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
                 } else {
                     val bw=85.6f*72f/25.4f
-                    val bh=54f*72f/25.4f
+                    val bh=53.98f*72f/25.4f
                     val factor=minOf(bw/processed.width,bh/processed.height)
                     val iw=processed.width*factor
                     val ih=processed.height*factor
@@ -2676,6 +2713,9 @@ class MainActivity : FlutterFragmentActivity() {
                     if (clip != null) {
                         for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it.toString()) }
                     } else data.data?.let { uris.add(it.toString()) }
+                    if((data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)!=0){
+                        for(raw in uris)try{contentResolver.takePersistableUriPermission(Uri.parse(raw),Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
+                    }
                     cb?.success(uris)
                 } else cb?.success(emptyList<String>())
             }

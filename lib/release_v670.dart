@@ -29,16 +29,26 @@ class _DevicePickerV670State extends State<_DevicePickerV670>{
       final data=await widget.channel.invokeListMethod<dynamic>('listDeviceV54')??[];
       if(!mounted)return;
       setState((){
+        rows.removeWhere((k,v)=>!imported.containsKey(k));
         for(final raw in data.whereType<Map>()){
           final row=Map<String,dynamic>.from(raw);
           final uri=row['uri']?.toString()??'',name=row['name']?.toString()??'';
           if(uri.isEmpty||!matches(name))continue;
-          if(widget.location=='downloads'&&!uri.toLowerCase().contains('/download')&&row['source']!='downloads')continue;
+          if(widget.location=='downloads'&&!uri.toLowerCase().contains('download')&&row['source']!='downloads')continue;
           rows[uri]=row;
         }
+        selected.removeWhere((key)=>!rows.containsKey(key));
       });
     }catch(e){if(mounted)setState(()=>error=_errorV664(e));}
     finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> grantV671()async{
+    setState(()=>busy=true);
+    try{
+      await widget.channel.invokeMethod<dynamic>(widget.location=='gallery'?'grantMediaV54':'connectFolderV54');
+      if(mounted){setState(()=>loading=true);await load();}
+    }catch(e){if(mounted)setState(()=>error=_errorV664(e));}
+    finally{if(mounted)setState(()=>busy=false);}
   }
   void toggle(String key)=>setState((){
     if(selected.remove(key))return;
@@ -106,6 +116,7 @@ class _DevicePickerV670State extends State<_DevicePickerV670>{
           ));
         })),
         Padding(padding:const EdgeInsets.fromLTRB(16,6,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          TextButton.icon(onPressed:busy?null:grantV671,icon:const Icon(Icons.folder_shared_outlined),label:Text(widget.location=='gallery'?_v670('Galeri erişimi ver','Grant gallery access','Galeriezugriff erlauben'):_v670('Klasör bağla','Connect folder','Ordner verbinden'))),
           OutlinedButton.icon(onPressed:busy?null:browse,icon:const Icon(Icons.folder_open),label:Text(_v670('Diğer konumlara göz at','Browse other locations','Andere Orte durchsuchen'))),
           FilledButton.icon(onPressed:busy||selected.isEmpty?null:done,icon:const Icon(Icons.check),label:Text('${_ui('Tamam')} (${selected.length})')),
         ])),
@@ -139,29 +150,52 @@ class _BookSplitV670 extends StatefulWidget{
   @override State<_BookSplitV670> createState()=>_BookSplitV670State();
 }
 class _BookSplitV670State extends State<_BookSplitV670>{
-  double split=.5;bool busy=true;String error='';
+  double split=.5,lower=.5;bool busy=true;String error='';
   late final Future<Size> size=File(widget.path).readAsBytes().then(_v48ImageSize);
   @override void initState(){super.initState();unawaited(init());}
   Future<void> init()async{
-    try{final r=await widget.channel.invokeMethod<double>('bookGutterV670',{'path':widget.path});if(mounted&&r!=null)setState(()=>split=r.clamp(.15,.85).toDouble());}catch(_){}finally{if(mounted)setState(()=>busy=false);}
+    try{final r=await widget.channel.invokeListMethod<num>('bookGutterLineV671',{'path':widget.path});if(mounted&&r?.length==2)setState((){split=r![0].clamp(.15,.85).toDouble();lower=r[1].clamp(.15,.85).toDouble();});}catch(_){}finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> accept()async{
     setState(()=>busy=true);
-    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,paths);}
+    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,paths);}
     catch(e){if(mounted)setState(()=>error=_errorV664(e));}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Kitap Tara')),body:SafeArea(child:Column(children:[
     Expanded(child:FutureBuilder<Size>(future:size,builder:(_,s)=>!s.hasData?Center(child:s.hasError?const Icon(Icons.broken_image):const CircularProgressIndicator()):Center(child:Padding(padding:const EdgeInsets.all(12),child:AspectRatio(aspectRatio:s.data!.aspectRatio,child:LayoutBuilder(builder:(_,box)=>GestureDetector(
-      onHorizontalDragUpdate:busy?null:(d)=>setState(()=>split=(split+d.delta.dx/box.maxWidth).clamp(.15,.85).toDouble()),
-      child:Stack(fit:StackFit.expand,children:[Image.file(File(widget.path),fit:BoxFit.fill),Positioned(left:box.maxWidth*split-2,top:0,bottom:0,width:4,child:ColoredBox(color:Colors.tealAccent)),Positioned(left:(box.maxWidth*split-16).clamp(0.0,box.maxWidth-32).toDouble(),top:box.maxHeight/2-16,child:const CircleAvatar(radius:16,backgroundColor:Colors.teal,child:Icon(Icons.drag_indicator,color:Colors.white)))]),
+      onHorizontalDragUpdate:busy?null:(d)=>setState((){
+        if(d.localPosition.dy<box.maxHeight/2){split=(split+d.delta.dx/box.maxWidth).clamp(.15,.85).toDouble();}
+        else{lower=(lower+d.delta.dx/box.maxWidth).clamp(.15,.85).toDouble();}
+      }),
+      child:Stack(fit:StackFit.expand,children:[Image.file(File(widget.path),fit:BoxFit.fill),CustomPaint(painter:_BookLineV671(split,lower))]),
     ))))))),
-    Text(_v670('Ayırma çizgisini sürükleyin','Drag the dividing line','Trennlinie verschieben')),
-    Slider(value:split,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>split=v)),
+    Text(_v670('Üst ve alt tutamaçları ayrı ayarla','Adjust both ends of the gutter','Beide Endpunkte einstellen')),
+    SizedBox(height:44,child:Row(children:[Expanded(child:Slider(value:split,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>split=v))),Expanded(child:Slider(value:lower,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>lower=v)))])),
     if(error.isNotEmpty)Text(error),
     Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>Navigator.pop(context,[widget.path]),child:const _UiText('Tek sayfalar'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:busy?null:accept,child:const _UiText('Ortadan ayır')))])),
   ])));
 }
 
+class _BookLineV671 extends CustomPainter{
+  final double top,bottom;
+  _BookLineV671(this.top,this.bottom);
+  @override void paint(Canvas canvas,Size size){
+    final a=Offset(top*size.width,0),b=Offset(bottom*size.width,size.height);
+    final ink=Paint()..color=Colors.tealAccent..strokeWidth=3;
+    canvas.drawLine(a,b,ink);
+    for(final f in [.08,.92]){final c=Offset.lerp(a,b,f)!;canvas.drawCircle(c,12,Paint()..color=Colors.teal);canvas.drawCircle(c,5,Paint()..color=Colors.white);}
+  }
+  @override bool shouldRepaint(covariant _BookLineV671 old)=>top!=old.top||bottom!=old.bottom;
+}
+class _IdGlareHintV671 extends StatefulWidget{
+  const _IdGlareHintV671({super.key,required this.path});
+  final String path;
+  @override State<_IdGlareHintV671> createState()=>_IdGlareHintV671State();
+}
+class _IdGlareHintV671State extends State<_IdGlareHintV671>{
+  late final Future<bool?> pending=const MethodChannel('tospik/saf_picker').invokeMethod<bool>('idGlareV671',{'path':widget.path});
+  @override Widget build(BuildContext context)=>FutureBuilder<bool?>(future:pending,builder:(_,snapshot)=>snapshot.data==true?Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Işık yansıması olabilir. Yazıları kontrol edin veya yeniden çekin.','Possible glare. Check the text or retake.','Mögliche Spiegelung. Text prüfen oder erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))):const SizedBox.shrink());
+}
 class _TypedSignatureV670 extends StatefulWidget{
   const _TypedSignatureV670();
   @override State<_TypedSignatureV670> createState()=>_TypedSignatureV670State();

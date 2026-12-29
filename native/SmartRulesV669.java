@@ -8,7 +8,7 @@ public final class SmartRulesV669 {
     private SmartRulesV669(){}
     private static final String AMOUNT="[-−]?(?:\\d{1,3}(?:[., \\u00a0]\\d{3})+|\\d+)[.,]\\d{2}";
     private static final Pattern MONEY=Pattern.compile("(?<![\\d.,])("+AMOUNT+")(?![\\d.,%])");
-    private static final Pattern ITEM=Pattern.compile("(?iu)^(.{2,140}?)\\s+("+AMOUNT+")\\s*(?:EUR|USD|CHF|GBP|TRY|€|₺|£)?\\s*[A-D*]?$");
+    private static final Pattern ITEM=Pattern.compile("(?iu)^(.{2,140}?)\\s+("+AMOUNT+")\\s*(?:EUR|USD|CHF|GBP|TRY|€|₺|£)?\\s*[A-Z*]?$");
     private static final Pattern META=Pattern.compile("(?iu)^(?:total|subtotal|sub total|summe|gesamt(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|netto|brutto|mwst|ust|vat|kdv|steuer|vergi|net|gross|bar|cash|card|kart|bankomat|visa|mastercard|rückgeld|change|gegeben|bezahlt|toplam|ara toplam|ödenecek|nakit|para üstü|datum|date|tarih|rechnung|beleg|bon|fatura|receipt|invoice|terminal|uid|tel|telefon|danke|thank you|rabatt|discount|indirim|zwischen)(?:\\b|:)");
 
     public static BigDecimal amount(String raw){
@@ -70,7 +70,7 @@ public final class SmartRulesV669 {
         Map<String,String> base=ProRulesV65.receipt(raw);
         Map<String,Object> result=new LinkedHashMap<>(base);
         String cat=category(raw);
-        List<Map<String,String>> rows=receiptItems(raw);
+        List<Map<String,String>> rows=receiptItems(ProRulesV65.normalizeReceiptSpacingV671(raw));
         // Reject a guessed merchant if it is actually a detected product.
         String seller=base.get("seller");
         if(rows.stream().anyMatch(r->r.get("name").equalsIgnoreCase(seller))||normalize(seller).matches("(?s).*\\b(?:weizenmehl|vollmilch|milch|brot|eier|butter|zucker|mehl|ekmek|un|sut|yumurta|flour|milk|bread|eggs)\\b.*")&&!normalize(seller).matches("(?s).*\\b(?:ag|gmbh|kg|ltd|market|supermarkt|supermarket|billa|spar|hofer|lidl|aldi|migros)\\b.*"))result.put("seller","");
@@ -83,10 +83,15 @@ public final class SmartRulesV669 {
         for(String line:raw.split("\\R")){
             Matcher m=breakdown.matcher(line);
             if(!m.matches())continue;
-            BigDecimal net=amount(m.group(2)),tax=amount(m.group(3)),gross=amount(m.group(4));
-            if(net==null||tax==null||gross==null||net.signum()<0||tax.signum()<0||net.add(tax).compareTo(gross)!=0)continue;
+            BigDecimal first=amount(m.group(2)),second=amount(m.group(3)),gross=amount(m.group(4));
+            if(first==null||second==null||gross==null||first.signum()<0||second.signum()<0||first.add(second).compareTo(gross)!=0)continue;
             BigDecimal rate=new BigDecimal(m.group(1).replace(',','.'));
-            if(net.multiply(rate).movePointLeft(2).subtract(tax).abs().compareTo(new BigDecimal("0.02"))>0)continue;
+            BigDecimal tolerance=new BigDecimal("0.02");
+            boolean netFirst=first.multiply(rate).movePointLeft(2).subtract(second).abs().compareTo(tolerance)<=0;
+            boolean taxFirst=second.multiply(rate).movePointLeft(2).subtract(first).abs().compareTo(tolerance)<=0;
+            if(netFirst==taxFirst&&first.compareTo(second)!=0)continue;
+            if(!netFirst&&!taxFirst)continue;
+            BigDecimal net=netFirst?first:second,tax=netFirst?second:first;
             netSum=netSum.add(net);taxSum=taxSum.add(tax);grossSum=grossSum.add(gross);valid++;
         }
         BigDecimal recognized=amount(base.get("total"));
@@ -97,6 +102,46 @@ public final class SmartRulesV669 {
         result.put("categoryId",cat);
         result.put("suggestedName",cleanName(String.join(" ",Arrays.asList((String)result.get("seller"),base.get("date"))))+".pdf");
         return result;
+    }
+
+    /** Merge independent OCR passes, not text rows from different geometries. */
+    public static Map<String,Object> mergeReceiptsV671(List<Map<String,Object>> passes){
+        if(passes.isEmpty())return receipt("");
+        Map<String,Object> merged=new LinkedHashMap<>();
+        List<String> fields=Arrays.asList("seller","date","total","tax","net","time","currency","payment","number","categoryId");
+        for(String field:fields){
+            Map<String,String> values=new LinkedHashMap<>();
+            Map<String,Integer> votes=new LinkedHashMap<>();
+            for(Map<String,Object> pass:passes){
+                String v=Objects.toString(pass.get(field),"").trim();if(v.isEmpty())continue;
+                String key=normalize(v);
+                if(Arrays.asList("tax","net","total").contains(field)){
+                    BigDecimal money=amount(v);if(money==null)continue;key=money.toPlainString();
+                }
+                values.putIfAbsent(key,v);int weight=1;
+                if(field.equals("seller")&&key.matches(".*\\b(?:gmbh|ag|kg|ltd|lidl|hofer|billa|spar|aldi|migros)\\b.*"))weight=3;
+                votes.merge(key,weight,Integer::sum);
+            }
+            int best=0;String choice="";boolean tied=false;
+            for(Map.Entry<String,Integer> vote:votes.entrySet()){
+                if(vote.getValue()>best){best=vote.getValue();choice=values.get(vote.getKey());tied=false;}
+                else if(vote.getValue()==best)tied=true;
+            }
+            merged.put(field,tied?"":choice);
+        }
+        BigDecimal total=amount(Objects.toString(merged.get("total"),""));
+        BigDecimal tax=amount(Objects.toString(merged.get("tax"),""));
+        BigDecimal net=amount(Objects.toString(merged.get("net"),""));
+        if(total!=null&&net!=null&&tax!=null&&net.add(tax).compareTo(total)!=0){merged.put("tax","");merged.put("net","");}
+        merged.put("gross",merged.get("total"));
+        Map<String,Object> source=passes.get(0);
+        for(Map<String,Object> pass:passes){
+            if(Objects.equals(pass.get("total"),merged.get("total"))&&!Objects.toString(merged.get("total"),"").trim().isEmpty()){source=pass;break;}
+        }
+        merged.put("items",source.getOrDefault("items",Collections.emptyList()));
+        StringJoiner raw=new StringJoiner("\n\n—— OCR ——\n\n");
+        for(Map<String,Object> pass:passes){String v=Objects.toString(pass.get("rawText"),"");if(!v.trim().isEmpty())raw.add(v);}
+        merged.put("rawText",raw.toString());return merged;
     }
 
     private static final Map<String,Pattern> SENSITIVE=new LinkedHashMap<>();
@@ -148,6 +193,46 @@ public final class SmartRulesV669 {
             if(score>bestScore){bestScore=score;best=x;}
         }
         return bestScore>=.72?best:w/2;
+    }
+    /** Detect a continuous dark spine in upper and lower portions independently. */
+    public static double[] gutterLineV671(int[] pixels,int w,int h){
+        if(w<40||h<40||pixels.length!=(long)w*h)return new double[]{.5,.5};
+        double[] x=new double[2],confidence=new double[2];
+        for(int band=0;band<2;band++){
+            int top=(int)(h*(band==0?.12:.61)),bottom=(int)(h*(band==0?.39:.88));
+            int best=w/2;double score=0;
+            for(int col=(int)(w*.35);col<=(int)(w*.65);col++){
+                int hits=0,n=0;
+                for(int y=top;y<bottom;y+=2){
+                    int p=pixels[y*w+col];int l=((p>>16)&255)*3+((p>>8)&255)*6+(p&255);
+                    if(l<1150)hits++;n++;
+                }
+                double v=n==0?0:(double)hits/n;
+                if(v>score){score=v;best=col;}
+            }
+            x[band]=(double)best/w;confidence[band]=score;
+        }
+        if(Math.min(confidence[0],confidence[1])<.65||Math.abs(x[0]-x[1])>.16){
+            double center=(double)gutter(pixels,w,h)/w;return new double[]{center,center};
+        }
+        double slope=(x[1]-x[0])/.49;
+        return new double[]{Math.max(.15,Math.min(.85,x[0]-.255*slope)),Math.max(.15,Math.min(.85,x[1]+.255*slope))};
+    }
+    /** Broad blown-out patch surrounded by darker material; hint only. */
+    public static boolean glareV671(int[] pixels,int w,int h){
+        if(w<24||h<24||pixels.length!=(long)w*h)return false;
+        int rx=Math.max(2,w/24),ry=Math.max(2,h/24);
+        for(int y=ry*3;y<h-ry*3;y+=ry)for(int x=rx*3;x<w-rx*3;x+=rx){
+            int bright=0,n=0,ring=0,ringN=0;
+            for(int dy=-2*ry;dy<=2*ry;dy++)for(int dx=-2*rx;dx<=2*rx;dx++){
+                int p=pixels[(y+dy)*w+x+dx];
+                int low=Math.min((p>>16)&255,Math.min((p>>8)&255,p&255));
+                if(Math.abs(dx)<=rx&&Math.abs(dy)<=ry){n++;if(low>=250)bright++;}
+                else {ringN++;if(low<205)ring++;}
+            }
+            if(bright>.94*n&&ring>.45*ringN)return true;
+        }
+        return false;
     }
     public static Map<String,Object> diff(String a,String b){
         List<String> x=lines(a),y=lines(b);

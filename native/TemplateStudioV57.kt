@@ -23,7 +23,18 @@ class TemplateStudioV57(private val context:Context){
         PDFBoxResourceLoader.init(context.applicationContext)
         try{
             PDDocument().use{doc->
-                val font=if(commands.any{it["type"]=="text"})context.assets.open("flutter_assets/assets/fonts_v669/Roboto/Regular.ttf").use{PDType0Font.load(doc,it,false)}else null
+                val fonts=mutableMapOf<String,PDType0Font>()
+                val families=setOf("BarlowCondensed","BodoniModa","Carlito","CormorantGaramond","DMSans","Fraunces","IBMPlexSans","Inter","Jost","LiberationSerif","Lora","Merriweather","Montserrat","Nunito","OpenSans","PlayfairDisplay","Poppins","Raleway","Roboto","WorkSans")
+                fun face(command:Map<*,*>):PDType0Font {
+                    val family=(command["font"] as? String)?.takeIf{it in families}?:"Roboto"
+                    val style=when {
+                        command["bold"]==true&&command["italic"]==true -> "BoldItalic"
+                        command["bold"]==true -> "Bold"
+                        command["italic"]==true -> "Italic"
+                        else -> "Regular"
+                    }
+                    return fonts.getOrPut("$family/$style"){context.assets.open("flutter_assets/assets/fonts_v669/$family/$style.ttf").use{PDType0Font.load(doc,it,false)}}
+                }
                 fun color(value:Any?):Int=(value as? Number)?.toInt()?.and(0xffffff)?:0xffffff
                 fun rgb(c:Int)=floatArrayOf(((c shr 16)and 255)/255f,((c shr 8)and 255)/255f,(c and 255)/255f)
                 repeat(count){
@@ -38,16 +49,17 @@ class TemplateStudioV57(private val context:Context){
                             when(command["type"]){
                                 "line"->{cs.moveTo(x,y);cs.lineTo(n("x2")*w,h-n("y2")*h);cs.stroke()}
                                 "rect"->{val rw=n("w")*w;val rh=n("h")*h;cs.addRect(x,y-rh,rw,rh);if(command["fill"]==true)cs.fill()else cs.stroke()}
-                                "text"->{val text=(command["text"] as? String ?: "").take(150);val face=font?:error("Missing font")
-                                    val fs=(n("size")*w).coerceIn(5f,42f)
+                                "text"->{val text=(command["text"] as? String ?: "").take(150);val face=face(command)
+                                    val fs=(n("size")*w).coerceIn(1f,144f)
                                     val width=face.getStringWidth(text)/1000f*fs
-                                    val available=(w-x-8).coerceAtLeast(1f)
+                                    val available=(w-x-w*.013f).coerceAtLeast(1f)
                                     val fitted=if(width>available)fs*available/width else fs
                                     cs.beginText();cs.setFont(face,fitted);cs.newLineAtOffset(x,y);cs.showText(text);cs.endText()}
                                 else->error("Unsupported drawing command")
                             }
                         }
                     }
+                    OperationProgressV64.units(it+1,count)
                 }
                 doc.save(target)
             }

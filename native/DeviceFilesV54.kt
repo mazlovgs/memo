@@ -8,7 +8,7 @@ import android.provider.MediaStore
 /** Metadata only. Files are copied into the library only on explicit open/import. */
 class DeviceFilesV54(private val context: Context) {
     private val resolver get() = context.contentResolver
-    private val allowed = setOf("pdf","jpg","jpeg","png","webp","bmp","heic","heif","doc","docx","xls","xlsx","ppt","pptx","txt","rtf","csv","odt","ods","odp")
+    private val allowed = setOf("pdf","jpg","jpeg","png","webp","bmp","gif","tiff","tif","heic","heif","doc","docx","xls","xlsx","ppt","pptx","txt","rtf","csv","odt","ods","odp")
     private fun accepted(name:String)=name.substringAfterLast('.', "").lowercase() in allowed
     private fun row(uri:Uri,name:String,size:Long,modified:Long,source:String)=
         mapOf("uri" to uri.toString(),"name" to name,"size" to size.coerceAtLeast(0),"modified" to modified,"source" to source)
@@ -68,6 +68,17 @@ class DeviceFilesV54(private val context: Context) {
                 }catch(_:Exception){}
             }
         }
-        return result.values.sortedByDescending{it["modified"] as Long}
+        for(permission in resolver.persistedUriPermissions.filter{it.isReadPermission&&!DocumentsContract.isTreeUri(it.uri)}){
+            val uri=permission.uri
+            try{
+                resolver.query(uri,arrayOf("_display_name","_size"),null,null,null)?.use{c->
+                    if(c.moveToFirst()){
+                        val name=c.getString(0)?:return@use
+                        if(accepted(name))result[uri.toString()]=row(uri,name,c.getLong(1),0,"document")
+                    }
+                }
+            }catch(_:Exception){}
+        }
+        return result.values.distinctBy{it["uri"]}.sortedByDescending{it["modified"] as Long}
     }
 }

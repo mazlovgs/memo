@@ -223,6 +223,7 @@ class ProcessedItem {
   final DateTime createdAt;
   final List<String> pagePreviewPaths;
   final bool isImageScan;
+  final Map<String,dynamic>? templateV671;
 
   ProcessedItem({
     required this.path,
@@ -232,6 +233,7 @@ class ProcessedItem {
     required this.createdAt,
     this.pagePreviewPaths = const [],
     this.isImageScan = false,
+    this.templateV671,
   });
 
   String get ext {
@@ -810,7 +812,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   bool _keepImageAspect = true;
   int _passwordRevision = 0;
   String _extraFormat = 'PNG';
-  bool get _multiPick => {'PDF Birleştir', 'PDF Sıkıştır', 'Resim Sıkıştır', 'PDF Oluştur', 'JPG -> PDF','PDF -> JPG','PDF -> Word','Word -> PDF','PDF -> PowerPoint','PDF -> Excel','PowerPoint -> PDF','Excel -> PDF','OCR PDF','TXT Dışa Aktar','PDF -> PDF/A'}.contains(selectedTool) || _extraImages.contains(selectedTool);
+  bool get _multiPick => _supportsMultiV671(selectedTool);
+  bool _supportsMultiV671(String tool) => {'PDF Birleştir', 'PDF Sıkıştır', 'Resim Sıkıştır', 'PDF Oluştur', 'JPG -> PDF','PDF -> JPG','PDF -> Word','Word -> PDF','PDF -> PowerPoint','PDF -> Excel','PowerPoint -> PDF','Excel -> PDF','OCR PDF','TXT Dışa Aktar','PDF -> PDF/A'}.contains(tool) || _extraImages.contains(tool);
 
   final List<ToolSpec> tools = const [
     ToolSpec(id: 'PDF Birleştir', label: 'PDF Birleştir', shortLabel: 'PDF\nBirleştir', icon: Icons.merge_rounded, color: Color(0xFF238568), category: 'PDF'),
@@ -1187,6 +1190,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     'path': item.path, 'name': item.name, 'tool': item.tool,
     'mime': item.mimeType, 'created': item.createdAt.toIso8601String(),
     'previews': item.pagePreviewPaths, 'imageScan': item.isImageScan,
+    if(item.templateV671!=null)'templateV671':item.templateV671,
   };
 
   List<ProcessedItem> _readItems(dynamic raw) {
@@ -1202,7 +1206,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           createdAt: DateTime.parse(m['created'] as String),
           pagePreviewPaths: ((m['previews'] as List?) ?? []).whereType<String>()
               .where((p) => File(p).existsSync()).toList(),
-          isImageScan: m['imageScan'] == true));
+          isImageScan: m['imageScan'] == true,templateV671:m['templateV671'] is Map?Map<String,dynamic>.from(m['templateV671'] as Map):null));
       } catch (_) { /* Ignore malformed individual records. */ }
     }
     return result;
@@ -1286,6 +1290,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     bool isImageScan = false,
     String? customName,
     bool strictIndex=false,
+    Map<String,dynamic>? templateV671,
   }) async {
     if (paths.isEmpty) throw PlatformException(code: 'EMPTY_OUTPUT', message: 'Çıktı dosyası oluşmadı.');
     if(mounted&&showProcessing)setState(()=>processingStage=_ui('Dosyalar arşivleniyor…'));
@@ -1306,7 +1311,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final added = stored.map((p) => ProcessedItem(
       path: p, name: customName ?? _fileNameFromPath(p), tool: tool,
       mimeType: _mimeForPath(p), createdAt: now,
-      pagePreviewPaths: previews, isImageScan: isImageScan,
+      pagePreviewPaths: previews, isImageScan: isImageScan,templateV671:templateV671,
     )).toList();
     setState(() {
       outputPaths = stored;
@@ -1643,9 +1648,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               activeItem = ProcessedItem(
                 path: newPath, name: newName, tool: item.tool, mimeType: item.mimeType,
                 createdAt: item.createdAt, pagePreviewPaths: item.pagePreviewPaths,
-                isImageScan: item.isImageScan,
+                isImageScan: item.isImageScan,templateV671:item.templateV671,
               );
               processedItems[idx] = activeItem;
+              outputPaths=outputPaths.map((p)=>p==item.path?newPath:p).toList();
             });
             _persistFileIndex();
           },
@@ -1863,8 +1869,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       })));
       return;
     }
+    final originTab=currentTab;
+    List<_ToolInput>? initialPick;
+    if(fromFiles.isEmpty && id!='PDF Oluştur' && id!='Metinden DOCX'){
+      setState(()=>isBusy=true);
+      try{
+        initialPick=await _pickToolSourcesV665(_mimeForTool(id),_supportsMultiV671(id));
+      }catch(e){if(mounted)_notify(_errorV664(e));}
+      finally{if(mounted)setState(()=>isBusy=false);}
+      if(!mounted||initialPick==null||initialPick.isEmpty)return;
+    }
     setState(() {
-      _toolOriginTab=currentTab;
+      _toolOriginTab=originTab;
       currentTab = 2;
       _toolSession = true;
       _workspaceTab = 0;
@@ -1890,7 +1906,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }
       _v44Settings.clear();
       _v45Settings.clear();
-      _toolInputs = fromFiles.map((f) => _ToolInput(f.path, f.name, File(f.path).existsSync() ? File(f.path).lengthSync() : null)).toList();
+      _toolInputs = initialPick ?? fromFiles.map((f) => _ToolInput(f.path, f.name, File(f.path).existsSync() ? File(f.path).lengthSync() : null)).toList();
       if(!_multiPick&&_toolInputs.length>1){_toolInputs=[];}
       _syncToolInputs();
       outputPaths = [];
@@ -1898,11 +1914,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       statusMessage = '';
     });
     // These are creation tools, so their text editor opens without a file picker.
-    if (_toolInputs.isEmpty && id != 'PDF Oluştur' && id != 'Metinden DOCX') {
-      await pickFileNative(initial: true);
-    } else if (fromFiles.isNotEmpty) {
-      await _openDocumentWorkspace();
-    }
+    if(_toolInputs.isNotEmpty && id!='PDF Birleştir') await _openDocumentWorkspace();
+    // Merge stays on the populated file list until the user asks to organize pages.
+
   }
 
   void _clearToolSession() {
@@ -2033,7 +2047,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _workspaceTab=0;
         _syncToolInputs();outputPaths=[];statusMessage='';
       });
-      if(inputs.isNotEmpty)await _openDocumentWorkspace();
+      if(inputs.isNotEmpty&&selectedTool!='PDF Birleştir')await _openDocumentWorkspace();
     }catch(e){
       if(!mounted)return;
       setState((){isBusy=false;statusMessage='${_tr('file_error')} $e';});
@@ -2769,14 +2783,24 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const SizedBox(height:6),
             const Text('100%',style:TextStyle(color:Color(0xFF218B4B),fontSize:24,fontWeight:FontWeight.w800)),
             _UiText(_tr('completed'),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),
-            const SizedBox(height:4),Text(count>1?'$count ${_tr('file_ready')}':firstName,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center),
-            if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:_UiText(_tr('rename'))),
+            const SizedBox(height:14),
+            Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+              if(singleItem!=null)SizedBox(width:52,height:66,child:_archiveThumb(singleItem))
+              else RaisedIconV598(icon:Icons.folder_copy_outlined,size:48),
+              const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(count>1?'$count ${_tr('file_ready')}':firstName,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+                if(singleItem!=null)Text(_formatSize(File(singleItem.path).existsSync()?File(singleItem.path).lengthSync():null),style:Theme.of(context).textTheme.bodySmall),
+              ])),
+              if(singleItem!=null)IconButton(tooltip:_tr('rename'),onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined)),
+            ]))),
             if(_sizeAnalysisV668!=null)_SizeAnalysisV668(before:_sizeAnalysisV668!.$1,after:_sizeAnalysisV668!.$2,format:_formatSize)
             else if(_operationSummary!=null)_UiText(_operationSummary!,textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:12),
           Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
                   icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
+                if(singleItem?.templateV671!=null)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_reopenTemplateV671(singleItem!),icon:const Icon(Icons.edit_outlined),label:Text(_v670('Tasarımı düzenle','Edit design','Entwurf bearbeiten')))),
                 const SizedBox(height:8),
                 SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>setState((){
                   showCompleted=false;_configureFileSection('processed',keepFilter:true);
@@ -2865,7 +2889,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
       Row(children:[
         Expanded(child:_UiText(_tr('recent'),style:const TextStyle(fontSize:21,fontWeight:FontWeight.w700))),
-        TextButton(onPressed:()=>_homeHistory=='downloads'?_allDeviceV54():_openFileSection(_homeHistory=='processed'?'processed':'all'),child:_UiText(_tr('all_files'))),
+        TextButton(onPressed:()=>_homeHistory=='downloads'?_allDeviceV54():_openFileSection('processed'),child:_UiText(_tr('all_files'))),
       ]),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         for(final tab in const {'downloads':'İndirmeler','opened':'Açıldı','processed':'İşlendi'}.entries)
@@ -3094,6 +3118,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
+        const Text('TospikPDF V6.7.1',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3228,19 +3253,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(isBusy)return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(()=>isBusy=true);
+    _startProgressSimulation('PDF Oluştur');
     try{
       final path=await _channel.invokeMethod<String>('templateV57',args);
       if(path==null||path.isEmpty)throw StateError('PDF');
       final raw=(args['name'] as String).replaceAll(RegExp(r'[^a-zA-Z0-9ÇĞİÖŞÜçğıöşüäöüÄÖÜß _.-]'),'_').trim();
       final name=raw.isEmpty?'Tospik':raw;
-      await _registerOutputs([path],'PDF Oluştur',customName:name.toLowerCase().endsWith('.pdf')?name:'$name.pdf');
+      await _registerOutputs([path],'PDF Oluştur',customName:name.toLowerCase().endsWith('.pdf')?name:'$name.pdf',templateV671:args);
       if(!mounted)return;
-      final item=processedItems.firstWhere((i)=>i.path==outputPaths.first);
-      final origin=_toolOriginTab;
-      setState(()=>isBusy=false);
-      await _activateTool("PDF'yi Düzenle",fromFiles:[item]);
-      if(mounted)setState(()=>_toolOriginTab=origin);
-    }catch(e){if(mounted)_notify(_errorV664(e));}
+      // The template editor has already applied real vector commands; do not
+      // run OCR or generic PDF edit on a document we just generated.
+      _finishProgress(success:true);
+    }catch(e){if(mounted){_finishProgress(success:false);_notify(_errorV664(e));}}
     finally{if(mounted)setState(()=>isBusy=false);}
   }
 
@@ -3251,7 +3275,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final canvasOperation=_v44Operation(selectedTool);
     if(cachedPath!=null&&(canvasOperation=='edit'||canvasOperation=='sign')){
       return PdfCanvasV48(key:ValueKey('canvas/$selectedTool/$cachedPath/$_passwordRevision'),channel:_channel,
-        path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,objectModeV599:selectedTool=='Metin Düzenle',textOnlyV668:selectedTool=='Metin Düzenle',
+        path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,objectModeV599:selectedTool=='Metin Düzenle',textOnlyV668:selectedTool=='Metin Düzenle',selectTextV671:canvasOperation!='sign',
         busy:isBusy,error:statusMessage,onBusy:(v){if(mounted)setState(()=>isBusy=v);},
         save:startFlow,changeFile:()=>pickFileNative(),
         pickImage:()async{final files=await _pickToolSourcesV665('image/*',false);return files.isEmpty?null:files.first.path;});
@@ -3265,7 +3289,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       (_mimeForPath(selectedName??cachedPath!)=='application/pdf' || _mimeForPath(selectedName??cachedPath!).startsWith('image/'));
 
     final sourceWidgets=<Widget>[
-      if(_toolInputs.isEmpty&&!create) SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:120),
       const SizedBox(height:8),
           if(!create||_toolInputs.isNotEmpty) ...[
             Card(child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -3385,6 +3408,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final sourcePanel=_WorkbenchPanelV668(create?'Metin / fotoğraf':'Dosyalar',Icons.folder_open,_controlGroupV668(sourceWidgets));
       final settings=_WorkbenchPanelV668('İşlem ayarları',Icons.tune,_controlGroupV668(optionWidgets));
       return Column(children:[
+        if(_toolInputs.isEmpty&&!create&&!keyboard)
+          Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:ClipRRect(borderRadius:BorderRadius.circular(20),child:SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:math.min(144.0,limits.maxHeight*.25)))),
         if(decorator)ListTile(dense:true,visualDensity:VisualDensity.compact,title:Text(selectedName??'',maxLines:1,overflow:TextOverflow.ellipsis),
           trailing:IconButton(tooltip:_tr('change'),onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.swap_horiz))),
         if(showPreview)Expanded(flex:5,child:Padding(padding:const EdgeInsets.fromLTRB(10,4,10,0),
@@ -3501,7 +3526,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final index = processedItems.indexOf(item);
         if (index >= 0) processedItems[index] = ProcessedItem(path: moved.path, name: name,
           tool: item.tool, mimeType: item.mimeType, createdAt: item.createdAt,
-          pagePreviewPaths: item.pagePreviewPaths, isImageScan: item.isImageScan);
+          pagePreviewPaths: item.pagePreviewPaths, isImageScan: item.isImageScan,templateV671:item.templateV671);
         if (_favorites.remove(item.path)) _favorites.add(moved.path);
         _folders.renamePath(item.path, moved.path);
         final openedIndex=_openedV53.indexOf(item.path);
@@ -3537,8 +3562,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (selected != null && mounted) await _activateTool(selected, fromFiles: [item]);
   }
 
+  Future<void> _reopenTemplateV671(ProcessedItem item)async{
+    if(isBusy||item.templateV671==null)return;
+    final args=await Navigator.push<Map<String,dynamic>>(context,MaterialPageRoute(builder:(ctx)=>Scaffold(
+      appBar:AppBar(title:Text(item.name)),body:TemplateStudioV57(busy:false,initial:{...item.templateV671!,'name':item.name},onClassic:()=>Navigator.pop(ctx),onCreate:(args)async{Navigator.pop(ctx,args);})
+    )));
+    if(mounted&&args!=null){_toolOriginTab=currentTab;await _createTemplateV57(args);}
+  }
+
   void _fileAction(String action, ProcessedItem item) {
     switch (action) {
+      case 'templateV671': _reopenTemplateV671(item); break;
       case 'open': _viewItem(item); break;
       case 'external': openItem(item); break;
       case 'detail': _openScanDocumentDetail(item); break;
@@ -3572,6 +3606,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         enabled: !isBusy, onSelected: (a) => _fileAction(a, item),
         itemBuilder: (_) => trash ? const [PopupMenuItem(value: 'restore', child: _UiText('Geri yükle')), PopupMenuItem(value: 'delete', child: _UiText('Kalıcı sil'))] : [
           const PopupMenuItem(value: 'open', child: _UiText('Önizle / aç')),
+          if(item.templateV671!=null)PopupMenuItem(value:'templateV671',child:Text(_v670('Tasarımı düzenle','Edit design','Entwurf bearbeiten'))),
           const PopupMenuItem(value: 'external', child: _UiText('Başka uygulamada aç')),
           const PopupMenuItem(value: 'tools', child: _UiText('Araç uygula')),
           if (item.tool == 'Belge Tara') const PopupMenuItem(value: 'detail', child: _UiText('Tarama ayrıntıları')),
@@ -3901,7 +3936,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         Row(children: [
           IconButton(tooltip: _ui('Depolama konumlarına dön'), onPressed: isBusy ? null : _openStorageOverview,
             icon: const Icon(Icons.arrow_back)),
-          Expanded(child: _activeFolder!=null ? Text(_activeFolder!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)) : _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? _v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien') : 'Tüm belgeler',
+          Expanded(child: _activeFolder!=null ? Text(_activeFolder!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)) : _UiText(_showTrash ? 'Çöp kutusu' : _onlyFavorites ? 'Favoriler' : _onlyProcessed ? _v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien') : _v670('İşlem yaptığınız dosyalar','Processed documents','Bearbeitete Dateien'),
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
           _fileSortMenu(),
           IconButton(tooltip:_ui(gridViewFiles?'Liste görünümü':'Izgara görünümü'),icon:Icon(gridViewFiles?Icons.view_list:Icons.grid_view),onPressed:(){setState(()=>gridViewFiles=!gridViewFiles);_persistFileIndex();}),
@@ -5395,6 +5430,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       ]),
       TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
         icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
+      if(widget.idMode)_IdGlareHintV671(key:ValueKey(page.sourcePath),path:page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(widget.idMode&&widget.retake!=null)TextButton.icon(
         onPressed:_busy?null:()=>_act(()=>_retakeIdV667(index)),icon:const Icon(Icons.camera_alt_outlined),label:const _UiText('Bu yüzü yeniden çek')),
@@ -5810,10 +5846,11 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding:const EdgeInsets.symmetric(horizontal:12,vertical:24),
       title: const _UiText('İmza Çiz'),
       content: Column(mainAxisSize:MainAxisSize.min,children:[Wrap(spacing:8,children:[for(final color in [const Color(0xFF102A43),Colors.black,Colors.blue.shade800,Colors.red.shade800])InkWell(onTap:()=>setState(()=>ink=color),child:CircleAvatar(radius:15,backgroundColor:color,child:ink==color?const Icon(Icons.check,color:Colors.white):null))]),Slider(value:width,min:1.5,max:7,onChanged:(v)=>setState(()=>width=v)),SizedBox(
         width: 340,
-        height: 180,
+        height: math.min(340.0,MediaQuery.sizeOf(context).height*.38),
         child: Container(
           decoration: BoxDecoration(color: const Color(0xFFFDFEFE), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade400)),
           child: GestureDetector(
@@ -5850,8 +5887,10 @@ class _SignaturePainter extends CustomPainter {
       }
       final p = Path()..moveTo(s.first.dx, s.first.dy);
       for (var i = 1; i < s.length; i++) {
-        p.lineTo(s[i].dx, s[i].dy);
+        final mid=Offset.lerp(s[i-1],s[i],.5)!;
+        p.quadraticBezierTo(s[i-1].dx,s[i-1].dy,mid.dx,mid.dy);
       }
+      p.lineTo(s.last.dx,s.last.dy);
       canvas.drawPath(p, paint);
     }
   }

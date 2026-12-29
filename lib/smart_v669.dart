@@ -32,15 +32,11 @@ class _SmartHubV669 extends StatefulWidget{
   @override State<_SmartHubV669> createState()=>_SmartHubStateV669();
 }
 class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserver{
-  late String tab=widget.initialTab;
+  late String tab=const {'jobs','receipts','vault'}.contains(widget.initialTab)?widget.initialTab:'jobs';
   String error='';
   bool busy=false;
-  _ToolInput? file;
-  Map<String,dynamic>? analysis;
-  List<String> stages=['ocr','compress'];
-  List<Map<String,dynamic>> jobs=[],templates=[],receipts=[],vault=[];
+  List<Map<String,dynamic>> jobs=[],receipts=[],vault=[];
   String selectedPeriod='monthly';
-  final name=TextEditingController();
   String t(String tr,String en,String de)=>_smartTextV669(tr,en,de);
   Future<dynamic> call(String action,[Map<String,dynamic> args=const {}])=>widget.channel.invokeMethod<dynamic>('smartV669',{'action':action,...args});
   Future<dynamic> vaultCall(String action,[Map<String,dynamic> args=const {}])=>widget.channel.invokeMethod<dynamic>('vaultV669',{'action':action,...args});
@@ -52,11 +48,11 @@ class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserve
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> load()async{
-    jobs=maps(await call('jobs'));templates=maps(await call('templates'));receipts=maps(await call('receipts'));
+    jobs=maps(await call('jobs'));receipts=maps(await call('receipts'));
   }
   @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);WidgetsBinding.instance.addPostFrameCallback((_)=>run(load));}
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.paused||state==AppLifecycleState.detached){if(mounted)setState(()=>vault=[]);}}
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);name.dispose();super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
   Future<bool> confirm(String message)async{
     if(!mounted)return false;
     return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(content:Text(message),actions:[
@@ -64,70 +60,26 @@ class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserve
       FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Devam'))
     ]))==true;
   }
-  Future<void> pick()async{
-    final result=await widget.pick('application/pdf',false);
-    if(!mounted||result.isEmpty)return;
-    file=result.first;analysis=null;name.text=file!.name.replaceFirst(RegExp(r'\.pdf$',caseSensitive:false),'');
-    analysis=Map<String,dynamic>.from(await call('analyze',{'path':file!.path}) as Map);
-    if(analysis!['name'] is String)name.text=(analysis!['name'] as String).replaceFirst(RegExp(r'\.pdf$',caseSensitive:false),'');
-  }
-  Future<void> start()async{
-    if(file==null||stages.isEmpty)return;
-    if(stages.contains('blank')&&!await confirm(t('Yalnızca boş olarak algılanan sayfalar yeni kopyadan çıkarılır. Orijinal korunur.','Only detected blank pages are removed from the new copy. The original is retained.','Nur erkannte Leerseiten werden aus der neuen Kopie entfernt. Das Original bleibt erhalten.')))return;
-    if(stages.contains('pdfa')&&!await confirm(t('PDF/A adayında form ve bağlantılar kaybolabilir. Standart doğrulaması harici yapılmalıdır.','The PDF/A candidate may lose forms and links. External standards validation is required.','Beim PDF/A-Kandidaten können Formulare und Links verloren gehen. Externe Normprüfung erforderlich.')))return;
-    final job=Map<String,dynamic>.from(await call('prepare',{'path':file!.path,'stages':stages,'name':name.text}) as Map);
-    if(mounted)setState(()=>tab='jobs');
-    try{await call('resume',{'id':job['id']});}finally{await load();}
-  }
   void finish(String path){if(mounted){setState(()=>busy=false);Navigator.pop(context,_SmartDestinationV669(path:path));}}
-  Future<void> saveTemplate()async{
-    final value=await showDialog<String>(context:context,builder:(ctx){
-      String label='';
-      return AlertDialog(title:Text(t('İşlem şablonu','Workflow template','Ablaufvorlage')),content:TextField(maxLength:60,onChanged:(v)=>label=v,decoration:const InputDecoration(label:_UiText('Dosya adı'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,label.trim()),child:const _UiText('Kaydet'))]);
-    });
-    if(value==null||value.isEmpty)return;
-    await call('saveTemplate',{'name':value,'stages':stages});await load();
-  }
-  Widget documentPanel(){
-    final a=analysis;
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.insert_drive_file_outlined),title:Text(file?.name??t('Kaynak belge seç','Choose document','Dokument auswählen'),maxLines:1,overflow:TextOverflow.ellipsis),subtitle:a==null?null:Text(a['pages'].toString()+' • '+((a['bytes'] as num)/1024).toStringAsFixed(0)+' KB'),trailing:IconButton(onPressed:busy?null:()=>run(pick),icon:const Icon(Icons.folder_open))),
-      if(file==null)FilledButton.tonalIcon(onPressed:busy?null:()=>run(pick),icon:const Icon(Icons.add),label:const _UiText('PDF seç')),
-      if(a!=null)...[
-        Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(_smartCategoryV669(a['category']?.toString()??''),style:Theme.of(context).textTheme.titleMedium),
-          Text(t('İlk sayfa üzerinden öneri; doğrulanmış sınıflandırma değildir.','Suggestion based on the first page; not a verified classification.','Vorschlag anhand der ersten Seite; keine bestätigte Klassifizierung.')),
-          _horizontalV668([for(final id in (a['tools'] as List? ?? []).cast<String>()) ActionChip(label:Text(AppStrings(UiStringsV472.language).tool(id,id)),onPressed:busy?null:()=>Navigator.pop(context,_SmartDestinationV669(path:file!.path,tool:id)))]),
-        ]))),
-        TextField(controller:name,enabled:!busy,maxLength:70,decoration:InputDecoration(labelText:t('Önerilen çıktı adı','Suggested output name','Vorgeschlagener Dateiname'))),
-      ],
-      Text(t('İşlem sırası','Workflow order','Ablaufreihenfolge'),style:Theme.of(context).textTheme.titleMedium),
-      _horizontalV668([for(var i=0;i<stages.length;i++)InputChip(label:Text((i+1).toString()+'. '+_stageNameV669(stages[i])),onDeleted:busy?null:()=>setState(()=>stages.removeAt(i)))]),
-      Wrap(spacing:6,runSpacing:4,children:[for(final s in ['blank','ocr','compress','pdfa','txt'])if(!stages.contains(s))ActionChip(avatar:const Icon(Icons.add,size:16),label:Text(_stageNameV669(s)),onPressed:busy?null:()=>setState((){if(stages.contains('txt'))stages.insert(stages.indexOf('txt'),s);else stages.add(s);}))]),
-      if(templates.isNotEmpty)_horizontalV668([for(final preset in templates)ActionChip(avatar:const Icon(Icons.bookmark_outline,size:16),label:Text(preset['name'].toString()),onPressed:busy?null:()=>setState(()=>stages=(preset['stages'] as List).cast<String>().toList()))]),
-      OutlinedButton.icon(onPressed:busy||stages.isEmpty?null:()=>run(saveTemplate),icon:const Icon(Icons.bookmark_add_outlined),label:Text(t('Şablonu kaydet','Save template','Vorlage speichern'))),
-    ]);
-  }
   Widget jobPanel(){
-    if(jobs.isEmpty)return Center(child:Text(t('Henüz kayıtlı iş akışı yok.','No saved workflow yet.','Noch keine gespeicherten Abläufe.')));
+    if(jobs.isEmpty)return Center(child:Text(t('Henüz kayıtlı sürüm yok.','No saved versions yet.','Noch keine gespeicherten Versionen.')));
     return ListView.separated(itemCount:jobs.length,separatorBuilder:(_,__)=>const Divider(height:1),itemBuilder:(_,i){
       final j=jobs[i],steps=(j['stages'] as List).cast<String>(),versions=(j['versions'] as List).cast<String>(),done=(j['next'] as num).toInt();
       final id=j['id'].toString();
       return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Row(children:[Expanded(child:Text(j['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),IconButton(onPressed:busy?null:()=>run(()async{if(await confirm(t('Bu iş akışının özel kopyalarını sil?','Delete private copies of this workflow?','Private Kopien dieses Ablaufs löschen?'))){await call('deleteJob',{'id':id});await load();}}),icon:const Icon(Icons.delete_outline))]),
+        Row(children:[Expanded(child:Text(j['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),IconButton(onPressed:busy?null:()=>run(()async{if(await confirm(t('Bu işlemin kayıtlı sürümlerini sil?','Delete the saved versions of this operation?','Gespeicherte Versionen dieses Vorgangs löschen?'))){await call('deleteJob',{'id':id});await load();}}),icon:const Icon(Icons.delete_outline))]),
         LinearProgressIndicator(value:done/steps.length),
-        Text(done.toString()+' / '+steps.length.toString()+' • '+(j['complete']==true?t('Tamamlandı','Completed','Fertig'):t('Devam ettirilebilir','Resumable','Fortsetzbar'))),
+        Text(done.toString()+' / '+steps.length.toString()+' • '+(j['complete']==true?t('Tamamlandı','Completed','Fertig'):t('Kısmi sürüm','Partial version','Teilversion'))),
         _horizontalV668([for(var k=0;k<versions.length;k++)ActionChip(avatar:const Icon(Icons.history,size:16),label:Text(k==0?t('Orijinal','Original','Original'):k.toString()+' • '+_stageNameV669(steps[k-1])),onPressed:busy?null:()=>run(()async{finish(await call('version',{'id':id,'index':k}) as String);}))]),
-        if(done<steps.length)FilledButton.tonalIcon(onPressed:busy?null:()=>run(()async{try{await call('resume',{'id':id});}finally{await load();}}),icon:const Icon(Icons.play_arrow),label:Text(t('Devam ettir','Resume','Fortsetzen')))
-        else FilledButton.icon(onPressed:busy?null:()=>run(()async{finish(await call('version',{'id':id,'index':done}) as String);}),icon:const Icon(Icons.save_alt),label:Text(t('Son sürümü kaydet','Save last version','Letzte Version speichern'))),
+        if(done>=0&&versions.isNotEmpty)FilledButton.icon(onPressed:busy?null:()=>run(()async{finish(await call('version',{'id':id,'index':done}) as String);}),icon:const Icon(Icons.save_alt),label:Text(t('Son sürümü kaydet','Save last version','Letzte Version speichern'))),
       ])));
     });
   }
   String? periodOf(String raw){
     final s=raw.trim();final iso=RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(s);
-    final eu=RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$').firstMatch(s);
+    final eu=RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$').firstMatch(s);
     if(iso==null&&eu==null)return null;
-    final year=int.parse(iso?.group(1)??eu!.group(3)!);
+    final yearText=iso?.group(1)??eu!.group(3)!;final year=int.parse(yearText)+(yearText.length==2?2000:0);
     final month=int.parse(iso?.group(2)??eu!.group(2)!);
     final day=int.parse(iso?.group(3)??eu!.group(1)!);
     if(year<1900||year>2200||month<1||month>12||day<1||day>31)return null;
@@ -185,8 +137,7 @@ class _SmartHubStateV669 extends State<_SmartHubV669> with WidgetsBindingObserve
     body:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(12,4,12,10),child:Column(children:[
       if(busy)const LinearProgressIndicator(),
       if(error.isNotEmpty)Padding(padding:const EdgeInsets.all(6),child:Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-      Expanded(child:switch(tab){'jobs'=>jobPanel(),'receipts'=>receiptPanel(),'vault'=>vaultPanel(),_=>SingleChildScrollView(child:documentPanel())}),
-      if(tab=='workflow')SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||file==null||stages.isEmpty?null:()=>run(start),icon:const Icon(Icons.play_arrow),label:Text(t('İş akışını başlat','Start workflow','Ablauf starten')))),
+      Expanded(child:switch(tab){'jobs'=>jobPanel(),'receipts'=>receiptPanel(),'vault'=>vaultPanel(),_=>jobPanel()}),
     ]))),
   ));
 }

@@ -13,7 +13,7 @@ for pref in ('theme','scanQuality','scanFormat','appLang'):
     assert f"'{pref}'" in dart and f'"{pref}"' in native,pref
 assert "showCompleted ? IconButton" in dart and "_leaveCompleted();" in dart
 assert "setState(_clearToolSession)" in dart and "'discard_title'" in dart
-assert "class _ToolFilePickerV47" in dart and "await pickFileNative(initial: true)" in dart
+assert "class _ToolFilePickerV47" in dart and "await _pickToolSourcesV665(_mimeForTool(id),_supportsMultiV671(id))" in dart
 assert "if(create||_toolInputs.isNotEmpty)" in dart
 assert "GlobalMaterialLocalizations.delegates" in dart and "flutter_localizations:" in pub
 assert "Sürüm 1.1.1" not in dart and "_LoginPage" not in dart

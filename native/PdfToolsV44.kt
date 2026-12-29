@@ -425,6 +425,10 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val dw=dims[0]*pose[2];val dh=dims[1]*pose[2]
                     visualStream(doc,page){cs->
                         objectTransform(cs,pose,h,angle)
+                        if(e["opacityV671"] is Number){
+                            val alpha=(e["opacityV671"] as Number).toFloat().coerceIn(0.1f,1f)
+                            val gs=PDExtendedGraphicsState();gs.setNonStrokingAlphaConstant(alpha);cs.setGraphicsStateParameters(gs)
+                        }
                         cs.drawImage(image,-dw/2,-dh/2,dw,dh)
                     }
                 }

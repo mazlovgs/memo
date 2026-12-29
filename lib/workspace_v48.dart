@@ -31,12 +31,12 @@ class PdfCanvasV48 extends StatefulWidget {
   final Future<void> Function() changeFile;
   final ValueChanged<bool> onBusy;
   final bool busy;
-  final bool objectModeV599,textOnlyV668;
+  final bool objectModeV599,textOnlyV668,selectTextV671;
   final bool allowChangeFileV665;
   final String error;
   const PdfCanvasV48({super.key,required this.channel,required this.path,required this.name,
     required this.operation,required this.values,required this.pickImage,required this.save,
-    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.textOnlyV668=false,this.allowChangeFileV665=true});
+    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.textOnlyV668=false,this.selectTextV671=false,this.allowChangeFileV665=true});
   @override
   State<PdfCanvasV48> createState()=>_PdfCanvasV48State();
 }
@@ -72,6 +72,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   final TransformationController _zoom=TransformationController();
   bool _zoomMode=false,_rotateMode=false,_ocrMode=false;
   List<Map<String,dynamic>> _ocrRegions=[];
+  Map<String,dynamic>? _activeRegionV671;
   Offset? _tapPosition;
   String? _drawMode;
   int _drawColor=0x1565c0;
@@ -193,7 +194,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Future<void> _load(int page) async {
     final seq=++_sequence;
-    setState((){_page=page;_loading=true;_bytes=null;_size=null;_pagePointsV667=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_draft=[];_drawMode=null;_zoom.value=Matrix4.identity();});
+    setState((){_page=page;_loading=true;_bytes=null;_size=null;_pagePointsV667=null;_selected=null;_error=null;_ocrMode=false;_ocrRegions=[];_activeRegionV671=null;_draft=[];_drawMode=null;_zoom.value=Matrix4.identity();});
     try {
       final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',
         {'path':widget.path,'page':page,'maxSide':1600});
@@ -339,7 +340,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           valid.add(e);
         }
       }
-      setState((){_ocrRegions=valid;_ocrMode=valid.isNotEmpty;_zoomMode=false;
+      setState((){_activeRegionV671=null;_ocrRegions=valid;_ocrMode=valid.isNotEmpty;_zoomMode=false;
         if(valid.isEmpty)_error=_ui('Bu sayfada OCR metni bulunamadı.');});
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
@@ -473,7 +474,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           if(!deleted)items.add(e);
         }
       }
-      setState((){_ocrRegions=items;_ocrMode=items.isNotEmpty;_zoomMode=false;
+      setState((){_activeRegionV671=null;_ocrRegions=items;_ocrMode=items.isNotEmpty;_zoomMode=false;
         if(items.isEmpty)_error=_ui('Bu sayfada bağımsız taşınabilir görsel bulunamadı.');});
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
@@ -560,7 +561,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Widget _ocrBox(Map<String,dynamic> e,double w,double h,{bool patch=false}){
     final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h,ew=_n(e,'width',0)*w,eh=_n(e,'height',0)*h;
-    final active=identical(_selected,e);
+    final active=identical(_selected,e)||identical(_activeRegionV671,e);
     final image=!patch&&e.containsKey('imageOp');
     final movable=!widget.textOnlyV668&&(image||(!patch&&!_signOnly&&e['native']==true));
     final delta=active&&movable?(_objectDragV599??Offset.zero):Offset.zero;
@@ -582,14 +583,45 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           await _replaceOriginal(e,value,fallbackFont:fallback,fitText:fit,textSize:textSize,textColor:textColor,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
         }
       },
-      onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):()=>_editOcr(e),
+      onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):(){if(widget.selectTextV671||widget.objectModeV599||widget.textOnlyV668){setState(()=>_activeRegionV671=e);}else{_editOcr(e);}},
       child:patch?DecoratedBox(decoration:BoxDecoration(
         color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:const Color(0xff12695e),width:2):null),
         child:ClipRect(child:Align(alignment:Alignment.centerLeft,
           child:Text(e['text'] as String,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
             style:TextStyle(fontSize:eh*_n(e,'fontFactor',.78),height:1,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))))):
-        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):const Color(0x0d1565c0),border:Border.all(color:active?const Color(0xff12695e):const Color(0x991565c0),width:active?2:1))),
+        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):const Color(0x171565c0),border:Border.all(color:active?const Color(0xff12695e):const Color(0xff1976d2),width:active?2.5:1.4))),
     ));
+  }
+  Future<void> _signatureLibraryV671()async{
+    if(_blocked)return;
+    try{
+      final rows=await widget.channel.invokeListMethod<dynamic>('signatureV671',{'action':'list'})??[];
+      if(!mounted)return;
+      final id=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:Text(_v670('İmzalarım','My signatures','Meine Unterschriften')),children:[
+        if(rows.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(_v670('Henüz kayıtlı imza yok. İmzayı seçip kaydedin.','Select a signature and save it first.','Zuerst eine Unterschrift auswählen und speichern.'))),
+        for(final row in rows.whereType<Map>())ListTile(title:Text(DateTime.fromMillisecondsSinceEpoch((row['created'] as num).toInt()).toLocal().toString().substring(0,16)),leading:const Icon(Icons.draw),onTap:()=>Navigator.pop(ctx,row['id'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{
+          final yes=await showDialog<bool>(context:ctx,builder:(c)=>AlertDialog(title:Text(_v670('Kayıtlı imza silinsin mi?','Delete saved signature?','Unterschrift löschen?')),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const _UiText('Tamam'))]));
+          if(yes==true){await widget.channel.invokeMethod('signatureV671',{'action':'delete','id':row['id']});if(ctx.mounted)Navigator.pop(ctx);}
+        })),
+      ]));
+      if(id==null||!mounted)return;
+      final path=await widget.channel.invokeMethod<String>('signatureV671',{'action':'use','id':id});
+      if(path==null||!mounted)return;
+      final size=await _v48ImageSize(await File(path).readAsBytes());
+      if(mounted)_add({'kind':'signature','page':_page,'image':path,'ratio':size.width/size.height,'x':.15,'y':.7,'scale':.3,'angle':0.0});
+    }catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
+  }
+  Future<void> _signatureActionV671(Map<String,dynamic> item,String action)async{
+    if(_blocked)return;
+    try{
+      if(action=='duplicate'){
+        _checkpoint();setState((){for(var p=0;p<_count;p++){if(p!=_page)_entries.add({...item,'page':p});}});return;
+      }
+      final value=await widget.channel.invokeMethod<String>('signatureV671',{'action':action,'path':item['image']});
+      if(!mounted||value==null)return;
+      if(action=='transparent'){_checkpoint();setState(()=>item['image']=value);}
+      else ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('İmza cihazda şifreli kaydedildi.','Signature saved encrypted on device.','Unterschrift verschlüsselt gespeichert.'))));
+    }catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
   }
   Future<void> _image(bool signature,{bool typed=false,bool importedSignature=false}) async {
     if(_blocked)return;
@@ -680,8 +712,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
             border:active?Border.all(color:Colors.blueAccent,width:1.5):null),
             child:e['kind']=='text'?Align(alignment:Alignment.topLeft,child:Text(e['text'] as String,
               softWrap:e.containsKey('wrapV667'),textAlign:_alignV667(e),overflow:TextOverflow.clip,style:_textStyleV666(e,_displayTextSizeV667(e,w)*fit))):
-              Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:900,
-                errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))))));
+              Opacity(opacity:_n(e,'opacityV671',1).clamp(.1,1.0).toDouble(),child:Image.file(File(e['image'] as String),fit:BoxFit.contain,cacheWidth:900,
+                errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))))))));
   }
   // Handles are separate page-level hit targets; they never obscure the object body.
   final GlobalKey _pageKey=GlobalKey();
@@ -797,7 +829,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     tooltip:_ui(label),onPressed:onTap,visualDensity:VisualDensity.compact,icon:Icon(icon));
   Widget _tool(IconData icon,String name,VoidCallback? action)=>Expanded(child:TextButton(
     onPressed:action,style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:2,vertical:3)),
-    child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon),const SizedBox(height:2),
+    child:Column(mainAxisSize:MainAxisSize.min,children:[Container(width:38,height:34,decoration:BoxDecoration(gradient:LinearGradient(colors:[Theme.of(context).colorScheme.primaryContainer,Theme.of(context).colorScheme.surface]),borderRadius:BorderRadius.circular(12),border:Border.all(color:Theme.of(context).colorScheme.outlineVariant)),child:Icon(icon,size:22)),const SizedBox(height:2),
       _UiText(name,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:const TextStyle(fontSize:11))])));
   @override
   Widget build(BuildContext context){
@@ -820,46 +852,6 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           }
           await widget.changeFile();
         })])),
-        Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-          if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
-          if(!_signOnly&&!widget.textOnlyV668)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
-          if(!widget.textOnlyV668)_tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
-          if(_signOnly)_tool(Icons.image_outlined,'İmza resmi',_blocked||_bytes==null?null:()=>_image(true,importedSignature:true)),
-          if(_signOnly)_tool(Icons.gesture,_v670('Yazılı imza','Typed signature','Getippte Unterschrift'),_blocked||_bytes==null?null:()=>_image(true,typed:true)),
-          if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:()async{if(_ocrMode&&_ocrRegions.any((e)=>e.containsKey('imageOp')))setState(()=>_ocrMode=false);await _recognize();}),
-          if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
-            onSelected:(v){if(v=='images'&&!widget.textOnlyV668)_recognizeImagesV598();else if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
-              else if(v=='words')_recognize(detail:true,words:!_wordMode);
-              else if(v=='note')_text(note:true);else if(v=='clearAll')_clearV55(all:true);else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
-              PopupMenuItem(value:'note',child:const _UiText('Not ekle')),
-              PopupMenuItem(value:'clearAll',enabled:_entries.isNotEmpty,child:const _UiText('Tüm değişiklikleri sıfırla')),
-              PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
-              PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
-              PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
-              if(!widget.textOnlyV668)PopupMenuItem(value:'images',child:_UiText('PDF görsellerini taşı')),
-            ]),
-        ]),
-        if(widget.objectModeV599)Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
-          Expanded(child:TextButton.icon(onPressed:_blocked?null:()async{setState(()=>_ocrMode=false);await _recognize();},icon:const Icon(Icons.text_fields),label:const _UiText('Metin seç'))),
-          if(!widget.textOnlyV668)Expanded(child:TextButton.icon(onPressed:_blocked?null:_recognizeImagesV598,icon:const Icon(Icons.image_search),label:const _UiText('Görsel / logo seç'))),
-        ])),
-        if(!_signOnly&&!widget.objectModeV599)SizedBox(height:56,child:Row(children:[
-          for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('eraser','Silgi',Icons.auto_fix_normal)])
-            Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:TextButton(
-              key:ValueKey('v54-mark-${mode.$1}'),
-              style:TextButton.styleFrom(backgroundColor:_drawMode==mode.$1?theme.colorScheme.primaryContainer:null,padding:const EdgeInsets.symmetric(horizontal:1,vertical:3)),
-              onPressed:_blocked||_bytes==null?null:()=>_startDraw(mode.$1),
-              child:Column(mainAxisSize:MainAxisSize.min,children:[mode.$1=='eraser'?const SizedBox(width:24,height:22,child:CustomPaint(painter:_EraserCursorV58(Offset(12,11),8,toolbar:true))):Icon(mode.$3,size:20),const SizedBox(height:2),
-                _UiText(mode.$2,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))])))),
-          Expanded(child:PopupMenuButton<String>(key:const ValueKey('v54-mark-box'),tooltip:_ui('Şekiller'),
-            enabled:!_blocked&&_bytes!=null,onSelected:_startDraw,
-            itemBuilder:(_)=>[for(final mode in const [('box','Dikdörtgen',Icons.crop_square),('ellipse','Daire',Icons.circle_outlined),('line','Çizgi',Icons.horizontal_rule)])
-              PopupMenuItem(value:mode.$1,child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(mode.$3),title:_UiText(mode.$2)))],
-            child:Container(decoration:BoxDecoration(color:const {'box','ellipse','line'}.contains(_drawMode)?theme.colorScheme.primaryContainer:null,borderRadius:BorderRadius.circular(20)),
-              padding:const EdgeInsets.symmetric(vertical:6),child:Column(mainAxisSize:MainAxisSize.min,children:[
-                const Icon(Icons.category_outlined,size:20),const SizedBox(height:2),
-                const _UiText('Şekiller',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11))])))),
-        ])),
       Expanded(child:ColoredBox(color:theme.colorScheme.surfaceContainerHighest,child:LayoutBuilder(
         builder:(context,box){
           if(_loading)return const Center(child:CircularProgressIndicator());
@@ -929,6 +921,47 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
       ])),
+        Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+          if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
+          if(!_signOnly&&!widget.textOnlyV668)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
+          if(!widget.textOnlyV668)_tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
+          if(_signOnly)_tool(Icons.image_outlined,'İmza resmi',_blocked||_bytes==null?null:()=>_image(true,importedSignature:true)),
+          if(_signOnly)_tool(Icons.folder_special_outlined,_v670('İmzalarım','My signatures','Meine Signaturen'),_blocked||_bytes==null?null:_signatureLibraryV671),
+          if(_signOnly)_tool(Icons.gesture,_v670('Yazılı imza','Typed signature','Getippte Unterschrift'),_blocked||_bytes==null?null:()=>_image(true,typed:true)),
+          if(!_signOnly)_tool(Icons.find_replace,widget.selectTextV671?_ui('Metin seç'):'Metni değiştir',_blocked||_bytes==null?null:()async{if(_ocrMode&&_ocrRegions.any((e)=>e.containsKey('imageOp')))setState(()=>_ocrMode=false);await _recognize();}),
+          if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
+            onSelected:(v){if(v=='images'&&!widget.textOnlyV668)_recognizeImagesV598();else if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
+              else if(v=='words')_recognize(detail:true,words:!_wordMode);
+              else if(v=='note')_text(note:true);else if(v=='clearAll')_clearV55(all:true);else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
+              PopupMenuItem(value:'note',child:const _UiText('Not ekle')),
+              PopupMenuItem(value:'clearAll',enabled:_entries.isNotEmpty,child:const _UiText('Tüm değişiklikleri sıfırla')),
+              PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
+              PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
+              PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
+              if(!widget.textOnlyV668)PopupMenuItem(value:'images',child:_UiText('PDF görsellerini taşı')),
+            ]),
+        ]),
+        if(widget.objectModeV599&&!widget.selectTextV671)Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+          Expanded(child:TextButton.icon(onPressed:_blocked?null:()async{setState(()=>_ocrMode=false);await _recognize();},icon:const Icon(Icons.text_fields),label:const _UiText('Metin seç'))),
+          if(!widget.textOnlyV668)Expanded(child:TextButton.icon(onPressed:_blocked?null:_recognizeImagesV598,icon:const Icon(Icons.image_search),label:const _UiText('Görsel / logo seç'))),
+        ])),
+        if(!_signOnly&&!widget.objectModeV599)SizedBox(height:56,child:Row(children:[
+          for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('eraser','Silgi',Icons.auto_fix_normal)])
+            Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:TextButton(
+              key:ValueKey('v54-mark-${mode.$1}'),
+              style:TextButton.styleFrom(backgroundColor:_drawMode==mode.$1?theme.colorScheme.primaryContainer:null,padding:const EdgeInsets.symmetric(horizontal:1,vertical:3)),
+              onPressed:_blocked||_bytes==null?null:()=>_startDraw(mode.$1),
+              child:Column(mainAxisSize:MainAxisSize.min,children:[mode.$1=='eraser'?const SizedBox(width:24,height:22,child:CustomPaint(painter:_EraserCursorV58(Offset(12,11),8,toolbar:true))):Icon(mode.$3,size:20),const SizedBox(height:2),
+                _UiText(mode.$2,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))])))),
+          Expanded(child:PopupMenuButton<String>(key:const ValueKey('v54-mark-box'),tooltip:_ui('Şekiller'),
+            enabled:!_blocked&&_bytes!=null,onSelected:_startDraw,
+            itemBuilder:(_)=>[for(final mode in const [('box','Dikdörtgen',Icons.crop_square),('ellipse','Daire',Icons.circle_outlined),('line','Çizgi',Icons.horizontal_rule)])
+              PopupMenuItem(value:mode.$1,child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(mode.$3),title:_UiText(mode.$2)))],
+            child:Container(decoration:BoxDecoration(color:const {'box','ellipse','line'}.contains(_drawMode)?theme.colorScheme.primaryContainer:null,borderRadius:BorderRadius.circular(20)),
+              padding:const EdgeInsets.symmetric(vertical:6),child:Column(mainAxisSize:MainAxisSize.min,children:[
+                const Icon(Icons.category_outlined,size:20),const SizedBox(height:2),
+                const _UiText('Şekiller',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11))])))),
+        ])),
       if(_count>1&&_drawMode==null&&selected==null&&(!_ocrMode||widget.objectModeV599)&&!_zoomMode)_pageRailV57(),
       if(_drawMode!=null) SizedBox(height:44,child:Row(children:[
         if(_drawMode=='eraser')Expanded(child:Row(children:[
@@ -947,6 +980,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         ])),
         TextButton(onPressed:()=>setState((){_drawMode=null;_draft=[];}),child:const _UiText('Kapat')),
       ])),
+      if(_ocrMode&&_activeRegionV671!=null&&_ocrRegions.contains(_activeRegionV671)) Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:FilledButton.tonalIcon(
+        onPressed:_blocked?null:()=>_editOcr(_activeRegionV671!),icon:const Icon(Icons.edit),label:Text(_v670('Seçili metni düzenle','Edit selected text','Ausgewählten Text bearbeiten')))),
       if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
         Expanded(child:_UiText(_ocrRegions.any((e)=>e.containsKey('imageOp'))?'Görseli sürükle veya işlem için dokun.':(widget.textOnlyV668?'Düzenlemek için metne dokun.':widget.objectModeV599?'Metne dokun veya sürükle.':'Düzenlemek için metne dokun.'),style:const TextStyle(fontSize:12))),
         TextButton(onPressed:_blocked?null:()=>_recognize(detail:true),child:const _UiText('Ayrıntılı tara')),
@@ -959,6 +994,15 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
       ])),
       if(selected!=null&&selected['kind']!='replace'&&selected['kind']!='moveImageV598') Column(mainAxisSize:MainAxisSize.min,children:[
+        if(selected['kind']=='signature') SizedBox(height:44,child:Row(children:[
+          PopupMenuButton<String>(tooltip:_v670('İmza seçenekleri','Signature options','Unterschriftsoptionen'),onSelected:(v)=>_signatureActionV671(selected,v),itemBuilder:(_)=>[
+            PopupMenuItem(value:'store',child:Text(_v670('İmzalarım’a kaydet','Save to my signatures','In Sammlung speichern'))),
+            PopupMenuItem(value:'transparent',child:Text(_v670('Beyaz zemini kaldır','Remove white background','Weißen Hintergrund entfernen'))),
+            if(_count>1)PopupMenuItem(value:'duplicate',child:Text(_v670('Diğer sayfalara uygula','Apply to other pages','Auf andere Seiten anwenden'))),
+          ]),
+          const Icon(Icons.opacity,size:20),
+          Expanded(child:Slider(min:.1,max:1,value:_n(selected,'opacityV671',1).clamp(.1,1.0).toDouble(),onChangeStart:(_)=>_checkpoint(),onChanged:_blocked?null:(v)=>setState(()=>selected['opacityV671']=v))),
+        ])),
         if(selected['kind']!='ocrReplace') Row(children:[
           _action(Icons.rotate_right,'360° döndür',_blocked?null:()=>setState(()=>_rotateMode=!_rotateMode)),
           Expanded(child:_rotateMode?Slider(
@@ -968,7 +1012,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
             onChangeStart:_blocked?null:(_)=>_checkpoint(),
             onChanged:_blocked?null:(v)=>setState(()=>selected['angle']=v)):
             Slider(min:selected['kind']=='text'?0.012:0.06,max:selected['kind']=='text'?0.12:0.95,
-              value:_n(selected,'scale',.035),
+              value:_n(selected,'scale',.035).clamp(selected['kind']=='text'?0.012:0.06,selected['kind']=='text'?0.12:0.95).toDouble(),
               onChangeStart:_blocked?null:(_)=>_checkpoint(),
               onChanged:_blocked?null:(v)=>setState(()=>selected['scale']=v))),
           if(_rotateMode)...[

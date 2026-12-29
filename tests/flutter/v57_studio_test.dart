@@ -10,7 +10,7 @@ void main(){
   });
   test('all vector templates are bounded in three languages',(){
     for(final language in ['tr','en','de']){
-      for(final type in ['blank','ruled','grid','dots','notebook','meeting','checklist','music','labels','invoice','cv','weekly','daily','budget','expenses','shopping','attendance','schedule','project','contact','inventory','order','minutes','letter']){
+      for(final type in ['blank','ruled','grid','dots','notebook','meeting','checklist','music','labels','invoice','cv','weekly','daily','budget','expenses','shopping','attendance','schedule','project','contact','inventory','order','minutes','letter','certificate','contract','petition','calendar']){
         final variants=<String>{};
         for(int variant=0;variant<5;variant++){
         final rows=templateCommandsV57(type,0x12695e,language,variant:variant);

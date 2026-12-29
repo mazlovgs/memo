@@ -347,10 +347,12 @@ class _ProV65State extends State<_ProV65Page>{
           if(mounted&&result?.path!=null)submit('ready',{'paths':[result!.path!]});
         },icon:const Icon(Icons.receipt_long),label:Text(t669('Fiş arşivi ve raporlar','Receipt archive and reports','Belegarchiv und Berichte'))),
       ])),
-      _WorkbenchPanelV668(t669('Bilgiler','Details','Angaben'),Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),_receiptField('date','Tarih',receiptDate)])),
-      _WorkbenchPanelV668('Tutar',Icons.payments_outlined,_controlGroupV668([_receiptField('total','Toplam',receiptTotal),const SizedBox(height:8),_receiptField('tax','Vergi',receiptExtra['tax']!)])),
-      for(final e in const {'time':'Saat','net':'Net tutar','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)
-        _WorkbenchPanelV668(e.value,Icons.edit_outlined,_receiptField(e.key,e.value,receiptExtra[e.key]!)),
+      _WorkbenchPanelV668(t669('Bilgiler','Details','Angaben'),Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),Row(children:[Expanded(child:_receiptField('date','Tarih',receiptDate)),const SizedBox(width:8),Expanded(child:_receiptField('time','Saat',receiptExtra['time']!))]),const SizedBox(height:8),_receiptField('number','Fatura numarası',receiptExtra['number']!)])),
+      _WorkbenchPanelV668('Tutar',Icons.payments_outlined,_controlGroupV668([
+        Row(children:[Expanded(child:_receiptField('total','Toplam',receiptTotal)),const SizedBox(width:8),Expanded(child:_receiptField('currency','Para birimi',receiptExtra['currency']!))]),
+        const SizedBox(height:8),Row(children:[Expanded(child:_receiptField('tax','Vergi',receiptExtra['tax']!)),const SizedBox(width:8),Expanded(child:_receiptField('net','Net tutar',receiptExtra['net']!))]),
+      ])),
+      _WorkbenchPanelV668(t669('Ödeme','Payment','Zahlung'),Icons.credit_card,_controlGroupV668([_receiptField('payment','Ödeme yöntemi',receiptExtra['payment']!),const SizedBox(height:8),_receiptField('category','Kategori',receiptExtra['category']!)])),
     ];
     if(form)return [_WorkbenchPanelV668('Form alanları',Icons.edit_note,formFields())];
     if(compress)return [_WorkbenchPanelV668('Hedef boyut',Icons.compress,compressionOptionsV665())];

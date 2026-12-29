@@ -54,7 +54,7 @@ public final class ProRulesV65 {
                 }
                 return l.substring(0,Math.min(l.length(),100));
             }
-            if(header&&candidate.isEmpty()&&i<5) candidate=l.substring(0,Math.min(l.length(),100));
+            if(header&&candidate.isEmpty()&&i<5&&l.replaceAll("[^\\p{L}]","").length()>=4) candidate=l.substring(0,Math.min(l.length(),100));
         }
         return candidate;
     }
@@ -93,9 +93,13 @@ public final class ProRulesV65 {
         }
         return "";
     }
+    public static String normalizeReceiptSpacingV671(String text){
+        // OCR token separation within a monetary decimal, not across rows.
+        return text.replaceAll("(?<=\\d)([,.])[ \t]+(?=\\d{2}(?!\\d))","$1");
+    }
     public static Map<String,String> receipt(String text){
         Map<String,String> r=new LinkedHashMap<>();
-        String[] lines=text.split("\\R");
+        String[] lines=normalizeReceiptSpacingV671(text).split("\\R");
         String dateValue=validDate(text);
         r.put("seller",seller(lines));r.put("date",dateValue);r.put("total",total(lines));
         Matcher clock=CLOCK.matcher(text);String time=clock.find()?clock.group().replaceAll("\\s+",""):"";

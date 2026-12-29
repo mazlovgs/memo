@@ -20,7 +20,7 @@ merge = kotlin.split("private fun mergePdfUris(", 1)[1].split("private fun rende
 assert "PDFMergerUtility" in merge and "mergeDocuments(" in merge
 assert "PdfRenderer" not in merge and "Bitmap" not in merge
 assert "uris.forEachIndexed" in merge and "merger.addSource(source)" in merge
-assert "await pickFileNative(initial: true)" in dart
+assert "await _pickToolSourcesV665(_mimeForTool(id),_supportsMultiV671(id))" in dart
 assert "ReorderableListView.builder" in dart and "_syncToolInputs();" in dart
 assert "archiveDocuments" in dart.split("Future<void> _registerOutputs(", 1)[1].split("Future<bool> _ensureCameraPermission", 1)[0]
 assert "processedItems = [];" not in dart.split("Future<void> clearCache()", 1)[1].split("Future", 1)[0]

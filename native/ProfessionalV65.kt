@@ -104,7 +104,7 @@ class ProfessionalV65(private val context: Context) {
         out.writeText("Belge: "+File(path).name+"\nSayfa: "+(page+1)+"\n\n"+text,Charsets.UTF_8)
         return out.absolutePath
     }
-    fun bookGutterV670(path:String):Double {
+    fun bookGutterLineV671(path:String):List<Double> {
         val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
         try {
             val scale=minOf(1.0,720.0/maxOf(bmp.width,bmp.height))
@@ -112,20 +112,36 @@ class ProfessionalV65(private val context: Context) {
             try {
                 val pixels=IntArray(tiny.width*tiny.height)
                 tiny.getPixels(pixels,0,tiny.width,0,0,tiny.width,tiny.height)
-                return SmartRulesV669.gutter(pixels,tiny.width,tiny.height).toDouble()/tiny.width
+                return SmartRulesV669.gutterLineV671(pixels,tiny.width,tiny.height).toList()
             }finally{if(tiny!==bmp)tiny.recycle()}
         }finally{bmp.recycle()}
     }
-    fun splitBook(path:String,ratio:Double?=null):List<String>{
+    fun bookGutterV670(path:String):Double=bookGutterLineV671(path).average()
+    fun splitBook(path:String,ratio:Double?=null,bottomRatio:Double?=null):List<String>{
         val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
         val dir=directory()
         try{
             require(bmp.width>=2&&bmp.height>0)
             val chosen=ratio?:bookGutterV670(path)
             require(chosen.isFinite()&&chosen in 0.15..0.85)
-            val split=(chosen*bmp.width).roundToInt().coerceIn(1,bmp.width-1)
-            return listOf(0 to split,split to bmp.width-split).mapIndexed{i,(x,w)->
-                val half=Bitmap.createBitmap(bmp,x,0,w,bmp.height)
+            val lower=bottomRatio?:chosen
+            require(lower.isFinite()&&lower in 0.15..0.85)
+            val top=chosen.toFloat()*bmp.width;val bottom=lower.toFloat()*bmp.width
+            return listOf(true,false).mapIndexed{i,left->
+                val ww=((if(left)(top+bottom)/2 else bmp.width-(top+bottom)/2)).roundToInt().coerceAtLeast(1)
+                val half=if(kotlin.math.abs(chosen-lower)<.0001){
+                    val split=top.roundToInt().coerceIn(1,bmp.width-1)
+                    Bitmap.createBitmap(bmp,if(left)0 else split,0,if(left)split else bmp.width-split,bmp.height)
+                }else{
+                    val h=bmp.height.toFloat();val w=bmp.width.toFloat()
+                    val src=if(left)floatArrayOf(0f,0f,top,0f,bottom,h,0f,h)else floatArrayOf(top,0f,w,0f,w,h,bottom,h)
+                    val dst=floatArrayOf(0f,0f,ww.toFloat(),0f,ww.toFloat(),h,0f,h)
+                    val matrix=android.graphics.Matrix();check(matrix.setPolyToPoly(src,0,dst,0,4))
+                    Bitmap.createBitmap(ww,bmp.height,Bitmap.Config.ARGB_8888).also{out->
+                        val canvas=android.graphics.Canvas(out);canvas.drawColor(android.graphics.Color.WHITE)
+                        canvas.drawBitmap(bmp,matrix,android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    }
+                }
                 try{
                     val out=File(dir,"kitap-"+(i+1)+".png")
                     out.outputStream().use{check(half.compress(Bitmap.CompressFormat.PNG,100,it))}
