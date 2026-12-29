@@ -631,6 +631,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Offset? _handleCenter,_handleStart;
   double _handleScale=1,_handleAngle=0;
   bool _handleStarted=false;
+  int? _handlePointerV6662;
   List<Widget> _handles(Map<String,dynamic> e,double w,double h){
     if(_blocked||_zoomMode||_ocrMode||e['kind']=='ocrReplace'||(e['kind']=='replace'||e['kind']=='moveImageV598'))return [];
     final raw=_elementSize(e,w,h);
@@ -672,19 +673,27 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           }
         });
       }
-      return Positioned(left:hx-18,top:hy-18,width:36,height:36,child:GestureDetector(
+      return Positioned(left:hx-18,top:hy-18,width:36,height:36,child:Listener(
         key:ValueKey(rotate?'v50-rotate-handle':'v50-resize-handle'),
         behavior:HitTestBehavior.opaque,
-        onPanDown:(d){
+        onPointerDown:(d){
+          if(_handlePointerV6662!=null)return;
           final box=_pageKey.currentContext?.findRenderObject();
           if(box is! RenderBox)return;
-          _handleCenter=box.localToGlobal(center);_handleStart=d.globalPosition;
+          _handlePointerV6662=d.pointer;
+          _handleCenter=box.localToGlobal(center);_handleStart=d.position;
           _handleScale=_n(e,'scale',.035);_handleAngle=_n(e,'angle',0);_handleStarted=false;
         },
-        onPanStart:(d){if(_handleStart==null)return;_checkpoint();_handleStarted=true;update(d.globalPosition);},
-        onPanUpdate:(d)=>update(d.globalPosition),
-        onPanEnd:(_){_handleStarted=false;_handleStart=null;},
-        onPanCancel:(){_handleStarted=false;_handleStart=null;},
+        onPointerMove:(d){
+          if(_handlePointerV6662!=d.pointer||_handleStart==null)return;
+          if(!_handleStarted){
+            if((d.position-_handleStart!).distance<2)return;
+            _checkpoint();_handleStarted=true;
+          }
+          update(d.position);
+        },
+        onPointerUp:(d){if(_handlePointerV6662==d.pointer){_handlePointerV6662=null;_handleStarted=false;_handleStart=null;}},
+        onPointerCancel:(d){if(_handlePointerV6662==d.pointer){_handlePointerV6662=null;_handleStarted=false;_handleStart=null;}},
         child:Center(child:Tooltip(message:_ui(rotate?'Sürükleyerek döndür':'Sürükleyerek boyutlandır'),
           child:Container(width:26,height:26,decoration:BoxDecoration(color:Colors.blueAccent,shape:BoxShape.circle,
             border:Border.all(color:Colors.white,width:1.5)),child:Icon(rotate?Icons.rotate_right:Icons.open_in_full,color:Colors.white,size:16))))));
