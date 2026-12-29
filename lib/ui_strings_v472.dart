@@ -6,7 +6,7 @@ class UiStringsV472 {
   static String translate(String input, [String? lang]) {
     final code = lang ?? language;
     if (input.isEmpty) return input;
-    if(code=='tr') return const {'DRIVE_WRITE_SCOPE_REQUIRED':'Bu dosya için tam Drive düzenleme izni gerekli. İzni onaylayıp tekrar deneyin.','DRIVE_ITEM_PERMISSION_DENIED':'Dosya sahibi veya kuruluş bu işleme izin vermiyor.'}[input]??input;
+    if(code=='tr') return AppStrings.displayNamesV668[input]??const {'DRIVE_WRITE_SCOPE_REQUIRED':'Bu dosya için tam Drive düzenleme izni gerekli. İzni onaylayıp tekrar deneyin.','DRIVE_ITEM_PERMISSION_DENIED':'Dosya sahibi veya kuruluş bu işleme izin vermiyor.'}[input]??input;
     final i = code == 'de' ? 1 : 0;
     final exact = releaseCatalog[input] ?? catalog[input];
     if (exact != null) return exact[i];
@@ -55,6 +55,43 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const releaseCatalog = <String,List<String>>{
+    "Biçim":["Formatting", "Formatierung"],
+    "Boyut ve hizalama":["Size and alignment", "Größe und Ausrichtung"],
+    "İmza resmi":["Signature image", "Unterschriftsbild"],
+    "Özgün biçim tercih edilir.":["Original formatting is preferred.", "Das Originalformat wird bevorzugt."],
+    "Düzenlemek için metne dokun.":["Tap text to edit.", "Tippe auf Text zum Bearbeiten."],
+    "İşlenen dosyalar":["Processed files", "Bearbeitete Dateien"],
+
+    "Net tutar":["Net amount","Nettobetrag"],
+    "Dosya Dönüştürücü":["File converter", "Dateikonverter"],
+    "Belge İmzala":["Sign document", "Dokument unterschreiben"],
+    "Belgeden Görsel Çıkar":["Extract document images", "Dokumentbilder extrahieren"],
+    "Belge Karşılaştır":["Compare documents", "Dokumente vergleichen"],
+    "Metni Sesli Oku":["Read text aloud", "Text vorlesen"],
+    "Boyut analizi":["Size analysis", "Größenanalyse"],
+    "Özgün boyut":["Original size", "Originalgröße"],
+    "Çıktı boyutu":["Output size", "Ausgabegröße"],
+    "Boyut değişmedi":["Size unchanged", "Größe unverändert"],
+    "Tasarruf":["Saved", "Ersparnis"],
+    "Artış":["Increase", "Zunahme"],
+    "Ayrıntılı yeniden tara":["Rescan in detail", "Detailliert erneut scannen"],
+    "OCR metni":["OCR text", "OCR-Text"],
+    "OCR önerileri otomatik olarak güncellenir; elle düzenlenen alanlar korunur.":["OCR suggestions update automatically; manually edited fields are kept.", "OCR-Vorschläge werden aktualisiert; manuell bearbeitete Felder bleiben erhalten."],
+    "Form alanı":["Form field", "Formularfeld"],
+    "Form alanları":["Form fields", "Formularfelder"],
+    "Çizim modunu aç":["Enable drawing", "Zeichenmodus aktivieren"],
+    "Gizlemek için çizim modunu aç.":["Enable drawing to redact.", "Zum Schwärzen Zeichenmodus aktivieren."],
+    "Gizlenecek alanı sürükleyerek seç.":["Drag to select the area to redact.", "Zu schwärzenden Bereich durch Ziehen auswählen."],
+    "Seçili alanlar":["Selected areas", "Ausgewählte Bereiche"],
+    "Karşılaştırma için iki belge seç.":["Select two documents to compare.", "Wähle zwei Dokumente zum Vergleichen."],
+    "Bu araç tek belgeyle çalışır. Bir belge seç.":["This tool works on one document. Select one.", "Dieses Werkzeug verarbeitet ein Dokument. Wähle eines aus."],
+    "Efekt":["Effect", "Effekt"],
+    "Tutar":["Amount", "Betrag"],
+    "Ses":["Voice", "Stimme"],
+    "Farklar":["Differences", "Unterschiede"],
+    "Metin / fotoğraf":["Text / photo", "Text / Foto"],
+    "Dosyalar":["Files", "Dateien"],
+
     "Dosyayı aç":["Open file", "Datei öffnen"],
     "Fiş bilgilerini çıkar":["Extract receipt details", "Belegdaten extrahieren"],
     "Düzenlenen":["Edited", "Bearbeitet"],

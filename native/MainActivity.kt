@@ -420,8 +420,11 @@ class MainActivity : FlutterFragmentActivity() {
                                     "fields"->engine.fields(path)
                                     "receiptHints"->{
                                         val page=(args["page"] as? Number)?.toInt() ?: 0
-                                        val text=engine.text(path,page).ifBlank{canvasOcrV49(path,page).joinToString("\n"){it["text"]?.toString().orEmpty()}}
-                                        ProRulesV65.receipt(text)
+                                        val retry=args["enhanced"]==true
+                                        val embedded=engine.text(path,page)
+                                        val text=if(embedded.isNotBlank()&&!retry)embedded else
+                                            ProRulesV65.receiptRows(canvasOcrV49(path,page,detail=true,receiptMode=true))
+                                        ProRulesV65.receipt(text.ifBlank{embedded})
                                     }
                                     "receipt"->engine.receipt(args["values"] as? Map<*,*> ?: emptyMap<String,Any>())
                                     "bookmark"->engine.bookmark(path,(args["page"] as? Number)?.toInt())
@@ -2270,8 +2273,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
-    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false):List<Map<String,Any>> {
-        val png=renderReaderPage(path,index,2200)
+    private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false,receiptMode:Boolean=false):List<Map<String,Any>> {
+        val png=renderReaderPage(path,index,if(receiptMode)3400 else 2200)
         val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var pendingInput:Bitmap?=null
@@ -2337,10 +2340,25 @@ class MainActivity : FlutterFragmentActivity() {
             // Retain full-page results and add only non-overlapping missed lines.
             if(detail&&w>=300&&h>=300){
                 val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(25)
-                for(box in PdfEditorV50Rules.tiles(w,h)){
+                for(box in if(receiptMode){
+                    val band=(h/3).coerceAtLeast(1);val overlap=(band/6).coerceAtLeast(1)
+                    (0 until 3).map{n->intArrayOf(0,maxOf(0,n*band-overlap),w,if(n==2)h else minOf(h,(n+1)*band+overlap))}
+                }else PdfEditorV50Rules.tiles(w,h).toList()){
                     val remaining=java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(deadline-System.nanoTime())
                     if(remaining<2||regions.size>=600)break
-                    val tile=Bitmap.createBitmap(bmp,box[0],box[1],box[2]-box[0],box[3]-box[1])
+                    val rawTile=Bitmap.createBitmap(bmp,box[0],box[1],box[2]-box[0],box[3]-box[1])
+                    val tile=if(receiptMode){
+                        val tw=rawTile.width;val th=rawTile.height
+                        val pixels=IntArray(tw*th)
+                        rawTile.getPixels(pixels,0,tw,0,0,tw,th)
+                        // Mild luminance contrast stretch; never applied to the user's saved file.
+                        for(i in pixels.indices){
+                            val c=pixels[i];val gray=(Color.red(c)*30+Color.green(c)*59+Color.blue(c)*11)/100
+                            val v=((gray-145)*1.30+170).toInt().coerceIn(0,255)
+                            pixels[i]=Color.rgb(v,v,v)
+                        }
+                        Bitmap.createBitmap(pixels,tw,th,Bitmap.Config.ARGB_8888).also{if(rawTile!==bmp)rawTile.recycle()}
+                    }else rawTile
                     try { read(tile,box[0],box[1],minOf(remaining,10L)) }
                     catch(_:java.util.concurrent.TimeoutException){break}
                     finally { if(tile!==bmp&&tile!==pendingInput)tile.recycle() }

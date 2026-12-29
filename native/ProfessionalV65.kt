@@ -80,13 +80,13 @@ class ProfessionalV65(private val context: Context) {
     }
     fun receipt(values:Map<*,*>):String{
         val out=File(directory(),"fis-fatura.csv")
-        val keys=listOf("seller","date","total","time","tax","currency","number","category","payment")
+        val keys=listOf("seller","date","total","time","tax","currency","number","category","payment","net")
         val data=keys.map{values[it] as? String ?: ""}
         require(data.all{it.length<=250}&&data.any{it.isNotBlank()})
         val header=when(values["language"]){
-            "de"->"Händler;Datum;Summe;Uhrzeit;Steuer;Währung;Rechnungsnummer;Kategorie;Zahlungsmethode"
-            "en"->"Merchant;Date;Total;Time;Tax;Currency;Invoice number;Category;Payment method"
-            else->"Satıcı;Tarih;Toplam;Saat;Vergi;Para birimi;Fatura numarası;Kategori;Ödeme yöntemi"
+            "de"->"Händler;Datum;Summe;Uhrzeit;Steuer;Währung;Rechnungsnummer;Kategorie;Zahlungsmethode;Nettobetrag"
+            "en"->"Merchant;Date;Total;Time;Tax;Currency;Invoice number;Category;Payment method;Net amount"
+            else->"Satıcı;Tarih;Toplam;Saat;Vergi;Para birimi;Fatura numarası;Kategori;Ödeme yöntemi;Net tutar"
         }
         out.writeText("\uFEFF"+header+"\r\n"+data.joinToString(";"){ProRulesV65.csv(it)}+"\r\n",Charsets.UTF_8)
         return out.absolutePath

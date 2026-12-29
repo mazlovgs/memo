@@ -104,21 +104,39 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
     }catch(e){if(mounted)setState(()=>error=_errorV664(e));}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Diğer Çeviriler')),body:Column(children:[
-    Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-      if(files.isEmpty)SceneV597(asset:toolVisualV597('Diğer Çeviriler'),height:112),
-      const SizedBox(height:12),
-      Row(children:[
+  @override Widget build(BuildContext context){
+    final formats=reverse?reverseOptions:options;
+    return Scaffold(appBar:AppBar(title:const _UiText('Dosya Dönüştürücü')),body:SafeArea(top:false,child:Column(children:[
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’ye dönüştür')),selected:!reverse,onSelected:busy?null:(_)=>direction(false))),
         const SizedBox(width:8),
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’den dönüştür')),selected:reverse,onSelected:busy?null:(_)=>direction(true))),
-      ]),
-      const SizedBox(height:12),
-      Card(child:ListTile(leading:Icon(reverse?Icons.picture_as_pdf:Icons.swap_horiz,color:Theme.of(context).colorScheme.primary),title:const _UiText('Dönüşüm biçimi'),subtitle:_UiText((reverse?reverseOptions:options)[selection]??selection),trailing:const Icon(Icons.expand_more),onTap:busy?null:()async{
-        final picked=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.75,child:ListView(children:[for(final e in (reverse?reverseOptions:options).entries)ListTile(leading:_FormatPairV666(format:e.key.replaceFirst('out_','').toUpperCase(),reverse:reverse),title:_UiText(e.value),trailing:e.key==selection?const Icon(Icons.check_circle,color:Color(0xff12695e)):const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,e.key))]))));
-        if(mounted&&picked!=null&&picked!=selection)setState((){if(reverse){kind=picked;}else{inputFormat=picked;kind=inputKinds[picked]!;files.clear();}error=null;});
-      })),
+      ])),
+      if(files.isEmpty)Padding(padding:const EdgeInsets.all(10),child:SceneV597(asset:toolVisualV597('Diğer Çeviriler'),height:100))
+      else if(MediaQuery.viewInsetsOf(context).bottom==0)Expanded(flex:4,child:
+        reverse||kind=='image'?_WorkspacePreviewV48(key:ValueKey(files.first.path),channel:const MethodChannel('tospik/saf_picker'),path:files.first.path,pdf:reverse,image:kind=='image',expand:true):
+        Center(child:Column(mainAxisSize:MainAxisSize.min,children:[_FormatPairV666(format:inputFormat.toUpperCase(),reverse:reverse),Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis)]))),
+      Expanded(flex:5,child:_WorkbenchDeckV668(busy:busy,panels:[
+        _WorkbenchPanelV668('Dönüşüm biçimi',Icons.swap_horiz,_controlGroupV668([
+          _horizontalV668([for(final e in formats.entries)ChoiceChip(
+            label:Row(mainAxisSize:MainAxisSize.min,children:[_FormatPairV666(format:e.key.replaceFirst('out_','').toUpperCase(),reverse:reverse),const SizedBox(width:5),_UiText(e.value)]),selected:e.key==selection,onSelected:busy?null:(_){
+              if(e.key==selection)return;
+              setState((){if(reverse){kind=e.key;}else{inputFormat=e.key;kind=inputKinds[e.key]!;files.clear();}error=null;});
+            })]),
+          _UiText(formats[selection]??selection),
+          FilledButton.tonalIcon(onPressed:busy?null:pick,icon:const Icon(Icons.add),label:const _UiText('Dosya ekle')),
+        ])),
+        _WorkbenchPanelV668('Dosyalar',Icons.folder_open,_controlGroupV668([
+      FilledButton.icon(onPressed:busy?null:pick,icon:const Icon(Icons.add_photo_alternate),label:const _UiText('Dosya ekle')),
 
+      if(busy)const LinearProgressIndicator(),
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ReorderableListView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:files.length,onReorder:(a,b)=>setState((){if(b>a)b--;files.insert(b,files.removeAt(a));}),itemBuilder:(_,i){
+        final f=files[i];return Card(key:ValueKey(f.path),child:ListTile(leading:kind=='image'?Image.file(File(f.path),width:42,height:48,fit:BoxFit.contain,cacheWidth:100,errorBuilder:(_,__,___)=>const Icon(Icons.image)):const Icon(Icons.description),title:Text(f.name,maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(icon:const Icon(Icons.close),onPressed:busy?null:()=>setState(()=>files.removeAt(i)))));
+      }),
+
+        ])),
+        _WorkbenchPanelV668('İşlem ayarları',Icons.tune,_controlGroupV668([
       if(kind=='image'||kind=='svg')...[
         const SizedBox(height:12),
         DropdownButtonFormField<String>(value:paper,decoration:const InputDecoration(label:_UiText('Sayfa boyutu')),items:const [DropdownMenuItem(value:'auto',child:_UiText('Görsel oranı')),DropdownMenuItem(value:'a4',child:_UiText('A4'))],onChanged:busy?null:(v){if(v!=null)setState(()=>paper=v);}),
@@ -141,16 +159,13 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
         if(kind=='out_gif')const _UiText('Her sayfa 256 renkli, tek kare GIF olarak kaydedilir.'),
         if(kind=='out_svg')const _UiText('SVG içine sayfanın görseli yerleştirilir; düzenlenebilir vektör elde edilmez.'),
       ]else if(reverse)const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('PDF’nin metin katmanı aktarılır. Düzen ve görseller korunmaz; taranmış PDF için önce OCR gerekir. CSV, sayfa/satır/metin sütunları içerir.')),
-      FilledButton.icon(onPressed:busy?null:pick,icon:const Icon(Icons.add_photo_alternate),label:const _UiText('Dosya ekle')),
 
-      if(busy)const LinearProgressIndicator(),
-      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-      ReorderableListView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:files.length,onReorder:(a,b)=>setState((){if(b>a)b--;files.insert(b,files.removeAt(a));}),itemBuilder:(_,i){
-        final f=files[i];return Card(key:ValueKey(f.path),child:ListTile(leading:kind=='image'?Image.file(File(f.path),width:42,height:48,fit:BoxFit.contain,cacheWidth:100,errorBuilder:(_,__,___)=>const Icon(Icons.image)):const Icon(Icons.description),title:Text(f.name,maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(icon:const Icon(Icons.close),onPressed:busy?null:()=>setState(()=>files.removeAt(i)))));
-      }),
-    ])),
-    SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||files.isEmpty?null:()=>Navigator.pop(context,_ProJobV66('convert',{'kind':kind,'paper':paper,'maxSide':maxSide,'quality':quality,'paths':files.map((f)=>f.path).toList()})),icon:const Icon(Icons.picture_as_pdf),label:const _UiText('Dönüştür'))))),
-  ]));
+        ])),
+      ])),
+      if(error!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(error!,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      Padding(padding:const EdgeInsets.fromLTRB(12,6,12,10),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||files.isEmpty?null:()=>Navigator.pop(context,_ProJobV66('convert',{'kind':kind,'paper':paper,'maxSide':maxSide,'quality':quality,'paths':files.map((f)=>f.path).toList()})),icon:const Icon(Icons.swap_horiz),label:const _UiText('Dönüştür')))),
+    ])));
+  }
 }
 
 class _FormatPairV666 extends StatelessWidget {

@@ -11,22 +11,49 @@ public final class ProRulesV65 {
         return new int[]{Math.max(0,(int)Math.floor(x*width)),Math.max(0,(int)Math.floor(y*height)),
             Math.min(width,(int)Math.ceil((x+w)*width)),Math.min(height,(int)Math.ceil((y+h)*height))};
     }
-    private static final Pattern DATE=Pattern.compile("(?<![0-9])(?:[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])");
+    private static final Pattern DATE=Pattern.compile("(?<![0-9])(?:[0-9]{1,2}\\s*[./-]\\s*[0-9]{1,2}\\s*[./-]\\s*[0-9]{2,4}|[0-9]{4}\\s*-\\s*[0-9]{2}\\s*-\\s*[0-9]{2})(?![0-9])");
+    private static final Pattern CLOCK=Pattern.compile("(?<![0-9.,])(?:[01]?[0-9]|2[0-3])\\s*:\\s*[0-5][0-9](?::[0-5][0-9])?(?![0-9.,])");
+    /** Reassemble fragments from OCR blocks into physical receipt rows. */
+    public static String receiptRows(List<? extends Map<String,?>> regions){
+        final class Cell {
+            final double x,y,h; final String text;
+            Cell(Map<String,?> m){x=((Number)m.get("x")).doubleValue();y=((Number)m.get("y")).doubleValue();h=((Number)m.get("height")).doubleValue();text=String.valueOf(m.get("text")).trim();}
+            double center(){return y+h/2;}
+        }
+        List<Cell> cells=new ArrayList<>();
+        for(Map<String,?> m:regions)try{Cell c=new Cell(m);if(!c.text.isEmpty()&&Double.isFinite(c.x)&&Double.isFinite(c.y)&&Double.isFinite(c.h)&&c.h>0)cells.add(c);}catch(RuntimeException ignored){}
+        cells.sort(Comparator.comparingDouble(Cell::center));
+        List<List<Cell>> rows=new ArrayList<>();
+        for(Cell cell:cells){
+            List<Cell> row=rows.isEmpty()?null:rows.get(rows.size()-1);
+            if(row==null||Math.abs(row.get(0).center()-cell.center())>Math.min(row.get(0).h,cell.h)*.50){row=new ArrayList<>();rows.add(row);}
+            row.add(cell);
+        }
+        StringJoiner text=new StringJoiner("\n");
+        for(List<Cell> row:rows){row.sort(Comparator.comparingDouble(c->c.x));StringJoiner line=new StringJoiner(" ");for(Cell c:row)line.add(c.text);text.add(line.toString());}
+        return text.toString();
+    }
     private static final String AMOUNT="[0-9]+(?:[., \\u00a0][0-9]{3})*[.,][0-9]{2}";
     private static final Pattern MONEY=Pattern.compile("(?<![0-9])("+AMOUNT+")(?![0-9%])");
     private static final Pattern TOTAL_LABEL=Pattern.compile("(?iu)^\\s*(?:grand\\s+total|amount\\s+due|total(?:\\s+(?:due|amount|to\\s+pay))?|gesamt(?:betrag|summe)?|endbetrag|zahlbetrag|zu\\s+zahlen|summe|genel\\s+toplam|ödenecek(?:\\s+tutar)?|toplam(?:\\s+tutar)?)\\b");
     private static final Pattern NON_TOTAL=Pattern.compile("(?iu)\\b(?:subtotal|sub\\s+total|zwischen(?:summe|betrag)|teilsumme|ara\\s+toplam|netto|net|mwst|ust|vat|kdv|steuer|vergi|discount|rabatt|indirim|cashback|change|rückgeld|para\\s+üstü|gegeben|tendered)\\b");
     private static final Pattern HEADER=Pattern.compile("(?iu)^(?:rechnung(?:snummer)?|kassenbon|beleg|quittung|receipt|invoice|tax\\s+invoice|fatura|fiş|tarih|date|datum|telefon|tel\\.?|www\\.|https?://|uid|ust-id|vat|kdv|steuernummer|filiale|kasse|terminal|bon\\s*nr|thanks|thank\\s+you|danke|willkommen|hoş\\s+geldiniz)(?:\\b|\\s|:|$)");
     private static String seller(String[] lines){
-        String candidate="";
-        for(int i=0;i<Math.min(lines.length,10);i++){
+        String candidate="";boolean header=true;
+        for(int i=0;i<Math.min(lines.length,18);i++){
             String l=lines[i].trim();
+            if(DATE.matcher(l).find()||MONEY.matcher(l).find()||l.matches("(?iu)^(?:artikel|bezeichnung|menge|produkt|amount|preis|qty|product|ürün)\\b.*")) header=false;
             if(l.length()<3||!l.matches(".*\\p{L}.*")||HEADER.matcher(l).find()||
                 DATE.matcher(l).find()||MONEY.matcher(l).find()||l.contains("@")||
                 l.matches("(?iu).*(?:straße|strasse|street|mahalle|caddesi|sokak|gasse)\\b.*")||
                 l.matches("^\\d{4,5}\\s+.*")||l.matches(".*\\d{5,}.*"))continue;
-            if(l.matches("(?iu).*\\b(?:gmbh|ag|kg|ltd|limited|inc|a\\.ş\\.|gesmbh)\\s*\\.?$"))return l.substring(0,Math.min(l.length(),100));
-            if(candidate.isEmpty())candidate=l.substring(0,Math.min(l.length(),100));
+            if(l.matches("(?iu).*\\b(?:gmbh|ag|kg|ltd|limited|inc|a\\.ş\\.|gesmbh)\\s*\\.?$")){
+                if(l.matches("(?iu)^(?:gmbh|ag|kg|ltd|limited|inc|gesmbh)$")&&i>0){
+                    String prev=lines[i-1].trim();if(prev.matches(".*\\p{L}.*")&&!MONEY.matcher(prev).find()&&!HEADER.matcher(prev).find())l=prev+" "+l;
+                }
+                return l.substring(0,Math.min(l.length(),100));
+            }
+            if(header&&candidate.isEmpty()&&i<5) candidate=l.substring(0,Math.min(l.length(),100));
         }
         return candidate;
     }
@@ -53,14 +80,29 @@ public final class ProRulesV65 {
         Map<String,String> r=new LinkedHashMap<>();
         String[] lines=text.split("\\R");
         Matcher date=DATE.matcher(text);
-        r.put("seller",seller(lines));r.put("date",date.find()?date.group():"");r.put("total",total(lines));
-        r.put("time",first(text,"(?<![0-9])(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?(?![0-9])",0));
+        String dateValue=date.find()?date.group().replaceAll("\\s+",""):"";
+        r.put("seller",seller(lines));r.put("date",dateValue);r.put("total",total(lines));
+        Matcher clock=CLOCK.matcher(text);String time=clock.find()?clock.group().replaceAll("\\s+",""):"";
+        // Period separators are common on Austrian receipts, but only admit
+        // them next to a date or explicit time label, not a product price.
+        if(time.isEmpty())for(String line:lines){
+            Matcher d=DATE.matcher(line);String tail=null;
+            if(d.find())tail=line.substring(d.end());
+            else if(line.matches("(?iu)^\\s*(?:uhrzeit|time|saat|zeit)\\s*[:.]?.*"))tail=line.replaceFirst("(?iu)^\\s*(?:uhrzeit|time|saat|zeit)\\s*[:.]?","");
+            if(tail!=null){String raw=first(tail,"(?<![0-9])(?:[01]?[0-9]|2[0-3])\\s*\\.\\s*[0-5][0-9](?![0-9,.])",0);if(!raw.isEmpty()){time=raw.replaceAll("\\s+","").replace('.',':');break;}}
+        }
+        r.put("time",time);
         r.put("currency",first(text,"(?iu)(?:\\b(?:EUR|USD|CHF|GBP|TRY)\\b|€|₺|£)",0));
         r.put("tax",first(text,"(?iu)(?:mwst|ust|vat|kdv|steuer|vergi)[^\\d\\n]{0,20}(?:[0-9]+[.,][0-9]+%?[^\\d\\n]{1,12})?([0-9]+[.,][0-9]{2})(?![0-9%])",1));
         r.put("number",first(text,"(?iu)(?:rechnungsnummer|rechnungsnr\\.?|invoice\\s*(?:no\\.?|number)|fatura\\s*(?:no\\.?|numarası))\\s*[:#]?\\s*([A-Z0-9][A-Z0-9/-]{1,40})",1));
         boolean card=Pattern.compile("(?imu)^\\s*(?:kart(?:la)?|kredi\\s+kartı|bankomat|kartenzahlung|ec-karte|visa|mastercard|card(?:\\s+payment)?)(?:\\b|:)").matcher(text).find();
         boolean cash=Pattern.compile("(?imu)^\\s*(?:nakit|barzahlung|bar|cash)(?:\\b|:)").matcher(text).find();
         r.put("payment",card==cash?"":card?"card":"cash");
+        // Net and gross are suggestions only, never inferred from unknown rates.
+        r.put("net",first(text,"(?imu)^\\s*(?:netto|net(?: amount)?|matrah|net tutar)\\b[^\\d\\n]{0,20}("+AMOUNT+")",1));
+        r.put("gross",r.get("total"));
+        r.put("rawText",text);
+
         return r;
     }
     private static String first(String text,String pattern,int group){Matcher m=Pattern.compile(pattern).matcher(text);return m.find()?m.group(group):"";}

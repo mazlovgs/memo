@@ -179,13 +179,27 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const _UiText('Simge çerçevesi'),value:_frame,onChanged:(v)=>setState(()=>_frame=v)),
       ],
       ],
-      if(_panelV665==2)...[
+      if(_panelV665==2)_ControlGroupsV668(groups:[
+        _WorkbenchPanelV668('Efekt',Icons.auto_awesome,_controlGroupV668([
+      Wrap(spacing:8,children:[
+        FilterChip(label:const Text('3D'),selected:_depth,onSelected:(v)=>setState(()=>_depth=v)),
+        FilterChip(label:const _UiText('Klasik font'),selected:_serif,onSelected:(v)=>setState(()=>_serif=v)),
+        FilterChip(label:const _UiText('Şeffaf'),selected:_transparent&&(_format=='PNG'||_format=='SVG'),onSelected:!['PNG','SVG'].contains(_format)?null:(v)=>setState(()=>_transparent=v)),
+      ]),
+      _horizontalV668([for(var i=0;i<5;i++)ChoiceChip(label:_UiText(['Mat','Metalik','Altın','Neon','Cam'][i]),selected:_effect==i,onSelected:(_)=>setState(()=>_effect=i)),
+        FilterChip(label:const _UiText('Gölge'),selected:_shadow,onSelected:(v)=>setState(()=>_shadow=v))]),
+
+        ])),
+        _WorkbenchPanelV668('Renk',Icons.palette_outlined,_controlGroupV668([
       const _UiText('Renk paleti'),
-      Wrap(spacing:8,children:[for(var i=0;i<_colors.length;i++)IconButton(tooltip:'Renk ${i+1}',onPressed:()=>setState((){_layerColors[_layer]=_colors[i];}),icon:Icon(_layerColors[_layer]==_colors[i]?Icons.check_circle:Icons.circle,color:_colors[i],size:32))]),
+      _horizontalV668([for(var i=0;i<_colors.length;i++)IconButton(tooltip:'Renk ${i+1}',onPressed:()=>setState((){_layerColors[_layer]=_colors[i];}),icon:Icon(_layerColors[_layer]==_colors[i]?Icons.check_circle:Icons.circle,color:_colors[i],size:32))]),
       Wrap(spacing:8,children:[
         OutlinedButton.icon(onPressed:()=>_customColor(false),icon:const Icon(Icons.colorize),label:const _UiText('Özel renk')),
         OutlinedButton.icon(onPressed:()=>_customColor(true),icon:Icon(Icons.circle,color:_background==Colors.white?Colors.grey:_background),label:const _UiText('Arka plan')),
       ]),
+
+        ])),
+        _WorkbenchPanelV668('Arka plan',Icons.wallpaper,_controlGroupV668([
       const _UiText('Profesyonel arka planlar',style:TextStyle(fontWeight:FontWeight.w700)),
       SizedBox(height:76,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:_LogoBackgroundV603.names.length,
         separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i){
@@ -197,21 +211,16 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
               borderRadius:BorderRadius.circular(9),border:Border.all(color:_backgroundPreset==i?Colors.green:Colors.transparent,width:2)),
               child:_UiText(_LogoBackgroundV603.names[i],textAlign:TextAlign.center,style:TextStyle(color:ink,fontSize:12))));
         })),
-      Wrap(spacing:8,children:[
-        FilterChip(label:const Text('3D'),selected:_depth,onSelected:(v)=>setState(()=>_depth=v)),
-        FilterChip(label:const _UiText('Klasik font'),selected:_serif,onSelected:(v)=>setState(()=>_serif=v)),
-        FilterChip(label:const _UiText('Şeffaf'),selected:_transparent&&(_format=='PNG'||_format=='SVG'),onSelected:!['PNG','SVG'].contains(_format)?null:(v)=>setState(()=>_transparent=v)),
+
+        ])),
       ]),
-      Wrap(spacing:6,children:[for(var i=0;i<5;i++)ChoiceChip(label:_UiText(['Mat','Metalik','Altın','Neon','Cam'][i]),selected:_effect==i,onSelected:(_)=>setState(()=>_effect=i)),
-        FilterChip(label:const _UiText('Gölge'),selected:_shadow,onSelected:(v)=>setState(()=>_shadow=v))]),
-      ],
       if(_panelV665==3)...[
       Row(children:[const _UiText('Boyut'),Expanded(child:Slider(value:_scales[_layer],min:.35,max:1.65,onChangeStart:(_)=>_checkpointTransformV667(),onChanged:(v)=>setState(()=>_scales[_layer]=v)))]),
       Row(children:[const _UiText('Döndür'),Expanded(child:Slider(value:_angles[_layer],min:-math.pi,max:math.pi,onChangeStart:(_)=>_checkpointTransformV667(),onChanged:(v)=>setState(()=>_angles[_layer]=v)))]),
       TextButton.icon(onPressed:()=>setState((){_checkpointTransformV667();_positions[_layer]=[const Offset(160,115),const Offset(160,230),const Offset(160,268)][_layer];_scales[_layer]=1;_angles[_layer]=0;}),icon:const Icon(Icons.restart_alt),label:const _UiText('Konumu sıfırla')),
       ],
       if(_panelV665==4)...[
-      Wrap(spacing:8,children:[for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
+      _horizontalV668([for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(avatar:Icon(f=='PDF'?Icons.picture_as_pdf:Icons.image_outlined,size:18),label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
       ],
       const SizedBox(height:12),
     ])),

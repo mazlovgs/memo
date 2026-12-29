@@ -42,7 +42,7 @@ void main(){
     await tester.tap(find.byTooltip('Yinele'));await tester.pumpAndSettle();
     expect((list.first['angle'] as num).abs(),greaterThan(1));
     await tester.tap(find.text('Metni değiştir'));await tester.pumpAndSettle();
-    expect(find.text('Düzenlemek için mavi satıra dokun.'),findsOneWidget);
+    expect(find.text('Düzenlemek için metne dokun.'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
 }

@@ -3,7 +3,7 @@ from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m,w,p,logo,n,l=[read(x) for x in ('lib/main.dart','lib/workspace_v48.dart','native/PdfToolsV44.kt','lib/logo_studio_v599.dart','native/MainActivity.kt','lib/ui_strings_v472.dart')]
-assert 'version: 1.4.50+53' in read('pubspec.yaml')
+assert 'version: 1.4.51+54' in read('pubspec.yaml')
 assert 'idCardGeometryV667(parsed, 3 / 4)' in m and 'idCardGeometryV667(photoCorners, photoAspect)' in m
 assert 'imageAspectV667' in n and 'widget.retakeIdSide!=null?1:2' in m
 assert 'widget.idMode&&_pages.length!=2' in m and '_retakeIdV667' in m

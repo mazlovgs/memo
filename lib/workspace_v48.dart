@@ -27,12 +27,12 @@ class PdfCanvasV48 extends StatefulWidget {
   final Future<void> Function() changeFile;
   final ValueChanged<bool> onBusy;
   final bool busy;
-  final bool objectModeV599;
+  final bool objectModeV599,textOnlyV668;
   final bool allowChangeFileV665;
   final String error;
   const PdfCanvasV48({super.key,required this.channel,required this.path,required this.name,
     required this.operation,required this.values,required this.pickImage,required this.save,
-    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.allowChangeFileV665=true});
+    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.textOnlyV668=false,this.allowChangeFileV665=true});
   @override
   State<PdfCanvasV48> createState()=>_PdfCanvasV48State();
 }
@@ -254,12 +254,19 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final draft=<String,dynamic>{'kind':'text','page':_page,'text':'','x':at?.dx??0.1,'y':at?.dy??0.15,'scale':0.035,'color':note?0x12695e:0x111111,'angle':0.0,'wrapV667':.85,'alignV667':'left',...?existing};
     final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
       scrollable:true,title:_UiText(existing==null?(note?'Not ekle':'Metin ekle'):'Metni düzenle'),
-      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:double.infinity,padding:const EdgeInsets.all(14),color:Colors.white,child:Text((draft['text'] as String).isEmpty?'Aa':draft['text'] as String,maxLines:4,overflow:TextOverflow.ellipsis,textAlign:_alignV667(draft),style:_textStyleV666(draft,(_n(draft,'scale',.035)*500).clamp(10.0,48.0).toDouble()))),
+      content:SizedBox(width:360,child:_ControlGroupsV668(groups:[
+        _WorkbenchPanelV668('Metin',Icons.text_fields,_controlGroupV668([
+        Container(width:double.infinity,padding:const EdgeInsets.all(8),color:Colors.white,child:Text((draft['text'] as String).isEmpty?'Aa':draft['text'] as String,maxLines:2,overflow:TextOverflow.ellipsis,textAlign:_alignV667(draft),style:_textStyleV666(draft,(_n(draft,'scale',.035)*500).clamp(10.0,48.0).toDouble()))),
         const SizedBox(height:12),
-        TextFormField(initialValue:draft['text'] as String,maxLines:4,maxLength:1000,decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),onChanged:(v)=>update(()=>draft['text']=v)),
+        TextFormField(initialValue:draft['text'] as String,minLines:2,maxLines:3,maxLength:1000,decoration:InputDecoration(labelText:_ui('Eklenecek metin'),border:const OutlineInputBorder()),onChanged:(v)=>update(()=>draft['text']=v)),
+
+        ])),
+        _WorkbenchPanelV668('Biçim',Icons.format_bold,_controlGroupV668([
         DropdownButtonFormField<String>(value:draft['fontFamilyV666']=='NotoSerif'?'NotoSerif':'Roboto',decoration:InputDecoration(labelText:_ui('Yazı tipi')),items:const [DropdownMenuItem(value:'Roboto',child:Text('Roboto')),DropdownMenuItem(value:'NotoSerif',child:Text('Noto Serif'))],onChanged:(v)=>update(()=>draft['fontFamilyV666']=v)),
-        Wrap(spacing:6,children:[for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili','strikeV667':'Üstü çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
+        _horizontalV668([for(final e in const {'boldV666':'Kalın','italicV666':'İtalik','underlineV666':'Altı çizili','strikeV667':'Üstü çizili'}.entries)FilterChip(label:_UiText(e.value),selected:draft[e.key]==true,onSelected:(v)=>update(()=>draft[e.key]=v))]),
+
+        ])),
+        _WorkbenchPanelV668('Boyut ve hizalama',Icons.format_align_left,_controlGroupV668([
         Wrap(spacing:4,children:[for(final option in const [('left',Icons.format_align_left,'Sola hizala'),('center',Icons.format_align_center,'Ortala'),('right',Icons.format_align_right,'Sağa hizala')])
           IconButton.filledTonal(tooltip:_ui(option.$3),isSelected:draft['alignV667']==option.$1,icon:Icon(option.$2),onPressed:()=>update(()=>draft['alignV667']=option.$1))]),
         const _UiText('Metin kutusu genişliği'),Slider(min:.20,max:.95,value:_n(draft,'wrapV667',.85).clamp(.20,.95).toDouble(),onChanged:(v)=>update(()=>draft['wrapV667']=v)),
@@ -269,12 +276,17 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         ]else ...[
           const _UiText('Yazı boyutu'),Slider(min:.012,max:.12,value:_n(draft,'scale',.035).clamp(.012,.12).toDouble(),onChanged:(v)=>update(()=>draft['scale']=v)),
         ],
+
+        ])),
+        _WorkbenchPanelV668('Renk',Icons.palette_outlined,_controlGroupV668([
         const _UiText('Renk'),Wrap(spacing:8,runSpacing:8,children:[for(final c in const [0x111111,0x12695e,0x1d4ed8,0xb91c1c,0x8b5e18,0x6d28d9,0xffffff])InkWell(onTap:()=>update(()=>draft['color']=c),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(0xff000000|c),shape:BoxShape.circle,border:Border.all(color:draft['color']==c?Colors.orange:Colors.grey,width:draft['color']==c?3:1)),child:draft['color']==c?Icon(Icons.check,size:18,color:c==0xffffff?Colors.black:Colors.white):null))]),
         TextButton.icon(icon:const Icon(Icons.colorize),label:const _UiText('Özel renk'),onPressed:()async{
           final c=await _chooseTextColorV667(draft['color'] as int? ?? 0x111111);
           if(c!=null&&ctx.mounted)update(()=>draft['color']=c);
         }),
-      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:_UiText(existing==null?'Ekle':'Uygula'))]))); 
+
+        ])),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:_UiText(existing==null?'Ekle':'Uygula'))]))); 
     if(!mounted||accepted!=true||(draft['text'] as String).trim().isEmpty)return;
     draft['text']=(draft['text'] as String).trim();
     if(existing!=null){_checkpoint();setState(()=>existing.addAll(draft));}else{_add(draft);}
@@ -354,9 +366,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         final key=jsonEncode([widget.path,_page,_entries.where((e)=>e['page']==_page&&(e['kind']=='replace'||e['kind']=='moveImageV598')).toList()]);
         setState((){_nativePreviewV598=result;_previewKeyV598=key;_previewRequestV598=key;_selected=null;});
       }
-      if(!widget.objectModeV599)await showDialog<void>(context:context,builder:(ctx)=>Dialog.fullscreen(child:Scaffold(
-        appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
-        body:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(result,fit:BoxFit.contain))))));
+      if(!widget.objectModeV599){final key=jsonEncode([widget.path,_page,_entries.where((e)=>e['page']==_page&&(e['kind']=='replace'||e['kind']=='moveImageV598')).toList()]);setState((){_nativePreviewV598=result;_previewKeyV598=key;_previewRequestV598=key;});}
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
     if(mounted&&widget.objectModeV599&&!_ocrMode)await _recognize();
@@ -377,6 +387,9 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         TextFormField(initialValue:value,autofocus:true,maxLength:native?300:500,maxLines:1,
           decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),
           onChanged:(s)=>value=s),
+        _ControlGroupsV668(groups:[
+          _WorkbenchPanelV668('Metin',Icons.text_fields,const _UiText('Özgün biçim tercih edilir.')),
+          _WorkbenchPanelV668('Biçim',Icons.format_bold,_controlGroupV668([
         if(!native)...[
           _UiText('Yazı boyutu: ${(factor/.78*100).round()}%'),
           Slider(min:.50,max:1.05,value:factor,onChanged:(v)=>update(()=>factor=v)),
@@ -400,6 +413,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           title:const _UiText('Gerekirse uyumlu font kullan'),
           subtitle:const _UiText('Özgün font eksik karakter içeriyorsa yazı tipi farklı olabilir.'),
           onChanged:(v)=>update(()=>fallbackFont=v??true)),
+          ])),
+        ]),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
         
@@ -543,7 +558,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h,ew=_n(e,'width',0)*w,eh=_n(e,'height',0)*h;
     final active=identical(_selected,e);
     final image=!patch&&e.containsKey('imageOp');
-    final movable=image||(!patch&&!_signOnly&&e['native']==true);
+    final movable=!widget.textOnlyV668&&(image||(!patch&&!_signOnly&&e['native']==true));
     final delta=active&&movable?(_objectDragV599??Offset.zero):Offset.zero;
     return Positioned(left:(x+delta.dx).clamp(0.0,math.max(0.0,w-ew)).toDouble(),top:(y+delta.dy).clamp(0.0,math.max(0.0,h-eh)).toDouble(),width:ew,height:eh,child:GestureDetector(
       key:patch?ObjectKey(e):null,behavior:HitTestBehavior.opaque,
@@ -565,11 +580,11 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       },
       onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):()=>_editOcr(e),
       child:patch?DecoratedBox(decoration:BoxDecoration(
-        color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:Colors.blueAccent):null),
+        color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:const Color(0xff12695e),width:2):null),
         child:ClipRect(child:Align(alignment:Alignment.centerLeft,
           child:Text(e['text'] as String,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
             style:TextStyle(fontSize:eh*_n(e,'fontFactor',.78),height:1,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))))):
-        DecoratedBox(decoration:BoxDecoration(color:const Color(0x224287ff),border:Border.all(color:Colors.blueAccent,width:1))),
+        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):Colors.transparent,border:active?Border.all(color:const Color(0xff12695e),width:2):null)),
     ));
   }
   Future<void> _image(bool signature) async {
@@ -803,11 +818,12 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         })])),
         Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
           if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
-          if(!_signOnly)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
-          _tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
+          if(!_signOnly&&!widget.textOnlyV668)_tool(Icons.image_outlined,'Resim ekle',_blocked||_bytes==null?null:()=>_image(false)),
+          if(!widget.textOnlyV668)_tool(Icons.draw_outlined,'İmza çiz',_blocked||_bytes==null?null:()=>_image(true)),
+          if(_signOnly)_tool(Icons.image_outlined,'İmza resmi',_blocked||_bytes==null?null:()=>_image(false)),
           if(!_signOnly)_tool(Icons.find_replace,'Metni değiştir',_blocked||_bytes==null?null:()async{if(_ocrMode&&_ocrRegions.any((e)=>e.containsKey('imageOp')))setState(()=>_ocrMode=false);await _recognize();}),
           if(!_signOnly)PopupMenuButton<String>(enabled:!_blocked&&_bytes!=null,tooltip:_ui('Daha fazla'),
-            onSelected:(v){if(v=='images')_recognizeImagesV598();else if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
+            onSelected:(v){if(v=='images'&&!widget.textOnlyV668)_recognizeImagesV598();else if(v=='exact')_replace();else if(v=='detail')_recognize(detail:true);
               else if(v=='words')_recognize(detail:true,words:!_wordMode);
               else if(v=='note')_text(note:true);else if(v=='clearAll')_clearV55(all:true);else if(_marks.contains(v))_startDraw(v);},itemBuilder:(_)=>[
               PopupMenuItem(value:'note',child:const _UiText('Not ekle')),
@@ -815,12 +831,12 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
               PopupMenuItem(value:'words',child:_UiText(_wordMode?'Satır bazında tara':'Kelime bazında tara')),
               PopupMenuItem(value:'detail',child:_UiText('Ayrıntılı tara')),
               PopupMenuItem(value:'exact',child:_UiText('PDF metnini doğrudan değiştir')),
-              PopupMenuItem(value:'images',child:_UiText('PDF görsellerini taşı')),
+              if(!widget.textOnlyV668)PopupMenuItem(value:'images',child:_UiText('PDF görsellerini taşı')),
             ]),
         ]),
         if(widget.objectModeV599)Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
           Expanded(child:TextButton.icon(onPressed:_blocked?null:()async{setState(()=>_ocrMode=false);await _recognize();},icon:const Icon(Icons.text_fields),label:const _UiText('Metin seç'))),
-          Expanded(child:TextButton.icon(onPressed:_blocked?null:_recognizeImagesV598,icon:const Icon(Icons.image_search),label:const _UiText('Görsel / logo seç'))),
+          if(!widget.textOnlyV668)Expanded(child:TextButton.icon(onPressed:_blocked?null:_recognizeImagesV598,icon:const Icon(Icons.image_search),label:const _UiText('Görsel / logo seç'))),
         ])),
         if(!_signOnly&&!widget.objectModeV599)SizedBox(height:56,child:Row(children:[
           for(final mode in const [('ink','Kalem',Icons.edit_outlined),('highlight','Vurgula',Icons.highlight),('eraser','Silgi',Icons.auto_fix_normal)])
@@ -927,7 +943,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         TextButton(onPressed:()=>setState((){_drawMode=null;_draft=[];}),child:const _UiText('Kapat')),
       ])),
       if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
-        Expanded(child:_UiText(_ocrRegions.any((e)=>e.containsKey('imageOp'))?'Görseli sürükle veya işlem için dokun.':(widget.objectModeV599?'Metne dokun veya sürükle.':'Düzenlemek için mavi satıra dokun.'),style:const TextStyle(fontSize:12))),
+        Expanded(child:_UiText(_ocrRegions.any((e)=>e.containsKey('imageOp'))?'Görseli sürükle veya işlem için dokun.':(widget.textOnlyV668?'Düzenlemek için metne dokun.':widget.objectModeV599?'Metne dokun veya sürükle.':'Düzenlemek için metne dokun.'),style:const TextStyle(fontSize:12))),
         TextButton(onPressed:_blocked?null:()=>_recognize(detail:true),child:const _UiText('Ayrıntılı tara')),
         TextButton(onPressed:_blocked?null:()=>setState(()=>_ocrMode=false),child:const _UiText('Kapat')),
       ])),
@@ -1011,7 +1027,8 @@ class _WorkspacePreviewV48 extends StatefulWidget {
   final String path;
   final bool pdf,image;
   final double previewHeight;
-  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image,this.previewHeight=250});
+  final bool expand;
+  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image,this.previewHeight=250,this.expand=false});
   @override
   State<_WorkspacePreviewV48> createState()=>_WorkspacePreviewV48State();
 }
@@ -1032,9 +1049,9 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
   });
   @override
   Widget build(BuildContext context){
-    return Card(clipBehavior:Clip.antiAlias,child:Column(children:[
-      Container(height:widget.previewHeight,color:Theme.of(context).colorScheme.surfaceContainerHighest,alignment:Alignment.center,
-        child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,cacheWidth:1200,
+    final preview=ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(
+      child:InteractiveViewer(key:ValueKey('preview-page/$_page'),minScale:1,maxScale:5,
+        child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,cacheWidth:1600,
           errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined,size:40)):
           !widget.pdf?const Icon(Icons.description_outlined,size:60):
           _count<0?const _UiText('Önizleme kullanılamıyor.'):
@@ -1042,7 +1059,9 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
             if(snap.hasError)return const _UiText('Önizleme kullanılamıyor.');
             if(snap.hasData)return Image.memory(snap.data!,fit:BoxFit.contain);
             return const Center(child:CircularProgressIndicator());
-          })),
+          }))));
+    return Card(clipBehavior:Clip.antiAlias,child:Column(children:[
+      if(widget.expand)Expanded(child:preview)else SizedBox(height:widget.previewHeight,child:preview),
       if(widget.pdf&&_count>0)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         IconButton(tooltip:_ui('Önceki sayfa'),onPressed:_page>0?()=>_load(_page-1):null,icon:const Icon(Icons.chevron_left)),
         _UiText('Sayfa ${_page+1} / $_count'),

@@ -14,6 +14,19 @@ const _templateNamesV57=<String,List<String>>{
  'checklist':['Kontrol listesi','Checklist','Checkliste'],'music':['Nota defteri','Music staff','Notenblatt'],
  'labels':['Etiketler','Labels','Etiketten'],'invoice':['Fatura','Invoice','Rechnung'],
  'cv':['Özgeçmiş','Resume','Lebenslauf'],'weekly':['Haftalık plan','Weekly planner','Wochenplan'],
+ 'daily':['Günlük plan', 'Daily planner', 'Tagesplan'],
+ 'budget':['Bütçe', 'Budget', 'Budget'],
+ 'expenses':['Masraf listesi', 'Expense log', 'Ausgabenliste'],
+ 'shopping':['Alışveriş listesi', 'Shopping list', 'Einkaufsliste'],
+ 'attendance':['Katılım çizelgesi', 'Attendance', 'Anwesenheitsliste'],
+ 'schedule':['Ders programı', 'Class schedule', 'Stundenplan'],
+ 'project':['Proje planı', 'Project plan', 'Projektplan'],
+ 'contact':['İletişim listesi', 'Contact list', 'Kontaktliste'],
+ 'inventory':['Envanter', 'Inventory', 'Inventarliste'],
+ 'order':['Sipariş formu', 'Order form', 'Bestellformular'],
+ 'minutes':['Görüşme kaydı', 'Meeting record', 'Gesprächsprotokoll'],
+ 'letter':['Mektup', 'Letter', 'Brief'],
+
 };
 String _studioLangV57(BuildContext ctx,List<String> t)=>t[switch(Localizations.localeOf(ctx).languageCode){'de'=>2,'en'=>1,_=>0}];
 /// Normalized drawing instructions shared by preview and PDF export.
@@ -28,6 +41,52 @@ List<Map<String,dynamic>> templateCommandsV57(String kind,int accent,String lang
   void header(String text){rect(.06,.06,.88,.075,accent,fill:true);label(.085,.108,text,size:.035,color:0xffffff);}
   void rows(double start,double end,[double step=.05]){for(double y=start;y<=end+.0001;y+=step){line(.08,y,.92,y);}}
   switch(kind){
+    case 'daily':
+      header(tr(['GÜNLÜK PLAN','DAILY PLAN','TAGESPLAN']));
+      label(.08,.18,tr(['Tarih','Date','Datum']));line(.08,.22,.92,.22);
+      for(int i=0;i<14;i++){final y=.27+i*.046;label(.09,y+.027,'${i+7}:00',size:.018);line(.08,y,.92,y);line(.25,y,.25,y+.046);}line(.08,.914,.92,.914);break;
+    case 'budget':
+      header(tr(['BÜTÇE','BUDGET','BUDGET']));
+      label(.09,.19,tr(['Gelir','Income','Einnahmen']));rows(.23,.36,.065);
+      label(.09,.43,tr(['Gider','Expenses','Ausgaben']));rows(.47,.80,.055);
+      line(.66,.22,.66,.80);label(.09,.87,tr(['Kalan','Balance','Saldo']));line(.65,.9,.92,.9);break;
+    case 'expenses':
+    case 'shopping':
+    case 'attendance':
+    case 'contact':
+    case 'inventory':
+    case 'order':
+      header(tr(_templateNamesV57[kind]!));
+      final cols=switch(kind){
+        'expenses'=>[tr(['Tarih','Date','Datum']),tr(['Açıklama','Description','Beschreibung']),tr(['Tutar','Amount','Betrag'])],
+        'shopping'=>[tr(['Ürün','Item','Artikel']),tr(['Adet','Qty','Menge']),tr(['Alındı','Done','Erledigt'])],
+        'attendance'=>[tr(['Ad soyad','Name','Name']),tr(['Tarih','Date','Datum']),tr(['İmza','Signature','Unterschrift'])],
+        'contact'=>[tr(['Ad soyad','Name','Name']),tr(['Telefon','Phone','Telefon']),tr(['E-posta','Email','E-Mail'])],
+        'inventory'=>[tr(['Ürün','Item','Artikel']),tr(['Kod','Code','Code']),tr(['Adet','Qty','Menge'])],
+        _=>[tr(['Ürün','Item','Artikel']),tr(['Adet','Qty','Menge']),tr(['Fiyat','Price','Preis'])],
+      };
+      rect(.08,.19,.84,.71,muted);rect(.08,.19,.84,.065,accent,fill:true);
+      label(.095,.23,cols[0],size:.020,color:0xffffff);label(.48,.23,cols[1],size:.020,color:0xffffff);label(.72,.23,cols[2],size:.020,color:0xffffff);
+      for(double y=.255;y<.9;y+=.052){line(.08,y,.92,y);}line(.46,.19,.46,.9);line(.70,.19,.70,.9);break;
+    case 'schedule':
+      header(tr(['DERS PROGRAMI','CLASS SCHEDULE','STUNDENPLAN']));
+      final days=[['Pzt','Mon','Mo'],['Sal','Tue','Di'],['Çar','Wed','Mi'],['Per','Thu','Do'],['Cum','Fri','Fr']];
+      for(int i=0;i<5;i++){final x=.08+i*.168;rect(x,.18,.168,.72,muted);label(x+.025,.22,tr(days[i]),size:.021);}
+      rows(.25,.88,.09);break;
+    case 'project':
+      header(tr(['PROJE PLANI','PROJECT PLAN','PROJEKTPLAN']));
+      label(.08,.20,tr(['Amaç','Goal','Ziel']));rows(.25,.40,.05);
+      label(.08,.47,tr(['Görevler','Tasks','Aufgaben']));rows(.52,.86,.057);line(.64,.51,.64,.86);line(.80,.51,.80,.86);break;
+    case 'minutes':
+      header(tr(['GÖRÜŞME KAYDI','MEETING RECORD','GESPRÄCHSPROTOKOLL']));
+      label(.08,.20,tr(['Katılımcılar','Participants','Teilnehmer']));rows(.25,.35,.05);
+      label(.08,.43,tr(['Notlar','Notes','Notizen']));rows(.48,.72,.05);
+      label(.08,.79,tr(['Sonraki adımlar','Next steps','Nächste Schritte']));rows(.84,.94,.05);break;
+    case 'letter':
+      label(.63,.12,tr(['Tarih','Date','Datum']));line(.63,.15,.92,.15);
+      label(.08,.18,tr(['Alıcı','Recipient','Empfänger']));rows(.22,.32,.05);
+      label(.08,.39,tr(['Konu','Subject','Betreff']));rows(.43,.78,.05);
+      label(.60,.88,tr(['İmza','Signature','Unterschrift']));line(.60,.92,.92,.92);break;
     case 'blank':break;
     case 'ruled':rows(.1,.94,.045);break;
     case 'grid':rows(.08,.92,.035);for(double x=.08;x<=.92;x+=.05){line(x,.08,x,.92);}break;

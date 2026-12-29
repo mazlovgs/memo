@@ -20,6 +20,27 @@ public class ProRulesV65Test {
         check(ProRulesV65.receipt("Ara toplam 4,25\nSubtotal 9.00\nToplam KDV 1,00").get("total").isEmpty(),"not a final total");
         check(ProRulesV65.receipt("Grand total 22.00\nTotal 5.00").get("total").equals("22.00"),"priority");
         check(ProRulesV65.receipt("Cash 10.00\nCard 2.00").get("payment").isEmpty(),"mixed payment unverified");
+        List<Map<String,Object>> fragments=List.of(
+            Map.of("x",.70,"y",.57,"height",.028,"text","3,86 EUR"),
+            Map.of("x",.10,"y",.35,"height",.026,"text","Weizenmehl Glatt 1,29"),
+            Map.of("x",.12,"y",.09,"height",.022,"text","Muster Markt GmbH"),
+            Map.of("x",.10,"y",.57,"height",.028,"text","Gesamt"),
+            Map.of("x",.10,"y",.21,"height",.027,"text","28. 12. 2026"),
+            Map.of("x",.60,"y",.211,"height",.026,"text","17.40"),
+            Map.of("x",.10,"y",.66,"height",.025,"text","MwSt 0,28"),
+            Map.of("x",.10,"y",.71,"height",.025,"text","Netto 3,58"),
+            Map.of("x",.10,"y",.76,"height",.025,"text","Bankomat 3,86"));
+        String reconstructed=ProRulesV65.receiptRows(fragments);
+        Map<String,String> detail=ProRulesV65.receipt(reconstructed);
+        check(reconstructed.contains("Gesamt 3,86 EUR"),"spatial columns merged");
+        check(detail.get("seller").equals("Muster Markt GmbH"),"merchant not product");
+        check(detail.get("date").equals("28.12.2026"),"spaced date");
+        check(detail.get("time").equals("17:40"),"Austrian dotted time");
+        check(detail.get("total").equals("3,86"),"total from separate OCR columns");
+        check(detail.get("tax").equals("0,28"),"tax");
+        check(detail.get("net").equals("3,58"),"explicit net");
+        check(detail.get("payment").equals("card"),"Austrian card label");
+        check(ProRulesV65.receipt("Weizenmehl Glatt 1,29").get("seller").isEmpty(),"product is not merchant");
         System.out.println("ProRulesV65 PASS");
     }
 }

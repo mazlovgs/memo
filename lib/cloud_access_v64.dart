@@ -6,11 +6,11 @@ class _CloudAccessV64 extends StatefulWidget {
   final MethodChannel channel;
   final List<ProcessedItem> archive;
   final bool Function() canAccess;
-  final bool testAccess, autoConnect;
+  final bool testAccess, autoConnect,selectMultipleV668;
   final Future<void> Function(String,String) onImport,onView,onTool;
   final Future<List<_ToolInput>> Function() onPicker;
   final void Function(int) onTab;
-  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker,required this.onView,required this.onTool,required this.onTab,this.initialAccount='',this.autoConnect=false,this.selectMime});
+  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker,required this.onView,required this.onTool,required this.onTab,this.initialAccount='',this.autoConnect=false,this.selectMime,this.selectMultipleV668=false});
   @override State<_CloudAccessV64> createState()=>_CloudAccessV64State();
 }
 
@@ -23,6 +23,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
   final searchController=TextEditingController();
   final thumbs=<String,Future<Uint8List?>>{};
   final tempPaths=<String,String>{};
+  final selectedV668=<String,_ToolInput>{};
   Timer? timer;
   Map<String,dynamic>? pendingMutationV665;
   bool addingAccountV665=false;
@@ -189,6 +190,8 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
     if(e['folder']==true){navigateFolder(e);return;}
     if(widget.selectMime==null){await fileAction(e,'open');return;}
     if(!compatibleV665(e))return;
+    final key=itemKey(e);
+    if(widget.selectMultipleV668&&selectedV668.containsKey(key)){setState(()=>selectedV668.remove(key));return;}
     setState((){busy=true;failure=null;task=t('Dosya hazırlanıyor…','Preparing file…','Datei wird vorbereitet…');});
     try{
       final path=await fetch(e);
@@ -198,7 +201,8 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       if(!mounted)return;
       final length=await file.length();if(!mounted)return;
       setState(()=>busy=false);
-      Navigator.pop(context,_ToolInput(path,file.uri.pathSegments.last,length));
+      final item=_ToolInput(path,file.uri.pathSegments.last,length);
+      if(widget.selectMultipleV668){setState(()=>selectedV668[key]=item);}else{Navigator.pop(context,< _ToolInput >[item]);}
     }catch(x){if(mounted)setState(()=>failure=message(x));}
     finally{if(mounted)setState((){busy=false;task=null;});}
   }
@@ -299,7 +303,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       if((widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true||e['canTrash']!=false))PopupMenuItem(value:'delete',child:_cloudActionV663(Icons.delete_outline,Colors.red,Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error)))),
     ]];
   }
-  Widget entryMenu(Map<String,dynamic> e)=>widget.selectMime!=null?Icon(e['folder']==true?Icons.chevron_right:Icons.add_circle_outline):['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy&&!pending,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
+  Widget entryMenu(Map<String,dynamic> e)=>widget.selectMime!=null?Icon(e['folder']==true?Icons.chevron_right:widget.selectMultipleV668?(selectedV668.containsKey(itemKey(e))?Icons.check_circle:Icons.radio_button_unchecked):Icons.add_circle_outline,color:selectedV668.containsKey(itemKey(e))?Theme.of(context).colorScheme.primary:null):['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy&&!pending,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
   @override Widget build(BuildContext context){
     final col=Theme.of(context).colorScheme;
     final visible=items.where((e)=>compatibleV665(e)&&(filter=='all'||filter=='favorites'&&e['favorite']==true||type(e)==filter)&&e['name'].toString().toLowerCase().contains(query.toLowerCase())).toList()
@@ -318,7 +322,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
         ])
       ]),
       floatingActionButton:widget.selectMime==null&&writableLocation?FloatingActionButton(heroTag:'cloud-upload-v662',onPressed:busy?null:upload,child:const Icon(Icons.add)):null,
-      bottomNavigationBar:widget.selectMime!=null?null:NavigationBar(selectedIndex:1,onDestinationSelected:busy?null:(i){Navigator.pop(context);widget.onTab(i);},destinations:[
+      bottomNavigationBar:widget.selectMime!=null?(widget.selectMultipleV668?SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(12,6,12,10),child:Row(children:[IconButton(tooltip:_ui('Temizle'),onPressed:busy||selectedV668.isEmpty?null:()=>setState(selectedV668.clear),icon:const Icon(Icons.clear_all)),Expanded(child:FilledButton(onPressed:busy||selectedV668.isEmpty?null:()=>Navigator.pop(context,selectedV668.values.toList()),child:_UiText('${_ui('Tamam')} (${selectedV668.length})')))]))):null):NavigationBar(selectedIndex:1,onDestinationSelected:busy?null:(i){Navigator.pop(context);widget.onTab(i);},destinations:[
         NavigationDestination(icon:const Icon(Icons.home_outlined),label:t('Ana Sayfa','Home','Start')),
         NavigationDestination(icon:const Icon(Icons.folder_open),label:t('Dosyalar','Files','Dateien')),
         NavigationDestination(icon:const Icon(Icons.build_outlined),label:t('Araçlar','Tools','Werkzeuge')),

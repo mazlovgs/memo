@@ -6,7 +6,7 @@ k=(r/'native/PdfToolsV44.kt').read_text()
 n=(r/'native/MainActivity.kt').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text()
 assert "part 'workspace_v48.dart';" in d
-assert 'return PdfCanvasV48(' in d and 'IndexedStack(index:_workspaceTab' in d
+assert 'return PdfCanvasV48(' in d and '_WorkbenchDeckV668(key:ValueKey' in d
 assert "widget.values['canvas']" in c and "onPanUpdate" in c
 assert 'editPdfV44Preview' in c and ('PdfCanvasRulesV48.place' in k or 'PdfCanvasRulesV49.pose' in k)
 assert 'visualStream(doc,page)' in k and 'if(args.containsKey("canvas"))canvas' in k

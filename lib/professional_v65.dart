@@ -14,7 +14,10 @@ class _ProV65Page extends StatefulWidget {
 }
 class _ProV65State extends State<_ProV65Page>{
   late List<_ToolInput> files=List.of(widget.initial);
-  bool busy=false,night=false,maskZoom=false;
+  bool busy=false,night=false,maskZoom=true;
+  int formIndex=0,comparisonIndex=0;
+  String receiptRaw="";
+  final manualReceipt=<String>{};
   String status='',text='',unit='KB',compressionPreset='recommended';
   late String speechLanguage=const ['tr','de','en'].contains(widget.lang)?widget.lang:'tr';
   String? filledPath;
@@ -30,7 +33,7 @@ class _ProV65State extends State<_ProV65Page>{
   Map<String,dynamic>? comparison;
   bool get receipt=>widget.mode=='Fiş ve Fatura Bilgileri';
   final receiptSeller=TextEditingController(),receiptDate=TextEditingController(),receiptTotal=TextEditingController();
-  final receiptExtra={for(final key in ['time','tax','currency','number','category','payment'])key:TextEditingController()};
+  final receiptExtra={for(final key in ['time','tax','net','currency','number','category','payment'])key:TextEditingController()};
   bool get reader=>widget.mode=='Profesyonel Okuyucu';
   bool get redact=>widget.mode=='Kalıcı Bilgi Gizle';
   bool get form=>widget.mode=='Akıllı Form Doldur';
@@ -49,8 +52,9 @@ class _ProV65State extends State<_ProV65Page>{
   }
   Future<void> select()async{
     final picked=await widget.pick();if(!mounted||picked.isEmpty)return;
-    files=compare?[...files,...picked].take(2).toList():[picked.first];
-    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
+    if(compare&&files.length+picked.length>2){status='Karşılaştırma için iki belge seç.';return;}
+    files=compare?[...files,...picked]:[picked.first];
+    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();manualReceipt.clear();receiptRaw='';formIndex=0;comparisonIndex=0;receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
     await load();
   }
   Future<void> load()async{
@@ -69,7 +73,7 @@ class _ProV65State extends State<_ProV65Page>{
     try{final frame=await codec.getNextFrame();aspect=frame.image.width/frame.image.height;frame.image.dispose();}finally{codec.dispose();}
     image=bytes;
   }
-  Future<void> go(int p)async{if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;await preview();}
+  Future<void> go(int p)async{if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;await preview();if(receipt)await receiptHints();}
   void submit(String action,Map<String,dynamic> args){
     widget.submit(_ProJobV66(action,{'path':files.first.path,...args}));
   }
@@ -97,16 +101,17 @@ class _ProV65State extends State<_ProV65Page>{
       comparison=Map<String,dynamic>.from(await call('compare',{'other':files[1].path}) as Map);
     }else{submit('images',{});}
   }
-  Future<void> receiptHints()async{
-    final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page}) as Map);
+  Future<void> receiptHints({bool enhanced=false})async{
+    final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page,'enhanced':enhanced}) as Map);
     if(!mounted)return;
+    receiptRaw=r['rawText']?.toString()??'';
     final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
     for(final e in controllers.entries){
       final raw=r[e.key]?.toString()??'';
       final hint=e.key=='payment'?(raw=='card'?_ui('Kart'):raw=='cash'?_ui('Nakit'):raw):raw;
-      if(e.value.text.trim().isEmpty&&hint.isNotEmpty)e.value.text=hint;
+      if(!manualReceipt.contains(e.key))e.value.text=hint;
     }
-    status='OCR önerilerini kontrol edip düzeltin; otomatik değerler doğrulanmış değildir.';
+    status=receiptRaw.trim().isEmpty?'Okunabilir metin yok.':'OCR önerilerini kontrol edip düzeltin; otomatik değerler doğrulanmış değildir.';
   }
   Future<void> read(bool speak)async{
     text=await call('text',{'page':page}) as String? ?? '';
@@ -120,17 +125,10 @@ class _ProV65State extends State<_ProV65Page>{
       final current=masks.where((m)=>m['page']==page);
       Rect region(Map<String,dynamic> m)=>Rect.fromLTWH((m['x'] as num).toDouble()*c.maxWidth,(m['y'] as num).toDouble()*c.maxHeight,(m['w'] as num).toDouble()*c.maxWidth,(m['h'] as num).toDouble()*c.maxHeight);
       return GestureDetector(
-        onTapUp:redact&&!busy&&!maskZoom?(d){
-          final pos=norm(d.localPosition,c);
-          setState((){
-            if(start==null){start=pos;end=pos;}
-            else{final r=Rect.fromPoints(start!,pos);if(r.width>.006&&r.height>.006)masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});start=null;end=null;}
-          });
-        }:null,
         onPanStart:redact&&!busy&&!maskZoom?(d)=>setState((){start=norm(d.localPosition,c);end=start;}):null,
         onPanUpdate:redact&&!busy&&!maskZoom?(d)=>setState(()=>end=norm(d.localPosition,c)):null,
         onPanEnd:redact&&!busy&&!maskZoom?(_){if(start==null||end==null)return;final r=Rect.fromPoints(start!,end!);setState((){if(r.width>.006&&r.height>.006)masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});start=null;end=null;});}:null,
-        onPanCancel:()=>setState((){start=null;end=null;}),
+        onPanCancel:redact&&!maskZoom?()=>setState((){start=null;end=null;}):null,
         child:Stack(fit:StackFit.expand,children:[
           Image.memory(image!,fit:BoxFit.fill),
           for(final m in current)Positioned.fromRect(rect:region(m),child:const ColoredBox(color:Colors.black)),
@@ -166,34 +164,58 @@ class _ProV65State extends State<_ProV65Page>{
     fields=[];values.clear();page=0;image=null;
     await load();
   }
-  Widget formFields()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    if(fields.isEmpty)const _UiText('Doldurulabilir PDF form alanı yok. Düz PDF için metin düzenleyiciyi kullan.'),
-    for(final f in fields)Padding(padding:const EdgeInsets.only(bottom:10),child:f['kind']=='text'?
-      TextFormField(key:ValueKey(files.first.path+f['name'].toString()),initialValue:values[f['name']],enabled:!busy,
-        decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v)=>values[f['name'] as String]=v):
-      DropdownButtonFormField<String>(value:(f['options'] as List).contains(values[f['name']])?values[f['name']]:null,isExpanded:true,
-        decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),
-        items:(f['options'] as List).cast<String>().toSet().map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),
-        onChanged:busy?null:(v){if(v!=null)setState(()=>values[f['name'] as String]=v);})),
-    FilledButton.tonalIcon(onPressed:busy?null:()=>work(editFormV665),icon:const Icon(Icons.draw_outlined),label:const _UiText('Metin ve imza')),
-    if(filledPath!=null)const _UiText('Düzenlenen taslak hazır. Form alanlarını değiştirmeye devam edebilirsin.'),
-  ]);
+  Widget formFields(){
+    final f=fields.isEmpty?null:fields[formIndex.clamp(0,fields.length-1).toInt()];
+    return _controlGroupV668([
+      if(f==null)const _UiText('Doldurulabilir PDF form alanı yok. Düz PDF için metin düzenleyiciyi kullan.'),
+      if(f!=null)...[
+        DropdownButtonFormField<int>(value:formIndex.clamp(0,fields.length-1).toInt(),isExpanded:true,
+          decoration:const InputDecoration(label:_UiText('Form alanı')),
+          items:[for(var i=0;i<fields.length;i++)DropdownMenuItem(value:i,child:Text(fields[i]['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis))],
+          onChanged:busy?null:(i){if(i!=null)setState(()=>formIndex=i);}),
+        const SizedBox(height:8),
+        if(f['kind']=='text')TextFormField(key:ValueKey(files.first.path+f['name'].toString()),initialValue:values[f['name']],enabled:!busy,
+          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v)=>values[f['name'] as String]=v)
+        else DropdownButtonFormField<String>(value:(f['options'] as List).contains(values[f['name']])?values[f['name']]:null,isExpanded:true,
+          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),
+          items:(f['options'] as List).cast<String>().toSet().map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),
+          onChanged:busy?null:(v){if(v!=null)setState(()=>values[f['name'] as String]=v);}),
+      ],
+      FilledButton.tonalIcon(onPressed:busy?null:()=>work(editFormV665),icon:const Icon(Icons.draw_outlined),label:const _UiText('Metin ve imza')),
+      if(filledPath!=null)const _UiText('Düzenlenen taslak hazır. Form alanlarını değiştirmeye devam edebilirsin.'),
+    ]);
+  }
   Widget comparisonView(){
     final c=comparison!,changed=(c['changed'] as List).cast<int>();
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final p=changed.isEmpty?1:changed[comparisonIndex.clamp(0,changed.length-1).toInt()];
+    return _controlGroupV668([
       _UiText('A: '+c['a'].toString()+' sayfa • B: '+c['b'].toString()+' sayfa'),
-      _UiText(changed.isEmpty?'Görsel fark bulunmadı (1000 px).':'Farklı / eksik sayfalar: '+changed.join(', ')),
+      _UiText(changed.isEmpty?'Görsel fark bulunmadı (1000 px).':'Farklı / eksik sayfalar: '+changed.length.toString()),
+      if(changed.isNotEmpty)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        IconButton(onPressed:comparisonIndex==0?null:()=>setState(()=>comparisonIndex--),icon:const Icon(Icons.chevron_left)),
+        _UiText('Sayfa $p'),
+        IconButton(onPressed:comparisonIndex+1>=changed.length?null:()=>setState(()=>comparisonIndex++),icon:const Icon(Icons.chevron_right)),
+      ]),
       const _UiText('Sayfa sırasına göre görsel karşılaştırma; iç PDF yapısının aynı olduğunu kanıtlamaz.'),
-      for(final p in changed.take(20))ExpansionTile(title:_UiText('Sayfa $p'),children:[Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        for(int i=0;i<2;i++)Expanded(child:Column(children:[Text(i==0?'A':'B'),
-          if(p<=(c[i==0?'a':'b'] as num))FutureBuilder<Uint8List?>(future:widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':files[i].path,'page':p-1,'maxSide':600}),builder:(_,s)=>s.hasData?Image.memory(s.data!):const SizedBox(height:70,child:Center(child:_UiText('Önizleme'))))else const _UiText('Sayfa yok')]))
-      ])])
+    ]);
+  }
+  Widget comparisonPreview(){
+    final c=comparison!,changed=(c['changed'] as List).cast<int>();
+    final p=changed.isEmpty?1:changed[comparisonIndex.clamp(0,changed.length-1).toInt()];
+    return Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      for(int i=0;i<2;i++)Expanded(child:Column(children:[Text(i==0?'A':'B'),
+        Expanded(child:p<=(c[i==0?'a':'b'] as num)?FutureBuilder<Uint8List?>(
+          key:ValueKey('compare/$i/$p'),
+          future:widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':files[i].path,'page':p-1,'maxSide':1000}),
+          builder:(_,snap)=>snap.hasError?const Center(child:_UiText('Önizleme kullanılamıyor.')):snap.hasData?InteractiveViewer(minScale:1,maxScale:5,child:Center(child:Image.memory(snap.data!,fit:BoxFit.contain))):const Center(child:CircularProgressIndicator())):const Center(child:_UiText('Sayfa yok'))),
+      ])),
     ]);
   }
   Widget compressionOptionsV665()=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const _UiText('Sıkıştırma düzeyi',style:TextStyle(fontWeight:FontWeight.w700,fontSize:17)),
-    for(final preset in const [('minimum','Minimum sıkıştırma','Hedef: özgün boyutun %80’i'),('recommended','Önerilen','Hedef: özgün boyutun %50’si'),('maximum','Maksimum sıkıştırma','Hedef: özgün boyutun %20’si'),('manual','Özel hedef','KB veya MB olarak gir')])
-      RadioListTile<String>(contentPadding:EdgeInsets.zero,value:preset.$1,groupValue:compressionPreset,onChanged:busy?null:(v)=>setState(()=>compressionPreset=v!),title:_UiText(preset.$2),subtitle:_UiText(preset.$3)),
+    _horizontalV668([for(final preset in const [('minimum','Minimum sıkıştırma'),('recommended','Önerilen'),('maximum','Maksimum sıkıştırma'),('manual','Özel hedef')])
+      ChoiceChip(label:_UiText(preset.$2),selected:compressionPreset==preset.$1,onSelected:busy?null:(_)=>setState(()=>compressionPreset=preset.$1))]),
+    _UiText(const {'minimum':'Hedef: özgün boyutun %80’i','recommended':'Hedef: özgün boyutun %50’si','maximum':'Hedef: özgün boyutun %20’si','manual':'KB veya MB olarak gir'}[compressionPreset]!),
     if(compressionPreset=='manual')Row(children:[Expanded(child:TextField(controller:target,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(label:_UiText('Hedef boyut')))),const SizedBox(width:12),DropdownButton<String>(value:unit,items:const [DropdownMenuItem(value:'KB',child:Text('KB')),DropdownMenuItem(value:'MB',child:Text('MB'))],onChanged:busy?null:(v){if(v!=null)setState(()=>unit=v);})]),
     const SizedBox(height:8),const _UiText('Hedef garanti değildir. Ulaşılamazsa en küçük geçerli sonuç gösterilir.'),
   ])));
@@ -224,62 +246,97 @@ class _ProV65State extends State<_ProV65Page>{
       ]))));
   }
 
+  Widget _receiptField(String key,String label,TextEditingController controller)=>TextField(
+    controller:controller,enabled:!busy,onChanged:(_)=>manualReceipt.add(key),
+    decoration:InputDecoration(labelText:_ui(label),border:const OutlineInputBorder()));
+  Widget _pageNavigation()=>Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+    IconButton(onPressed:busy||page==0?null:()=>work(()=>go(page-1)),icon:const Icon(Icons.chevron_left)),
+    Text('${page+1} / $count'),
+    IconButton(onPressed:busy||page+1>=count?null:()=>work(()=>go(page+1)),icon:const Icon(Icons.chevron_right)),
+  ]);
+  Widget _fixedPreview(){
+    return LayoutBuilder(builder:(_,c){
+      final maxW=math.min(c.maxWidth,math.max(1.0,c.maxHeight)*aspect);
+      final preview=Center(child:SizedBox(width:maxW,child:pageView()));
+      return redact&&!maskZoom?preview:InteractiveViewer(key:ValueKey('pro-preview/$page'),minScale:1,maxScale:5,
+        child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:preview));
+    });
+  }
+  List<_WorkbenchPanelV668> _panels(){
+    if(receipt)return [
+      _WorkbenchPanelV668('OCR',Icons.document_scanner,_controlGroupV668([
+        FilledButton.tonalIcon(onPressed:busy?null:()=>work(()=>receiptHints(enhanced:true)),icon:const Icon(Icons.refresh),label:const _UiText('Ayrıntılı yeniden tara')),
+        OutlinedButton.icon(onPressed:busy||receiptRaw.isEmpty?null:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+          title:const _UiText('OCR metni'),content:SingleChildScrollView(child:SelectableText(receiptRaw)),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Tamam'))])),icon:const Icon(Icons.text_snippet),label:const _UiText('OCR metni')),
+        const _UiText('OCR önerileri otomatik olarak güncellenir; elle düzenlenen alanlar korunur.'),
+      ])),
+      _WorkbenchPanelV668('Satıcı',Icons.storefront,_controlGroupV668([_receiptField('seller','Satıcı',receiptSeller),const SizedBox(height:8),_receiptField('date','Tarih',receiptDate)])),
+      _WorkbenchPanelV668('Tutar',Icons.payments_outlined,_controlGroupV668([_receiptField('total','Toplam',receiptTotal),const SizedBox(height:8),_receiptField('tax','Vergi',receiptExtra['tax']!)])),
+      for(final e in const {'time':'Saat','net':'Net tutar','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)
+        _WorkbenchPanelV668(e.value,Icons.edit_outlined,_receiptField(e.key,e.value,receiptExtra[e.key]!)),
+    ];
+    if(form)return [_WorkbenchPanelV668('Form alanları',Icons.edit_note,formFields())];
+    if(compress)return [_WorkbenchPanelV668('Hedef boyut',Icons.compress,compressionOptionsV665())];
+    if(redact)return [
+      _WorkbenchPanelV668('Alan seç',Icons.crop_free,_controlGroupV668([
+        FilledButton.tonalIcon(onPressed:busy?null:()=>setState((){maskZoom=!maskZoom;start=null;end=null;}),icon:Icon(maskZoom?Icons.draw:Icons.zoom_in),label:_UiText(maskZoom?'Çizim modunu aç':'Yakınlaştır')),
+        _UiText(maskZoom?'Gizlemek için çizim modunu aç.':'Gizlenecek alanı sürükleyerek seç.'),
+        Text('${masks.length} • '+_ui('Seçili alanlar')),
+        OutlinedButton.icon(onPressed:busy||masks.isEmpty?null:()=>setState(()=>masks.removeLast()),icon:const Icon(Icons.undo),label:const _UiText('Son alanı geri al')),
+      ])),
+    ];
+    if(reader)return [
+      _WorkbenchPanelV668('Ses',Icons.volume_up,_controlGroupV668([
+        DropdownButton<String>(value:speechLanguage,isExpanded:true,items:const [
+          DropdownMenuItem(value:'tr',child:_UiText('Türkçe ses')),DropdownMenuItem(value:'de',child:Text('Deutsch')),DropdownMenuItem(value:'en',child:Text('English')),
+        ],onChanged:busy?null:(v){if(v!=null)setState(()=>speechLanguage=v);}),
+        Row(children:[Expanded(child:FilledButton.tonalIcon(onPressed:busy?null:()=>work(()=>read(true)),icon:const Icon(Icons.play_arrow),label:const _UiText('Sesli oku'))),
+          IconButton(onPressed:()=>widget.channel.invokeMethod<void>('ttsStopV65'),icon:const Icon(Icons.stop),tooltip:_ui('Durdur'))]),
+      ])),
+      _WorkbenchPanelV668('Metin',Icons.text_fields,_controlGroupV668([OutlinedButton(onPressed:busy?null:()=>work(()=>read(false)),child:const _UiText('Metni göster')),if(text.isNotEmpty)SelectableText(text)])),
+      _WorkbenchPanelV668('Not',Icons.note_add,_controlGroupV668([
+        TextField(controller:note,maxLines:2,decoration:const InputDecoration(label:_UiText('Sayfa notu'))),
+        OutlinedButton(onPressed:busy?null:()=>work(()async{if(note.text.trim().isNotEmpty)submit('note',{'page':page,'text':note.text});}),child:const _UiText('Notu TXT olarak arşivle')),
+      ])),
+      _WorkbenchPanelV668('Görünüm',Icons.visibility,_controlGroupV668([
+        OutlinedButton.icon(onPressed:()=>setState(()=>night=!night),icon:const Icon(Icons.dark_mode),label:const _UiText('Gece modu')),
+        OutlinedButton.icon(onPressed:busy?null:()=>work(()async{await call('bookmark',{'page':page});status='Sayfa işaretlendi.';}),icon:const Icon(Icons.bookmark),label:const _UiText('Bu sayfayı işaretle')),
+      ])),
+    ];
+    return [if(compare&&comparison!=null)_WorkbenchPanelV668('Farklar',Icons.compare,comparisonView())
+      else if(compare)_WorkbenchPanelV668('Dosyalar',Icons.folder_open,_controlGroupV668([
+        for(var i=0;i<files.length;i++)ListTile(dense:true,leading:Text(i==0?'A':'B'),title:Text(files[i].name,maxLines:1,overflow:TextOverflow.ellipsis),trailing:IconButton(onPressed:busy?null:()=>setState((){files.removeAt(i);comparison=null;}),icon:const Icon(Icons.close))),
+        if(files.length<2)OutlinedButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.add),label:const _UiText('PDF ekle')),
+      ]))
+      else const _WorkbenchPanelV668('Görseller',Icons.image_outlined,_UiText('Gömülü JPEG akışı uygunsa doğrudan çıkarılır; diğer desteklenen resimler PNG olarak kaydedilir.'))];
+  }
   @override
-  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),body:SafeArea(top:false,child:Column(children:[
-    if(receipt&&files.isNotEmpty&&MediaQuery.viewInsetsOf(context).bottom==0)_receiptHeaderV667(),
-    Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-    if(busy)const LinearProgressIndicator(),
-    if(files.isEmpty) SceneV597(asset:toolVisualV597(widget.mode),height:120),
-    if(!receipt)for(var i=0;i<files.length;i++)Card(child:ListTile(leading:SizedBox(width:42,height:54,child:_InputPdfThumb(key:ValueKey(files[i].path),path:files[i].path,channel:widget.channel)),title:Text(files[i].name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:_UiText((compare?(i==0?'A • ':'B • '):'')+(File(files[i].path).existsSync()?(File(files[i].path).lengthSync()/1024).toStringAsFixed(1)+' KB':'PDF')),trailing:compare?IconButton(tooltip:_ui('Kaldır'),onPressed:busy?null:()=>setState((){files.removeAt(i);comparison=null;}),icon:const Icon(Icons.close)):null)),
-    if((!receipt&&(!compare||files.length<2))||files.isEmpty)FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
-    if(compare&&files.isNotEmpty)TextButton(onPressed:busy?null:()=>setState((){files=[];comparison=null;}),child:const _UiText('Seçimi temizle')),
-    if(files.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:_UiText('Başlamak için PDF seç.',textAlign:TextAlign.center)),
-    if(files.isNotEmpty)...[
-      if(form)formFields(),
-      if(compress)compressionOptionsV665(),
-      if(!form&&!compress&&!reader&&!redact&&!compare&&!receipt)const _UiText('Gömülü JPEG akışı uygunsa doğrudan çıkarılır; diğer desteklenen resimler PNG olarak kaydedilir.'),
-      if((reader||redact||receipt||form||compress)&&count>0)...[
-        if(!receipt)...[
-        if(redact)_UiText('İki karşı köşeye dokun veya alanı sürükleyerek çiz. Alan sayısı: '+masks.length.toString()),
-        if(reader||redact)Row(children:[if(reader)TextButton.icon(onPressed:()=>setState(()=>night=!night),icon:const Icon(Icons.dark_mode),label:const _UiText('Gece modu')),if(redact)TextButton.icon(onPressed:()=>setState(()=>maskZoom=!maskZoom),icon:Icon(maskZoom?Icons.edit:Icons.zoom_in),label:_UiText(maskZoom?'Alan seçimine dön':'Yakınlaştır'))]),
-        if(reader||redact&&maskZoom)InteractiveViewer(minScale:1,maxScale:4,child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:pageView()))else Center(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:math.min(MediaQuery.sizeOf(context).width-32,math.max(100.0,MediaQuery.sizeOf(context).height*.43*aspect))),child:pageView())),
-        Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          IconButton(onPressed:busy||page==0?null:()=>work(()=>go(page-1)),icon:const Icon(Icons.chevron_left)),
-          Text((page+1).toString()+' / '+count.toString()),
-          IconButton(onPressed:busy||page+1>=count?null:()=>work(()=>go(page+1)),icon:const Icon(Icons.chevron_right))]),
-        if(redact)OutlinedButton(onPressed:busy||(masks.isEmpty&&start==null)?null:()=>setState((){if(start!=null){start=null;end=null;}else{masks.removeLast();}}),child:const _UiText('Son alanı geri al')),
+  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(
+    appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),
+    body:SafeArea(top:false,child:LayoutBuilder(builder:(_,limits){
+      final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
+      final hasPreview=files.isNotEmpty&&count>0&&!compare&&!keyboard&&limits.maxHeight>330;
+      return Column(children:[
+        if(busy)const LinearProgressIndicator(),
+        if(files.isEmpty)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          SceneV597(asset:toolVisualV597(widget.mode),height:112),
+          FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
+        ])))else...[
+          if(receipt&&!hasPreview&&!keyboard)_receiptHeaderV667() else if(!keyboard)ListTile(dense:true,visualDensity:VisualDensity.compact,
+            title:Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis),
+            subtitle:Text(files.first.size==null?'PDF':'${(files.first.size!/1024).toStringAsFixed(1)} KB • PDF'),
+            trailing:IconButton(tooltip:_ui(compare?'Seçimi temizle':'PDF değiştir'),onPressed:busy?null:compare?()=>setState((){files=[];comparison=null;}):()=>work(select),icon:Icon(compare?Icons.close:Icons.swap_horiz))),
+          if(hasPreview)Expanded(flex:5,child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:_fixedPreview())),
+          if(hasPreview)_pageNavigation(),
+          if(compare&&comparison!=null&&!keyboard&&limits.maxHeight>330)Expanded(flex:5,child:comparisonPreview()),
+          Expanded(flex:4,child:_WorkbenchDeckV668(key:ValueKey('professional/${files.first.path}/${comparison!=null}'),panels:_panels(),busy:busy)),
+          if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:_UiText(status,maxLines:2,overflow:TextOverflow.ellipsis)),
+          if(!reader)Padding(padding:const EdgeInsets.fromLTRB(14,6,14,10),child:SizedBox(width:double.infinity,child:FilledButton.icon(
+            onPressed:busy||(receipt&&count==0)||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},
+            icon:Icon(compare?Icons.compare:Icons.check),label:_UiText(compare?(comparison!=null?'Karşılaştırma raporunu kaydet':'Karşılaştır'):receipt?'CSV olarak kaydet':'İşlemi başlat')))),
         ],
-        if(receipt)...[
-          const _UiText('Fiş ve fatura bilgileri',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
-          const SizedBox(height:8),
-          OutlinedButton.icon(onPressed:busy?null:()=>work(receiptHints),icon:const Icon(Icons.document_scanner),label:const _UiText('Bu sayfadan OCR önerisi al')),
-          TextField(controller:receiptSeller,enabled:!busy,decoration:const InputDecoration(label:_UiText('Satıcı'))),
-          TextField(controller:receiptDate,enabled:!busy,decoration:const InputDecoration(label:_UiText('Tarih'))),
-          TextField(controller:receiptTotal,enabled:!busy,decoration:const InputDecoration(label:_UiText('Toplam'))),
-          for(final e in const {'time':'Saat','tax':'Vergi','currency':'Para birimi','number':'Fatura numarası','category':'Kategori','payment':'Ödeme yöntemi'}.entries)Padding(padding:const EdgeInsets.only(top:8),child:TextField(controller:receiptExtra[e.key],enabled:!busy,decoration:InputDecoration(labelText:_ui(e.value),border:const OutlineInputBorder()))),
-          const _UiText('Alanları doğrulayarak CSV olarak arşivle.'),
-        ],
-        if(reader)...[
-          DropdownButton<String>(value:speechLanguage,isExpanded:true,items:const [
-            DropdownMenuItem(value:'tr',child:_UiText('Türkçe ses')),
-            DropdownMenuItem(value:'de',child:_UiText('Deutsch')),
-            DropdownMenuItem(value:'en',child:_UiText('English')),
-          ],onChanged:busy?null:(v){if(v!=null)setState(()=>speechLanguage=v);}),
-          OutlinedButton.icon(onPressed:busy?null:()=>work(()async{await call('bookmark',{'page':page});status='Sayfa işaretlendi.';}),icon:const Icon(Icons.bookmark),label:const _UiText('Bu sayfayı işaretle')),
-          Wrap(spacing:8,children:[
-            FilledButton.icon(onPressed:busy?null:()=>work(()=>read(true)),icon:const Icon(Icons.volume_up),label:const _UiText('Sayfayı sesli oku')),
-            OutlinedButton(onPressed:()=>widget.channel.invokeMethod<void>('ttsStopV65'),child:const _UiText('Durdur')),
-            OutlinedButton(onPressed:busy?null:()=>work(()=>read(false)),child:const _UiText('Metni göster'))]),
-          if(text.isNotEmpty)SelectableText(text),
-          TextField(controller:note,maxLines:4,decoration:const InputDecoration(label:_UiText('Sayfa notu'),border:OutlineInputBorder())),
-          OutlinedButton.icon(onPressed:busy?null:()=>work(()async{if(note.text.trim().isEmpty)return;submit('note',{'page':page,'text':note.text});}),icon:const Icon(Icons.note_add),label:const _UiText('Notu TXT olarak arşivle')),
-        ],
-      ],
-
-      if(comparison!=null)comparisonView(),
-    ],
-    if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:SelectableText(_ui(status))),
-  ])),
-    if(files.isNotEmpty&&!reader)SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||(receipt&&count==0)||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},icon:Icon(compare?Icons.compare:Icons.check),label:_UiText(compare?(comparison!=null?'Karşılaştırma raporunu kaydet':'Karşılaştır'):receipt?'CSV olarak kaydet':'İşlemi başlat'))))),
-  ]))));
+      ]);
+    })),
+  ));
 }

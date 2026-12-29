@@ -10,7 +10,7 @@ class AppStrings {
     return values == null ? key : values[language == 'tr' ? 0 : language == 'de' ? 2 : 1];
   }
   String tool(String id, String fallback) {
-    if(language=='tr') return fallback;
+    if(language=='tr') return displayNamesV668[id]??fallback;
     final values=tools[id];
     return values == null ? fallback : values[language=='de'?1:0];
   }
@@ -129,13 +129,17 @@ class AppStrings {
     'file_error':['Dosya seçilemedi.','Could not select file.','Datei konnte nicht ausgewählt werden.'],
     'about_text':['Tospik PDF; belge tarama ve PDF araçlarını bir araya getiren bağımsız bir projedir.','Tospik PDF is an independent project combining document scanning and PDF tools.','Tospik PDF ist ein unabhängiges Projekt für Dokumentenscans und PDF-Werkzeuge.'],
   };
+  static const displayNamesV668={
+    'Profesyonel Okuyucu':'Metni Sesli Oku','PDF Resimlerini Çıkar':'Belgeden Görsel Çıkar',
+    'PDF Karşılaştır':'Belge Karşılaştır','PDF İmzala':'Belge İmzala','Diğer Çeviriler':'Dosya Dönüştürücü',
+  };
   static const Map<String,List<String>> tools={
     'Akıllı Form Doldur':['Fill smart form','Formular ausfüllen'],
     'Hedef Boyuta Sıkıştır':['Compress to size','Auf Zielgröße komprimieren'],
     'Kalıcı Bilgi Gizle':['Permanent redaction','Dauerhaft schwärzen'],
-    'Profesyonel Okuyucu':['Professional reader','PDF-Profi-Reader'],
-    'PDF Resimlerini Çıkar':['Extract PDF images','PDF-Bilder extrahieren'],
-    'PDF Karşılaştır':['Compare PDFs','PDFs vergleichen'],
+    'Profesyonel Okuyucu':['Read text aloud','Text vorlesen'],
+    'PDF Resimlerini Çıkar':['Extract document images','Dokumentbilder extrahieren'],
+    'PDF Karşılaştır':['Compare documents','Dokumente vergleichen'],
     'Kimlik Tara':['Scan ID','Ausweis scannen'],
     'Kitap Tara':['Scan book','Buch scannen'],
     'Fiş ve Fatura Tara':['Scan receipts and invoices','Belege und Rechnungen scannen'],
@@ -148,11 +152,11 @@ class AppStrings {
     'Word -> PDF':['Word to PDF','Word in PDF'],
     'PDF -> JPG':['PDF to JPG','PDF in JPG'],
     'JPG -> PDF':['Images to PDF (JPG, PNG, WEBP)','Bilder in PDF (JPG, PNG, WEBP)'],
-    'Diğer Çeviriler':['Other conversions','Weitere Konvertierungen'],
+    'Diğer Çeviriler':['File converter','Dateikonverter'],
     'PDF Döndür':['Rotate PDF','PDF drehen'],
     'Sayfa Numaraları':['Page numbers','Seitennummern'],
     'Filigran':['Watermark','Wasserzeichen'],
-    'PDF İmzala':['Sign PDF','PDF unterschreiben'],
+    'PDF İmzala':['Sign document','Dokument unterschreiben'],
     'OCR PDF':['OCR PDF','OCR-PDF'],
     'PDF Oluştur':['Create PDF','PDF erstellen'],
     'TXT Dışa Aktar':['Export TXT','TXT exportieren'],
@@ -161,7 +165,7 @@ class AppStrings {
     'PDF -> Excel':['PDF to Excel','PDF in Excel'],
     'PowerPoint -> PDF':['PowerPoint to PDF','PowerPoint in PDF'],
     'Excel -> PDF':['Excel to PDF','Excel in PDF'],
-    'Metin Düzenle':['Edit text & objects','Text und Objekte bearbeiten'],
+    'Metin Düzenle':['Edit text','Text bearbeiten'],
     'Logo Stüdyosu':['Logo Studio','Logo-Studio'],
     "PDF'yi Düzenle":['Edit PDF','PDF bearbeiten'],
     'PDF Kilidini Aç':['Unlock PDF','PDF entsperren'],
