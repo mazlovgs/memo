@@ -28,10 +28,11 @@ class PdfCanvasV48 extends StatefulWidget {
   final ValueChanged<bool> onBusy;
   final bool busy;
   final bool objectModeV599;
+  final bool allowChangeFileV665;
   final String error;
   const PdfCanvasV48({super.key,required this.channel,required this.path,required this.name,
     required this.operation,required this.values,required this.pickImage,required this.save,
-    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false});
+    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.allowChangeFileV665=true});
   @override
   State<PdfCanvasV48> createState()=>_PdfCanvasV48State();
 }
@@ -321,6 +322,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         body:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(result,fit:BoxFit.contain))))));
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
+    if(mounted&&widget.objectModeV599&&!_ocrMode)await _recognize();
   }
 
   Future<void> _editOcr(Map<String,dynamic> region,{Map<String,dynamic>? existing}) async{
@@ -363,9 +365,9 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           onChanged:(v)=>update(()=>fallbackFont=v??true)),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
-        if(existing==null&&!native)TextButton(onPressed:()=>Navigator.pop(ctx,'native'),child:const _UiText('Özgün metni değiştir')),
-        if(native&&!_entries.any((e)=>e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']))TextButton(onPressed:()=>Navigator.pop(ctx,'visualNative'),child:const _UiText('Görsel yama')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,native?'native':'visual'),child:_UiText(native?'Özgün metni değiştir':'Görsel olarak uygula'))])));
+        
+
+        FilledButton(onPressed:()=>Navigator.pop(ctx,native?'native':'visual'),child:_UiText(native?'Kaydet':'Görsel düzeltmeyi uygula'))])));
     if(!mounted||result==null)return;
     if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont,fitText:fitText,textSize:textSize,textColor:textColor);return;}
     if(result=='visualNative'){
@@ -739,7 +741,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     return Column(children:[
       ListTile(dense:true,visualDensity:VisualDensity.compact,leading:SceneV597(asset:toolVisualV597(widget.operation=='sign'?'PDF İmzala':"PDF'yi Düzenle",operation:true),height:42,width:48),
         title:Tooltip(message:widget.name,child:Text(compactFileNameV57(widget.name,limit:30),maxLines:1,overflow:TextOverflow.ellipsis)),
-        trailing:Row(mainAxisSize:MainAxisSize.min,children:[_action(Icons.search,'PDF içinde ara',_blocked?null:_searchV57),_action(Icons.swap_horiz,'Dosyayı değiştir',_blocked?null:()async{
+        trailing:Row(mainAxisSize:MainAxisSize.min,children:[_action(Icons.search,'PDF içinde ara',_blocked?null:_searchV57),if(widget.allowChangeFileV665)_action(Icons.swap_horiz,'Dosyayı değiştir',_blocked?null:()async{
           if(_entries.isNotEmpty){
             final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
               title:const _UiText('Düzenlemeler silinsin mi?'),actions:[

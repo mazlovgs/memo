@@ -28,6 +28,8 @@ void main(){
     await tester.enterText(find.byType(TextField).first,'Tospik');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('logo-panel-v665-2')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('3D'),100,scrollable:scrollable);
     final chip=find.widgetWithText(FilterChip,'3D');
     expect(tester.widget<FilterChip>(chip).selected,isTrue);

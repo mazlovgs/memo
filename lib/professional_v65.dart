@@ -5,16 +5,17 @@ class _ProV65Page extends StatefulWidget {
   final MethodChannel channel;
   final List<_ToolInput> initial;
   final Future<List<_ToolInput>> Function() pick;
+  final Future<String?> Function() pickImage;
   final void Function(_ProJobV66) submit;
   final void Function(String,String) edit;
-  const _ProV65Page({required this.mode,required this.lang,required this.channel,required this.initial,required this.pick,required this.submit,required this.edit});
+  const _ProV65Page({required this.mode,required this.lang,required this.channel,required this.initial,required this.pick,required this.pickImage,required this.submit,required this.edit});
   @override
   State<_ProV65Page> createState()=>_ProV65State();
 }
 class _ProV65State extends State<_ProV65Page>{
   late List<_ToolInput> files=List.of(widget.initial);
   bool busy=false,night=false,maskZoom=false;
-  String status='',text='',unit='KB';
+  String status='',text='',unit='KB',compressionPreset='recommended';
   late String speechLanguage=const ['tr','de','en'].contains(widget.lang)?widget.lang:'tr';
   String? filledPath;
   int count=0,page=0;
@@ -79,12 +80,14 @@ class _ProV65State extends State<_ProV65Page>{
       submit('receipt',{'values':{'seller':receiptSeller.text,'date':receiptDate.text,'total':receiptTotal.text}});
     }else if(form){
       final changed=<String,String>{for(final f in fields)if(values[f['name']]!=(f['value']?.toString()??''))(f['name'] as String):values[f['name']]??''};
-      if(changed.isEmpty){status='Formda değişiklik yok.';return;}
+      if(changed.isEmpty){if(filledPath!=null){submit('ready',{'paths':[filledPath!]});return;}status='Formda değişiklik yok.';return;}
       submit('fill',{'values':changed});
     }else if(compress){
       final n=double.tryParse(target.text.replaceAll(',','.'));
-      if(n==null||!n.isFinite||n<=0)throw StateError('Geçerli hedef girin.');
-      submit('target',{'bytes':(n*(unit=='MB'?1048576:1024)).round()});
+      final source=await File(files.first.path).length();
+      final bytes=compressionPreset=='manual'?(n==null||!n.isFinite?0:(n*(unit=='MB'?1048576:1024)).round()):(source*({'minimum':.8,'recommended':.5,'maximum':.2}[compressionPreset]??.5)).round().clamp(1024,209715200).toInt();
+      if(bytes<1024||bytes>209715200)throw StateError('Hedef boyut 1 KB ile 200 MB arasında olmalı.');
+      submit('target',{'bytes':bytes});
     }else if(redact){
       if(masks.isEmpty)throw StateError('Önce gizlenecek alanları seçin.');
       if(await confirm('Kalıcı gizleme','Yeni PDF sadece gizlenmiş sayfa görüntülerini içerir. Metin arama, form ve bağlantılar kaybolur. Orijinal değişmez. Paylaşmadan önce çıktıyı kontrol edin.'))submit('redact',{'masks':masks});
@@ -127,6 +130,34 @@ class _ProV65State extends State<_ProV65Page>{
         ]));
     }));
   }
+  // Prepare a temporary copy with current AcroForm values, then edit/sign it
+  // in the same canvas. Cancel leaves the original fields and values intact.
+  Future<void> editFormV665()async{
+    final changed=<String,String>{for(final f in fields)if(values[f['name']]!=(f['value']?.toString()??''))(f['name'] as String):values[f['name']]??''};
+    final source=changed.isEmpty?files.first.path:await call('fill',{'values':changed}) as String;
+    if(!mounted)return;
+    final canvasValues=<String,dynamic>{};
+    bool editorBusy=false;
+    final edited=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>StatefulBuilder(builder:(ctx,update)=>PopScope(canPop:!editorBusy,child:Scaffold(
+      appBar:AppBar(title:const _UiText('Metin ve imza')),
+      body:PdfCanvasV48(channel:widget.channel,path:source,name:files.first.name,operation:'edit',values:canvasValues,
+        pickImage:widget.pickImage,changeFile:()async{},allowChangeFileV665:false,onBusy:(v){if(ctx.mounted)update(()=>editorBusy=v);},busy:editorBusy,error:'',
+        save:()async{
+          update(()=>editorBusy=true);
+          try{
+            final result=await widget.channel.invokeMethod<String>('editPdfV44',{'path':source,'name':files.first.name,'operation':'edit',...canvasValues});
+            if(result==null||result.isEmpty)throw StateError('PDF oluşturulamadı.');
+            if(ctx.mounted){update(()=>editorBusy=false);Navigator.pop(ctx,result);}
+          }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
+          finally{if(ctx.mounted)update(()=>editorBusy=false);}
+        },),
+    )))));
+    if(!mounted||edited==null)return;
+    filledPath=edited;
+    files=[_ToolInput(edited,files.first.name,await File(edited).length())];
+    fields=[];values.clear();page=0;image=null;
+    await load();
+  }
   Widget formFields()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(fields.isEmpty)const _UiText('Doldurulabilir PDF form alanı yok. Düz PDF için metin düzenleyiciyi kullan.'),
     for(final f in fields)Padding(padding:const EdgeInsets.only(bottom:10),child:f['kind']=='text'?
@@ -136,8 +167,8 @@ class _ProV65State extends State<_ProV65Page>{
         decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),
         items:(f['options'] as List).cast<String>().toSet().map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),
         onChanged:busy?null:(v){if(v!=null)setState(()=>values[f['name'] as String]=v);})),
-    OutlinedButton.icon(onPressed:busy?null:()=>widget.edit('Metin Düzenle',files.first.path),icon:const Icon(Icons.edit),label:const _UiText('Düz PDF: metin düzenle')),
-    OutlinedButton.icon(onPressed:busy?null:()=>widget.edit('PDF İmzala',filledPath??files.first.path),icon:const Icon(Icons.draw),label:const _UiText('Görsel imza ekle')),
+    FilledButton.tonalIcon(onPressed:busy?null:()=>work(editFormV665),icon:const Icon(Icons.draw_outlined),label:const _UiText('Metin ve imza')),
+    if(filledPath!=null)const _UiText('Düzenlenen taslak hazır. Form alanlarını değiştirmeye devam edebilirsin.'),
   ]);
   Widget comparisonView(){
     final c=comparison!,changed=(c['changed'] as List).cast<int>();
@@ -151,22 +182,29 @@ class _ProV65State extends State<_ProV65Page>{
       ])])
     ]);
   }
+  Widget compressionOptionsV665()=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const _UiText('Sıkıştırma düzeyi',style:TextStyle(fontWeight:FontWeight.w700,fontSize:17)),
+    for(final preset in const [('minimum','Minimum sıkıştırma','Hedef: özgün boyutun %80’i'),('recommended','Önerilen','Hedef: özgün boyutun %50’si'),('maximum','Maksimum sıkıştırma','Hedef: özgün boyutun %20’si'),('manual','Özel hedef','KB veya MB olarak gir')])
+      RadioListTile<String>(contentPadding:EdgeInsets.zero,value:preset.$1,groupValue:compressionPreset,onChanged:busy?null:(v)=>setState(()=>compressionPreset=v!),title:_UiText(preset.$2),subtitle:_UiText(preset.$3)),
+    if(compressionPreset=='manual')Row(children:[Expanded(child:TextField(controller:target,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(label:_UiText('Hedef boyut')))),const SizedBox(width:12),DropdownButton<String>(value:unit,items:const [DropdownMenuItem(value:'KB',child:Text('KB')),DropdownMenuItem(value:'MB',child:Text('MB'))],onChanged:busy?null:(v){if(v!=null)setState(()=>unit=v);})]),
+    const SizedBox(height:8),const _UiText('Hedef garanti değildir. Ulaşılamazsa en küçük geçerli sonuç gösterilir.'),
+  ])));
   @override
-  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),body:Column(children:[Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
     if(busy)const LinearProgressIndicator(),
-    SceneV597(asset:toolVisualV597(widget.mode),height:120),
-    for(final f in files)Card(child:ListTile(leading:const Icon(Icons.picture_as_pdf),title:Text(f.name),subtitle:_UiText(File(f.path).existsSync()?'Boyut: '+(File(f.path).lengthSync()/1024).toStringAsFixed(1)+' KB':'PDF'))),
+    if(files.isEmpty) SceneV597(asset:toolVisualV597(widget.mode),height:120),
+    for(var i=0;i<files.length;i++)Card(child:ListTile(leading:SizedBox(width:42,height:54,child:_InputPdfThumb(key:ValueKey(files[i].path),path:files[i].path,channel:widget.channel)),title:Text(files[i].name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:_UiText((compare?(i==0?'A • ':'B • '):'')+(File(files[i].path).existsSync()?(File(files[i].path).lengthSync()/1024).toStringAsFixed(1)+' KB':'PDF')),trailing:compare?IconButton(tooltip:_ui('Kaldır'),onPressed:busy?null:()=>setState((){files.removeAt(i);comparison=null;}),icon:const Icon(Icons.close)):null)),
     if(!compare||files.length<2)FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
     if(compare&&files.isNotEmpty)TextButton(onPressed:busy?null:()=>setState((){files=[];comparison=null;}),child:const _UiText('Seçimi temizle')),
-    if(files.isEmpty)Card(elevation:0,child:Padding(padding:const EdgeInsets.all(24),child:Column(children:[Icon(Icons.picture_as_pdf_outlined,size:46,color:Theme.of(context).colorScheme.primary),const SizedBox(height:12),const _UiText('Başlamak için PDF seç.',textAlign:TextAlign.center)]))),
+    if(files.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:_UiText('Başlamak için PDF seç.',textAlign:TextAlign.center)),
     if(files.isNotEmpty)...[
       if(form)formFields(),
-      if(compress)Row(children:[Expanded(child:TextField(controller:target,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(label:_UiText('Hedef boyut')))),const SizedBox(width:12),DropdownButton<String>(value:unit,items:const [DropdownMenuItem(value:'KB',child:_UiText('KB')),DropdownMenuItem(value:'MB',child:_UiText('MB'))],onChanged:busy?null:(v){if(v!=null)setState(()=>unit=v);})]),
+      if(compress)compressionOptionsV665(),
       if(!form&&!compress&&!reader&&!redact&&!compare&&!receipt)const _UiText('Gömülü JPEG akışı uygunsa doğrudan çıkarılır; diğer desteklenen resimler PNG olarak kaydedilir.'),
       if((reader||redact||receipt||form||compress)&&count>0)...[
         if(redact)_UiText('İki karşı köşeye dokun veya alanı sürükleyerek çiz. Alan sayısı: '+masks.length.toString()),
         if(reader||redact)Row(children:[if(reader)TextButton.icon(onPressed:()=>setState(()=>night=!night),icon:const Icon(Icons.dark_mode),label:const _UiText('Gece modu')),if(redact)TextButton.icon(onPressed:()=>setState(()=>maskZoom=!maskZoom),icon:Icon(maskZoom?Icons.edit:Icons.zoom_in),label:_UiText(maskZoom?'Alan seçimine dön':'Yakınlaştır'))]),
-        if(reader||redact&&maskZoom)InteractiveViewer(minScale:1,maxScale:4,child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:pageView()))else pageView(),
+        if(reader||redact&&maskZoom)InteractiveViewer(minScale:1,maxScale:4,child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:pageView()))else Center(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:math.min(MediaQuery.sizeOf(context).width-32,math.max(100.0,MediaQuery.sizeOf(context).height*.43*aspect))),child:pageView())),
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
           IconButton(onPressed:busy||page==0?null:()=>work(()=>go(page-1)),icon:const Icon(Icons.chevron_left)),
           Text((page+1).toString()+' / '+count.toString()),
@@ -195,9 +233,11 @@ class _ProV65State extends State<_ProV65Page>{
           OutlinedButton.icon(onPressed:busy?null:()=>work(()async{if(note.text.trim().isEmpty)return;submit('note',{'page':page,'text':note.text});}),icon:const Icon(Icons.note_add),label:const _UiText('Notu TXT olarak arşivle')),
         ],
       ],
-      if(!reader)FilledButton.icon(onPressed:busy||(form&&fields.isEmpty)||(compare&&files.length!=2)?null:()=>work(run),icon:const Icon(Icons.check),label:_UiText(compare?'Karşılaştır':'İşlemi başlat')),
-      if(comparison!=null)...[comparisonView(),FilledButton.icon(onPressed:busy?null:()=>submit('compareReport',{'other':files[1].path}),icon:const Icon(Icons.description),label:const _UiText('Karşılaştırma raporunu kaydet'))],
+
+      if(comparison!=null)comparisonView(),
     ],
     if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:SelectableText(_ui(status))),
+  ])),
+    if(files.isNotEmpty&&!reader)SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},icon:Icon(compare?Icons.compare:Icons.check),label:_UiText(compare?(comparison!=null?'Karşılaştırma raporunu kaydet':'Karşılaştır'):'İşlemi başlat'))))),
   ])));
 }

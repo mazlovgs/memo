@@ -1,0 +1,46 @@
+Source checks: 41 passed
+check_v41_source.py
+check_v42_source.py
+check_v43_source.py
+check_v44_source.py
+check_v45_source.py
+check_v472_source.py
+check_v476_source.py
+check_v477_source.py
+check_v47_source.py
+check_v48_source.py
+check_v49_source.py
+check_v50_source.py
+check_v51_source.py
+check_v52_source.py
+check_v53_source.py
+check_v54_source.py
+check_v55_source.py
+check_v56_source.py
+check_v57_source.py
+check_v58_source.py
+check_v591_source.py
+check_v592_source.py
+check_v593_source.py
+check_v594_source.py
+check_v595_source.py
+check_v596_source.py
+check_v597_source.py
+check_v598_source.py
+check_v599_source.py
+check_v600_source.py
+check_v601_source.py
+check_v602_source.py
+check_v603_source.py
+check_v64_source.py
+check_v65_source.py
+check_v661_source.py
+check_v662_source.py
+check_v663_source.py
+check_v664_source.py
+check_v665_source.py
+check_v66_source.py
+Skipped: check_v59_source.py (requires Firebase config)
+Failed: []
+YAML parsed successfully.
+Flutter SDK / Android SDK / javac unavailable in workspace: no device, build or Flutter runtime test performed. Existing GitHub Actions will run Java + Flutter tests.

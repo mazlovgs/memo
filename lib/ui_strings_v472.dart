@@ -10,6 +10,8 @@ class UiStringsV472 {
     final i = code == 'de' ? 1 : 0;
     final exact = releaseCatalog[input] ?? catalog[input];
     if (exact != null) return exact[i];
+    final tool=AppStrings.tools[input];
+    if(tool!=null)return tool[i];
     for (final entry in AppStrings.messages.values) {
       if (entry[0] == input) return entry[code == 'de' ? 2 : 1];
     }
@@ -27,6 +29,11 @@ class UiStringsV472 {
     return input;
   }
   static final patterns = <(RegExp, String Function(RegExpMatch,int))>[
+    (RegExp(r'^En küçük sonuç: (.+)\. Bu sonucu kaydetmek ister misin\?$'),(m,i)=>i==1?'Kleinstes Ergebnis: ${m[1]}. Möchtest du es speichern?':'Smallest result: ${m[1]}. Save this result?'),
+    (RegExp(r'^(\d+) dosya güvenli arşive kaydedildi\.$'),(m,i)=>i==1?'${m[1]} Dateien im sicheren Archiv gespeichert.':'${m[1]} files saved in the secure archive.'),
+    (RegExp(r'^Farklı / eksik sayfalar: (.+)$'),(m,i)=>i==1?'Abweichende / fehlende Seiten: ${m[1]}':'Different / missing pages: ${m[1]}'),
+    (RegExp(r'^Yazı boyutu: (\d+)%$'),(m,i)=>i==1?'Schriftgröße: ${m[1]} %':'Font size: ${m[1]}%'),
+    (RegExp(r'^Renk (\d+)$'),(m,i)=>i==1?'Farbe ${m[1]}':'Color ${m[1]}'),
     (RegExp(r'^Profesyonel koleksiyon · (\d+)$'), (m,i)=>i==1?'Professionelle Kollektion · ${m[1]}':'Professional collection · ${m[1]}'),
     (RegExp(r'^Görsel kalitesi: %(\d+)$'), (m,i)=>i==1?'Bildqualität: ${m[1]} %':'Image quality: ${m[1]}%'),
     (RegExp(r'^(\d+) görseli kaydet$'), (m,i)=>i==1?'${m[1]} Bilder speichern':'Save ${m[1]} images'),
@@ -48,6 +55,51 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const releaseCatalog = <String,List<String>>{
+    "Katmanı sürükle, iki parmakla boyutlandır veya döndür.":["Drag the layer, pinch to resize or rotate with two fingers.","Ebene ziehen, mit zwei Fingern skalieren oder drehen."],
+    "Favori belgelerin burada görünür.":["Your favorite documents appear here.","Deine favorisierten Dokumente erscheinen hier."],
+    "Favori araçlar":["Favorite tools","Favorisierte Werkzeuge"],
+    "Uygun sayıları sayısal hücreye dönüştür":["Convert suitable numbers to numeric cells","Geeignete Zahlen in numerische Zellen umwandeln"],
+    "Metin ve imza":["Text and signature","Text und Unterschrift"],
+    "Düzenlenen taslak hazır. Form alanlarını değiştirmeye devam edebilirsin.":["Edited draft ready. You can continue changing form fields.","Bearbeiteter Entwurf bereit. Du kannst Formularfelder weiter bearbeiten."],
+    "Favoriler":["Favorites", "Favoriten"],
+    "Araçları favorilere eklemek için yıldızı kullan.":["Tap the star on a tool to add it to favorites.", "Tippe auf den Stern eines Werkzeugs, um es zu den Favoriten hinzuzufügen."],
+    "Araçlara dön":["Back to tools", "Zurück zu den Werkzeugen"],
+    "Aynı aracı tekrar kullan":["Use this tool again", "Werkzeug erneut verwenden"],
+    "Dosya kaynağı":["File source", "Dateiquelle"],
+    "Dosyalar arşivleniyor…":["Saving files to the archive…", "Dateien werden archiviert…"],
+    "İşlem hazırlanıyor…":["Preparing operation…", "Vorgang wird vorbereitet…"],
+    "Hedef boyuta ulaşılamadı":["Target size not reached", "Zielgröße nicht erreicht"],
+    "Hedefe ulaşıldı.":["Target reached.", "Ziel erreicht."],
+    "Hedefe ulaşılamadı; onaylanan sonuç.":["Target not reached; accepted result.", "Ziel nicht erreicht; bestätigtes Ergebnis."],
+    "Hedef boyut 1 KB ile 200 MB arasında olmalı.":["Target size must be between 1 KB and 200 MB.", "Die Zielgröße muss zwischen 1 KB und 200 MB liegen."],
+    "Sıkıştırma düzeyi":["Compression level", "Komprimierungsgrad"],
+    "Minimum sıkıştırma":["Minimum compression", "Minimale Komprimierung"],
+    "Maksimum sıkıştırma":["Maximum compression", "Maximale Komprimierung"],
+    "Önerilen":["Recommended", "Empfohlen"],
+    "Özel hedef":["Custom target", "Individuelle Zielgröße"],
+    "KB veya MB olarak gir":["Enter in KB or MB", "In KB oder MB eingeben"],
+    "Hedef: özgün boyutun %80’i":["Target: 80% of original size", "Ziel: 80 % der Originalgröße"],
+    "Hedef: özgün boyutun %50’si":["Target: 50% of original size", "Ziel: 50 % der Originalgröße"],
+    "Hedef: özgün boyutun %20’si":["Target: 20% of original size", "Ziel: 20 % der Originalgröße"],
+    "Hedef garanti değildir. Ulaşılamazsa en küçük geçerli sonuç gösterilir.":["The target is not guaranteed. If it cannot be reached, the smallest valid result is shown.", "Die Zielgröße ist nicht garantiert. Wenn sie nicht erreichbar ist, wird das kleinste gültige Ergebnis angezeigt."],
+    "Katmanlar":["Layers", "Ebenen"],
+    "Şablonlar":["Templates", "Vorlagen"],
+    "Stil":["Style", "Stil"],
+    "Konum":["Position", "Position"],
+    "Dışa aktar":["Export", "Exportieren"],
+    "Kaldır":["Remove", "Entfernen"],
+    "Kapat":["Close", "Schließen"],
+    "PDF sayfaları okunamadı.":["Could not read the PDF pages.", "PDF-Seiten konnten nicht gelesen werden."],
+    "Sağa döndür":["Rotate right", "Nach rechts drehen"],
+    "Sonuç bulunamadı. Görsel sayfalarda önce OCR gerekir.":["No results found. Image pages require OCR first.", "Keine Ergebnisse. Bildseiten müssen zuerst per OCR erkannt werden."],
+    "Özgün renk":["Original color", "Originalfarbe"],
+    "Görsel düzeltmeyi uygula":["Apply visual correction", "Visuelle Korrektur anwenden"],
+    "Bulut hesabını kaldır?":["Disconnect cloud account?", "Cloud-Konto trennen?"],
+    "Buluttaki dosyalar silinmez.":["Cloud files will not be deleted.", "Cloud-Dateien werden nicht gelöscht."],
+    "PDF içinde bağımsız gömülü resim bulunamadı.":["No standalone embedded images found in the PDF.", "Keine eigenständigen eingebetteten Bilder in der PDF gefunden."],
+    "Seçilen dosya okunamadı.":["Could not read selected file.", "Ausgewählte Datei konnte nicht gelesen werden."],
+    "İptal ediliyor…":["Cancelling…", "Wird abgebrochen…"],
+    "İşlemi iptal et":["Cancel operation", "Vorgang abbrechen"],
     "Gece modu":["Night mode", "Nachtmodus"],
     "Tarih":["Date", "Datum"],
     "Sayfa boyutu":["Page size", "Seitengröße"],

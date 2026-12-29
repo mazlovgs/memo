@@ -756,7 +756,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   int _workspaceTab = 0;
   bool _indexReady = false;
   List<_ToolInput> _toolInputs = [];
-  final Set<String> _favoriteTools = {'PDF Birleştir', 'PDF Ayır', 'PDF Sıkıştır', 'PDF -> Word'};
+  final Set<String> _favoriteTools = {};
 
 
   bool isBusy = false;
@@ -768,6 +768,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String statusMessage = 'Bir araç seç, dosya al veya canlı kamerayla tara.';
   Timer? _progressTimer;
   int _progressEpochV64=0;
+  String? _completedToolV665;
   double _progressBaseV64=0, _progressSpanV64=1;
 
   late final AnimationController _confettiController;
@@ -946,7 +947,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         return granted==true?await _channel.invokeMethod<Uint8List>('profileCameraV58'):null;
       }
       if(source!='gallery')return null;
-      final files=await _pickInputs('image/*',false);
+      final files=await _pickToolSourcesV665('image/*',false);
       if(files.isEmpty)return null;
       final bytes=await File(files.first.path).readAsBytes();
       if(bytes.length>15*1024*1024)throw StateError('Image too large');
@@ -1043,6 +1044,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   void _startProgressSimulation(String tool) {
     _progressTimer?.cancel();
+    _completedToolV665=tool;
     setState(() {
       showProcessing = true;
       showCompleted = false;
@@ -1059,7 +1061,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final raw=await _channel.invokeMethod<num>('progressV64');
         if(!mounted||!showProcessing||epoch!=_progressEpochV64||raw==null)return;
         final next=(_progressBaseV64+_progressSpanV64*raw.toDouble()).clamp(0.0,0.99).toDouble();
-        if(next>progress)setState(()=>progress=next);
+        if(raw.toDouble()>0&&next>progress)setState(()=>progress=next);
       }catch(_){}
     });
   }
@@ -1244,7 +1246,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     bool strictIndex=false,
   }) async {
     if (paths.isEmpty) throw PlatformException(code: 'EMPTY_OUTPUT', message: 'Çıktı dosyası oluşmadı.');
-    if(mounted&&showProcessing)setState(()=>progress=math.max(progress,.90));
+    if(mounted&&showProcessing)setState(()=>processingStage=_ui('Dosyalar arşivleniyor…'));
     final all = [...paths, ...pagePreviewPaths];
     final archived = await _channel.invokeListMethod<String>('archiveDocuments', {
       'paths': all, 'names': [
@@ -1268,7 +1270,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       outputPaths = stored;
       processedItems = [...added, ...processedItems];
     });
-    await _persistFileIndex(strict:strictIndex);
+    await _persistFileIndex(strict:strictIndex||showProcessing);
+    if(showProcessing)_completedToolV665=tool;
   }
 
   String _shortOutputName(String source, String tool, int index, int total) {
@@ -1304,8 +1307,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         );
       }
       return false;
-    } on PlatformException {
-      return true;
+    } on PlatformException catch(e) {
+      _notify(_errorV664(e));
+      return false;
     }
   }
 
@@ -1343,9 +1347,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> _professionalScanV65(String profile) async{
     if(isBusy||_scannerRouteActive)return;
-    final info=profile=='Kimlik Tara'?'Kimliğin ön ve arka yüzünü ayrı ayrı çek. İki yüzü kontrol ederek PDF kaydet.':profile=='Kitap Tara'?'Kitap sayfalarını ayrı ayrı çekebilir veya iki sayfalı çekimleri ortadan ayırabilirsin.':'Fiş ve faturayı çek, kaydederken satıcı ve tarih bilgisiyle dosya adını düzenle.';
-    final start=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:_UiText(profile),content:_UiText(info),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Tarayıcıyı aç'))]));
-    if(start!=true||!mounted)return;
+    // Direct capture; Android camera permission remains mandatory.
+    if(!mounted)return;
     _scannerRouteActive=true;
     try{
       var pages=await _captureScanSession(const []);
@@ -1550,6 +1553,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           filesFilter = saveCfg.format;
         });
       }
+      if(profile!=null)_completedToolV665=profile;
       _finishProgress(success: true);
       return true;
     } on PlatformException catch (e) {
@@ -1656,7 +1660,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<List<_PdfEditEntry>> _pickOrganizePages() async {
-    final files = await _pickInputs('application/pdf', true);
+    final files = await _pickToolSourcesV665('application/pdf', true);
     final entries = <_PdfEditEntry>[];
     for (final file in files) {
       final count = await _readPageCount(file.path);
@@ -1740,17 +1744,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if(!met){
             if(!mounted)return;
             setState(()=>_proCancelEnabledV66=false);
-            final keep=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Hedef boyuta ulaşılamadı'),content:Text('En küçük sonuç: '+_formatSize(actual)+'. Bu sonucu kaydetmek ister misin?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaydet'))]));
+            final keep=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const _UiText('Hedef boyuta ulaşılamadı'),content:_UiText('En küçük sonuç: '+_formatSize(actual)+'. Bu sonucu kaydetmek ister misin?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Kaydet'))]));
             if(keep!=true){_finishProgress(success:false);return;}
           }
-          _operationSummary=(met?'Hedefe ulaşıldı. ':'Hedefe ulaşılamadı; onaylanan sonuç. ')+_formatSize(original)+' → '+_formatSize(actual)+(original>0?' • %'+((original-actual)*100/original).toStringAsFixed(1)+' tasarruf':'');
+          _operationSummary=_ui(met?'Hedefe ulaşıldı.':'Hedefe ulaşılamadı; onaylanan sonuç.')+' '+_formatSize(original)+' → '+_formatSize(actual)+(original>0?' • '+((original-actual)*100/original).toStringAsFixed(1)+'%':'');
           paths=[candidate];
         }else if(job.action=='images'){
           paths=(result as List? ?? []).cast<String>();
           if(paths.isEmpty)throw StateError('PDF içinde bağımsız gömülü resim bulunamadı.');
           if(!mounted)return;
           setState(()=>_proCancelEnabledV66=false);
-          final selected=await showModalBottomSheet<List<String>>(context:context,isScrollControlled:true,builder:(_)=>_ProImageSelectV66(paths:paths));
+          final selected=await Navigator.push<List<String>>(context,MaterialPageRoute(builder:(_)=>_ProImageSelectV66(paths:paths)));
           if(selected==null||selected.isEmpty){_finishProgress(success:false);return;}
           paths=selected;
         }else{
@@ -1772,7 +1776,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
     if (isBusy || !_indexReady) return;
     if(id=='Diğer Çeviriler'){
-      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickInputs(mime,multiple),initial:fromFiles.map((f)=>_ToolInput(f.path,f.name,File(f.path).existsSync()?File(f.path).lengthSync():null)).toList())));
+      final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickToolSourcesV665(mime,multiple),initial:fromFiles.map((f)=>_ToolInput(f.path,f.name,File(f.path).existsSync()?File(f.path).lengthSync():null)).toList())));
       if(mounted&&job!=null)await _runProJobV66(id,job);
       return;
     }
@@ -1782,7 +1786,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       String? nextTool,nextPath;
       final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ProV65Page(
         mode:id,channel:_channel,initial:initial,lang:selectedAppLang,
-        pick:()=>_pickInputs('application/pdf',id=='PDF Karşılaştır'),
+        pick:()=>_pickToolSourcesV665('application/pdf',id=='PDF Karşılaştır'),
+        pickImage:()async{final f=await _pickToolSourcesV665('image/*',false);return f.isEmpty?null:f.first.path;},
         submit:(job)=>Navigator.of(context).pop(job),
         edit:(tool,path){nextTool=tool;nextPath=path;Navigator.of(context).pop();},
       )));
@@ -1797,7 +1802,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await _professionalScanV65(id);return;
     }
     if(id=='Logo Stüdyosu'){
-      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>LogoStudioV599(pickImage:()async{final files=await _pickInputs('image/*',false);return files.isEmpty?null:files.first.path;},onExport:(bytes,format)async{
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>LogoStudioV599(pickImage:()async{final files=await _pickToolSourcesV665('image/*',false);return files.isEmpty?null:files.first.path;},onExport:(bytes,format)async{
         final path=await _channel.invokeMethod<String>('saveLogoV599',{'bytes':bytes,'format':format});
         if(path==null||path.isEmpty)throw StateError('Logo kaydedilemedi.');
         await _registerOutputs([path],id);
@@ -1899,26 +1904,67 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   List<_ToolInput> _matchingSavedInputs(String mime) {
     return processedItems.where((i)=>File(i.path).existsSync() &&
-      (mime=='image/*'?i.mimeType.startsWith('image/'):i.mimeType==mime))
+      (mime=='*/*'||(mime=='image/*'?i.mimeType.startsWith('image/'):i.mimeType==mime)))
       .map((i)=>_ToolInput(i.path,i.name,File(i.path).lengthSync())).toList();
   }
+  // Every document tool shares the same real sources. File identities and
+  // document content are never translated; cloud access still requires Premium.
+  Future<List<_ToolInput>> _pickToolSourcesV665(String mime,bool multiple) async {
+    if(!mounted)return [];
+    final pdf=mime=='application/pdf', image=mime=='image/*';
+    final source=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Padding(padding:const EdgeInsets.fromLTRB(20,0,20,12),child:Row(children:[Icon(Icons.folder_open_rounded,color:Theme.of(ctx).colorScheme.primary),const SizedBox(width:12),Expanded(child:_UiText('Dosya kaynağı',style:Theme.of(ctx).textTheme.titleLarge))])),
+      for(final entry in <(String,IconData,String)>[('device',Icons.phone_android,'Cihazdaki dosyalar'),('downloads',Icons.download_rounded,'İndirmeler'),('archive',Icons.folder_copy_outlined,'Tospik arşivi'),if(pdf||image)...[('gallery',Icons.photo_library_outlined,'Galeri'),('camera',Icons.document_scanner_outlined,'Kamera ile Tara')]])
+        ListTile(leading:Icon(entry.$2,color:Theme.of(ctx).colorScheme.primary),title:_UiText(entry.$3),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,entry.$1)),
+      const Divider(),
+      Padding(padding:const EdgeInsets.fromLTRB(20,8,20,4),child:Align(alignment:Alignment.centerLeft,child:_UiText('Bulut depolama',style:Theme.of(ctx).textTheme.titleMedium))),
+      for(final provider in ['Google Drive','Dropbox','OneDrive','SharePoint'])
+        ListTile(leading:_cloudLogoV663(provider),title:Text(provider),trailing:_commerce.cloudAccessV602?const Icon(Icons.chevron_right):const _PremiumCrownV66(),onTap:()=>Navigator.pop(ctx,provider)),
+      const SizedBox(height:12),
+    ]))));
+    if(!mounted||source==null)return [];
+    if(source=='archive'){
+      return await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_ToolFilePickerV47(
+        title:_ui('Tospik arşivi'),strings:_strings,files:_matchingSavedInputs(mime),multiple:multiple,folders:_folders,channel:_channel,
+        onBrowse:()=>_pickInputs(mime,multiple))))??[];
+    }
+    if(source=='device'||source=='downloads')return _pickInputs(mime,multiple,startLocation:source=='downloads'?'downloads':'default');
+    if(source=='gallery'||source=='camera'){
+      final List<_ToolInput> pictures;
+      if(source=='gallery'){
+        pictures=await _pickInputs('image/*',pdf||multiple,startLocation:'gallery');
+      }else{
+        final drafts=await _captureScanSession(const []);
+        pictures=[];
+        for(final d in drafts){
+          final path=await _renderCroppedPreview(d,maxSide:2600);
+          if(path!=null)pictures.add(_ToolInput(path,_fileNameFromPath(path),await File(path).length()));
+        }
+      }
+      if(pictures.isEmpty||!mounted)return [];
+      if(!pdf)return multiple?pictures:[pictures.first];
+      final paths=await _channel.invokeListMethod<String>('convertV66',{'kind':'image','paper':'auto','paths':pictures.map((p)=>p.path).toList()})??[];
+      return [for(final path in paths)if(await File(path).exists())_ToolInput(path,_fileNameFromPath(path),await File(path).length())];
+    }
+    if(!_commerce.cloudAccessV602){
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>PremiumPageV51(commerce:_commerce,onAccount:_openAccountV58)));
+      return [];
+    }
+    final chosen=await Navigator.push<_ToolInput>(context,MaterialPageRoute(builder:(_)=>_CloudAccessV64(
+      provider:source,channel:_channel,archive:List.of(processedItems),selectMime:mime,
+      canAccess:()=>_commerce.cloudAccessV602,testAccess:!_commerce.premium,
+      onImport:(_,__)async{},onView:(_,__)async{},onTool:(_,__)async{},onPicker:()async=>[],onTab:(_){})));
+    if(mounted)unawaited(_refreshCloudCardsV662());
+    return chosen==null?[]:[chosen];
+  }
+
   Future<void> pickFileNative({bool append=false,bool initial=false}) async {
     if(isBusy)return;
     final mime=selectedTool=='PDF Oluştur'?'image/*':_mimeForTool(selectedTool);
     final multiple=_multiPick;
     setState(()=>isBusy=true);
     try{
-      final available=_matchingSavedInputs(mime);
-      // Open the file chooser immediately. When the local library has compatible files,
-      // offer them in the same dedicated picker as the system document browser.
-      final List<_ToolInput> inputs;
-      if(available.isEmpty){
-        inputs=await _pickInputs(mime,multiple);
-      }else{
-        inputs=await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_ToolFilePickerV47(
-          title:_toolTitle(selectedTool),strings:_strings,files:available,multiple:multiple,folders:_folders,channel:_channel,
-          onBrowse:()=>_pickInputs(mime,multiple))))??const <_ToolInput>[];
-      }
+      final inputs=await _pickToolSourcesV665(mime,multiple);
       if(!mounted)return;
       setState((){
         isBusy=false;
@@ -2054,6 +2100,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       case 'PDF -> Excel':
         children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
           flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
+          flag('numericCells','Uygun sayıları sayısal hücreye dönüştür',false),
           flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
           const _UiText('Tablo yapısı tahmini çıkarılır; hücre içeriği ve sayısal değerleri kontrol edin.')]);break;
       case 'PowerPoint -> PDF':
@@ -2569,12 +2616,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
                     ),
                   ),
-                  Icon(Icons.description_outlined,size:38,color:Theme.of(context).colorScheme.primary),
+                  if(progress>0) Text('${(progress*100).floor()}%',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:32)) else Icon(Icons.hourglass_top_rounded,size:34,color:Theme.of(context).colorScheme.primary),
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            Text('%${(progress*100).floor()}',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:26)),
+            if(progress==0)const _UiText('İşlem hazırlanıyor…'),
             const SizedBox(height: 12),
             _UiText(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -2582,7 +2629,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             if(_proCancelEnabledV66)TextButton.icon(onPressed:_proCancelRequestedV66||progress>=.90?null:()async{
               setState(()=>_proCancelRequestedV66=true);
               try{await _channel.invokeMethod<void>('cancelProgressV66');}catch(_){}
-            },icon:const Icon(Icons.close),label:Text(_proCancelRequestedV66?'İptal ediliyor…':'İşlemi iptal et')),
+            },icon:const Icon(Icons.close),label:_UiText(_proCancelRequestedV66?'İptal ediliyor…':'İşlemi iptal et')),
 
           ],
         ),
@@ -2619,10 +2666,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF34C759), width: 7)),
                   child: const Icon(Icons.check_rounded, size: 64, color: Color(0xFF34C759)),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 10),
+                const Text('100%',style:TextStyle(color:Color(0xFF218B4B),fontSize:28,fontWeight:FontWeight.w800)),
+                const SizedBox(height: 12),
                 _UiText(_tr('completed'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height:4),
-                const Text('%100',style:TextStyle(color:Color(0xFF218B4B),fontWeight:FontWeight.w700)),
                 const SizedBox(height: 8),
                 Text(count > 1 ? '$count ${_tr('file_ready')}' : firstName, style: Theme.of(context).textTheme.bodyMedium, textAlign: TextAlign.center),
                 if(singleItem!=null)TextButton.icon(onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined,size:16),label:_UiText(_tr('rename'))),
@@ -2641,11 +2688,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (count == 1)
-                  OutlinedButton.icon(onPressed: isBusy ? null : () {
-                    final item = _itemForPath(outputPaths.first);
-                    if (item != null) _viewItem(item);
-                  }, icon: const Icon(Icons.visibility_outlined), label: _UiText(_tr('open'))),
+                SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()async{
+                  final tool=_completedToolV665??selectedTool;
+                  setState((){showCompleted=false;_operationSummary=null;_clearToolSession();currentTab=2;});
+                  if(tool=='Belge Tara'||tool=='Taranan Görsel'){await openLiveCameraScanner();}else if(tools.any((t)=>t.id==tool)){await _activateTool(tool);}
+                },icon:const Icon(Icons.replay_rounded),label:const _UiText('Aynı aracı tekrar kullan'))),
                 Row(
                   children: [
                     Expanded(child: OutlinedButton.icon(onPressed: isBusy ? null : () => savePaths(outputPaths), icon: const Icon(Icons.download), label: _UiText(_tr('download')))),
@@ -2654,7 +2701,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                   ],
                 ),
                 const SizedBox(height: 8),
-                TextButton(onPressed: isBusy?null:_leaveCompleted, child: _UiText(_tr('new_task'))),
+                TextButton(onPressed:isBusy?null:()=>setState((){showCompleted=false;_operationSummary=null;_clearToolSession();currentTab=2;}),child:const _UiText('Araçlara dön')),
               ],
             ),
           ),
@@ -2679,7 +2726,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const Spacer(),
             IconButton(
               visualDensity: VisualDensity.compact, padding: EdgeInsets.zero,
-              tooltip: _ui(_favoriteTools.contains(t.id) ? 'Kısayoldan kaldır' : 'Kısayola ekle'),
+              tooltip: _ui(_favoriteTools.contains(t.id) ? 'Favoriden çıkar' : 'Favoriye ekle'),
               onPressed: isBusy ? null : () {
                 setState(() {
                   if (!_favoriteTools.remove(t.id)) _favoriteTools.add(t.id);
@@ -2706,6 +2753,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ?processedItems.where((i)=>_downloadsV53.contains(i.path))
         :processedItems.where((i)=>i.tool!='İçe aktarıldı')).take(10).toList();
     final favorites = tools.where((t) => _favoriteTools.contains(t.id)).toList();
+    final favoriteDocsV665=processedItems.where((i)=>_favorites.contains(i.path)&&File(i.path).existsSync()).take(12).toList();
     return Stack(fit:StackFit.expand,children:[
       const IgnorePointer(child:CustomPaint(painter:MintBackdropV598())),
       RefreshIndicator(onRefresh:()=>_refreshDeviceV54(force:true),child:ListView(
@@ -2741,6 +2789,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             ])))));
         })),
       const SizedBox(height:18),
+      Row(children:[Expanded(child:Row(children:[Icon(Icons.star_rounded,color:Colors.amber.shade700),const SizedBox(width:8),const _UiText('Favoriler',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))])),TextButton(onPressed:()=>_openFileSection('favorites'),child:_UiText(_tr('all_files')))]),
+      if(favoriteDocsV665.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:_UiText('Favori belgelerin burada görünür.'))else
+        SizedBox(height:146,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:favoriteDocsV665.length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
+          final item=favoriteDocsV665[i];
+          return SizedBox(width:104,child:InkWell(onTap:isBusy?null:()=>_viewItem(item),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Expanded(child:_archiveThumb(item)),const SizedBox(height:5),Text(item.name,maxLines:1,overflow:TextOverflow.ellipsis)])));
+        })),
+      const SizedBox(height:18),
       if(widget.enableCommerce&&!_commerce.premiumAppearance) CompactShowcaseV593(
         expanded:true,title:'Tospik Premium',subtitle:commerceTextV51(context,'Reklam olmadan\nbelgelerine odaklan.','Focus on your\ndocuments without ads.','Ohne Werbung\nauf Dokumente konzentrieren.'),
         premium:true,
@@ -2752,13 +2807,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(widget.enableCommerce) HomeTestBannerV51(commerce:_commerce),
       const SizedBox(height:14),
       Row(children:[
-        Expanded(child:_UiText(_tr('shortcuts'),style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
+        Expanded(child:const _UiText('Favori araçlar',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
         TextButton(onPressed:()=>setState(()=>currentTab=2),child:_UiText(_tr('all_tools'))),
       ]),
       GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
-        itemCount:(favorites.isEmpty?tools.take(4):favorites).length,
+        itemCount:favorites.length,
         gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,mainAxisSpacing:8,crossAxisSpacing:8,mainAxisExtent:116),
-        itemBuilder:(_,i)=>_toolTile((favorites.isEmpty?tools.take(4):favorites).elementAt(i))),
+        itemBuilder:(_,i)=>_toolTile(favorites[i])),
+      if(favorites.isEmpty) Padding(padding:const EdgeInsets.symmetric(vertical:16),child:_UiText('Araçları favorilere eklemek için yıldızı kullan.')),
     ])),]);
   }
 
@@ -2962,7 +3018,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
         key:ValueKey('tool-tile:${t.id}'),leading:SceneV597(asset:toolVisualV597(t.id),height:48,width:48),title:Text(_toolLabel(t)),
-        trailing:IconButton(tooltip:_ui(_favoriteTools.contains(t.id)?'Kısayoldan kaldır':'Kısayola ekle'),
+        trailing:IconButton(tooltip:_ui(_favoriteTools.contains(t.id)?'Favoriden çıkar':'Favoriye ekle'),
           icon:Icon(_favoriteTools.contains(t.id)?Icons.star_rounded:Icons.star_border_rounded),
           onPressed:isBusy?null:(){setState((){if(!_favoriteTools.remove(t.id))_favoriteTools.add(t.id);});_persistFileIndex();}),
         onTap:isBusy?null:()=>_activateTool(t.id))) ]
@@ -3112,7 +3168,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,objectModeV599:selectedTool=='Metin Düzenle',
         busy:isBusy,error:statusMessage,onBusy:(v){if(mounted)setState(()=>isBusy=v);},
         save:startFlow,changeFile:()=>pickFileNative(),
-        pickImage:()async{final files=await _pickInputs('image/*',false);return files.isEmpty?null:files.first.path;});
+        pickImage:()async{final files=await _pickToolSourcesV665('image/*',false);return files.isEmpty?null:files.first.path;});
     }
     final create = selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX';
     final canRun = !isBusy && (selectedTool == 'PDF Birleştir' ? _toolInputs.length >= 2 :
@@ -3120,7 +3176,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _toolInputs.isNotEmpty);
     final separate=(!create&&_toolInputs.isNotEmpty)||selectedTool=='PDF Oluştur';
     final sourceWidgets=<Widget>[
-      SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:140),
+      if(_toolInputs.isEmpty&&!create) SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:120),
       const SizedBox(height:8),
           if(!create||_toolInputs.isNotEmpty) ...[
             Card(child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -3214,7 +3270,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             operation: _v43Operation(selectedTool)!, values: _v43Settings, busy: isBusy,
             onBusy: (v) { if (mounted) setState(() => isBusy = v); },
             pickImage: () async {
-              final files = await _pickInputs('image/*', false);
+              final files = await _pickToolSourcesV665('image/*', false);
               return files.isEmpty ? null : files.first;
             }),
         if (_extraToolIds.contains(selectedTool)) _buildExtraToolOptions(),
@@ -3500,7 +3556,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }catch(e){if(mounted)_notify(_errorV664(e));}return;
     }
     if(action=='remove'){
-      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Bulut hesabını kaldır?'),content:const Text('Buluttaki dosyalar silinmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kaldır'))]));
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const _UiText('Bulut hesabını kaldır?'),content:const _UiText('Buluttaki dosyalar silinmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Kaldır'))]));
       if(ok!=true)return;
       try{await _channel.invokeMethod<dynamic>('cloudV64',{'provider':name,'accountId':a['id'],'action':'disconnect'});_cloudAvatarsV662.remove('$name/${a['id']}');await _refreshCloudCardsV662();}catch(e){if(mounted)_notify(_errorV664(e));}
     }

@@ -2,6 +2,7 @@ part of 'main.dart';
 
 class _CloudAccessV64 extends StatefulWidget {
   final String provider, initialAccount;
+  final String? selectMime;
   final MethodChannel channel;
   final List<ProcessedItem> archive;
   final bool Function() canAccess;
@@ -9,7 +10,7 @@ class _CloudAccessV64 extends StatefulWidget {
   final Future<void> Function(String,String) onImport,onView,onTool;
   final Future<List<_ToolInput>> Function() onPicker;
   final void Function(int) onTab;
-  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker,required this.onView,required this.onTool,required this.onTab,this.initialAccount='',this.autoConnect=false});
+  const _CloudAccessV64({required this.provider,required this.channel,required this.archive,required this.canAccess,required this.testAccess,required this.onImport,required this.onPicker,required this.onView,required this.onTool,required this.onTab,this.initialAccount='',this.autoConnect=false,this.selectMime});
   @override State<_CloudAccessV64> createState()=>_CloudAccessV64State();
 }
 
@@ -23,6 +24,8 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
   final thumbs=<String,Future<Uint8List?>>{};
   final tempPaths=<String,String>{};
   Timer? timer;
+  Map<String,dynamic>? pendingMutationV665;
+  bool addingAccountV665=false;
   String get folder=>folders.reversed.firstWhere((e)=>!['site','drive'].contains(e['kind']),orElse:()=>{})['id']?.toString()??'';
   String get site=>folders.reversed.firstWhere((e)=>['site','drive'].contains(e['kind']),orElse:()=>{})['id']?.toString()??'';
   bool get writableLocation=>connected&&folder!='shared_with_me'&&(widget.provider!='SharePoint'||site.startsWith('drive:')||site.startsWith('https://'));
@@ -57,26 +60,36 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
     if(checking)return;checking=true;
     try{
       final r=map(await call('status'));if(!mounted)return;
-      final wasPending=pending,wasConnected=connected,wasFull=fullRead,wasWrite=profile['fullWrite']==true;
+      final wasPending=pending,wasConnected=connected,wasFull=fullRead;
       final a=rows(r['accounts']);
-      if(wasPending&&r['pending']!=true&&a.isNotEmpty&&(r['error']==null||r['error'].toString().contains('Sınırlı erişim'))){
+      if(wasPending&&addingAccountV665&&r['pending']!=true&&a.isNotEmpty&&(r['error']==null||r['error'].toString().contains('Sınırlı erişim'))){
         accountId=a.last['id'].toString();folders.clear();items=[];thumbs.clear();tempPaths.clear();nextCursor='';
       }
       final current=a.firstWhere((x)=>x['id']==accountId,orElse:()=>{});
       setState((){accounts=a;connected=current['connected']==true&&current['expired']!=true;pending=r['pending']==true;fullRead=current['fullRead']==true;configured=r['configured']!=false;failure=r['error']==null?null:_errorV664(r['error'].toString());});
-      if(!pending){timer?.cancel();timer=null;if(wasPending&&!wasWrite&&current['fullWrite']==true&&r['error']==null)toast(t('Düzenleme izni verildi. Dosya işlemini yeniden seçin.','Editing access granted. Select the file action again.','Bearbeitungszugriff gewährt. Wähle die Dateiaktion erneut.'));}
+      if(!pending){
+        timer?.cancel();timer=null;
+        final mutation=pendingMutationV665;
+        pendingMutationV665=null;
+        if(mutation!=null&&connected&&current['fullWrite']==true&&r['error']==null&&mutation['account']==accountId&&mutation['site']==site&&mutation['folder']==folder){
+          await executeMutationV665(mutation);
+          return;
+        }
+      }
       if(connected&&!pending&&(!wasConnected||wasPending||wasFull!=fullRead))await refresh();
     }catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{checking=false;}
   }
   Future<void> connect({required bool add,bool write=false})async{
     if(busy||pending)return;
+    addingAccountV665=add;
+    if(!write)pendingMutationV665=null;
     setState((){pending=true;failure=null;});
     try{
       await call('connect',{'fullRead':true,'fullWrite':write,'clientId':_AccountV58.googleClientId,'accountId':add?'':accountId});
       await checkStatus();
       if(mounted&&pending){timer?.cancel();timer=Timer.periodic(const Duration(milliseconds:800),(_)=>unawaited(checkStatus()));}
-    }catch(e){if(mounted)setState((){pending=false;failure=message(e);});}
+    }catch(e){pendingMutationV665=null;if(mounted)setState((){pending=false;failure=message(e);});}
   }
   Future<void> switchAccount()async{
     final chosen=await showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -90,17 +103,13 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
     setState((){accountId=chosen;connected=false;fullRead=false;folders.clear();items=[];thumbs.clear();tempPaths.clear();nextCursor='';failure=null;query='';searchController.clear();});
     await checkStatus();if(mounted&&!connected)await connect(add:false);
   }
-  Future<void> grantWrite()async{
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(icon:const Icon(Icons.security),title:Text(t('Drive düzenleme izni','Drive editing permission','Drive-Bearbeitungszugriff')),content:Text(t('Mevcut Drive dosyalarını yeniden adlandırmak, taşımak ve silmek için Google tam Drive erişimi ister. Bu izin isteğe bağlıdır. Onaylamazsanız mevcut okuma bağlantınız kullanılabilir.','Google requires full Drive access to rename, move and delete existing files. This is optional; your existing read access remains available.','Google benötigt für Umbenennen, Verschieben und Löschen vorhandener Dateien vollen Drive-Zugriff. Dies ist optional; der Lesezugriff bleibt verfügbar.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('Şimdi değil','Not now','Nicht jetzt'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('Google ile onayla','Authorize with Google','Mit Google bestätigen')))]));
-    if(ok==true&&mounted)await connect(add:false,write:true);
-  }
   Future<void> quota()async{
     try{final info=map(await call('account'));if(mounted)await _showQuotaV663(context,widget.provider,{...profile,...info});}
     catch(e){toast(message(e));}
   }
-  Future<void> cancel()async{try{await call('cancel');if(mounted)setState(()=>pending=false);await checkStatus();}catch(e){toast(message(e));}}
+  Future<void> cancel()async{pendingMutationV665=null;try{await call('cancel');if(mounted)setState(()=>pending=false);await checkStatus();}catch(e){toast(message(e));}}
   Future<void> refresh({bool append=false})async{
-    if(busy||!connected||append&&nextCursor.isEmpty)return;
+    if(busy||pending||!connected||append&&nextCursor.isEmpty)return;
     setState((){busy=true;task=null;if(!append){items=[];nextCursor='';}});
     try{
       final r=map(await call('list',{'cursor':append?nextCursor:''}));
@@ -167,12 +176,36 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
     }catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{if(mounted)setState((){busy=false;task=null;});}
   }
-  Future<void> open(Map<String,dynamic> e)async{if(busy)return;if(e['folder']==true){navigateFolder(e);return;}await fileAction(e,'open');}
+  bool compatibleV665(Map<String,dynamic> e){
+    final mime=widget.selectMime;
+    if(mime==null||mime=='*/*'||e['folder']==true)return true;
+    final name=(e['name']??'').toString(), actual=(e['mime']??'').toString();
+    if(mime=='application/pdf')return type(e)=='pdf';
+    if(mime=='image/*')return type(e)=='images';
+    return actual==mime||_cloudMime(name)==mime;
+  }
+  Future<void> open(Map<String,dynamic> e)async{
+    if(busy||pending)return;
+    if(e['folder']==true){navigateFolder(e);return;}
+    if(widget.selectMime==null){await fileAction(e,'open');return;}
+    if(!compatibleV665(e))return;
+    setState((){busy=true;failure=null;task=t('Dosya hazırlanıyor…','Preparing file…','Datei wird vorbereitet…');});
+    try{
+      final path=await fetch(e);
+      if(!mounted)return;
+      final file=File(path);
+      if(!await file.exists())throw StateError('Seçilen dosya okunamadı.');
+      if(!mounted)return;
+      final length=await file.length();if(!mounted)return;
+      setState(()=>busy=false);
+      Navigator.pop(context,_ToolInput(path,file.uri.pathSegments.last,length));
+    }catch(x){if(mounted)setState(()=>failure=message(x));}
+    finally{if(mounted)setState((){busy=false;task=null;});}
+  }
   Future<void> mutate(Map<String,dynamic> e,String action)async{
     if(widget.provider=='Google Drive'){
-      if(profile['fullWrite']!=true&&e['appAuthorized']!=true){await grantWrite();return;}
       final capability={'rename':'canRename','delete':'canTrash','copy':'canCopy','move':'canMove'}[action];
-      if(capability!=null&&e[capability]==false){toast(_ui('DRIVE_ITEM_PERMISSION_DENIED'));return;}
+      if((profile['fullWrite']==true||e['appAuthorized']==true)&&capability!=null&&e[capability]==false){toast(_ui('DRIVE_ITEM_PERMISSION_DENIED'));return;}
     }
     String name=e['name'].toString(),target='';
     if(action=='rename'){
@@ -191,9 +224,21 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       final chosen=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_CloudDestinationV662(channel:widget.channel,provider:widget.provider,accountId:accountId,site:site,sourceId:e['id'].toString(),sourceName:name,title:action=='copy'?t('Kopyalanacak klasör','Copy destination','Kopierziel'):t('Taşınacak klasör','Move destination','Verschiebeziel'))));
       if(chosen==null)return;target=chosen;
     }
-    if(!mounted)return;setState((){busy=true;failure=null;});
+    if(!mounted)return;
+    final mutation=<String,dynamic>{'action':action,'id':e['id'],'name':name,'target':target,'account':accountId,'site':site,'folder':folder};
+    if(widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true){
+      pendingMutationV665=mutation;
+      await connect(add:false,write:true);
+      return;
+    }
+    await executeMutationV665(mutation);
+  }
+  Future<void> executeMutationV665(Map<String,dynamic> mutation)async{
+    if(!mounted||busy||mutation['account']!=accountId||mutation['folder']!=folder||mutation['site']!=site)return;
+    final action=mutation['action'] as String;
+    setState((){busy=true;failure=null;});
     bool ok=false;
-    try{await call(action,{'id':e['id'],'name':name,'target':target});ok=true;toast(action=='copy'&&['OneDrive','SharePoint'].contains(widget.provider)?t('Kopyalama isteği gönderildi.','Copy requested.','Kopie angefordert.'):t('İşlem tamamlandı.','Action completed.','Vorgang abgeschlossen.'));}
+    try{await call(action,{'id':mutation['id'],'name':mutation['name'],'target':mutation['target']});ok=true;toast(action=='copy'&&['OneDrive','SharePoint'].contains(widget.provider)?t('Kopyalama isteği gönderildi.','Copy requested.','Kopie angefordert.'):t('İşlem tamamlandı.','Action completed.','Vorgang abgeschlossen.'));}
     catch(e){if(mounted)setState(()=>failure=message(e));}
     finally{if(mounted)setState(()=>busy=false);}
     if(ok&&mounted)await refresh();
@@ -248,16 +293,16 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
       PopupMenuItem(value:'share',child:_cloudActionV663(Icons.share_outlined,Colors.cyan,Text(t('Paylaş','Share','Teilen')))),
     ],if(!virtual)...[
       PopupMenuItem(value:'favorite',child:_cloudActionV663(Icons.star_rounded,Colors.amber,Text(e['favorite']==true?t('Favoriden kaldır','Remove favorite','Favorit entfernen'):t('Favoriye ekle','Favorite','Favorit hinzufügen')))),
-      PopupMenuItem(value:'rename',child:_cloudActionV663(Icons.drive_file_rename_outline,Colors.orange,Text(t('Yeniden adlandır','Rename','Umbenennen')))),
-      if(!dir||widget.provider=='Dropbox')PopupMenuItem(value:'copy',child:_cloudActionV663(Icons.content_copy_rounded,Colors.blue,Text(t('Kopyala','Copy','Kopieren')))),
-      if(folder!='shared_with_me')PopupMenuItem(value:'move',child:_cloudActionV663(Icons.drive_file_move_outline,Colors.teal,Text(t('Taşı','Move','Verschieben')))),
-      PopupMenuItem(value:'delete',child:_cloudActionV663(Icons.delete_outline,Colors.red,Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error)))),
+      if((widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true||e['canRename']!=false))PopupMenuItem(value:'rename',child:_cloudActionV663(Icons.drive_file_rename_outline,Colors.orange,Text(t('Yeniden adlandır','Rename','Umbenennen')))),
+      if((!dir||widget.provider=='Dropbox')&&(widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true||e['canCopy']!=false))PopupMenuItem(value:'copy',child:_cloudActionV663(Icons.content_copy_rounded,Colors.blue,Text(t('Kopyala','Copy','Kopieren')))),
+      if(folder!='shared_with_me'&&(widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true||e['canMove']!=false))PopupMenuItem(value:'move',child:_cloudActionV663(Icons.drive_file_move_outline,Colors.teal,Text(t('Taşı','Move','Verschieben')))),
+      if((widget.provider=='Google Drive'&&profile['fullWrite']!=true&&e['appAuthorized']!=true||e['canTrash']!=false))PopupMenuItem(value:'delete',child:_cloudActionV663(Icons.delete_outline,Colors.red,Text(t('Sil','Delete','Löschen'),style:TextStyle(color:Theme.of(context).colorScheme.error)))),
     ]];
   }
-  Widget entryMenu(Map<String,dynamic> e)=>['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy&&!pending,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
+  Widget entryMenu(Map<String,dynamic> e)=>widget.selectMime!=null?Icon(e['folder']==true?Icons.chevron_right:Icons.add_circle_outline):['site','drive','virtual'].contains(e['kind'])?const Icon(Icons.chevron_right):PopupMenuButton<String>(enabled:!busy&&!pending,itemBuilder:(_)=>menu(e),onSelected:(v)=>unawaited(fileAction(e,v)));
   @override Widget build(BuildContext context){
     final col=Theme.of(context).colorScheme;
-    final visible=items.where((e)=>(filter=='all'||filter=='favorites'&&e['favorite']==true||type(e)==filter)&&e['name'].toString().toLowerCase().contains(query.toLowerCase())).toList()
+    final visible=items.where((e)=>compatibleV665(e)&&(filter=='all'||filter=='favorites'&&e['favorite']==true||type(e)==filter)&&e['name'].toString().toLowerCase().contains(query.toLowerCase())).toList()
       ..sort((a,b){final n=(b['folder']==true?1:0)-(a['folder']==true?1:0);if(n!=0)return n;return switch(sort){'date'=>(b['modified']??'').toString().compareTo((a['modified']??'').toString()),'size'=>((b['size'] as num?)??-1).compareTo((a['size'] as num?)??-1),_=>naturalFileCompareV64(a['name'].toString(),b['name'].toString())};});
     final title=folders.isEmpty?widget.provider:entryName(folders.last);
     return PopScope(canPop:folders.isEmpty&&!busy,onPopInvokedWithResult:(didPop,_) {if(!didPop&&!busy&&folders.isNotEmpty)unawaited(breadcrumb(folders.length-2));},child:Scaffold(
@@ -272,8 +317,8 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
           if(accountId.isNotEmpty)PopupMenuItem(value:'disconnect',child:Text(t('Hesabı kaldır','Disconnect','Konto trennen'))),
         ])
       ]),
-      floatingActionButton:writableLocation?FloatingActionButton(heroTag:'cloud-upload-v662',onPressed:busy?null:upload,child:const Icon(Icons.add)):null,
-      bottomNavigationBar:NavigationBar(selectedIndex:1,onDestinationSelected:busy?null:(i){Navigator.pop(context);widget.onTab(i);},destinations:[
+      floatingActionButton:widget.selectMime==null&&writableLocation?FloatingActionButton(heroTag:'cloud-upload-v662',onPressed:busy?null:upload,child:const Icon(Icons.add)):null,
+      bottomNavigationBar:widget.selectMime!=null?null:NavigationBar(selectedIndex:1,onDestinationSelected:busy?null:(i){Navigator.pop(context);widget.onTab(i);},destinations:[
         NavigationDestination(icon:const Icon(Icons.home_outlined),label:t('Ana Sayfa','Home','Start')),
         NavigationDestination(icon:const Icon(Icons.folder_open),label:t('Dosyalar','Files','Dateien')),
         NavigationDestination(icon:const Icon(Icons.build_outlined),label:t('Araçlar','Tools','Werkzeuge')),
@@ -297,7 +342,7 @@ class _CloudAccessV64State extends State<_CloudAccessV64> {
             Expanded(child:InkWell(borderRadius:BorderRadius.circular(12),onTap:busy||pending?null:switchAccount,child:Row(children:[_cloudProfileV663(profile),const SizedBox(width:9),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((profile['name']??widget.provider).toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),Text((profile['email']??'').toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)])),const Icon(Icons.expand_more)]))),
             TextButton(onPressed:busy||pending?null:()=>connect(add:true),child:Text(t('Hesap ekle','Add account','Konto hinzufügen'),style:const TextStyle(fontWeight:FontWeight.w700))),
           ])))),
-          if(widget.provider=='Google Drive'&&profile['fullWrite']!=true)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:busy||pending?null:grantWrite,icon:const Icon(Icons.security,size:18),label:Text(t('Düzenleme izni','Editing permission','Bearbeitungszugriff'))))),
+
           SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
             if(folders.isEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Center(child:Text(widget.provider,style:TextStyle(color:col.primary,fontWeight:FontWeight.bold)))) else TextButton(onPressed:busy?null:()=>breadcrumb(-1),child:Text(widget.provider)),
             for(int i=0;i<folders.length;i++)...[

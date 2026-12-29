@@ -209,6 +209,7 @@ class ExtraTools(private val context: Context,
                     BitmapFactory.decodeFile(file.path,verify)
                     check(verify.outWidth>0&&verify.outHeight>0){"Görsel çıktı okunamadı."}
                 })
+                OperationProgressV64.units(i+1,sources.size)
             }
             return outputs
         } catch(e:Exception){outputs.forEach{File(it).delete()};throw e}
@@ -249,7 +250,7 @@ class ExtraTools(private val context: Context,
     private fun pdfToExcel(source:File,target:File,args:Map<*,*>) {
         val sheets=extractPages(source,args,args["table"]!=false)
         require(sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
-        OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets)
+        OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
     }
     private fun extractPages(source:File,args:Map<*,*>,table:Boolean):List<List<List<String>>> {
         val sheets=mutableListOf<List<List<String>>>()

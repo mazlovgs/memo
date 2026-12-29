@@ -931,7 +931,17 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                         try {
-                            startActivityForResult(intent, reqPickFiles)
+                            // Android photo picker grants only selected media, no broad gallery permission.
+                            if(startLocation=="gallery"&&mime=="image/*"&&Build.VERSION.SDK_INT>=33){
+                                try{
+                                    val photoPicker=Intent("android.provider.action.PICK_IMAGES").apply{
+                                        type="image/*"
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        if(allowMultiple)putExtra("android.provider.extra.PICK_IMAGES_MAX",20)
+                                    }
+                                    startActivityForResult(photoPicker,reqPickFiles)
+                                }catch(_:android.content.ActivityNotFoundException){startActivityForResult(intent,reqPickFiles)}
+                            }else startActivityForResult(intent, reqPickFiles)
                         } catch (e: Exception) {
                             pendingResult = null
                             result.error("PICKER_ERR", e.message ?: "Dosya seçici açılamadı.", null)

@@ -23,6 +23,16 @@ public class OfficeDocumentsTest {
         List<OfficeDocuments.Worksheet> read=OfficeDocuments.readXlsx(xlsx);
         check(read.size()==2&&read.get(0).rows.equals(sheets.get(0)),"XLSX editable cell data");
         check(OfficeDocuments.col(0).equals("A")&&OfficeDocuments.col(26).equals("AA"),"column names");
+        File typed=new File(out,"typed.xlsx");
+        OfficeDocuments.xlsx(typed,List.of(List.of(List.of("12.50","00123","1234567890123456","=2+2","3,14"))),true);
+        try(ZipFile zip=new ZipFile(typed)){
+            var xml=OfficeDocuments.xml(zip,"xl/worksheets/sheet1.xml");
+            var cells=OfficeDocuments.elements(xml,"c");
+            check("n".equals(cells.get(0).getAttribute("t")),"explicit numeric value");
+            for(int i=1;i<cells.size();i++)check("inlineStr".equals(cells.get(i).getAttribute("t")),"ambiguous values stay text");
+            check(OfficeDocuments.elements(xml,"col").size()==5,"column widths");
+            check(OfficeDocuments.elements(xml,"f").isEmpty(),"no inferred formulas");
+        }
         File pic1=new File(out,"page1.jpg"),pic2=new File(out,"page2.jpg");
         ImageIO.write(new BufferedImage(220,300,BufferedImage.TYPE_INT_RGB),"jpg",pic1);
         ImageIO.write(new BufferedImage(300,220,BufferedImage.TYPE_INT_RGB),"jpg",pic2);

@@ -158,6 +158,13 @@ public final class OfficeDocuments {
     }
     public static String col(int c){StringBuilder b=new StringBuilder();for(c++;c>0;c=(c-1)/26)b.insert(0,(char)('A'+(c-1)%26));return b.toString();}
     public static void xlsx(File file,List<List<List<String>>> sheets)throws IOException{
+        xlsx(file,sheets,false);
+    }
+    // Preserve leading zeros, long IDs, localized decimals and all ambiguous strings.
+    private static boolean safeNumericCell(String value){
+        return value.matches("-?(0|[1-9][0-9]{0,14})(\\.[0-9]+)?") && value.replaceAll("[^0-9]","").length()<=15;
+    }
+    public static void xlsx(File file,List<List<List<String>>> sheets,boolean numericCells)throws IOException{
         if(sheets.isEmpty())throw new IOException("Sayfa yok.");
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
             StringBuilder types=new StringBuilder(defaults()).append(type("xl/workbook.xml","spreadsheetml.sheet.main+xml"));
@@ -168,7 +175,13 @@ public final class OfficeDocuments {
                 types.append(type(name,"spreadsheetml.worksheet+xml"));
                 rs.append(rel("rId"+k,"worksheet","worksheets/sheet"+k+".xml"));
                 wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
-                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\"><sheetData>");
+                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\">");
+                int maxCols=0;
+                for(List<String> row:sheets.get(i)){maxCols=Math.max(maxCols,row.size());if(maxCols>16384)throw new IOException("Çalışma sayfası sınırı aşıldı.");}
+                int[] widths=new int[maxCols];
+                for(List<String> row:sheets.get(i))for(int c=0;c<row.size();c++)widths[c]=Math.max(widths[c],Math.min(56,row.get(c).length()+3));
+                if(maxCols>0){sh.append("<cols>");for(int c=0;c<maxCols;c++)sh.append("<col min=\"").append(c+1).append("\" max=\"").append(c+1).append("\" width=\"").append(Math.max(10,widths[c])).append("\" customWidth=\"1\"/>");sh.append("</cols>");}
+                sh.append("<sheetData>");
                 int r=0;
                 for(List<String> row:sheets.get(i)){
                     if(++r>1048576||row.size()>16384)throw new IOException("Çalışma sayfası sınırı aşıldı.");
@@ -176,7 +189,8 @@ public final class OfficeDocuments {
                     for(int c=0;c<row.size();c++) {
                         String value=row.get(c);
                         if(value.length()>32767)throw new IOException("Hücre metni çok uzun.");
-                        sh.append("<c r=\"").append(col(c)).append(r).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(esc(value)).append("</t></is></c>");
+                        if(numericCells && safeNumericCell(value))sh.append("<c r=\"").append(col(c)).append(r).append("\" t=\"n\"><v>").append(value).append("</v></c>");
+                        else sh.append("<c r=\"").append(col(c)).append(r).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(esc(value)).append("</t></is></c>");
                     }
                     sh.append("</row>");
                 }

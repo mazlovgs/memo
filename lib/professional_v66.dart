@@ -19,7 +19,7 @@ class _ProImageSelectV66 extends StatefulWidget{
 }
 class _ProImageSelectV66State extends State<_ProImageSelectV66>{
   late final chosen=widget.paths.toSet();
-  @override Widget build(BuildContext context)=>SafeArea(child:FractionallySizedBox(heightFactor:.82,child:Column(children:[
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Gömülü görseller')),body:SafeArea(child:Column(children:[
     ListTile(title:_UiText('Gömülü görseller • '+widget.paths.length.toString()),trailing:TextButton(onPressed:()=>setState((){if(chosen.length==widget.paths.length){chosen.clear();}else{chosen.addAll(widget.paths);}}),child:const _UiText('Tümünü seç / kaldır'))),
     Expanded(child:GridView.builder(padding:const EdgeInsets.all(14),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,crossAxisSpacing:8,mainAxisSpacing:8),itemCount:widget.paths.length,itemBuilder:(_,i){
       final path=widget.paths[i];return InkWell(onTap:()=>setState((){if(!chosen.remove(path))chosen.add(path);}),child:Stack(fit:StackFit.expand,children:[
@@ -101,7 +101,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Diğer Çeviriler')),body:Column(children:[
     Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-      SceneV597(asset:toolVisualV597('Diğer Çeviriler'),height:112),
+      if(files.isEmpty)SceneV597(asset:toolVisualV597('Diğer Çeviriler'),height:112),
       const SizedBox(height:12),
       Row(children:[
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’ye dönüştür')),selected:!reverse,onSelected:busy?null:(_)=>direction(false))),
@@ -109,7 +109,11 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’den dönüştür')),selected:reverse,onSelected:busy?null:(_)=>direction(true))),
       ]),
       const SizedBox(height:12),
-      DropdownButtonFormField<String>(key:ValueKey(reverse),value:kind,isExpanded:true,decoration:const InputDecoration(label:_UiText('Dönüşüm biçimi'),border:OutlineInputBorder()),items:(reverse?reverseOptions:options).entries.map((e)=>DropdownMenuItem(value:e.key,child:_UiText(e.value,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null)setState((){kind=v;if(!reverse)files.clear();error=null;});}),
+      Card(child:ListTile(leading:Icon(reverse?Icons.picture_as_pdf:Icons.swap_horiz,color:Theme.of(context).colorScheme.primary),title:const _UiText('Dönüşüm biçimi'),subtitle:_UiText((reverse?reverseOptions:options)[kind]??kind),trailing:const Icon(Icons.expand_more),onTap:busy?null:()async{
+        final picked=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.75,child:ListView(children:[for(final e in (reverse?reverseOptions:options).entries)ListTile(leading:Icon(e.key==kind?Icons.check_circle:Icons.description_outlined),title:_UiText(e.value),onTap:()=>Navigator.pop(ctx,e.key))]))));
+        if(mounted&&picked!=null&&picked!=kind)setState((){kind=picked;if(!reverse)files.clear();error=null;});
+      })),
+
       if(kind=='image'||kind=='svg')...[
         const SizedBox(height:12),
         DropdownButtonFormField<String>(value:paper,decoration:const InputDecoration(label:_UiText('Sayfa boyutu')),items:const [DropdownMenuItem(value:'auto',child:_UiText('Görsel oranı')),DropdownMenuItem(value:'a4',child:_UiText('A4'))],onChanged:busy?null:(v){if(v!=null)setState(()=>paper=v);}),
@@ -132,8 +136,8 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
         if(kind=='out_gif')const _UiText('Her sayfa 256 renkli, tek kare GIF olarak kaydedilir.'),
         if(kind=='out_svg')const _UiText('SVG içine sayfanın görseli yerleştirilir; düzenlenebilir vektör elde edilmez.'),
       ]else if(reverse)const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('PDF’nin metin katmanı aktarılır. Düzen ve görseller korunmaz; taranmış PDF için önce OCR gerekir. CSV, sayfa/satır/metin sütunları içerir.')),
-      FilledButton.tonalIcon(onPressed:busy?null:pick,icon:const Icon(Icons.add_photo_alternate),label:const _UiText('Dosya ekle')),
-      if(files.isEmpty)Card(elevation:0,child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[Icon(Icons.insert_drive_file_outlined,size:42,color:Theme.of(context).colorScheme.primary),const SizedBox(height:8),const _UiText('Dosya ekle',textAlign:TextAlign.center)]))),
+      FilledButton.icon(onPressed:busy?null:pick,icon:const Icon(Icons.add_photo_alternate),label:const _UiText('Dosya ekle')),
+
       if(busy)const LinearProgressIndicator(),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       ReorderableListView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:files.length,onReorder:(a,b)=>setState((){if(b>a)b--;files.insert(b,files.removeAt(a));}),itemBuilder:(_,i){
