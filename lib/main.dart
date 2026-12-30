@@ -295,6 +295,8 @@ class ScanPageDraft {
   String? signaturePath;
   List<TextOverlayItem> textOverlays;
   List<Offset> corners;
+  double signatureXV675,signatureYV675,signatureWidthV675;
+  bool inkOnlyV675,sharpenV675;
   List<Rect> eraseRegionsV674;
   String? stampV674;
   final List<Offset> captureSeed;
@@ -317,6 +319,8 @@ class ScanPageDraft {
     List<Offset>? corners,
     List<Rect>? eraseRegionsV674,
     this.stampV674,
+    this.signatureXV675=.85,this.signatureYV675=.85,this.signatureWidthV675=.30,
+    this.inkOnlyV675=false,this.sharpenV675=false,
     this.captureSeed = const [],
     this.captureFallback = false,
     this.captureAnalyzed = false,
@@ -882,6 +886,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'filter': draft.filter,
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
           'stampV674': draft.stampV674,
+          'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
+          'signaturePath':draft.signaturePath,
+          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
@@ -1442,6 +1449,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       eraseRegionsV674: existing?.eraseRegionsV674,
       stampV674: existing?.stampV674,
       signaturePath: existing?.signaturePath,
+      inkOnlyV675:existing?.inkOnlyV675??false,sharpenV675:existing?.sharpenV675??false,
+      signatureXV675:existing?.signatureXV675??.85,signatureYV675:existing?.signatureYV675??.85,signatureWidthV675:existing?.signatureWidthV675??.30,
       watermarkText: existing?.watermarkText,
       textOverlays: existing == null ? [] : List<TextOverlayItem>.of(existing.textOverlays),
     );
@@ -1533,7 +1542,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final defaultName = profile!=null?_ui(profile)+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
-      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:profile=='Kimlik Tara'?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced'),
+      builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:profile=='Kimlik Tara'?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced',portraitPath:drafts.length==1?drafts.first.processedPreviewPath:null),
     );
     if (saveCfg == null || !mounted) return false;
 
@@ -1550,12 +1559,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'filter': draft.filter,
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
           'stampV674': draft.stampV674,
+          'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
           'distortionEnabled': draft.distortionEnabled,
           'watermarkText': draft.watermarkText,
           'signaturePath': draft.signaturePath,
+          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,
           'corners': draft.corners
               .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
               .toList(),
@@ -3144,7 +3155,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.4.1',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.7.5',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -4652,6 +4663,40 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     }
   }
 
+  Future<void> _signV675() async{
+    const channel=MethodChannel('tospik/saf_picker');
+    try{
+      String? path=_draft.signaturePath;
+      double x=_draft.signatureXV675,y=_draft.signatureYV675,width=_draft.signatureWidthV675;
+      final choice=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(leading:const Icon(Icons.draw),title:Text(_v670('İmza seç / oluştur','Choose / create signature','Unterschrift wählen / erstellen')),onTap:()=>Navigator.pop(ctx,'new')),
+        if(path!=null)ListTile(leading:const Icon(Icons.open_with),title:Text(_v670('Konum ve boyut','Position and size','Position und Größe')),onTap:()=>Navigator.pop(ctx,'position')),
+        if(path!=null)ListTile(leading:const Icon(Icons.bookmark_add),title:Text(_v670('Koleksiyona kaydet','Save to collection','In Sammlung speichern')),onTap:()=>Navigator.pop(ctx,'store')),
+        if(path!=null)ListTile(leading:const Icon(Icons.delete_outline),title:const _UiText('Kaldır'),onTap:()=>Navigator.pop(ctx,'remove')),
+      ])));
+      if(!mounted||choice==null)return;
+      if(choice=='remove'){setState(()=>_draft.signaturePath=null);await _refreshPreview();return;}
+      if(choice=='store'){await channel.invokeMethod('signatureV671',{'action':'store','path':path});if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('İmza kaydedildi.','Signature saved.','Unterschrift gespeichert.'))));return;}
+      if(choice=='new')path=await _pickScanSignatureV675(context,channel);
+      if(!mounted||path==null)return;
+      final selectedPath=path;
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:Text(_v670('İmza yerleşimi','Signature placement','Unterschrift platzieren')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          SizedBox(height:54,child:Image.file(File(selectedPath),fit:BoxFit.contain)),
+          Text(_v670('Yatay konum','Horizontal position','Horizontale Position')),
+          Slider(value:x,onChanged:(v)=>update(()=>x=v)),
+          Text(_v670('Dikey konum','Vertical position','Vertikale Position')),
+          Slider(value:y,onChanged:(v)=>update(()=>y=v)),
+          const _UiText('Boyut'),Slider(value:width,min:.08,max:.75,onChanged:(v)=>update(()=>width=v)),
+          Text(_v670('Bu görsel imzadır; sertifikalı dijital imza değildir.','This is a visual signature, not a certified digital signature.','Dies ist eine grafische, keine zertifizierte digitale Signatur.')),
+        ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Uygula'))])));
+      if(!mounted||confirmed!=true)return;
+      setState((){_draft.signaturePath=selectedPath;_draft.signatureXV675=x;_draft.signatureYV675=y;_draft.signatureWidthV675=width;_originalV666=false;});
+      await _refreshPreview();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
+  }
+
   Future<void> _stamp674() async{
     final now=DateTime.now();
     String pad(int n)=>n.toString().padLeft(2,'0');
@@ -4672,6 +4717,14 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     if(_eraseMode674){setState(()=>_eraseMode674=false);return;}
     final path=_draft.processedPreviewPath;
     if(path==null||_rendering)return;
+    if(_draft.eraseRegionsV674.isEmpty){
+      final choice=await showDialog<bool>(context:context,builder:(ctx)=>SimpleDialog(title:Text(_v670('Silme modu','Retouch mode','Retuschemodus')),children:[
+        SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,false),child:Text(_v670('Seçilen alanı sil','Remove selected area','Ausgewählten Bereich entfernen'))),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,true),child:Text(_v670('Renkli mürekkep (kırmızı / mavi)','Colored ink (red / blue)','Farbige Tinte (rot / blau)'))),
+      ]));
+      if(!mounted||choice==null)return;
+      setState(()=>_draft.inkOnlyV675=choice);
+    }
     try{
       final codec=await ui.instantiateImageCodec(await File(path).readAsBytes());
       try{
@@ -4734,7 +4787,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
-                  TextButton.icon(onPressed:_thumbnailPath==null||_eraseMode674?null:()=>setState(()=>_originalV666=!_originalV666),icon:const Icon(Icons.compare,color:Colors.white),label:_UiText(_originalV666?'Orijinal':'Düzenlenen',style:const TextStyle(color:Colors.white))),
+                  IconButton(onPressed:_thumbnailPath==null||_eraseMode674?null:()=>setState(()=>_originalV666=!_originalV666),icon:Icon(Icons.compare,color:_originalV666?Colors.tealAccent:Colors.white),tooltip:_ui(_originalV666?'Orijinal':'Düzenlenen')),
+                  IconButton(onPressed:_rendering||_eraseMode674?null:_signV675,tooltip:_v670('İmza','Signature','Unterschrift'),icon:const Icon(Icons.draw,color:Colors.white)),
                   IconButton(onPressed: _adjustImage,
                     tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
                   TextButton(
@@ -4773,7 +4827,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
               ),
             ),
             if(_eraseMode674)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
-              const Expanded(child:_UiText('Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.',style:TextStyle(color:Colors.white70))),
+              Expanded(child:Text(_draft.inkOnlyV675?_v670('Renkli mürekkep alanını seçin. El yazısı tanıma değildir.','Select colored ink region. Not handwriting recognition.','Farbtintenbereich wählen. Keine Handschrifterkennung.'):_ui('Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.'),style:const TextStyle(color:Colors.white70))),
               IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||_draft.eraseRegionsV674.isEmpty?null:(){setState(()=>_draft.eraseRegionsV674.removeLast());unawaited(_refreshPreview());},icon:const Icon(Icons.undo,color:Colors.white)),
               TextButton(onPressed:_rendering?null:_toggleErase674,child:const _UiText('Bitti',style:TextStyle(color:Colors.white))),
             ])),
@@ -4788,7 +4842,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
             if(_adjustmentsV666)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Column(mainAxisSize:MainAxisSize.min,children:[
               Row(children:[const SizedBox(width:96,child:_UiText('Kontrast',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:.6,max:2,value:_draft.contrast.clamp(.6,2).toDouble(),onChanged:(v)=>_toneV666(contrast:v))),Text(_draft.contrast.toStringAsFixed(2),style:const TextStyle(color:Colors.white))]),
               Row(children:[const SizedBox(width:96,child:_UiText('Parlaklık',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:-.25,max:.25,value:_draft.brightness.clamp(-.25,.25).toDouble(),onChanged:(v)=>_toneV666(brightness:v))),Text('${(_draft.brightness*100).round()}',style:const TextStyle(color:Colors.white))]),
-              TextButton(onPressed:()=>_toneV666(contrast:1,brightness:0),child:const _UiText('Varsayılana dön',style:TextStyle(color:Colors.white))),
+              SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(_v670('Netlik artır','Sharpen','Schärfen'),style:const TextStyle(color:Colors.white)),value:_draft.sharpenV675,onChanged:_rendering?null:(v){setState(()=>_draft.sharpenV675=v);unawaited(_refreshPreview());}),
+              TextButton(onPressed:(){_draft.sharpenV675=false;_toneV666(contrast:1,brightness:0);},child:const _UiText('Varsayılana dön',style:TextStyle(color:Colors.white))),
             ])),
             SizedBox(
               height: 92,
@@ -5515,6 +5570,13 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     final replacement=await widget.retake?.call(index);
     if(mounted&&replacement!=null&&replacement.length==1)setState(()=>_pages[index]=replacement.single);
   }
+  Future<void> _scanTextV675(ScanPageDraft page)async{
+    const channel=MethodChannel('tospik/saf_picker');
+    final text=await channel.invokeMethod<String>('scanTextV675',{'path':page.processedPreviewPath??page.sourcePath})??'';
+    if(!mounted)return;
+    if(text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:_UiText('Okunabilir metin yok.')));return;}
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TranslatePageV675(text:text,channel:channel)));
+  }
   Future<void> _readCodes674(ScanPageDraft page) async{
     const channel=MethodChannel('tospik/saf_picker');
     final values=await channel.invokeListMethod<String>('readScanCodesV674',{'path':page.processedPreviewPath??page.sourcePath})??const <String>[];
@@ -5563,7 +5625,8 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
         if(!widget.idMode)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_readCodes674(page)),
           icon:const Icon(Icons.qr_code_scanner),label:const _UiText('QR ve barkod')),
       ]),
-      if(widget.idMode)_IdGlareHintV671(key:ValueKey(page.sourcePath),path:page.sourcePath),
+      if(!widget.idMode)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_scanTextV675(page)),icon:const Icon(Icons.translate),label:Text(_v670('Metin çıkar / çevir','Extract / translate text','Text extrahieren / übersetzen'))),
+      if(widget.idMode)_IdQualityV675(key:ValueKey(page.processedPreviewPath??page.sourcePath),path:page.processedPreviewPath??page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(widget.idMode&&widget.retake!=null)TextButton.icon(
         onPressed:_busy?null:()=>_act(()=>_retakeIdV667(index)),icon:const Icon(Icons.camera_alt_outlined),label:const _UiText('Bu yüzü yeniden çek')),
@@ -5688,7 +5751,8 @@ class _ScanSaveDialog extends StatefulWidget {
   final AppStrings strings;
   final String? profile;
   final String initialQuality;
-  const _ScanSaveDialog({required this.defaultName, required this.pageCount,this.initialFormat='PDF',required this.strings,this.profile,this.initialQuality='balanced'});
+  final String? portraitPath;
+  const _ScanSaveDialog({required this.defaultName, required this.pageCount,this.initialFormat='PDF',required this.strings,this.profile,this.initialQuality='balanced',this.portraitPath});
 
   @override
   State<_ScanSaveDialog> createState() => _ScanSaveDialogState();
@@ -5735,9 +5799,15 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
           const SizedBox(height:12),
           const Align(alignment:Alignment.centerLeft,child:_UiText('Çıktı kalitesi')),
           Wrap(spacing:6,children:[for(final entry in const {'small':'Küçük dosya','balanced':'Dengeli','high':'Yüksek kalite'}.entries)ChoiceChip(label:_UiText(entry.value),selected:_quality==entry.key,onSelected:(_)=>setState(()=>_quality=entry.key))]),
+          if(widget.pageCount==1&&widget.portraitPath!=null&&_format=='PDF')...[
+            SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(_v670('Vesikalık baskı • A4','Portrait print • A4','Passbild-Druck • A4')),subtitle:Text(_v670('6 adet, 35 × 45 mm. Resmî uygunluk kontrolü değildir.','6 prints, 35 × 45 mm. Not official compliance validation.','6 Bilder, 35 × 45 mm. Keine amtliche Prüfung.')),value:_layout=='portrait35x45',onChanged:(v)=>setState(()=>_layout=v?'portrait35x45':'separate')),
+            if(_layout=='portrait35x45')Center(child:SizedBox(width:105,height:135,child:Image.file(File(widget.portraitPath!),fit:BoxFit.cover))),
+            SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(_v670('Pasaport tek sayfa • A4','Single passport page • A4','Einzelne Passseite • A4')),subtitle:Text(_v670('125 × 88 mm nominal','125 × 88 mm nominal','125 × 88 mm Nennmaß')),value:_layout=='passportSingle',onChanged:(v)=>setState(()=>_layout=v?'passportSingle':'separate')),
+          ],
           if(widget.profile=='Kimlik Tara'&&widget.pageCount==2&&_format=='PDF')... [
             const Divider(),const _UiText('Kimlik yerleşimi'),
             Row(children:[for(final e in const {'vertical':'A4 • Alt alta','horizontal':'A4 • Yan yana','separate':'Ayrı sayfalar'}.entries)Expanded(child:Padding(padding:const EdgeInsets.all(3),child:InkWell(onTap:()=>setState(()=>_layout=e.key),borderRadius:BorderRadius.circular(12),child:Container(padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:_layout==e.key?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(12),border:Border.all(color:_layout==e.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant)),child:Column(children:[Icon(e.key=='vertical'?Icons.view_agenda_outlined:e.key=='horizontal'?Icons.view_column_outlined:Icons.copy_outlined),const SizedBox(height:4),_UiText(e.value,textAlign:TextAlign.center,style:const TextStyle(fontSize:11))])))))]),
+            RadioListTile<String>(contentPadding:EdgeInsets.zero,title:Text(_v670('Pasaport • 125 × 88 mm (nominal)','Passport • 125 × 88 mm (nominal)','Reisepass • 125 × 88 mm (Nennmaß)')),value:'passport',groupValue:_layout,onChanged:(v)=>setState(()=>_layout=v!)),
           ],
         ],
       ),
@@ -5746,7 +5816,7 @@ class _ScanSaveDialogState extends State<_ScanSaveDialog> {
         TextButton(
           onPressed: () {
             final name = _ctrl.text.trim();
-            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format,_quality,widget.profile=='Kimlik Tara'&&widget.pageCount==2?_layout:'separate'));
+            Navigator.pop(context, _ScanSaveConfig(name.isEmpty ? widget.defaultName : name, _format,_quality,_format=='PDF'&&((widget.profile=='Kimlik Tara'&&widget.pageCount==2)||(widget.pageCount==1&&['portrait35x45','passportSingle'].contains(_layout)))?_layout:'separate'));
           },
           child: _UiText(widget.strings.get('save'),style:const TextStyle(fontWeight:FontWeight.bold)),
         ),

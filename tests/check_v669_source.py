@@ -2,7 +2,7 @@
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def r(f):return (p/f).read_text()
-assert 'version: 1.4.58+61' in r('pubspec.yaml')
+assert 'version: 1.4.59+62' in r('pubspec.yaml')
 fonts=list((p/'assets/fonts_v669').iterdir())
 assert len(fonts)==20
 for font in fonts:

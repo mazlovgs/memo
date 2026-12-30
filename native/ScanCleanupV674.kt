@@ -32,7 +32,7 @@ object ScanCleanupV674 {
         canvas.drawRoundRect(right-tw-2*pad,bottom-height,right,bottom,pad*.4f,pad*.4f,bg)
         canvas.drawText(label,right-tw-pad,bottom-pad-fm.descent,paint)
     }
-    fun apply(bitmap:Bitmap,raw:List<*>?){
+    fun apply(bitmap:Bitmap,raw:List<*>?,inkOnly:Boolean=false){
         if(raw.isNullOrEmpty())return
         require(raw.size<=12){"Too many retouch regions."}
         val w=bitmap.width;val h=bitmap.height
@@ -54,7 +54,24 @@ object ScanCleanupV674 {
                 val t=(a[1]*h).roundToInt().coerceIn(0,h-1)
                 val r=(a[2]*w).roundToInt().coerceIn(l+1,w)
                 val b=(a[3]*h).roundToInt().coerceIn(t+1,h)
-                Imgproc.rectangle(mask,Point(l.toDouble(),t.toDouble()),Point((r-1).toDouble(),(b-1).toDouble()),Scalar(255.0),-1)
+                if(!inkOnly)Imgproc.rectangle(mask,Point(l.toDouble(),t.toDouble()),Point((r-1).toDouble(),(b-1).toDouble()),Scalar(255.0),-1)
+                else {
+                    val line=IntArray(r-l);val bytes=ByteArray(r-l)
+                    for(y in t until b){
+                        bitmap.getPixels(line,0,line.size,l,y,line.size,1)
+                        for(x in line.indices){
+                            val p=line[x];val red=(p shr 16) and 255;val green=(p shr 8) and 255;val blue=p and 255
+                            val hi=maxOf(red,green,blue);val lo=minOf(red,green,blue)
+                            bytes[x]=if(hi-lo>=50 && lo<165 && (blue-red>28||red-green>32))255.toByte()else 0
+                        }
+                        mask.put(y,l,bytes)
+                    }
+                }
+            }
+            if(org.opencv.core.Core.countNonZero(mask)==0)return
+            if(inkOnly){
+                val kernel=Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,org.opencv.core.Size(3.0,3.0))
+                try{Imgproc.dilate(mask,mask,kernel)}finally{kernel.release()}
             }
             Photo.inpaint(rgb,mask,result,(maxOf(w,h)/600.0).coerceIn(3.0,12.0),Photo.INPAINT_TELEA)
             Imgproc.cvtColor(result,rgba,Imgproc.COLOR_BGR2RGBA)

@@ -117,7 +117,7 @@ class ProfessionalV65(private val context: Context) {
         }finally{bmp.recycle()}
     }
     fun bookGutterV670(path:String):Double=bookGutterLineV671(path).average()
-    fun splitBook(path:String,ratio:Double?=null,bottomRatio:Double?=null):List<String>{
+    fun splitBook(path:String,ratio:Double?=null,bottomRatio:Double?=null,dewarp:Boolean=false):List<String>{
         val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
         val dir=directory()
         try{
@@ -144,7 +144,9 @@ class ProfessionalV65(private val context: Context) {
                 }
                 try{
                     val out=File(dir,"kitap-"+(i+1)+".png")
-                    out.outputStream().use{check(half.compress(Bitmap.CompressFormat.PNG,100,it))}
+                    val flattened=if(dewarp)ScanStudioV675.dewarp(half)else null
+                    try{out.outputStream().use{check((flattened?:half).compress(Bitmap.CompressFormat.PNG,100,it))}}
+                    finally{flattened?.recycle()}
                     out.absolutePath
                 }finally{if(half!==bmp)half.recycle()}
             }

@@ -395,7 +395,7 @@ class _ProV65State extends State<_ProV65Page>{
         Row(children:[Expanded(child:FilledButton.tonalIcon(onPressed:busy?null:()=>work(()=>read(true)),icon:const Icon(Icons.play_arrow),label:const _UiText('Sesli oku'))),
           IconButton(onPressed:()=>widget.channel.invokeMethod<void>('ttsStopV65'),icon:const Icon(Icons.stop),tooltip:_ui('Durdur'))]),
       ])),
-      _WorkbenchPanelV668('Metin',Icons.text_fields,_controlGroupV668([OutlinedButton(onPressed:busy?null:()=>work(()=>read(false)),child:const _UiText('Metni göster')),if(text.isNotEmpty)SelectableText(text)])),
+      _WorkbenchPanelV668('Metin',Icons.text_fields,_controlGroupV668([OutlinedButton(onPressed:busy?null:()=>work(()=>read(false)),child:const _UiText('Metni göster')),if(text.isNotEmpty)...[OutlinedButton.icon(onPressed:busy?null:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TranslatePageV675(text:text,channel:widget.channel))),icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen'))),SelectableText(text)]])),
       _WorkbenchPanelV668('Not',Icons.note_add,_controlGroupV668([
         TextField(controller:note,maxLines:2,decoration:const InputDecoration(label:_UiText('Sayfa notu'))),
         OutlinedButton(onPressed:busy?null:()=>work(()async{if(note.text.trim().isNotEmpty)submit('note',{'page':page,'text':note.text});}),child:const _UiText('Notu TXT olarak arşivle')),

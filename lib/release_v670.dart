@@ -150,7 +150,7 @@ class _BookSplitV670 extends StatefulWidget{
   @override State<_BookSplitV670> createState()=>_BookSplitV670State();
 }
 class _BookSplitV670State extends State<_BookSplitV670>{
-  double split=.5,lower=.5;bool busy=true;String error='';
+  double split=.5,lower=.5;bool busy=true,dewarp=true;String error='';
   late final Future<Size> size=File(widget.path).readAsBytes().then(_v48ImageSize);
   @override void initState(){super.initState();unawaited(init());}
   Future<void> init()async{
@@ -158,7 +158,7 @@ class _BookSplitV670State extends State<_BookSplitV670>{
   }
   Future<void> accept()async{
     setState(()=>busy=true);
-    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,paths);}
+    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower,'dewarpV675':dewarp})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,paths);}
     catch(e){if(mounted)setState(()=>error=_errorV664(e));}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Kitap Tara')),body:SafeArea(child:Column(children:[
@@ -171,6 +171,7 @@ class _BookSplitV670State extends State<_BookSplitV670>{
     ))))))),
     Text(_v670('Üst ve alt tutamaçları ayrı ayarla','Adjust both ends of the gutter','Beide Endpunkte einstellen')),
     SizedBox(height:44,child:Row(children:[Expanded(child:Slider(value:split,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>split=v))),Expanded(child:Slider(value:lower,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>lower=v)))])),
+    SwitchListTile(dense:true,title:Text(_v670('Otomatik eğrilik düzeltme','Automatic curve correction','Automatische Wölbungskorrektur')),value:dewarp,onChanged:busy?null:(v)=>setState(()=>dewarp=v)),
     if(error.isNotEmpty)Text(error),
     Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>Navigator.pop(context,[widget.path]),child:const _UiText('Tek sayfalar'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:busy?null:accept,child:const _UiText('Ortadan ayır')))])),
   ])));
@@ -221,4 +222,92 @@ class _TypedSignatureV670State extends State<_TypedSignatureV670>{
     Container(color:Colors.white,width:double.infinity,height:90,alignment:Alignment.center,child:FittedBox(fit:BoxFit.scaleDown,child:Text(name.text,style:style))),
     Wrap(spacing:8,children:[for(final color in [const Color(0xff102a43),Colors.black,Colors.blue.shade800])InkWell(onTap:()=>setState(()=>ink=color),child:CircleAvatar(radius:15,backgroundColor:color,child:ink==color?const Icon(Icons.check,color:Colors.white):null)),TextButton(onPressed:()=>setState(()=>serif=!serif),child:const _UiText('Yazı tipi'))]),
   ]),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const _UiText('İptal')),FilledButton(onPressed:busy||name.text.trim().isEmpty?null:save,child:const _UiText('Ekle'))]);
+}
+
+/// Local translation. Model download is only requested when the user explicitly
+/// starts translation; originals remain unchanged.
+class _TranslatePageV675 extends StatefulWidget {
+  const _TranslatePageV675({required this.text,required this.channel});
+  final String text;
+  final MethodChannel channel;
+  @override State<_TranslatePageV675> createState()=>_TranslatePageV675State();
+}
+class _TranslatePageV675State extends State<_TranslatePageV675>{
+  late final _input=TextEditingController(text:widget.text);
+  String _source='de',_target='tr',_result='',_error='';
+  bool _busy=false,_output=false;
+  static const languages={'tr':'Türkçe','en':'English','de':'Deutsch','fr':'Français','es':'Español','it':'Italiano','ar':'العربية'};
+  @override void dispose(){_input.dispose();super.dispose();}
+  Future<void> _translate()async{
+    if(_busy||_input.text.trim().isEmpty)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState((){_busy=true;_error='';_result='';});
+    try{
+      final translated=await widget.channel.invokeMethod<String>('translateTextV675',{'text':_input.text,'source':_source,'target':_target});
+      if(!mounted)return;
+      if(translated==null||translated.trim().isEmpty)throw StateError('No translation returned.');
+      setState((){_result=translated;_output=true;});
+    }catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Widget language(String value,ValueChanged<String?> change)=>Expanded(child:DropdownButton<String>(
+    isExpanded:true,value:value,items:[for(final e in languages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
+    onChanged:_busy?null:change));
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Belge çevirisi','Document translation','Dokumentübersetzung'))),body:SafeArea(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+    Row(children:[language(_source,(v){if(v!=null)setState(()=>_source=v);}),IconButton(onPressed:_busy?null:()=>setState((){final a=_source;_source=_target;_target=a;}),icon:const Icon(Icons.swap_horiz)),language(_target,(v){if(v!=null)setState(()=>_target=v);})]),
+    SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text(_v670('Kaynak','Source','Quelle'))),ButtonSegment(value:true,label:Text(_v670('Çeviri','Translation','Übersetzung')))],selected:{_output},onSelectionChanged:(v)=>setState(()=>_output=v.first)),
+    const SizedBox(height:8),
+    Expanded(child:Card(clipBehavior:Clip.antiAlias,child:Padding(padding:const EdgeInsets.all(12),child:_output?
+      SingleChildScrollView(child:SelectableText(_result.isEmpty?_v670('Henüz çeviri yok','No translation yet','Noch keine Übersetzung'):_result)):
+      TextField(controller:_input,enabled:!_busy,expands:true,minLines:null,maxLines:null,maxLength:30000,textAlignVertical:TextAlignVertical.top,decoration:const InputDecoration(border:InputBorder.none))))),
+    if(_error.isNotEmpty)Text(_error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    Text(_v670('İlk kullanımda dil modeli Wi-Fi ile indirilir. Metin cihazda çevrilir; belge düzeni aktarılmaz.','First use downloads language models over Wi-Fi. Text is translated on-device; layout is not retained.','Beim ersten Gebrauch werden Sprachmodelle per WLAN geladen. Text wird lokal übersetzt; das Layout bleibt nicht erhalten.'),style:Theme.of(context).textTheme.bodySmall),
+    if(_busy)const LinearProgressIndicator(),
+    Row(children:[Expanded(child:FilledButton.icon(onPressed:_busy?null:_translate,icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen')))),IconButton(onPressed:_result.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_result)),icon:const Icon(Icons.copy),tooltip:_ui('Kopyala'))]),
+  ]))));
+}
+
+/// Reuses the same signature pad, typed signature, and encrypted collection
+/// as the document signature editor.
+Future<String?> _pickScanSignatureV675(BuildContext context,MethodChannel channel)async{
+  final choice=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:Text(_v670('İmza','Signature','Unterschrift')),children:[
+    SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'draw'),child:const _UiText('İmza çiz')),
+    SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'type'),child:Text(_v670('Yazılı imza','Typed signature','Getippte Unterschrift'))),
+    SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'saved'),child:Text(_v670('İmzalarım','My signatures','Meine Unterschriften'))),
+  ]));
+  if(choice==null||!context.mounted)return null;
+  if(choice=='saved'){
+    final rows=await channel.invokeListMethod<dynamic>('signatureV671',{'action':'list'})??[];
+    if(!context.mounted)return null;
+    final id=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:Text(_v670('İmzalarım','My signatures','Meine Unterschriften')),children:[
+      if(rows.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(_v670('Kayıtlı imza yok.','No saved signatures.','Keine gespeicherten Unterschriften.'))),
+      for(final row in rows.whereType<Map>())ListTile(leading:const Icon(Icons.draw),title:Text(DateTime.fromMillisecondsSinceEpoch((row['created'] as num).toInt()).toLocal().toString().substring(0,16)),onTap:()=>Navigator.pop(ctx,row['id'].toString())),
+    ]));
+    if(id==null)return null;
+    return channel.invokeMethod<String>('signatureV671',{'action':'use','id':id});
+  }
+  final bytes=await showDialog<Uint8List>(context:context,builder:(_)=>choice=='draw'?const _SignaturePadDialog():const _TypedSignatureV670());
+  if(bytes==null||bytes.isEmpty)return null;
+  return channel.invokeMethod<String>('saveSignaturePng',{'bytes':bytes});
+}
+
+class _IdQualityV675 extends StatefulWidget {
+  const _IdQualityV675({super.key,required this.path});
+  final String path;
+  @override State<_IdQualityV675> createState()=>_IdQualityV675State();
+}
+class _IdQualityV675State extends State<_IdQualityV675>{
+  late final Future<Map<dynamic,dynamic>?> _quality=const MethodChannel('tospik/saf_picker').invokeMapMethod<dynamic,dynamic>('idQualityV675',{'path':widget.path});
+  @override Widget build(BuildContext context)=>FutureBuilder<Map<dynamic,dynamic>?>(future:_quality,builder:(_,snapshot){
+    if(snapshot.hasError)return const SizedBox.shrink();
+    final data=snapshot.data;
+    if(data==null)return const SizedBox.shrink();
+    final hints=<String>[
+      if(data['glare']==true)_v670('Yansıma ihtimali','Possible glare','Mögliche Spiegelung'),
+      if(data['lowDetail']==true)_v670('Düşük detay / netlik','Low detail / sharpness','Geringe Details / Schärfe'),
+      if(data['small']==true)_v670('Dar görüntü','Narrow image','Schmales Bild'),
+    ];
+    if(hints.isEmpty)return const SizedBox.shrink();
+    return Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Text(hints.join(' • ')+' — '+_v670('Yazıları kontrol edin.','Check the text.','Text prüfen.'),style:TextStyle(color:Theme.of(context).colorScheme.error)));
+  });
 }

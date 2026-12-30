@@ -61,10 +61,11 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test native/TableGridV674.java tests/V674RegressionTest.java native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java tests/V672RegressionTest.java tests/V673RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          javac -d /tmp/tospik-detector-test native/BookDewarpV675.java tests/V675RegressionTest.java native/TableGridV674.java tests/V674RegressionTest.java native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java tests/V672RegressionTest.java tests/V673RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
           java -cp /tmp/tospik-detector-test V671RegressionTest
           java -cp /tmp/tospik-detector-test V672RegressionTest
           java -cp /tmp/tospik-detector-test V673RegressionTest
+          java -cp /tmp/tospik-detector-test V675RegressionTest
           java -cp /tmp/tospik-detector-test V674RegressionTest
           java -cp /tmp/tospik-detector-test SmartRulesV669Test
           java -cp /tmp/tospik-detector-test ReverseFormatsV661Test
@@ -136,6 +137,7 @@ jobs:
           python3 tests/check_v672_source.py
           python3 tests/check_v673_source.py
           python3 tests/check_v674_source.py
+          python3 tests/check_v675_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -217,6 +219,7 @@ jobs:
           implementation("com.dropbox.core:dropbox-android-sdk:7.0.0")
           implementation("com.google.mlkit:text-recognition:16.0.1")
           implementation("com.google.mlkit:barcode-scanning:17.3.0")
+          implementation("com.google.mlkit:translate:17.0.3")
           implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
           implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
           implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
@@ -235,6 +238,7 @@ jobs:
           implementation 'com.dropbox.core:dropbox-android-sdk:7.0.0'
           implementation 'com.google.mlkit:text-recognition:16.0.1'
           implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+          implementation 'com.google.mlkit:translate:17.0.3'
           implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
           implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
           implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
@@ -595,6 +599,52 @@ jobs:
           if not actual or not any(x.lower() in hashes for x in actual):
               print('::warning::APK SHA-1 differs from google-services.json. Register the APK SHA-1 in Firebase Android app before Google sign-in; see apk-signing.txt.')
           PY
+
+      - name: Build signed Play bundle (manual release only)
+        if: github.event_name == 'workflow_dispatch' && vars.TOSPIK_RELEASE_BUILD == 'true'
+        env:
+          TOSPIK_KEYSTORE_BASE64: ${{ secrets.TOSPIK_KEYSTORE_BASE64 }}
+          TOSPIK_KEYSTORE_PASSWORD: ${{ secrets.TOSPIK_KEYSTORE_PASSWORD }}
+          TOSPIK_ACCOUNT_API: ${{ vars.TOSPIK_ACCOUNT_API }}
+        run: |
+          set -euo pipefail
+          test -n "$TOSPIK_KEYSTORE_BASE64" && test -n "$TOSPIK_KEYSTORE_PASSWORD"
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/tospik-play.XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$TOSPIK_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          export TOSPIK_PLAY_KEYSTORE="$ks"
+          python3 scripts/configure_play_signing_v675.py
+          cd /tmp/app
+          log="$GITHUB_WORKSPACE/out/play-bundle.log"
+          if ! flutter build appbundle --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=false" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee "$log"; then
+            python3 /tmp/app/tospik-report-build-errors.py "$log"
+            exit 1
+          fi
+          bundle="build/app/outputs/bundle/release/app-release.aab"
+          jarsigner -verify "$bundle"
+          # Verify the AAB actually uses the existing upload key.
+          keytool -exportcert -rfc -keystore "$ks" -storetype PKCS12 -storepass:env TOSPIK_KEYSTORE_PASSWORD -alias tospik > "$RUNNER_TEMP/tospik-upload-cert.pem"
+          keytool -printcert -rfc -jarfile "$bundle" > "$RUNNER_TEMP/tospik-bundle-cert.pem"
+          python3 - <<'PYVERIFY'
+          from pathlib import Path
+          import os,re
+          temp=Path(os.environ['RUNNER_TEMP'])
+          pattern=r'-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----'
+          expected=re.findall(pattern,(temp/'tospik-upload-cert.pem').read_text())
+          actual=re.findall(pattern,(temp/'tospik-bundle-cert.pem').read_text())
+          assert expected and actual and ''.join(expected[0].split())==''.join(actual[0].split()), 'Bundle signing certificate mismatch'
+          PYVERIFY
+          cp "$bundle" "$GITHUB_WORKSPACE/out/app-release.aab"
+
+      - name: Upload Play bundle artifact
+        if: github.event_name == 'workflow_dispatch' && vars.TOSPIK_RELEASE_BUILD == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tospik-pdf-play-aab
+          path: out/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload build diagnostics on failure
         if: failure()

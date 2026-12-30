@@ -566,6 +566,27 @@ class MainActivity : FlutterFragmentActivity() {
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("PRO65_MEMORY","Belge cihaz belleği için çok büyük.",null)}}
                         }
                     }
+                    "idQualityV675" -> {
+                        val path=call.argument<String>("path").orEmpty()
+                        ioExecutor.execute{
+                            try{
+                                val bitmap=decodeOrientedBitmap(path,480)
+                                try{
+                                    val w=bitmap.width;val h=bitmap.height
+                                    val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+                                    var sum=0.0;var square=0.0;var n=0
+                                    fun gray(i:Int):Int{val p=pixels[i];return (77*((p shr 16) and 255)+150*((p shr 8) and 255)+29*(p and 255)) shr 8}
+                                    for(y in h/10+1 until h-h/10-1)for(x in w/10+1 until w-w/10-1){
+                                        val i=y*w+x;val l=(4*gray(i)-gray(i-1)-gray(i+1)-gray(i-w)-gray(i+w)).toDouble()
+                                        sum+=l;square+=l*l;n++
+                                    }
+                                    val variance=if(n>0)square/n-(sum/n)*(sum/n)else 0.0
+                                    val response=mapOf("glare" to SmartRulesV669.glareV671(pixels,w,h),"lowDetail" to (variance<75.0),"small" to (minOf(w,h)<200))
+                                    runOnUiThread{result.success(response)}
+                                }finally{bitmap.recycle()}
+                            }catch(e:Exception){runOnUiThread{result.error("ID_QUALITY",e.message,null)}}
+                        }
+                    }
                     "bookGutterLineV671", "idGlareV671" -> {
                         val path=call.argument<String>("path")?:""
                         val glare=call.method=="idGlareV671"
@@ -589,7 +610,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "splitBookV65" -> {
                         val path=call.argument<String>("path").orEmpty()
                         ioExecutor.execute{
-                            try{val paths=ProfessionalV65(this).splitBook(path,call.argument<Number>("ratio")?.toDouble(),call.argument<Number>("bottomRatio")?.toDouble());runOnUiThread{result.success(paths)}}
+                            try{val paths=ProfessionalV65(this).splitBook(path,call.argument<Number>("ratio")?.toDouble(),call.argument<Number>("bottomRatio")?.toDouble(),call.argument<Boolean>("dewarpV675")==true);runOnUiThread{result.success(paths)}}
                             catch(e:Exception){runOnUiThread{result.error("BOOK65",e.message,null)}}
                         }
                     }
@@ -806,6 +827,43 @@ class MainActivity : FlutterFragmentActivity() {
                             "corners" to if (detected) state.corners else emptyList<List<Double>>()
                         ))
                     }
+                    "scanTextV675" -> {
+                        val path=call.argument<String>("path").orEmpty()
+                        ioExecutor.execute{
+                            try{
+                                val bitmap=decodeOrientedBitmap(path,3200)
+                                val reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                try{
+                                    reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener{task->
+                                        try{
+                                            if(task.isSuccessful)result.success(task.result.text)
+                                            else result.error("SCAN_OCR",task.exception?.message,null)
+                                        }finally{reader.close();bitmap.recycle()}
+                                    }
+                                }catch(e:Exception){reader.close();bitmap.recycle();throw e}
+                            }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
+                        }
+                    }
+                    "translateTextV675" -> {
+                        val text=call.argument<String>("text").orEmpty()
+                        val source=call.argument<String>("source").orEmpty()
+                        val target=call.argument<String>("target").orEmpty()
+                        val allowed=setOf("tr","en","de","fr","es","it","ar")
+                        if(text.isBlank()||text.length>30000||source !in allowed||target !in allowed){
+                            result.error("TRANSLATE","Invalid text or language.",null)
+                        }else if(source==target){result.success(text)}
+                        else{
+                            val opts=com.google.mlkit.nl.translate.TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()
+                            val translator=com.google.mlkit.nl.translate.Translation.getClient(opts)
+                            val conditions=com.google.mlkit.common.model.DownloadConditions.Builder().requireWifi().build()
+                            translator.downloadModelIfNeeded(conditions).onSuccessTask{translator.translate(text)}.addOnCompleteListener{task->
+                                try{
+                                    if(task.isSuccessful)result.success(task.result)
+                                    else result.error("TRANSLATE",task.exception?.message,null)
+                                }finally{translator.close()}
+                            }
+                        }
+                    }
                     "readScanCodesV674" -> {
                         val path=call.argument<String>("path") ?: ""
                         ioExecutor.execute {
@@ -871,8 +929,10 @@ class MainActivity : FlutterFragmentActivity() {
                                 val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
-                                    ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"))
+                                    if(call.argument<Boolean>("sharpenV675")==true)ScanStudioV675.sharpen(processed)
+                                    ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"),call.argument<Boolean>("inkOnlyV675")==true)
                                     ScanCleanupV674.stamp(processed,call.argument<String>("stampV674"))
+                                    ScanStudioV675.signature(processed,call.argument<String>("signaturePath"),call.argument<Number>("signatureXV675")?.toDouble()?:.85,call.argument<Number>("signatureYV675")?.toDouble()?:.85,call.argument<Number>("signatureWidthV675")?.toDouble()?:.30)
                                     FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
                                 } finally { processed.recycle() }
                                 runOnUiThread { result.success(outFile.absolutePath) }
@@ -2280,7 +2340,7 @@ class MainActivity : FlutterFragmentActivity() {
         val previewPaths = mutableListOf<String>()
 
         try {
-        val pairedPage = if(saveAsPdf && pages.size==2 && idLayout in setOf("vertical","horizontal"))
+        val pairedPage = if(saveAsPdf && ((pages.size==2 && idLayout in setOf("vertical","horizontal","passport")) || (pages.size==1 && idLayout in setOf("portrait35x45","passportSingle"))))
             com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4).also { doc.addPage(it) }
             else null
         pages.forEachIndexed { idx, rawPage ->
@@ -2302,8 +2362,10 @@ class MainActivity : FlutterFragmentActivity() {
             val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
 
             try {
-                ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>)
+                if(p["sharpenV675"]==true)ScanStudioV675.sharpen(processed)
+                ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>,p["inkOnlyV675"]==true)
                 ScanCleanupV674.stamp(processed,p["stampV674"] as? String)
+                ScanStudioV675.signature(processed,p["signaturePath"] as? String,(p["signatureXV675"] as? Number)?.toDouble()?:.85,(p["signatureYV675"] as? Number)?.toDouble()?:.85,(p["signatureWidthV675"] as? Number)?.toDouble()?:.30)
                 val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }
                 val png = !saveAsPdf && imageFormat == "PNG"
                 val ext = if(png) "png" else "jpg"
@@ -2324,15 +2386,22 @@ class MainActivity : FlutterFragmentActivity() {
                 if(pairedPage==null) {
                     com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, pw, ph) }
                 } else {
-                    val bw=85.6f*72f/25.4f
-                    val bh=53.98f*72f/25.4f
+                    val portrait=idLayout=="portrait35x45"
+                    val bw=(if(portrait)35f else if(idLayout.startsWith("passport"))125f else 85.6f)*72f/25.4f
+                    val bh=(if(portrait)45f else if(idLayout.startsWith("passport"))88f else 53.98f)*72f/25.4f
                     val factor=minOf(bw/processed.width,bh/processed.height)
                     val iw=processed.width*factor
                     val ih=processed.height*factor
                     val cx=pairedPage.mediaBox.width/2 + if(idLayout=="horizontal") (idx*2-1)*(bw+24f)/2 else 0f
-                    val cy=pairedPage.mediaBox.height/2 + if(idLayout=="vertical") (1-idx*2)*(bh+24f)/2 else 0f
-                    com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,pairedPage,com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,true,true).use {
-                        it.drawImage(image,cx-iw/2,cy-ih/2,iw,ih)
+                    val cy=pairedPage.mediaBox.height/2 + if(idLayout=="vertical"||idLayout=="passport") (1-idx*2)*(bh+24f)/2 else 0f
+                    com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,pairedPage,com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,true,true).use { stream ->
+                        if(portrait){
+                            val cropped=ScanStudioV675.portrait(processed)
+                            try{
+                                val photo=ByteArrayOutputStream().use{buffer->check(cropped.compress(Bitmap.CompressFormat.JPEG,96,buffer));com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromStream(doc,buffer.toByteArray().inputStream())}
+                                for(row in 0..1)for(col in 0..2)stream.drawImage(photo,55f+col*(bw+18f),pairedPage.mediaBox.height-85f-(row+1)*bh-row*18f,bw,bh)
+                            }finally{if(cropped!==processed)cropped.recycle()}
+                        }else stream.drawImage(image,cx-iw/2,cy-ih/2,iw,ih)
                     }
                 }
                 }

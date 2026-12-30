@@ -4,7 +4,7 @@ r=Path(__file__).resolve().parents[1]
 def read(p):return (r/p).read_text()
 m=read('lib/main.dart'); c=read('native/CloudAccessV64.kt'); n=read('native/MainActivity.kt'); w=read('.github/workflows/build-apk.yml')
 s=read('lib/logo_art_v602.dart'); ui=read('lib/cloud_access_v64.dart')
-assert '1.4.58+61' in read('pubspec.yaml')
+assert '1.4.59+62' in read('pubspec.yaml')
 assert 'Bütün araçlara sınırsız erişim' in read('lib/commerce_v51.dart')
 assert '31 belge aracı' not in read('lib/commerce_v51.dart')
 assert 'progressV64' in m and 'OperationProgressV64.units' in n
