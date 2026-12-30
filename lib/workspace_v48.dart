@@ -69,6 +69,17 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   }
   Size? _size,_pagePointsV667;
   Map<String,dynamic>? _selected;
+  Map<String,dynamic>? _styleBrushV684;
+  static const _styleKeysV684=['fontFamilyV666','boldV666','italicV666','underlineV666','strikeV667','alignV667','color','scale'];
+  void _copyStyleV684(Map<String,dynamic> e){
+    setState(()=>_styleBrushV684={for(final key in _styleKeysV684)if(e.containsKey(key))key:e[key]});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Biçim kopyalandı. Hedef metni seç.','Style copied. Select target text.','Stil kopiert. Zieltext wählen.'))));
+  }
+  void _applyStyleV684(Map<String,dynamic> e){
+    if(_styleBrushV684==null||e['kind']!='text')return;
+    _checkpoint();setState((){for(final key in _styleKeysV684)e.remove(key);e.addAll(_styleBrushV684!);});
+  }
+
   final List<List<Map<String,dynamic>>> _undo=[],_redo=[];
   final TransformationController _zoom=TransformationController();
   bool _zoomMode=false,_rotateMode=false,_ocrMode=false;
@@ -1064,6 +1075,10 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         for(final e in replacement) Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:InputChip(
           label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] is String ? e['find'] as String : e['text'] is String ? e['text'] as String : _ui('Seçili OCR satırını düzenle'),maxLines:1,overflow:TextOverflow.ellipsis)),
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
+      ])),
+      if(selected!=null&&selected['kind']=='text')SizedBox(height:42,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        TextButton.icon(key:const ValueKey('style-copy-v684'),onPressed:_blocked?null:()=>_copyStyleV684(selected),icon:const Icon(Icons.format_paint_outlined),label:Text(_v670('Stili kopyala','Copy style','Stil kopieren'))),
+        TextButton.icon(key:const ValueKey('style-apply-v684'),onPressed:_blocked||_styleBrushV684==null?null:()=>_applyStyleV684(selected),icon:const Icon(Icons.check),label:Text(_v670('Stili uygula','Apply style','Stil anwenden'))),
       ])),
       if(selected!=null&&selected['kind']!='replace'&&selected['kind']!='moveImageV598') Column(mainAxisSize:MainAxisSize.min,children:[
         if(selected['kind']=='signature') SizedBox(height:44,child:Row(children:[

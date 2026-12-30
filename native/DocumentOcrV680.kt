@@ -6,9 +6,9 @@ import com.google.mlkit.vision.text.Text
 /** Shared positioned OCR. Other scripts keep the explicitly selected ML Kit model. */
 object DocumentOcrV680 {
     data class Result(val text:String,val lines:List<OfficeDocuments.PositionedText>,val words:List<OfficeDocuments.PositionedText>)
-    fun fromVision(context:Context,bitmap:Bitmap,vision:Text,latin:Boolean=true):Result{
+    fun fromVision(context:Context,bitmap:Bitmap,vision:Text,latin:Boolean=true,fastIfReliable:Boolean=false):Result{
         val primary=PdfLayoutV669.gridOcr(vision)
-        val words=if(latin)OfficeOcrV679.words(context,bitmap,vision)else primary
+        val words=if(latin)OfficeOcrV679.words(context,bitmap,vision,fastIfReliable)else primary
         val unchanged=primary.size==words.size&&primary.zip(words).all{(a,b)->a.text==b.text&&a.x==b.x&&a.y==b.y}
         val layout=if(unchanged)PdfLayoutV669.ocr(vision,bitmap.width,bitmap.height)
             else OcrFusionV679.layout(bitmap.width,bitmap.height,words)

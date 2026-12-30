@@ -10,6 +10,21 @@ import kotlin.math.*
 /** Local CPU inference; weights are bundled at build time, never downloaded on device. */
 object TableModelV681 {
     private const val ASSET="models_v681/table_structure.onnx"
+    private class ConversionSessionV684(var session:OrtSession?=null)
+    private val scopedV684=ThreadLocal<ConversionSessionV684>()
+    /** Lazy session only for a running conversion; never loaded at app launch. */
+    fun <T> withConversionV684(action:()->T):T{
+        if(scopedV684.get()!=null)return action()
+        val holder=ConversionSessionV684()
+        scopedV684.set(holder)
+        try{return action()}finally{scopedV684.remove();holder.session?.close()}
+    }
+    private fun openSessionV684(env:OrtEnvironment,file:File):OrtSession=
+        OrtSession.SessionOptions().use{options->
+            options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1)
+            env.createSession(file.absolutePath,options)
+        }
+
     fun grid(context:Context,source:Bitmap,pixels:IntArray,pw:Double,ph:Double,words:List<OfficeDocuments.PositionedText>):TableGridV674.Grid?{
         if(words.size<3||words.size>60000)return null
         fun build(boxes:List<LearnedGridV681.Box>)=LearnedGridV681.build(pixels,source.width,source.height,pw,ph,boxes,words)
@@ -36,10 +51,9 @@ object TableModelV681 {
                 try{context.assets.open(ASSET).use{input->tmp.outputStream().use{input.copyTo(it)}};check(tmp.length()==30158413L);if(file.exists())check(file.delete());check(tmp.renameTo(file))}finally{tmp.delete()}
             }
             val env=OrtEnvironment.getEnvironment()
-            OrtSession.SessionOptions().use{options->
-                options.setIntraOpNumThreads(2)
-                options.setInterOpNumThreads(1)
-                env.createSession(file.absolutePath,options).use{session->
+            val holder=scopedV684.get()
+            val session=holder?.session?:openSessionV684(env,file).also{if(holder!=null)holder.session=it}
+            try{
                     val scale=800.0/max(source.width,source.height)
                     val w=(source.width*scale).roundToInt().coerceAtLeast(32)
                     val h=(source.height*scale).roundToInt().coerceAtLeast(32)
@@ -86,8 +100,7 @@ object TableModelV681 {
                             }
                         }
                     }finally{inputs.values.forEach{it.close()}}
-                }
-            }
+            }finally{if(holder==null)session.close()}
         }catch(e:Exception){android.util.Log.w("TospikTable","Local table model unavailable",e);emptyList()}
         catch(e:LinkageError){android.util.Log.w("TospikTable","Local table runtime unavailable",e);emptyList()}
         catch(e:OutOfMemoryError){android.util.Log.w("TospikTable","Not enough memory for learned analysis");emptyList()}

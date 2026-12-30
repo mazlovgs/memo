@@ -53,12 +53,14 @@ object OfficeOcrV679 {
             return PdfLayoutV669.ocr(vision,bitmap.width,bitmap.height)
         return OcrFusionV679.layout(bitmap.width,bitmap.height,words)
     }
-    fun words(context:Context,bitmap:Bitmap,vision:Text):List<OfficeDocuments.PositionedText>{
+    fun words(context:Context,bitmap:Bitmap,vision:Text,fastIfReliable:Boolean=false):List<OfficeDocuments.PositionedText>{
         val primary=vision.textBlocks.flatMap{it.lines}.flatMap{it.elements}.mapNotNull{word->
             val b=word.boundingBox?:return@mapNotNull null
             if(b.width()<=0||b.height()<=0)return@mapNotNull null
             OcrFusionV679.Word(OfficeDocuments.PositionedText(word.text,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false),word.confidence.toDouble()*100)
         }
+        val confidence=primary.map{it.confidence}.average()/100.0
+        if(fastIfReliable&&OcrQualityV684.reliable(vision.text,confidence,primary.size))return primary.map{it.region}
         val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable",e);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable",e);emptyList()}
         return OcrFusionV679.merge(primary,fallback)
     }

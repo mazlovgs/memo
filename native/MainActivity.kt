@@ -368,6 +368,7 @@ class MainActivity : FlutterFragmentActivity() {
         ttsV65?.stop(); ttsV65?.shutdown()
         readerFullV597.shutdown()
         readerThumbV597.shutdown()
+        scanOcrExecutorV684.shutdown()
         super.onDestroy()
     }
     private var ttsV65: android.speech.tts.TextToSpeech? = null
@@ -393,6 +394,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val cloudExecutorV64=Executors.newSingleThreadExecutor()
     private val cloudThumbExecutorV662=Executors.newFixedThreadPool(2)
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val scanOcrExecutorV684=Executors.newSingleThreadExecutor()
     private fun executeProgressV64(action:()->Unit){
         OperationProgressV64.reset()
         ioExecutor.execute{OperationProgressV64.run(action)}
@@ -905,32 +907,46 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "scanTextV675" -> {
                         val path=call.argument<String>("path").orEmpty()
-                        ioExecutor.execute{
+                        scanOcrExecutorV684.execute{
                             try{
                                 val bitmap=decodeOrientedBitmap(path,3200)
                                 val reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                 try{
-                                    reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener{task->
-                                        ioExecutor.execute{
-                                            try{
-                                                if(!task.isSuccessful)throw task.exception?:IllegalStateException("OCR failed")
-                                                val primary=task.result
-                                                val recognized=primary
-                                                var output=DocumentOcrV680.fromVision(this,bitmap,recognized).text
-                                                if(output.isBlank()){
-                                                    val alt=OcrRetryV678.contrast(bitmap)
-                                                    if(alt!=null){
-                                                        val retry=reader.process(InputImage.fromBitmap(alt,0))
-                                                        try{output=Tasks.await(retry,20,java.util.concurrent.TimeUnit.SECONDS).text}
-                                                        finally{if(retry.isComplete)alt.recycle()else retry.addOnCompleteListener{alt.recycle()}}
-                                                    }
-                                                }
-                                                runOnUiThread{result.success(output)}
-                                            }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
-                                            finally{reader.close();bitmap.recycle()}
-                                        }
+                                    // Await ML Kit completion before releasing its input.
+                                    fun recognize(input:Bitmap):com.google.mlkit.vision.text.Text{
+                                        val owned=input.copy(Bitmap.Config.ARGB_8888,false)?:error("OCR bitmap copy failed")
+                                        val task=try{reader.process(InputImage.fromBitmap(owned,0))}catch(e:Exception){owned.recycle();throw e}
+                                        try{return Tasks.await(task,12,java.util.concurrent.TimeUnit.SECONDS)}
+                                        finally{if(task.isComplete)owned.recycle()else task.addOnCompleteListener{owned.recycle()}}
                                     }
-                                }catch(e:Exception){reader.close();bitmap.recycle();throw e}
+                                    fun confidence(t:com.google.mlkit.vision.text.Text)=t.textBlocks.flatMap{it.lines}.flatMap{it.elements}.map{it.confidence.toDouble()}.average()
+                                    fun score(t:com.google.mlkit.vision.text.Text)=OcrQualityV684.score(t.text,confidence(t))
+                                    var bestBitmap=bitmap
+                                    var best=recognize(bitmap)
+                                    try{
+                                        val count=best.textBlocks.flatMap{it.lines}.sumOf{it.elements.size}
+                                        if(!OcrQualityV684.reliable(best.text,confidence(best),count)){
+                                            for(angle in listOf(90f,270f,180f)){
+                                                val rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,android.graphics.Matrix().apply{postRotate(angle)},true)
+                                                try{
+                                                    val trial=recognize(rotated)
+                                                    if(score(trial)>score(best)*1.12){
+                                                        if(bestBitmap!==bitmap)bestBitmap.recycle()
+                                                        bestBitmap=rotated;best=trial
+                                                    }
+                                                }finally{if(rotated!==bestBitmap)rotated.recycle()}
+                                                if(OcrQualityV684.reliable(best.text,confidence(best),best.textBlocks.flatMap{it.lines}.sumOf{it.elements.size}))break
+                                            }
+                                        }
+                                        if(!OcrQualityV684.reliable(best.text,confidence(best),best.textBlocks.flatMap{it.lines}.sumOf{it.elements.size})){
+                                            OcrRetryV678.contrast(bestBitmap)?.let{alt->
+                                                try{val trial=recognize(alt);if(score(trial)>score(best)*1.08)best=trial}finally{alt.recycle()}
+                                            }
+                                        }
+                                        val output=DocumentOcrV680.fromVision(this,bestBitmap,best,fastIfReliable=true).text
+                                        runOnUiThread{result.success(output)}
+                                    }finally{if(bestBitmap!==bitmap)bestBitmap.recycle()}
+                                }finally{reader.close();bitmap.recycle()}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
                         }
                     }
@@ -956,7 +972,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     result.error("TRANSLATE_TIMEOUT","Language model or translation timed out.",null)
                                 }
                             }
-                            handler.postDelayed(timeout,if(prepare)120000L else 150000L)
+                            handler.postDelayed(timeout,if(prepare)90000L else 35000L)
                             fun finish(value:Any?,failure:Exception?){
                                 handler.removeCallbacks(timeout)
                                 try{
@@ -966,13 +982,17 @@ class MainActivity : FlutterFragmentActivity() {
                                     }
                                 }finally{translator.close()}
                             }
-                            translator.downloadModelIfNeeded(conditions).addOnCompleteListener{download->
-                                if(!download.isSuccessful)finish(null,download.exception?:IllegalStateException("Model unavailable"))
-                                else if(prepare)finish(true,null)
-                                else if(replied.get())translator.close()
-                                else translator.translate(text).addOnCompleteListener{task->
+                            fun translatePrepared(){
+                                if(replied.get()){translator.close();return}
+                                translator.translate(text).addOnCompleteListener{task->
                                     finish(if(task.isSuccessful)task.result else null,if(task.isSuccessful)null else task.exception?:IllegalStateException("Translation failed"))
                                 }
+                            }
+                            if(!prepare&&call.argument<Boolean>("modelsPreparedV684")==true)translatePrepared()
+                            else translator.downloadModelIfNeeded(conditions).addOnCompleteListener{download->
+                                if(!download.isSuccessful)finish(null,download.exception?:IllegalStateException("Model unavailable"))
+                                else if(prepare)finish(true,null)
+                                else translatePrepared()
                             }
                         }
                     }
@@ -1375,6 +1395,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val automatic = call.argument<Boolean>("automatic") == true
                         val screenModeV601 = call.argument<Boolean>("screenModeV601") == true
                         val objectModeV602 = call.argument<Boolean>("objectModeV602") == true
+                        val textFullFrameV684=!automatic&&call.argument<Boolean>("textFullFrameV684")==true
                         val initialState = CameraXBridge.scanState
                         val initialAge = SystemClock.elapsedRealtime() - initialState.timestamp
                         val initialCorners = initialState.corners
@@ -1448,7 +1469,7 @@ class MainActivity : FlutterFragmentActivity() {
                                             // Even a manually captured, not-yet-stable live outline
                                             // guides the still-image search. Only a fresh stable
                                             // shutter outline may be used without photo evidence.
-                                            val points = try { if (objectModeV602) listOf(listOf(0.0,0.0),listOf(1.0,0.0),listOf(1.0,1.0),listOf(0.0,1.0)) else detectCornersFromPath(outFile.absolutePath, hint, trusted, partialGallery = !automatic && !screenModeV601, autoReview = automatic) }
+                                            val points = try { if (objectModeV602||textFullFrameV684) listOf(listOf(0.0,0.0),listOf(1.0,0.0),listOf(1.0,1.0),listOf(0.0,1.0)) else detectCornersFromPath(outFile.absolutePath, hint, trusted, partialGallery = !automatic && !screenModeV601, autoReview = automatic) }
                                                 catch (e: Exception) {
                                                     Log.w("TospikCam", "Captured edge review failed", e)
                                                     if (trusted) hint else emptyList()

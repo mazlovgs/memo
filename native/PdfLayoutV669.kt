@@ -67,7 +67,7 @@ object PdfLayoutV669 {
             "learned"->learned()?:old()
             "ppt"->learned()
             "classic"->old()
-            else->FormGridV679.compact(TableGridV674.detectForm683(pixels,bitmap.width,bitmap.height,pw,ph,words,true))?:old()?:learned()
+            else->FormGridV679.compact(TableGridV674.detectForm684(pixels,bitmap.width,bitmap.height,pw,ph,words,true,true))?:FormGridV679.compact(TableGridV674.detectForm683(pixels,bitmap.width,bitmap.height,pw,ph,words,true))?:old()?:learned()
         }
     }
     fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{

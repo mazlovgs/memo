@@ -41,6 +41,22 @@ void main(){
     expect(find.text('Çeviri metni'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
+  testWidgets('prepared model is reused for repeat translation',(tester)async{
+    const ch=MethodChannel('tospik/v684_translation');
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var prepared=0,translated=0;
+    messenger.setMockMethodCallHandler(ch,(call)async{
+      if(call.method=='prepareTranslationV683'){prepared++;return true;}
+      if(call.method=='translateTextV675'){translated++;expect(call.arguments['modelsPreparedV684'],true);return 'Translated';}
+      return null;
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(ch,null));
+    await tester.pumpWidget(MaterialApp(home:translationPageV683('Hello',ch)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));await tester.pumpAndSettle();
+    expect(prepared,1);expect(translated,2);expect(tester.takeException(),isNull);
+  });
   testWidgets('form box opens editing immediately and keeps draft after confirming',(tester)async{
     const ch=MethodChannel('tospik/v683_form');
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

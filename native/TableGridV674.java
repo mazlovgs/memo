@@ -177,6 +177,9 @@ public final class TableGridV674 {
         return detectForm683(p,w,h,pw,ph,words,false);
     }
     public static Grid detectForm683(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,boolean compactRows){
+        return detectForm684(p,w,h,pw,ph,words,compactRows,false);
+    }
+    public static Grid detectForm684(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,boolean compactRows,boolean compactColumns){
         if(w<40||h<40||p.length!=(long)w*h||pw<=0||ph<=0||words.size()<4||words.size()>8000)return null;
         int offset=Math.max(3,Math.min(10,h/180));
         int minRun=Math.max(24,w/12);
@@ -201,10 +204,10 @@ public final class TableGridV674 {
             if(rules.size()>160)return null;
         }
         rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
-        return buildForm677(p,w,h,pw,ph,words,rules,compactRows);
+        return buildForm677(p,w,h,pw,ph,words,rules,compactRows,compactColumns);
     }
-    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){return buildForm677(p,w,h,pw,ph,words,rules,false);}
-    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules,boolean compactRows){
+    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){return buildForm677(p,w,h,pw,ph,words,rules,false,false);}
+    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules,boolean compactRows,boolean compactColumns){
         if(rules.size()<3)return null;
         List<OfficeDocuments.PositionedText> sorted=new ArrayList<>();
         for(OfficeDocuments.PositionedText t:words){
@@ -243,7 +246,7 @@ public final class TableGridV674 {
         }
         for(List<OfficeDocuments.PositionedText> group:groups){
             xx.add((int)Math.floor(group.get(0).x));
-            xx.add((int)Math.ceil(group.stream().mapToDouble(t->t.x+t.w).max().orElse(0)+2));
+            if(!compactColumns)xx.add((int)Math.ceil(group.stream().mapToDouble(t->t.x+t.w).max().orElse(0)+2));
         }
         for(int[] rule:rules){xx.add(rule[0]);xx.add(rule[1]+1);yy.add(rule[2]+1);}
         if(compactRows){
@@ -268,6 +271,12 @@ public final class TableGridV674 {
             OfficeDocuments.PositionedText first=group.get(0);
             double right=group.stream().mapToDouble(t->t.x+t.w).max().orElse(first.x+first.w);
             int c0=Math.min(nc-1,nearest677(x,first.x)),c1=Math.max(c0+1,nearest677(x,right));
+            if(compactColumns){
+                // Text ends vary with word length; use existing field boundaries
+                // instead of inventing a column after each word.
+                while(c1<nc&&x[c1]<right-Math.max(2,w/300))c1++;
+                if(c0>0&&x[c0]>first.x+Math.max(3,w/160))return null;
+            }
             int r=bin(y,center677(first));if(r<0||c1>nc)return null;
             for(int c=c0;c<c1;c++)if(matrix[r][c]!=null)return null;
             Cell cell=new Cell(r,c0,1,c1-c0);cell.borders=0;

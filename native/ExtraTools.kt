@@ -68,7 +68,7 @@ class ExtraTools(private val context: Context,
         return when(tool) {
             "JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır", "Resim Sıkıştır" -> images(tool,args)
             "PDF -> PowerPoint" -> listOf(writeChecked(out(name,"pptx")) { pdfToPpt(source,it,args) })
-            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { pdfToExcel(source,it,args) })
+            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { TableModelV681.withConversionV684{pdfToExcel(source,it,args)} })
             "PowerPoint -> PDF" -> listOf(writeChecked(out(name,"pdf")) { pptToPdf(source,it,args) })
             "Excel -> PDF" -> listOf(writeChecked(out(name,"pdf")) { excelToPdf(source,it,args) })
             "PDF -> PDF/A" -> listOf(writeChecked(out(name,"pdf")) { archive(source,it) })
@@ -328,15 +328,17 @@ class ExtraTools(private val context: Context,
                 require(selected.size<=300){"1–300 pages."}
                 var completed=0
                 renderPdf(source,2500,args.str("range")){i,bmp,w,h->
+                    OperationProgressV64.stage(completed,selected.size,1,5)
                     val native=PdfLayoutV669.gridGlyphs(doc,i,bmp.width,bmp.height)
                     // Unsupported geometry must not silently replace native text with OCR.
                     val raw=if(native.isEmpty())PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()else ""
+                    OperationProgressV64.stage(completed,selected.size,2,5)
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
                         OfficeOcrV679.words(context,bmp,OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
-                    OperationProgressV64.stage(completed,selected.size,1,3)
+                    OperationProgressV64.stage(completed,selected.size,3,5)
                     val grid=PdfLayoutV669.grid(bmp,w,h,words,context,args["tableEngine"] as? String?:"auto")
-                    OperationProgressV64.stage(completed,selected.size,2,3)
+                    OperationProgressV64.stage(completed,selected.size,4,5)
                     grids.add(grid)
                     sheets.add(when{
                         grid!=null->emptyList()
@@ -344,7 +346,7 @@ class ExtraTools(private val context: Context,
                         else->ConversionRulesV46.table(words.map{f->ConversionRulesV46.Fragment(f.text,f.x,f.y+f.h,f.w,f.h)})
                     })
                     completed++
-                    OperationProgressV64.stage(completed,selected.size,0,3)
+                    OperationProgressV64.stage(completed,selected.size,0,5)
                 }
             }
             require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}

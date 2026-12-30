@@ -244,6 +244,7 @@ class PdfToolsV42(private val context: Context) {
         try {
             val originalBytes = source.length()
             open(path).use { doc ->
+                OperationProgressV64.stage(0,1,1,4)
                 val queue = ArrayDeque<PDResources>()
                 val seen = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
                 val replacements = IdentityHashMap<COSStream, PDImageXObject?>()
@@ -267,13 +268,16 @@ class PdfToolsV42(private val context: Context) {
                         }
                     }
                 }
+                OperationProgressV64.stage(0,1,2,4)
                 if (changed > 0 || level=="lossless") doc.save(target) else source.copyTo(target)
                 if (target.length() >= originalBytes) {
                     source.copyTo(target, overwrite = true)
                     changed = 0
                 }
+                OperationProgressV64.stage(0,1,3,4)
                 PDDocument.load(target, memory()).use { check(it.numberOfPages == doc.numberOfPages) { "PDF sayfa sayısı değişti." } }
             }
+            OperationProgressV64.stage(0,1,4,4)
             check(target.length() > 0) { "Sıkıştırılmış dosya oluşturulamadı." }
             return mapOf("path" to target.absolutePath, "origBytes" to originalBytes,
                 "newBytes" to target.length(), "changedImages" to changed)

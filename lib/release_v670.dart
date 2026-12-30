@@ -241,9 +241,23 @@ class _TranslatePageV675State extends State<_TranslatePageV675>{
   bool _busy=false,_output=false,_wifiOnly=false;
   int _job=0;
   String _phase='';
+  final _preparedV684=<String>{};
   static const languages={'tr':'Türkçe','en':'English','de':'Deutsch','fr':'Français','es':'Español','it':'Italiano','ar':'العربية'};
   @override void dispose(){_input.dispose();super.dispose();}
   void _cancel(){_job++;setState((){_busy=false;_phase='';});}
+  String get _modelKeyV684{final pair=[_source,_target]..sort();return pair.join('/');}
+  Future<void> _prepareOnlyV684()async{
+    if(_busy)return;
+    final job=++_job,key=_modelKeyV684;
+    final args={'source':_source,'target':_target,'wifiOnly':_wifiOnly};
+    setState((){_busy=true;_error='';_phase=_v670('Dil modelleri kontrol ediliyor / indiriliyor…','Checking / downloading language models…','Sprachmodelle werden geprüft / geladen…');});
+    try{
+      final ready=await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:95));
+      if(ready!=true)throw StateError('Language models unavailable.');
+      if(mounted&&job==_job)setState(()=>_preparedV684.add(key));
+    }catch(e){if(mounted&&job==_job)setState(()=>_error=_v670('Model hazır değil. Bağlantıyı kontrol et ve tekrar dene.','Model not ready. Check the connection and retry.','Modell nicht bereit. Verbindung prüfen und erneut versuchen.')+'\n'+_errorV664(e));}
+    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
+  }
   Future<void> _translate()async{
     if(_busy||_input.text.trim().isEmpty)return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -251,14 +265,20 @@ class _TranslatePageV675State extends State<_TranslatePageV675>{
     final args={'text':_input.text,'source':_source,'target':_target,'wifiOnly':_wifiOnly};
     setState((){_busy=true;_error='';_result='';_phase=_v670('Dil modelini hazırlıyor…','Preparing language model…','Sprachmodell wird vorbereitet…');});
     try{
-      await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:125));
+      final modelKey=_modelKeyV684;
+      if(!_preparedV684.contains(modelKey)){
+        final ready=await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:95));
+        if(ready!=true)throw StateError('Language models unavailable.');
+        if(!mounted||job!=_job)return;
+        _preparedV684.add(modelKey);
+      }
       if(!mounted||job!=_job)return;
       setState(()=>_phase=_v670('Metin çevriliyor…','Translating text…','Text wird übersetzt…'));
-      final translated=await widget.channel.invokeMethod<String>('translateTextV675',args).timeout(const Duration(seconds:155));
+      final translated=await widget.channel.invokeMethod<String>('translateTextV675',{...args,'modelsPreparedV684':true}).timeout(const Duration(seconds:40));
       if(!mounted||job!=_job)return;
       if(translated==null||translated.trim().isEmpty)throw StateError('No translation returned.');
       setState((){_result=translated;_output=true;});
-    }catch(e){if(mounted&&job==_job)setState(()=>_error=_v670('Çeviri tamamlanamadı. İnternet bağlantısını ve dil seçimini kontrol edip yeniden dene.','Translation failed. Check your connection and selected languages, then retry.','Übersetzung fehlgeschlagen. Verbindung und Sprachen prüfen, dann erneut versuchen.')+'\n'+_errorV664(e));}
+    }catch(e){_preparedV684.clear();if(mounted&&job==_job)setState(()=>_error=_v670('Çeviri tamamlanamadı. İnternet bağlantısını ve dil seçimini kontrol edip yeniden dene.','Translation failed. Check your connection and selected languages, then retry.','Übersetzung fehlgeschlagen. Verbindung und Sprachen prüfen, dann erneut versuchen.')+'\n'+_errorV664(e));}
     finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
   }
   Future<void> _exportV683(String format)async{
@@ -286,6 +306,10 @@ class _TranslatePageV675State extends State<_TranslatePageV675>{
       TextField(controller:_input,enabled:!_busy,expands:true,minLines:null,maxLines:null,maxLength:30000,textAlignVertical:TextAlignVertical.top,decoration:const InputDecoration(border:InputBorder.none))))),
     if(_error.isNotEmpty)Text(_error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     if(!_busy)Row(children:[Expanded(child:Text(_v670('Yalnız Wi-Fi ile model indir','Download model on Wi-Fi only','Modell nur per WLAN laden'))),Switch(value:_wifiOnly,onChanged:(v)=>setState(()=>_wifiOnly=v))]),
+    if(!_busy)Row(children:[
+      Expanded(child:Text(_preparedV684.contains(_modelKeyV684)?_v670('Dil modelleri hazır','Language models ready','Sprachmodelle bereit'):_v670('Dil modeli kontrol edilmedi','Language model not checked','Sprachmodell nicht geprüft'),style:Theme.of(context).textTheme.bodySmall)),
+      TextButton.icon(onPressed:_preparedV684.contains(_modelKeyV684)?null:_prepareOnlyV684,icon:const Icon(Icons.download_for_offline_outlined),label:Text(_v670('Modeli hazırla','Prepare model','Modell vorbereiten'))),
+    ]),
     Text(_v670('İlk kullanımda dil modeli internetten indirilir. Çeviri cihazda yapılır; belge düzeni aktarılmaz.','First use downloads language models. Translation is on-device; layout is not retained.','Beim ersten Gebrauch werden Sprachmodelle geladen. Übersetzung lokal; Layout bleibt nicht erhalten.'),style:Theme.of(context).textTheme.bodySmall),
     if(_busy)Row(children:[const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)),const SizedBox(width:8),Expanded(child:Text(_phase)),TextButton(onPressed:_cancel,child:Text(_v670('Beklemeyi bırak','Stop waiting','Warten beenden')))]),
     Row(children:[Expanded(child:FilledButton.icon(onPressed:_busy?null:_translate,icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen')))),IconButton(onPressed:_result.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_result)),icon:const Icon(Icons.copy),tooltip:_ui('Kopyala')),PopupMenuButton<String>(enabled:!_busy&&_result.isNotEmpty,icon:const Icon(Icons.download),onSelected:_exportV683,itemBuilder:(_)=>[for(final format in ['txt','docx','pdf'])PopupMenuItem(value:format,child:Text(format.toUpperCase()))])]),

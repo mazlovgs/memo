@@ -718,6 +718,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                 require(count>0){"PDF içinde sayfa bulunamadı."}
                 require(doc.signatureDictionaries.isEmpty()){"Dijital imzalı PDF'yi değiştirmek imzayı geçersiz kılabilir."}
                 if(operation!="unlock")require(!doc.isEncrypted){"Önce belge sahibi parolasıyla PDF kilidini açın."}
+                if(preview==null)OperationProgressV64.stage(0,1,1,4)
                 when(operation){
                     "sign"->if(args.containsKey("canvas"))canvas(doc,args,preview)else signature(doc,args,preview)
                     "edit"->if(args.containsKey("canvas"))canvas(doc,args,preview)else{
@@ -737,7 +738,9 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     }
                     "repair"->verifyContents(doc)
                 }
+                if(preview==null)OperationProgressV64.stage(0,1,2,4)
                 doc.save(output)
+                if(preview==null)OperationProgressV64.stage(0,1,3,4)
                 if(operation=="protect") {
                     var rejected=false
                     try { PDDocument.load(output,"",memory()).use{} }
@@ -751,6 +754,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     if(operation=="repair")verifyContents(verified)
                 }
             }
+            if(preview==null)OperationProgressV64.stage(0,1,4,4)
             return output.absolutePath
         }catch(e:Exception){output.delete();throw e}
     }

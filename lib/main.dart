@@ -715,9 +715,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(_startupReadyV55&&widget.enableCommerce){unawaited(_commerce.start());if(_accountV58.verified)unawaited(_commerce.restore());}
     }
   }
-  Future<void> _syncDeviceV676({bool offer=false}) async {
+  Future<void> _syncDeviceV676({bool offer=false,bool force=false}) async {
+    final hadFull=_accessV55,hadFolder=_folderAccessV6762;
     await _accessStatusV55(offer:offer);
-    if(mounted&&(_accessV55||_folderAccessV6762))await _refreshDeviceV54(force:true);
+    if(mounted&&(_accessV55||_folderAccessV6762))await _refreshDeviceV54(force:force||offer||(!hadFull&&_accessV55)||(!hadFolder&&_folderAccessV6762));
   }
   Future<void> _refreshDeviceV54({bool force=false}) async {
     if(!mounted||_promptV55||(!_accessV55&&!_folderAccessV6762))return;
@@ -757,7 +758,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   Future<void> _grantV54(String method) async{
     if(isBusy)return;
-    try{await _channel.invokeMethod<bool>(method);await _syncDeviceV676();}
+    try{await _channel.invokeMethod<bool>(method);await _syncDeviceV676(force:true);}
     catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
   }
   Future<void> _openDeviceV54(Map<String,dynamic> row,{bool toolsMenu=false}) async {
@@ -1360,7 +1361,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     Map<String,dynamic>? templateV671,
   }) async {
     if (paths.isEmpty) throw PlatformException(code: 'EMPTY_OUTPUT', message: 'Çıktı dosyası oluşmadı.');
-    if(mounted&&showProcessing)setState(()=>processingStage=_ui('Dosyalar arşivleniyor…'));
+    if(mounted&&showProcessing)setState((){processingStage=_ui('Dosyalar arşivleniyor…');progress=math.max(progress,.90);});
     final all = [...paths, ...pagePreviewPaths];
     final archived = await _channel.invokeListMethod<String>('archiveDocuments', {
       'paths': all, 'names': [
@@ -1506,7 +1507,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? (_cardProfileV677(profile)||['Pasaport','Vesikalık','İmza','Kitap Tara','Akıllı Sil'].contains(profile)||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
+      filter: existing?.filter ?? (_cardProfileV677(profile)||['Pasaport','Vesikalık','İmza','Kitap Tara','Akıllı Sil','Metin OCR'].contains(profile)||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1514,7 +1515,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       captureFallback: existing == null && (captured?.liveFallback ?? false),
       captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
       softFocus: existing?.softFocus ?? captured?.softFocus ?? false,
-      distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602),
+      distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602&&profile!='Metin OCR'),
       rotateDeg: existing?.rotateDeg ?? 0,
       eraseRegionsV674: existing?.eraseRegionsV674,
       eraseBrushV683:existing?.eraseBrushV683,
@@ -1597,7 +1598,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _reviewScanBatch(List<ScanPageDraft> pages, {String? profile}) async {
     while (mounted) {
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
-        builder: (_) => _ScanBatchPage(initialPages: pages, idMode:_cardProfileV677(profile),initialActionV677:profile,
+        builder: (_) => _ScanBatchPage(initialPages: pages, idMode:_cardProfileV677(profile),initialActionV677:profile,renderOcrV684:(draft)=>_renderCroppedPreview(draft,maxSide:3000),
           retake:_cardProfileV677(profile)?(int side)=>_captureScanSession(const [],profile:profile,retakeIdSide:side):null, capture: (existing)async{final added=await _captureScanSession(existing,profile:profile);return profile=='Kitap Tara'?_splitBookPagesV670(added):added;},
           gallery: ()async{final added=await _pickScanGalleryPages();return profile=='Kitap Tara'?_splitBookPagesV670(added):added;}, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true,profile:profile))));
       if (!mounted || accepted == null || accepted.isEmpty) return;
@@ -2873,13 +2874,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     width: 148,
                     height: 148,
                     child: CircularProgressIndicator(
-                      value: progress,
+                      value: progress>0?progress:null,
                       strokeWidth: 10,
                       backgroundColor: Colors.grey.shade200,
                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
                     ),
                   ),
-                  Text('${(progress*100).floor()}%',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:32)),
+                  Text(progress>0?'${(progress*100).floor()}%':'—',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:32)),
                 ],
               ),
             ),
@@ -3260,7 +3261,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.3',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.4',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -4727,6 +4728,9 @@ class _CornerCropStepPageState extends State<_CornerCropStepPage> {
   }
 }
 
+@visibleForTesting
+Widget scanRetouchPageV684(ScanPageDraft page,Future<String?> Function(ScanPageDraft,{int? maxSide}) render)=>_ScanPageEditorScreen(page:page,onDetectCorners:()async=>_fullScanFrame,onRenderCroppedPreview:render,initialEraseV680:true);
+
 class _ScanPageEditorScreen extends StatefulWidget {
   final ScanPageDraft page;
   final Future<List<Offset>> Function() onDetectCorners;
@@ -4760,12 +4764,35 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   bool _brushModeV683=false;
   double _brushRadiusV683=.018;
   List<Offset> _brushPointsV683=[];
+  double _eraseZoomV684=1;
+  Offset? _eraseOriginV684;
+  final _erasePointersV684=<int,Offset>{};
+  bool _erasePinchV684=false;
+  final _eraseUndoV684=<(List<Rect>,List<ScanBrushV683>)>[];
+  final _eraseRedoV684=<(List<Rect>,List<ScanBrushV683>)>[];
+  (List<Rect>,List<ScanBrushV683>) _eraseSnapshotV684()=> (List.of(_draft.eraseRegionsV674),List.of(_draft.eraseBrushV683));
+  void _eraseRememberV684(){_eraseUndoV684.add(_eraseSnapshotV684());_eraseRedoV684.clear();}
+  void _eraseHistoryV684(bool redo){
+    final from=redo?_eraseRedoV684:_eraseUndoV684;
+    final to=redo?_eraseUndoV684:_eraseRedoV684;
+    if(from.isEmpty)return;
+    setState((){
+      to.add(_eraseSnapshotV684());final old=from.removeLast();
+      _draft.eraseRegionsV674..clear()..addAll(old.$1);
+      _draft.eraseBrushV683..clear()..addAll(old.$2);
+      _originalV666=false;
+    });unawaited(_refreshPreview());
+  }
+
 
   @override
   void initState() {
     super.initState();
     _draft = widget.page;
     _brushModeV683=_draft.eraseBrushV683.isNotEmpty;
+    final rectangles=<Rect>[],brushes=<ScanBrushV683>[];
+    for(final r in _draft.eraseRegionsV674){_eraseUndoV684.add((List.of(rectangles),List.of(brushes)));rectangles.add(r);}
+    for(final b in _draft.eraseBrushV683){_eraseUndoV684.add((List.of(rectangles),List.of(brushes)));brushes.add(b);}
     unawaited(_refreshPreview().then((_) async{if(mounted&&widget.initialEraseV680)await _toggleErase674();}));
   }
 
@@ -4884,42 +4911,85 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
         final frame=await codec.getNextFrame();
         final size=Size(frame.image.width.toDouble(),frame.image.height.toDouble());
         frame.image.dispose();
-        if(mounted)setState((){_eraseSize674=size;_eraseMode674=true;_originalV666=false;});
+        if(mounted)setState((){_eraseSize674=size;_eraseMode674=true;_originalV666=false;_eraseZoomV684=1;_eraseOriginV684=null;});
       }finally{codec.dispose();}
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Önizleme hazırlanamadı. Yeniden deneyin.')));}
   }
   Widget _erasePreview674(String path)=>LayoutBuilder(builder:(_,constraints){
     final size=_eraseSize674!;
-    final scale=math.min(constraints.maxWidth/size.width,constraints.maxHeight/size.height);
-    final w=size.width*scale,h=size.height*scale;
-    Offset normal(Offset p)=>Offset((p.dx/w).clamp(0,1).toDouble(),(p.dy/h).clamp(0,1).toDouble());
-    return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
-      onPanStart:_rendering?null:(e)=>setState((){_eraseStart674=normal(e.localPosition);if(_brushModeV683)_brushPointsV683=[_eraseStart674!];}),
-      onPanUpdate:_rendering?null:(e){if(_eraseStart674!=null)setState((){if(_brushModeV683){final point=normal(e.localPosition);if(_brushPointsV683.length<512&&(point-_brushPointsV683.last).distance>.002)_brushPointsV683.add(point);}else{_eraseRect674=Rect.fromPoints(_eraseStart674!,normal(e.localPosition));}});},
-      onPanEnd:_rendering?null:(_){
-        if(_brushModeV683){
-          final points=List<Offset>.of(_brushPointsV683);
-          setState((){_brushPointsV683=[];_eraseStart674=null;});
-          if(points.isEmpty||_draft.eraseBrushV683.length>=12)return;
-          setState(()=>_draft.eraseBrushV683.add(ScanBrushV683(points,_brushRadiusV683)));
-          unawaited(_refreshPreview());return;
-        }
-        final r=_eraseRect674;
-        setState((){_eraseRect674=null;_eraseStart674=null;});
+    final viewport=Size(constraints.maxWidth,constraints.maxHeight);
+    final fit=math.min(viewport.width/size.width,viewport.height/size.height);
+    final base=Size(size.width*fit,size.height*fit);
+    final page=base*_eraseZoomV684;
+    final origin=_eraseOriginV684??Offset((viewport.width-page.width)/2,(viewport.height-page.height)/2);
+    Offset normal(Offset p)=>Offset(((p.dx-origin.dx)/page.width).clamp(0,1).toDouble(),((p.dy-origin.dy)/page.height).clamp(0,1).toDouble());
+    void clearDraft(){_eraseStart674=null;_eraseRect674=null;_brushPointsV683=[];}
+    void commit(){
+      final points=List<Offset>.of(_brushPointsV683);final r=_eraseRect674;
+      setState(clearDraft);
+      if(_brushModeV683){
+        if(points.isEmpty||_draft.eraseBrushV683.length>=12)return;
+        setState((){_eraseRememberV684();_draft.eraseBrushV683.add(ScanBrushV683(points,_brushRadiusV683));});
+      }else{
         if(r==null||r.width<.006||r.height<.006)return;
         if(r.width*r.height>.20||_draft.eraseRegionsV674.length>=12||_draft.eraseRegionsV674.fold<double>(r.width*r.height,(sum,rect)=>sum+rect.width*rect.height)>=.65){
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Daha küçük bir alan seçin (en fazla 12 alan).')));return;
         }
-        setState(()=>_draft.eraseRegionsV674.add(r));unawaited(_refreshPreview());
+        setState((){_eraseRememberV684();_draft.eraseRegionsV674.add(r);});
+      }
+      unawaited(_refreshPreview());
+    }
+    return ClipRect(child:Listener(
+      key:const ValueKey('retouch-surface-v684'),
+      behavior:HitTestBehavior.opaque,
+      onPointerDown:(e){
+        _erasePointersV684[e.pointer]=e.localPosition;
+        if(_erasePointersV684.length>1){setState((){_erasePinchV684=true;clearDraft();});return;}
+        if(_rendering||_originalV666||!(origin&page).contains(e.localPosition))return;
+        setState((){_eraseStart674=normal(e.localPosition);if(_brushModeV683)_brushPointsV683=[_eraseStart674!];});
       },
-      onPanCancel:()=>setState((){_eraseStart674=null;_eraseRect674=null;_brushPointsV683=[];}),
-      child:Stack(fit:StackFit.expand,children:[
-        Image.file(File(path),fit:BoxFit.fill,gaplessPlayback:true),
-        if(_brushPointsV683.isNotEmpty)Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_BrushPainterV683(_brushPointsV683,_brushRadiusV683)))),
-        if(_eraseRect674!=null)Positioned(left:_eraseRect674!.left*w,top:_eraseRect674!.top*h,width:_eraseRect674!.width*w,height:_eraseRect674!.height*h,
-          child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(color:Colors.teal.withValues(alpha:.28),border:Border.all(color:Colors.tealAccent,width:2))))),
+      onPointerMove:(e){
+        final old=_erasePointersV684[e.pointer];if(old==null)return;
+        final before=_erasePointersV684.values.toList();_erasePointersV684[e.pointer]=e.localPosition;
+        if(before.length>=2){
+          final after=_erasePointersV684.values.toList();
+          final d=(before[0]-before[1]).distance;
+          if(d<2)return;
+          final c=(before[0]+before[1])/2, next=(after[0]+after[1])/2;
+          setState((){
+            final zoom=(_eraseZoomV684*(after[0]-after[1]).distance/d).clamp(1.0,5.0).toDouble();
+            final prevSize=base*_eraseZoomV684;
+            final prev=_eraseOriginV684??Offset((viewport.width-prevSize.width)/2,(viewport.height-prevSize.height)/2);
+            final newSize=base*zoom;
+            final o=next-(c-prev)*(zoom/_eraseZoomV684);
+            double bound(double x,double extent,double view)=>extent<=view?(view-extent)/2:x.clamp(view-extent,0.0).toDouble();
+            _eraseZoomV684=zoom;_eraseOriginV684=Offset(bound(o.dx,newSize.width,viewport.width),bound(o.dy,newSize.height,viewport.height));
+          });return;
+        }
+        if(_erasePinchV684||_rendering||_originalV666||_eraseStart674==null)return;
+        setState((){
+          final point=normal(e.localPosition);
+          if(_brushModeV683){if(_brushPointsV683.length<512&&(point-_brushPointsV683.last).distance>.002)_brushPointsV683.add(point);}
+          else{_eraseRect674=Rect.fromPoints(_eraseStart674!,point);}
+        });
+      },
+      onPointerUp:(e){
+        _erasePointersV684.remove(e.pointer);
+        if(_erasePointersV684.isNotEmpty)return;
+        if(!_erasePinchV684&&!_rendering&&!_originalV666&&_eraseStart674!=null){commit();}
+        else{setState(clearDraft);}
+        _erasePinchV684=false;
+      },
+      onPointerCancel:(e){_erasePointersV684.remove(e.pointer);if(_erasePointersV684.isEmpty)_erasePinchV684=false;setState(clearDraft);},
+      child:Stack(children:[
+        Positioned(left:origin.dx,top:origin.dy,width:page.width,height:page.height,child:Stack(fit:StackFit.expand,children:[
+          Image.file(File(path),fit:BoxFit.fill,gaplessPlayback:true),
+          if(_brushPointsV683.isNotEmpty)Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_BrushPainterV683(_brushPointsV683,_brushRadiusV683)))),
+          if(_eraseRect674!=null)Positioned(left:_eraseRect674!.left*page.width,top:_eraseRect674!.top*page.height,width:_eraseRect674!.width*page.width,height:_eraseRect674!.height*page.height,
+            child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(color:Colors.teal.withValues(alpha:.28),border:Border.all(color:Colors.tealAccent,width:2))))),
+        ])),
       ]),
-    )));
+    ));
   });
     void _adjustImage() => setState(()=>_adjustmentsV666=!_adjustmentsV666);
   void _toneV666({double? contrast,double? brightness}){
@@ -4948,7 +5018,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
-                  IconButton(onPressed:_thumbnailPath==null||_eraseMode674?null:()=>setState(()=>_originalV666=!_originalV666),icon:Icon(Icons.compare,color:_originalV666?Colors.tealAccent:Colors.white),tooltip:_ui(_originalV666?'Orijinal':'Düzenlenen')),
+                  IconButton(onPressed:_thumbnailPath==null||_rendering?null:()=>setState(()=>_originalV666=!_originalV666),icon:Icon(Icons.compare,color:_originalV666?Colors.tealAccent:Colors.white),tooltip:_ui(_originalV666?'Orijinal':'Düzenlenen')),
                   IconButton(onPressed:_rendering||_eraseMode674?null:_signV675,tooltip:_v670('İmza','Signature','Unterschrift'),icon:const Icon(Icons.draw,color:Colors.white)),
                   IconButton(onPressed: _adjustImage,
                     tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
@@ -4966,7 +5036,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   alignment: Alignment.center,
                   children: [
                     if (hasCroppedPreview&&_eraseMode674&&_eraseSize674!=null)
-                      _erasePreview674(previewPath!)
+                      _erasePreview674(_originalV666?(_thumbnailPath??previewPath!):previewPath!)
                     else if (hasCroppedPreview)
                       InteractiveViewer(minScale:1,maxScale:5,child:Image.file(File(_originalV666?(_thumbnailPath??previewPath!):previewPath!), fit: BoxFit.contain, gaplessPlayback: true))
                     else if (_rendering)
@@ -4988,14 +5058,16 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
               ),
             ),
             if(_eraseMode674&&!_draft.inkOnlyV675)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-              ChoiceChip(label:Text(_v670('Fırça','Brush','Pinsel')),selected:_brushModeV683,onSelected:_rendering||_draft.eraseRegionsV674.isNotEmpty?null:(_)=>setState(()=>_brushModeV683=true)),
+              ChoiceChip(label:Text(_v670('Fırça','Brush','Pinsel')),selected:_brushModeV683,onSelected:_rendering?null:(_)=>setState(()=>_brushModeV683=true)),
               const SizedBox(width:8),
-              ChoiceChip(label:Text(_v670('Alan','Area','Bereich')),selected:!_brushModeV683,onSelected:_rendering||_draft.eraseBrushV683.isNotEmpty?null:(_)=>setState(()=>_brushModeV683=false)),
+              ChoiceChip(label:Text(_v670('Alan','Area','Bereich')),selected:!_brushModeV683,onSelected:_rendering?null:(_)=>setState(()=>_brushModeV683=false)),
               if(_brushModeV683)Expanded(child:Slider(value:_brushRadiusV683,min:.006,max:.06,onChanged:_rendering?null:(v)=>setState(()=>_brushRadiusV683=v))),
             ]),
             if(_eraseMode674)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
               Expanded(child:Text(_draft.inkOnlyV675?_v670('Renkli mürekkep alanını seçin. El yazısı tanıma değildir.','Select colored ink region. Not handwriting recognition.','Farbtintenbereich wählen. Keine Handschrifterkennung.'):_ui('Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.'),style:const TextStyle(color:Colors.white70))),
-              IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||!_draft.hasRetouchV683?null:(){setState((){if(_draft.eraseBrushV683.isNotEmpty)_draft.eraseBrushV683.removeLast();else _draft.eraseRegionsV674.removeLast();});unawaited(_refreshPreview());},icon:const Icon(Icons.undo,color:Colors.white)),
+              IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||_eraseUndoV684.isEmpty?null:()=>_eraseHistoryV684(false),icon:const Icon(Icons.undo,color:Colors.white)),
+              IconButton(tooltip:_v670('Yinele','Redo','Wiederholen'),onPressed:_rendering||_eraseRedoV684.isEmpty?null:()=>_eraseHistoryV684(true),icon:const Icon(Icons.redo,color:Colors.white)),
+              IconButton(tooltip:_v670('Yakınlaştırmayı sıfırla','Reset zoom','Zoom zurücksetzen'),onPressed:()=>setState((){_eraseZoomV684=1;_eraseOriginV684=null;}),icon:const Icon(Icons.fit_screen,color:Colors.white)),
               TextButton(onPressed:_rendering?null:_toggleErase674,child:const _UiText('Bitti',style:TextStyle(color:Colors.white))),
             ])),
             if (_renderError != null)
@@ -5303,7 +5375,7 @@ const _scanModesV677=<(String?,String,String,String)>[
   ('Kimlik Tara','Kimlik','ID card','Ausweis'),('Ehliyet','Ehliyet','Driving licence','Führerschein'),
   ('Pasaport','Pasaport','Passport','Reisepass'),('QR','QR / Barkod','QR / Barcode','QR / Barcode'),
   ('Fiş ve Fatura Tara','Fiş / Fatura','Receipt','Beleg'),('Metin OCR','Metin / OCR','Text / OCR','Text / OCR'),
-  ('İmza','İmza','Signature','Unterschrift'),('Görsel düzenle','Düzenle / sil','Edit / erase','Bearbeiten / löschen'),
+  ('İmza','İmza','Signature','Unterschrift'),
   ('Akıllı Sil','Akıllı Sil','Smart erase','Intelligent löschen'),
   ('Vesikalık','Vesikalık','Portrait','Passfoto'),('Excel','Excel','Excel','Excel'),('Word','Word','Word','Word'),
 ];
@@ -5343,9 +5415,9 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   Future<void> _showCodesV683()async{
     final codes=List<String>.of(_codesV677);
     if(codes.isEmpty)return;
-    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.65,child:Column(children:[
+    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>DraggableScrollableSheet(expand:false,initialChildSize:.38,minChildSize:.28,maxChildSize:.85,builder:(_,scroll)=>SafeArea(child:Column(children:[
       Text(_v670('Okunan kodlar','Scanned codes','Gelesene Codes'),style:Theme.of(ctx).textTheme.titleLarge),
-      Expanded(child:ListView.separated(itemCount:codes.length,separatorBuilder:(_,__)=>const Divider(),itemBuilder:(_,i){
+      Expanded(child:ListView.separated(controller:scroll,itemCount:codes.length,separatorBuilder:(_,__)=>const Divider(),itemBuilder:(_,i){
         final raw=codes[i];final action=qrActionV683(raw);
         final title=switch(action){'url'=>_v670('Bağlantı','Link','Link'),'tel'=>_v670('Telefon','Phone','Telefon'),'mail'=>_v670('E-posta','Email','E-Mail'),'sms'=>'SMS','geo'=>_v670('Konum','Location','Standort'),'wifi'=>'Wi-Fi','product'=>_v670('Ürün barkodu','Product barcode','Produktbarcode'),_=>_v670('Metin','Text','Text')};
         Future<void> perform(String a)async{
@@ -5487,7 +5559,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           _docFound = valid;
           _stable = _docFound && stable;
           _liveCorners = _docFound ? parsed : const [];
-          _hintText = !_ready ? statusText : !_autoScan
+          _hintText = !_ready ? statusText : _profileV677=='Metin OCR'&&!valid ? _v670('Metni kadraja alıp çekin. Kenarlık gerekmez.','Frame the text and capture. No outline needed.','Text ins Bild nehmen und auslösen. Kein Rahmen nötig.') : !_autoScan
               ? (_objectModeV602?'Nesnenin tamamını kadraja alın; elle kırpın.':_screenModeV600?'Ekranın dört köşesini hizalayın; parlamayı azaltın.':'Belgeyi çerçeveye hizalayın ve çekin.')
               : _awaitingNext ? 'Sonraki sayfayı yerleştirin.' : statusText;
         });
@@ -5514,7 +5586,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     try {
       final pending = widget.channel.invokeMapMethod<String, dynamic>(
         'captureLiveCameraFrame',
-        {'flashMode': _flashModeName, 'automatic': automatic, 'screenModeV601': _screenModeV600, 'objectModeV602': _objectModeV602},
+        {'flashMode': _flashModeName, 'automatic': automatic, 'screenModeV601': _screenModeV600, 'objectModeV602': _objectModeV602,'textFullFrameV684':_profileV677=='Metin OCR'&&!automatic},
       );
       // A stalled native camera must not trap the UI indefinitely.
       bool expired=false;
@@ -5536,8 +5608,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         final photoAspect = (photo?['imageAspectV667'] as num?)?.toDouble() ?? 0;
         final cardCorners = idCardGeometryV667(photoCorners, photoAspect)
             ? photoCorners : _fullScanFrame;
-        final captured = _CapturedScan(path, _idScanV666 ? cardCorners : _objectModeV602 ? _fullScanFrame : photoCorners,
-          !_objectModeV602 && photo?['source'] == 'live', _objectModeV602?const <Offset>[]:_readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600,objectModeV602:_objectModeV602);
+        final captured = _CapturedScan(path, _idScanV666 ? cardCorners : (_objectModeV602||(_profileV677=='Metin OCR'&&!automatic)) ? _fullScanFrame : photoCorners,
+          !_objectModeV602 && !(_profileV677=='Metin OCR'&&!automatic) && photo?['source'] == 'live', _objectModeV602?const <Offset>[]:_readScanQuad(photo?['liveCorners']),softFocus:photo?['softFocusV600']==true,screenModeV601:_screenModeV600,objectModeV602:_objectModeV602);
         await _setScanPaused(true);
         if (!mounted || _leaving) return;
         ScanPageDraft? page;
@@ -5788,7 +5860,8 @@ class _ScanBatchPage extends StatefulWidget {
   final bool idMode;
   final String? initialActionV677;
   final Future<List<ScanPageDraft>> Function(int)? retake;
-  const _ScanBatchPage({required this.initialPages, required this.capture, required this.gallery, required this.edit,this.idMode=false,this.retake,this.initialActionV677});
+  final Future<String?> Function(ScanPageDraft)? renderOcrV684;
+  const _ScanBatchPage({required this.initialPages, required this.capture, required this.gallery, required this.edit,this.idMode=false,this.retake,this.initialActionV677,this.renderOcrV684});
   @override
   State<_ScanBatchPage> createState() => _ScanBatchPageState();
 }
@@ -5820,7 +5893,13 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
   }
   Future<void> _scanTextV675(ScanPageDraft page)async{
     const channel=MethodChannel('tospik/saf_picker');
-    final text=await channel.invokeMethod<String>('scanTextV675',{'path':page.processedPreviewPath??page.sourcePath})??'';
+    final full=_validScanQuad(page.corners)&&List.generate(4,(i)=>(page.corners[i]-_fullScanFrame[i]).distance).every((d)=>d<.005);
+    final useOriginal=full&&page.rotateDeg==0&&!page.hasRetouchV683&&page.filter=='original'&&page.contrast==1&&page.brightness==0;
+    final high=useOriginal?null:await widget.renderOcrV684?.call(page);
+    if(!mounted)return;
+    String text;
+    try{text=await channel.invokeMethod<String>('scanTextV675',{'path':useOriginal?page.sourcePath:high??page.processedPreviewPath??page.sourcePath}).timeout(const Duration(seconds:90))??'';}
+    finally{if(high!=null&&high!=page.sourcePath&&high!=page.processedPreviewPath){try{await File(high).delete();}catch(_){}}}
     if(!mounted)return;
     if(text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:_UiText('Okunabilir metin yok.')));return;}
     await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TranslatePageV675(text:text,channel:channel)));
