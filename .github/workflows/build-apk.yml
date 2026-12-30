@@ -151,7 +151,11 @@ jobs:
           python3 tests/check_v679_source.py
           python3 tests/check_v680_source.py
           python3 tests/check_v681_source.py
+          python3 tests/check_v682_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
+
+      - name: Test V6.8.2 cryptography and independent archive verification
+        run: bash scripts/test_engines_v682.sh
 
       - name: Prepare Android project
         env:
@@ -213,6 +217,8 @@ jobs:
               "-keep class com.googlecode.tesseract.android.** { *; }",
               "-keep class ai.onnxruntime.** { *; }",
               "-keep class **.TiffEngineV681 { *; }",
+              "-keep class org.bouncycastle.jcajce.provider.** { public <init>(...); }",
+              "-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }",
               "-keep class com.googlecode.leptonica.android.** { *; }",
               "-keep class com.google.android.gms.** { *; }",
               "-dontwarn com.google.mlkit.**",
@@ -257,6 +263,9 @@ jobs:
           implementation("androidx.camera:camera-view:{camerax_ver}")
           implementation("org.opencv:opencv:4.12.0")
           implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+          implementation("org.bouncycastle:bcutil-jdk15to18:1.83")
+          implementation("org.bouncycastle:bcpkix-jdk15to18:1.83")
+          implementation("org.bouncycastle:bcprov-jdk15to18:1.83")
           implementation("androidx.heifwriter:heifwriter:1.0.0")
           implementation("com.caverock:androidsvg-aar:1.4")"""
           deps_groovy = f"""    implementation 'androidx.credentials:credentials:1.5.0'
@@ -279,6 +288,9 @@ jobs:
           implementation 'androidx.camera:camera-view:{camerax_ver}'
           implementation 'org.opencv:opencv:4.12.0'
           implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+          implementation 'org.bouncycastle:bcutil-jdk15to18:1.83'
+          implementation 'org.bouncycastle:bcpkix-jdk15to18:1.83'
+          implementation 'org.bouncycastle:bcprov-jdk15to18:1.83'
           implementation 'androidx.heifwriter:heifwriter:1.0.0'
           implementation 'com.caverock:androidsvg-aar:1.4'"""
 
@@ -496,6 +508,10 @@ jobs:
           else:
               icc = base64.b64decode("AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+oADAAZABUAOwAIYWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c")
           (assets / "tospik_srgb.icc").write_bytes(icc)
+          (assets / "tospik_srgb_v2.icc").write_bytes(base64.b64decode("AAAByGxjbXMCEAAAbW50clJHQiBYWVogB+IAAwAUAAkADgAdYWNzcE1TRlQAAAAAc2F3c2N0cmwAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1oYW5knZEAPUCAsD1AdCyBnqUijgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJZGVzYwAAAPAAAABfY3BydAAAAQwAAAAMd3RwdAAAARgAAAAUclhZWgAAASwAAAAUZ1hZWgAAAUAAAAAUYlhZWgAAAVQAAAAUclRSQwAAAWgAAABgZ1RSQwAAAWgAAABgYlRSQwAAAWgAAABgZGVzYwAAAAAAAAAFdVJHQgAAAAAAAAAAAAAAAHRleHQAAAAAQ0MwAFhZWiAAAAAAAADzVAABAAAAARbJWFlaIAAAAAAAAG+gAAA48gAAA49YWVogAAAAAAAAYpYAALeJAAAY2lhZWiAAAAAAAAAkoAAAD4UAALbEY3VydgAAAAAAAAAqAAAAfAD4AZwCdQODBMkGTggSChgMYg70Ec8U9hhqHC4gQySsKWoufjPrObM/1kZXTTZUdlwXZB1shnVWfo2ILJI2nKunjLLbvpnKx9dl5Hfx+f//"))
+          shutil.copy2(native_dir / "srgb-v2-LICENSE.txt", assets / "srgb-v2-LICENSE.txt")
+          shutil.copy2(native_dir / "srgb-v2-SOURCE.txt", assets / "srgb-v2-SOURCE.txt")
+          shutil.copy2(native_dir / "BouncyCastleV682-LICENSE.txt", assets / "BouncyCastleV682-LICENSE.txt")
           PY
 
           cat > /tmp/app/tospik-report-build-errors.py <<'PY'

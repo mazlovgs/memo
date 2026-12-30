@@ -378,6 +378,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val facebookV600 by lazy { FacebookAccountV600(this) }
     private val reqPickFiles = 4091
     private val reqProfileV58 = 4581
+    private val reqCertificateV682 = 4582
     private val reqSaveFile = 4092
     private val reqCamPerm = 4094
     private val reqGoogleAccount = 4095
@@ -1715,6 +1716,45 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
+                    "pickCertificateV682" -> {
+                        if(pendingResult!=null){result.error("BUSY","Picker active",null);return@setMethodCallHandler}
+                        try {
+                            pendingResult=result
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                type="*/*";addCategory(Intent.CATEGORY_OPENABLE)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },reqCertificateV682)
+                        } catch(e:Exception){pendingResult=null;result.error("CERT_PICK","Certificate picker unavailable",null)}
+                    }
+                    "signCertificateV682" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        val uri=call.argument<String>("uri") ?: ""
+                        val password=(call.argument<String>("password") ?: "").toCharArray()
+                        ioExecutor.execute {
+                            try {
+                                val cert=Uri.parse(uri)
+                                require(cert.scheme=="content")
+                                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+                                val out=File(File(cacheDir,"exports").apply{mkdirs()},"signed_${java.util.UUID.randomUUID()}.pdf")
+                                val input=contentResolver.openInputStream(cert) ?: error("Certificate cannot be opened")
+                                input.use { CertificateSignV682.sign(File(path),out,it,password,cacheDir) }
+                                runOnUiThread { result.success(out.absolutePath) }
+                            } catch(e:Exception){runOnUiThread { result.error("CERT_SIGN","Signature failed: check certificate, password and PDF",null) }}
+                            catch(e:LinkageError){runOnUiThread {result.error("CERT_ENGINE","Signature engine unavailable",null)}}
+                            finally {password.fill('\u0000')}
+                        }
+                    }
+                    "verifySignatureV682" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        ioExecutor.execute {
+                            try {
+                                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+                                val reports=CertificateSignV682.verify(File(path),cacheDir)
+                                runOnUiThread { result.success(reports) }
+                            } catch(e:Exception){runOnUiThread {result.error("CERT_VERIFY","Signature verification unavailable",null)}}
+                            catch(e:LinkageError){runOnUiThread {result.error("CERT_ENGINE","Signature engine unavailable",null)}}
+                        }
+                    }
                     "editPdfV44", "editPdfV44Preview" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         val preview = call.method == "editPdfV44Preview"
@@ -2749,8 +2789,10 @@ class MainActivity : FlutterFragmentActivity() {
         require(query.isNotBlank()) { "Aranacak sözcüğü yazın." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val matches = mutableListOf<Int>()
+        var allowExtraSearch=false
         com.tom_roush.pdfbox.pdmodel.PDDocument.load(File(path),
             com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir)).use { doc ->
+            allowExtraSearch=!doc.isEncrypted && doc.currentAccessPermission.canExtractContent()
             val stripper = com.tom_roush.pdfbox.text.PDFTextStripper()
             for (page in 1..doc.numberOfPages) {
                 stripper.startPage = page
@@ -2758,7 +2800,10 @@ class MainActivity : FlutterFragmentActivity() {
                 if (stripper.getText(doc).contains(query.trim(), ignoreCase = true)) matches.add(page - 1)
             }
         }
-        return matches
+        if(allowExtraSearch && Build.VERSION.SDK_INT>=35){
+            matches.addAll(PdfiumSearchV682.additionalMatches(File(path),query.trim(),matches))
+        }
+        return matches.distinct().sorted()
     }
 
     private fun compressImageUris(uris: List<String>, quality: Int): List<String> {
@@ -2912,6 +2957,10 @@ class MainActivity : FlutterFragmentActivity() {
         if(cloudV64.onActivityResult(requestCode,resultCode,data))return
         facebookV600.onActivityResult(requestCode,resultCode,data)
         when (requestCode) {
+            reqCertificateV682 -> {
+                val cb=pendingResult;pendingResult=null
+                cb?.success(if(resultCode==Activity.RESULT_OK)data?.data?.toString() else null)
+            }
             reqProfileV58 -> {
                 val cb=pendingResult;pendingResult=null
                 val bitmap=if(resultCode==Activity.RESULT_OK)data?.extras?.get("data") as? Bitmap else null

@@ -20,9 +20,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.common.PDMetadata
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
-import com.tom_roush.pdfbox.pdmodel.graphics.color.PDOutputIntent
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -126,18 +124,9 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                 val arch=if(archive)PDDocument(memory())else null
                 try{
                     if(arch!=null){
-                        arch.setVersion(if(profile=="1b")1.4f else 1.7f)
-                        context.assets.open("tospik_srgb.icc").use{stream->
-                            val intent=PDOutputIntent(arch,stream)
-                            intent.setInfo("sRGB IEC61966-2.1");intent.setOutputCondition("sRGB IEC61966-2.1")
-                            intent.setOutputConditionIdentifier("sRGB IEC61966-2.1");intent.setRegistryName("http://www.color.org")
-                            arch.documentCatalog.addOutputIntent(intent)
+                        context.assets.open(if(profile=="1b")"tospik_srgb_v2.icc" else "tospik_srgb.icc").use{stream->
+                            PdfArchiveV682.initialize(arch,profile,stream)
                         }
-                        val xmp="""<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
-                            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                            <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>${profile.first()}</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
-                            </rdf:RDF></x:xmpmeta><?xpacket end="w"?>""".trimIndent()
-                        val metadata=PDMetadata(arch);metadata.importXMPMetadata(xmp.toByteArray(Charsets.UTF_8));arch.documentCatalog.metadata=metadata
                     }
                     val f=if(pdf)font(src)else if(archiveText)font(arch!!)else null
                     val writer=if(txt)target.bufferedWriter(Charsets.UTF_8)else null

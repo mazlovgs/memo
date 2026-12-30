@@ -1,0 +1,3 @@
+Compact ICC Profiles - sRGB-v2-micro.icc
+https://github.com/saucecontrol/Compact-ICC-Profiles
+CC0 1.0 Universal. SHA256: 0a8a33aea66a6f154a5642ebe168ef287e73265d9f7b51c42a45e6eedbacda7a

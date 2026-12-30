@@ -3127,7 +3127,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                         itemBuilder: (_) => const [
                           PopupMenuItem(value: 'open', child: _UiText('Aç')),
                           PopupMenuItem(value: 'save', child: _UiText('Kaydet')),
-                          PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+                          const PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
                           PopupMenuItem(value: 'delete', child: _UiText('Sil')),
                         ],
                       ),
@@ -3212,7 +3212,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.1',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.2',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3379,6 +3379,28 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     finally{if(mounted)setState(()=>isBusy=false);}
   }
 
+  Future<void> _signCertificateV682() async {
+    if(isBusy||cachedPath==null)return;
+    final path=cachedPath!;
+    final result=await showDialog<(String,String)>(context:context,builder:(_)=>CertificateDialogV682(channel:_channel));
+    if(!mounted||result==null||cachedPath!=path)return;
+    setState((){isBusy=true;outputPaths=[];_operationSummary=null;});
+    _startProgressSimulation(selectedTool);
+    final args=<String,dynamic>{'path':path,'uri':result.$1,'password':result.$2};
+    try {
+      final signed=await _channel.invokeMethod<String>('signCertificateV682',args);
+      if(signed==null||signed.isEmpty)throw StateError('PDF');
+      await _registerOutputs([signed],selectedTool);
+      if(!mounted)return;
+      filesFilter='PDF';
+      _operationSummary=_v670('Kriptografik bütünlük doğrulandı. Sertifika güveni ve iptal durumu kontrol edilmedi.','Cryptographic integrity verified. Certificate trust and revocation were not checked.','Kryptografische Integrität bestätigt. Zertifikatsvertrauen und Widerruf wurden nicht geprüft.');
+      statusMessage=_operationSummary!;
+      _finishProgress(success:true);
+    }catch(_){
+      if(mounted){_finishProgress(success:false);setState(()=>statusMessage=_v670('İmza oluşturulamadı. Sertifikayı, parolayı ve PDF dosyasını kontrol edin.','Signing failed. Check the certificate, password and PDF.','Signieren fehlgeschlagen. Zertifikat, Passwort und PDF prüfen.'));}
+    }finally{args.clear();if(mounted)setState(()=>isBusy=false);}
+  }
+
   Widget _buildToolSession() {
     if(selectedTool=='PDF Oluştur'&&!_classicCreateV57){
       return TemplateStudioV57(key:_templateStudioKeyV679,busy:isBusy,onCreate:_createTemplateV57,onClassic:()=>setState(()=>_classicCreateV57=true));
@@ -3388,7 +3410,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       return PdfCanvasV48(key:ValueKey('canvas/$selectedTool/$cachedPath/$_passwordRevision'),channel:_channel,
         path:cachedPath!,name:selectedName??'PDF',operation:canvasOperation!,values:_v44Settings,objectModeV599:selectedTool=='Metin Düzenle',textOnlyV668:selectedTool=='Metin Düzenle',selectTextV671:canvasOperation!='sign',
         busy:isBusy,error:statusMessage,onBusy:(v){if(mounted)setState(()=>isBusy=v);},
-        save:startFlow,changeFile:()=>pickFileNative(),
+        save:startFlow,changeFile:()=>pickFileNative(),certificateSignV682:canvasOperation=='sign'?_signCertificateV682:null,
         pickImage:()async{final files=await _pickToolSourcesV665('image/*',false);return files.isEmpty?null:files.first.path;});
     }
     if(selectedTool=='Metinden DOCX'){
@@ -6536,6 +6558,31 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
   @override
   void dispose() { _readerGeneration++;_readerCacheV597.clear();_zoom.dispose(); super.dispose(); }
 
+  Future<void> _verifySignatureV682() async {
+    if(_searching)return;
+    setState(()=>_searching=true);
+    try{
+      final rows=await widget.channel.invokeListMethod<dynamic>('verifySignatureV682',{'path':widget.path})??[];
+      if(!mounted)return;
+      String yes(bool ok)=>ok?_v670('Evet','Yes','Ja'):_v670('Hayır','No','Nein');
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(_v670('Dijital imza doğrulama','Digital signature verification','Digitale Signaturprüfung')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(rows.isEmpty)Text(_v670('Dijital imza bulunamadı.','No digital signature found.','Keine digitale Signatur gefunden.')),
+          for(final raw in rows.whereType<Map>())...[
+            Text(raw['subject']?.toString()??raw['type']?.toString()??'',style:const TextStyle(fontWeight:FontWeight.bold)),
+            Text(_v670('Kriptografik bütünlük','Cryptographic integrity','Kryptografische Integrität')+': '+yes(raw['integrity']==true)),
+            Text(_v670('Dosyanın tamamını kapsıyor','Covers entire file','Deckt gesamte Datei ab')+': '+yes(raw['coversFile']==true)),
+            Text(_v670('Sertifika tarih aralığı geçerli','Certificate dates valid','Zertifikatszeitraum gültig')+': '+yes(raw['certificateCurrent']==true)),
+            const Divider(),
+          ],
+          Text(_v670('Sertifika güveni, iptal ve nitelikli imza statüsü kontrol edilmedi.','Trust, revocation and qualified signature status were not checked.','Vertrauen, Widerruf und qualifizierter Signaturstatus wurden nicht geprüft.')),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Tamam'))]));
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('İmza doğrulanamadı.','Signature verification unavailable.','Signaturprüfung nicht verfügbar.'))));}
+    finally{if(mounted)setState(()=>_searching=false);}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -6544,9 +6591,11 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
         PopupMenuButton<String>(onSelected: (a) {
           if (a == 'share') widget.onShare();
           if (a == 'save') widget.onSave();
-        }, itemBuilder: (_) => const [
+          if (a == 'verify_signature') _verifySignatureV682();
+        }, itemBuilder: (_) => [
           PopupMenuItem(value: 'save', child: _UiText('Cihaza kaydet')),
           PopupMenuItem(value: 'share', child: _UiText('Paylaş')),
+          PopupMenuItem(value:'verify_signature',enabled:!_searching,child:Text(_v670('Dijital imzayı doğrula','Verify digital signature','Digitale Signatur prüfen'))),
         ]),
       ]),
       body: Column(children: [
@@ -7696,4 +7745,37 @@ class _TospikLogoV56 extends CustomPainter{
     canvas.restore();
   }
   @override bool shouldRepaint(covariant _TospikLogoV56 oldDelegate)=>false;
+}
+
+/// Private key selection uses Android's document picker, not the application archive.
+class CertificateDialogV682 extends StatefulWidget {
+  final MethodChannel channel;
+  const CertificateDialogV682({super.key,required this.channel});
+  @override State<CertificateDialogV682> createState()=>_CertificateDialogV682State();
+}
+class _CertificateDialogV682State extends State<CertificateDialogV682> {
+  final _password=TextEditingController();
+  String? _uri;
+  bool _picking=false;
+  @override void dispose(){_password.clear();_password.dispose();super.dispose();}
+  Future<void> _pick() async {
+    setState(()=>_picking=true);
+    try{
+      final uri=await widget.channel.invokeMethod<String>('pickCertificateV682');
+      if(mounted&&uri!=null)setState(()=>_uri=uri);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Sertifika seçilemedi.','Certificate selection failed.','Zertifikatauswahl fehlgeschlagen.'))));}
+    finally{if(mounted)setState(()=>_picking=false);}
+  }
+  @override Widget build(BuildContext context)=>AlertDialog(
+    title:Text(_v670('Sertifikalı dijital imza','Certificate-based digital signature','Zertifikatsbasierte digitale Signatur')),
+    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(_v670('Kaynak PDF imzalanır; bekleyen görsel düzenlemeler bu işleme dahil değildir. Önce onları kaydedin.','Signs the source PDF, not unsaved visual changes. Save those first.','Signiert die Quell-PDF, nicht ungespeicherte visuelle Änderungen. Diese zuerst speichern.')),
+      const SizedBox(height:12),
+      OutlinedButton.icon(onPressed:_picking?null:_pick,icon:Icon(_uri==null?Icons.key:Icons.check_circle_outline),label:Text(_uri==null?_v670('PKCS#12 seç (.p12 / .pfx)','Select PKCS#12 (.p12 / .pfx)','PKCS#12 wählen (.p12 / .pfx)'):_v670('Sertifika seçildi','Certificate selected','Zertifikat gewählt'))),
+      TextField(controller:_password,obscureText:true,enableSuggestions:false,autocorrect:false,decoration:InputDecoration(labelText:_v670('Sertifika parolası','Certificate password','Zertifikatspasswort'))),
+      const SizedBox(height:12),
+      Text(_v670('Özel anahtar arşivlenmez. Sertifika güveni veya nitelikli imza statüsü garanti edilmez.','Private key is not archived. Trust or qualified signature status is not guaranteed.','Privater Schlüssel wird nicht archiviert. Vertrauen oder qualifizierter Signaturstatus werden nicht garantiert.')),
+    ])),
+    actions:[TextButton(onPressed:_picking?null:()=>Navigator.pop(context),child:const _UiText('İptal')),
+      FilledButton(onPressed:_uri==null||_picking?null:()=>Navigator.pop(context,(_uri!,_password.text)),child:Text(_v670('Dijital olarak imzala','Sign digitally','Digital signieren')))]);
 }

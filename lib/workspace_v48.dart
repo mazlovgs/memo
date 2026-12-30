@@ -29,6 +29,7 @@ class PdfCanvasV48 extends StatefulWidget {
   final Future<String?> Function() pickImage;
   final Future<void> Function() save;
   final Future<void> Function() changeFile;
+  final Future<void> Function()? certificateSignV682;
   final ValueChanged<bool> onBusy;
   final bool busy;
   final bool objectModeV599,textOnlyV668,selectTextV671;
@@ -36,7 +37,7 @@ class PdfCanvasV48 extends StatefulWidget {
   final String error;
   const PdfCanvasV48({super.key,required this.channel,required this.path,required this.name,
     required this.operation,required this.values,required this.pickImage,required this.save,
-    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.textOnlyV668=false,this.selectTextV671=false,this.allowChangeFileV665=true});
+    required this.changeFile,required this.onBusy,required this.busy,required this.error,this.objectModeV599=false,this.textOnlyV668=false,this.selectTextV671=false,this.allowChangeFileV665=true,this.certificateSignV682});
   @override
   State<PdfCanvasV48> createState()=>_PdfCanvasV48State();
 }
@@ -1011,6 +1012,9 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
               if(!widget.textOnlyV668)PopupMenuItem(value:'images',child:_UiText('PDF görsellerini taşı')),
             ]),
         ]),
+        if(_signOnly&&widget.certificateSignV682!=null)Align(alignment:Alignment.centerRight,child:TextButton.icon(
+          onPressed:_blocked||_bytes==null?null:widget.certificateSignV682,
+          icon:const Icon(Icons.verified_user_outlined),label:Text(_v670('Sertifikalı imza','Certificate signature','Zertifikatssignatur')))),
         if(widget.objectModeV599&&!widget.selectTextV671)Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
           Expanded(child:TextButton.icon(onPressed:_blocked?null:()async{setState(()=>_ocrMode=false);await _recognize();},icon:const Icon(Icons.text_fields),label:const _UiText('Metin seç'))),
           if(!widget.textOnlyV668)Expanded(child:TextButton.icon(onPressed:_blocked?null:_recognizeImagesV598,icon:const Icon(Icons.image_search),label:const _UiText('Görsel / logo seç'))),

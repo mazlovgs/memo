@@ -12,7 +12,8 @@ for script in ('chinese','devanagari','japanese','korean'):
 assert 'PDFTextStripper' in engine and 'RenderingMode.NEITHER' in engine
 assert 'if(pdf)src.save(target)' in engine
 assert 'src.signatureDictionaries.isEmpty()' in engine
-assert 'PDOutputIntent' in engine and 'PDMetadata' in engine and 'pdfa_aday' in engine
+archive=Path('native/PdfArchiveV682.java').read_text()
+assert 'PDOutputIntent' in archive and 'PDMetadata' in archive and 'PdfArchiveV682.initialize' in engine and 'pdfa_aday' in engine
 assert 'TextDocumentV45.wrap' in engine and 'TextDocumentV45.docx' in engine
 assert 'downloadedOcrLangs' not in dart and 'class _DocumentV45Options' in dart
 assert 'TextDocumentV45Test' in wf
