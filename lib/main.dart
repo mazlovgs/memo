@@ -600,6 +600,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   String _homeHistory='downloads';
   List<Map<String,dynamic>> _deviceV54=[];
   bool _discoveringV54=false;
+  bool _folderAccessV6762=false;
   bool _accessV55=false, _accessSupportedV55=false, _promptV55=false, _startupReadyV55=false, _refreshAgainV55=false;
   final _thumbsV55=<String,Future<Uint8List?>>{};
   Timer? _deviceTimerV55;
@@ -609,11 +610,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final status=await _channel.invokeMapMethod<String,dynamic>('deviceAccessV55');
       if(!mounted||status==null)return;
       final granted=status['granted']==true;
-      if(_accessV55&&!granted){
+      final folderGranted=status['folderGranted']==true;
+      if((_accessV55&&!granted)||(_folderAccessV6762&&!folderGranted)){
         _thumbsV55.clear();_lastFullDiscoveryV56=null;
         setState(()=>_deviceV54=[]);
       }
-      setState((){_accessV55=granted;_accessSupportedV55=status['supported']==true;});
+      setState((){_accessV55=granted;_folderAccessV6762=folderGranted;_accessSupportedV55=status['supported']==true;});
       if(!offer||!_accessSupportedV55||_accessV55||status['prompted']==true||_promptV55)return;
       _promptV55=true;
       try {
@@ -673,19 +675,20 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   Future<void> _syncDeviceV676({bool offer=false}) async {
     await _accessStatusV55(offer:offer);
-    if(mounted)await _refreshDeviceV54(force:true);
+    if(mounted&&(_accessV55||_folderAccessV6762))await _refreshDeviceV54(force:true);
   }
   Future<void> _refreshDeviceV54({bool force=false}) async {
-    if(!mounted||_promptV55)return;
+    if(!mounted||_promptV55||(!_accessV55&&!_folderAccessV6762))return;
     if(_discoveringV54){_refreshAgainV55=_refreshAgainV55||force;return;}
     _discoveringV54=true;
     List<Map<String,dynamic>> decode(List<dynamic>? rows)=>(rows??[]).whereType<Map>().map((r)=>Map<String,dynamic>.from(r))
       .where((r)=>r['uri'] is String&&r['name'] is String).toList();
     void publish(List<Map<String,dynamic>> rows,{bool merge=false}){
-      if(!mounted)return;
+      if(!mounted||(!_accessV55&&!_folderAccessV6762))return;
+      bool permitted(Map<String,dynamic> row)=>_accessV55||(_folderAccessV6762&&row['source']=='folder');
       final map=<String,Map<String,dynamic>>{
-        if(merge)for(final row in _deviceV54)if(_accessV55||!(row['uri'] as String).startsWith('file:'))row['uri'] as String:row,
-        for(final row in rows)if(_accessV55||!(row['uri'] as String).startsWith('file:'))row['uri'] as String:row,
+        if(merge)for(final row in _deviceV54)if(permitted(row))row['uri'] as String:row,
+        for(final row in rows)if(permitted(row))row['uri'] as String:row,
       };
       final updated=map.values.toList()..sort((a,b)=>((b['modified'] as num?)??0).compareTo((a['modified'] as num?)??0));
       setState(()=>_deviceV54=updated.take(2000).toList());
@@ -696,7 +699,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         publish(decode(await _channel.invokeListMethod<dynamic>('recentDeviceV56')),merge:true);
       }
       if(force||_lastFullDiscoveryV56==null||DateTime.now().difference(_lastFullDiscoveryV56!)>const Duration(minutes:3)){
-        final rows=await _channel.invokeListMethod<dynamic>('listDeviceV54');
+        final rows=await _channel.invokeListMethod<dynamic>('listDeviceV54',{'grantedScopeOnly':true});
         if(!mounted)return;
         if(rows!=null){publish(decode(rows));_lastFullDiscoveryV56=DateTime.now();}
       }
@@ -705,7 +708,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   Future<void> _grantV54(String method) async{
     if(isBusy)return;
-    try{await _channel.invokeMethod<bool>(method);await _accessStatusV55();await _refreshDeviceV54(force:true);}
+    try{await _channel.invokeMethod<bool>(method);await _syncDeviceV676();}
     catch(e){if(mounted)_notify('Dosya erişimi sağlanamadı.');}
   }
   Future<void> _openDeviceV54(Map<String,dynamic> row,{bool toolsMenu=false}) async {

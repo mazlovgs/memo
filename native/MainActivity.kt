@@ -1042,7 +1042,13 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "listDeviceV54" -> {
                         discoveryExecutorV54.execute {
-                            try { val files=DeviceFilesV55(this); val rows=files.list(); files.saveCache(rows); runOnUiThread { result.success(rows) } }
+                            try {
+                                val files=DeviceFilesV55(this)
+                                val rows=if(call.argument<Boolean>("grantedScopeOnly")==true&&!DeviceFilesV55.granted()) {
+                                    DeviceFilesV54(this).list(includeMedia=false).filter{it["source"]=="folder"}
+                                } else files.list()
+                                files.saveCache(rows); runOnUiThread { result.success(rows) }
+                            }
                             catch(e:Exception){runOnUiThread{result.error("DEVICE_FILES",e.message,null)}}
                         }
                     }
@@ -1061,7 +1067,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "deviceAccessV55" -> {
                         val prefs=getSharedPreferences("tospik_prefs",Context.MODE_PRIVATE)
                         result.success(mapOf("supported" to (Build.VERSION.SDK_INT>=30 && packageManager.getPackageInfo(packageName,PackageManager.GET_PERMISSIONS).requestedPermissions?.contains("android.permission.MANAGE_EXTERNAL_STORAGE")==true),
-                            "granted" to DeviceFilesV55.granted(),"prompted" to prefs.getBoolean("device_prompt_v55",false)))
+                            "granted" to DeviceFilesV55.granted(),"folderGranted" to contentResolver.persistedUriPermissions.any{it.isReadPermission&&android.provider.DocumentsContract.isTreeUri(it.uri)},"prompted" to prefs.getBoolean("device_prompt_v55",false)))
                     }
                     "rememberDevicePromptV55" -> {
                         getSharedPreferences("tospik_prefs",Context.MODE_PRIVATE).edit().putBoolean("device_prompt_v55",true).apply()

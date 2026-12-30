@@ -22,6 +22,8 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
     if(widget.panels.isEmpty)return const SizedBox.shrink();
     final index=_index.clamp(0,widget.panels.length-1).toInt();
     final colors=Theme.of(context).colorScheme;
+    // Include icon, label line, card borders and list padding at the actual text scale.
+    final stripHeight=math.max(76.0,56.0+MediaQuery.textScalerOf(context).scale(11)*1.6);
     return Column(children:[
       Expanded(child:Container(margin:const EdgeInsets.fromLTRB(8,2,8,3),padding:const EdgeInsets.fromLTRB(8,3,8,3),
       decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[colors.surface,colors.surfaceContainerLow]),border:Border.all(color:colors.outlineVariant),borderRadius:BorderRadius.circular(18),boxShadow:[BoxShadow(color:colors.shadow.withValues(alpha:.07),blurRadius:10,offset:const Offset(0,3))]),child:
@@ -32,7 +34,7 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
           key:PageStorageKey('workbench-panel-${widget.panels[index].label}'),
           primary:false,padding:const EdgeInsets.symmetric(vertical:4),
           child:widget.panels[index].child)))),
-      if(widget.panels.length>1)Material(color:colors.surface,child:SizedBox(height:62,child:
+      if(widget.panels.length>1)Material(color:colors.surface,child:SizedBox(height:stripHeight,child:
         ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
           itemCount:widget.panels.length,separatorBuilder:(_,__)=>const SizedBox(width:5),itemBuilder:(_,i){
             final p=widget.panels[i];final selected=i==index;
