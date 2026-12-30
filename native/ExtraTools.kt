@@ -188,9 +188,15 @@ class ExtraTools(private val context: Context,
                     var bmp=decode(p,maxSide)
                     try {
                         if(tool=="Resmi Boyutlandır"){
-                            val w=args.num("width",1200);val h=args.num("height",1600)
+                            val percent=args.num("resizePercent",100).coerceIn(10,200)
+                            val byPercent=args.str("resizeMode")=="percent"
+                            val sourceW=if((bmp.width>bmp.height)==(bounds.outWidth>bounds.outHeight))bounds.outWidth else bounds.outHeight
+                            val sourceH=if(sourceW==bounds.outWidth)bounds.outHeight else bounds.outWidth
+                            val percentDims=if(byPercent)WorkbenchRulesV680.percentSize(sourceW,sourceH,percent,args["allowUpscale"]==true)else null
+                            val w=percentDims?.get(0)?:args.num("width",1200)
+                            val h=percentDims?.get(1)?:args.num("height",1600)
                             require(w in 1..4096 && h in 1..4096){"Boyut 1–4096 piksel olmalı."}
-                            val dims=ConversionRulesV46.size(bmp.width,bmp.height,w,h,args["keepAspect"]!=false,args["allowUpscale"]==true)
+                            val dims=if(byPercent)percentDims!! else ConversionRulesV46.size(bmp.width,bmp.height,w,h,args["keepAspect"]!=false,args["allowUpscale"]==true)
                             val nw=dims[0];val nh=dims[1]
                             val resized=Bitmap.createScaledBitmap(bmp,nw,nh,true)
                             if(resized!==bmp){bmp.recycle();bmp=resized}
@@ -201,6 +207,14 @@ class ExtraTools(private val context: Context,
                             bmp.recycle();bmp=white
                         }
                         FileOutputStream(file).use{check(bmp.compress(format,quality,it)){"Görsel yazılamadı."}}
+                        val dpi=args.num("resizeDpi",0)
+                        if(tool=="Resmi Boyutlandır"&&ext=="jpg"&&dpi in listOf(72,96,150,300)){
+                            val exif=androidx.exifinterface.media.ExifInterface(file.absolutePath)
+                            exif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_X_RESOLUTION,"$dpi/1")
+                            exif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_Y_RESOLUTION,"$dpi/1")
+                            exif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_RESOLUTION_UNIT,"2")
+                            exif.saveAttributes()
+                        }
                     }finally{bmp.recycle()}
                     if(tool=="Resim Sıkıştır"&&original==ext&&maxSide>=max(bounds.outWidth,bounds.outHeight)&&file.length()>=File(p).length()){
                         File(p).copyTo(file,overwrite=true)
@@ -323,10 +337,11 @@ class ExtraTools(private val context: Context,
             try{
                 renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
                     val result=OcrRetryV678.read(recognizer,bmp,60)
-                    val lines=result.textBlocks.flatMap{it.lines}
+                    val fused=DocumentOcrV680.fromVision(context,bmp,result)
+                    val lines=fused.lines
                     sheets[selected.indexOf(i)]=if(table){
-                        val fragments=lines.flatMap{it.elements}.mapNotNull{word->
-                            val box=word.boundingBox?:return@mapNotNull null
+                        val fragments=fused.words.map{word->
+                            val box=DocumentOcrV680.rect(word)
                             ConversionRulesV46.Fragment(word.text,box.left.toDouble(),box.bottom.toDouble(),box.width().toDouble(),box.height().toDouble())
                         }
                         ConversionRulesV46.table(fragments)
@@ -360,8 +375,8 @@ class ExtraTools(private val context: Context,
                     val sx=w.toFloat()/bmp.width;val sy=h.toFloat()/bmp.height
                     PDPageContentStream(doc,page).use{cs->
                         cs.drawImage(image,0f,0f,w.toFloat(),h.toFloat())
-                        for(block in vision.textBlocks) for(line in block.lines) {
-                            val box=line.boundingBox?:continue
+                        for(line in DocumentOcrV680.fromVision(context,bmp,vision).lines) {
+                            val box=DocumentOcrV680.rect(line)
                             val text=line.text.trim()
                             if(text.isEmpty()||box.width()<=0||box.height()<=0)continue
                             val width=try{font.getStringWidth(text)/1000f}catch(_:Exception){continue}

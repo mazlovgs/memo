@@ -1459,7 +1459,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       id: existing?.id ?? '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
       processedPreviewPath: existing?.processedPreviewPath,
-      filter: existing?.filter ?? (_cardProfileV677(profile)||['Pasaport','Vesikalık','İmza','Kitap Tara'].contains(profile)||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
+      filter: existing?.filter ?? (_cardProfileV677(profile)||['Pasaport','Vesikalık','İmza','Kitap Tara','Akıllı Sil'].contains(profile)||captured?.screenModeV601==true||captured?.objectModeV602==true?'original':'paper'),
       contrast: existing?.contrast ?? 1.0,
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
@@ -1504,6 +1504,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       MaterialPageRoute(
         builder: (_) => _ScanPageEditorScreen(
           page: draft,
+          initialEraseV680:profile=='Akıllı Sil',
           onDetectCorners: () => _detectCornersForPath(draft.sourcePath, seed: draft.captureSeed, partialGallery: !draft.captureAnalyzed),
           onRenderCroppedPreview: _renderCroppedPreview,
         ),
@@ -1550,7 +1551,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
         builder: (_) => _ScanBatchPage(initialPages: pages, idMode:_cardProfileV677(profile),initialActionV677:profile,
           retake:_cardProfileV677(profile)?(int side)=>_captureScanSession(const [],profile:profile,retakeIdSide:side):null, capture: (existing)async{final added=await _captureScanSession(existing,profile:profile);return profile=='Kitap Tara'?_splitBookPagesV670(added):added;},
-          gallery: ()async{final added=await _pickScanGalleryPages();return profile=='Kitap Tara'?_splitBookPagesV670(added):added;}, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true))));
+          gallery: ()async{final added=await _pickScanGalleryPages();return profile=='Kitap Tara'?_splitBookPagesV670(added):added;}, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true,profile:profile))));
       if (!mounted || accepted == null || accepted.isEmpty) return;
       pages = accepted;
       if (await _saveScanDraftWithDialog(pages,profile:profile)) return;
@@ -1562,7 +1563,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText('Kimliğin ön ve arka yüzünü ayrı ayrı ekleyin.')));
       return false;
     }
-    final defaultName = profile!=null?_ui(profile)+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
+    final defaultName = profile!=null?(profile=='Akıllı Sil'?_scanModeLabelV677(profile):_ui(profile))+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
     final saveCfg = await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:(_cardProfileV677(profile)||['Pasaport','Vesikalık','Excel','Word','Fiş ve Fatura Tara'].contains(profile))?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced',portraitPath:drafts.length==1?drafts.first.processedPreviewPath:null),
@@ -2251,11 +2252,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           const _UiText('Her görsel ayrı kaydedilir. Aynı formatta küçük dosya zaten daha verimliyse orijinali korunur; farklı format veya boyut seçilirse çıktı büyüyebilir.')]);
         break;
       case 'Resmi Boyutlandır':
-        groups=['Genişlik','Yükseklik','En-boy oranı','Büyütme','Çıktı biçimi','Kalite','Bilgi'];
-        children.addAll([_extraField('width','Genişlik (px)',initial:'1200',number:true),
-          _extraField('height','Yükseklik (px)',initial:'1600',number:true),
+        groups=[_v670('Ölçü','Dimensions','Abmessungen'),if(_v46Options['resizeMode']=='percent')_v670('Yüzde','Percent','Prozent')else ...['Genişlik','Yükseklik'],'En-boy oranı','Büyütme','Çıktı biçimi','Kalite','DPI','Bilgi'];
+        children.addAll([choices('resizeMode',_v670('Ölçü birimi','Size unit','Maßeinheit'),['px','%'],['pixels','percent'],'pixels'),
+          if(_v46Options['resizeMode']=='percent')Column(children:[Text('${_v46Options['resizePercent']??100}%'),Slider(value:(_v46Options['resizePercent'] as int? ??100).toDouble(),min:10,max:200,divisions:38,onChanged:isBusy?null:(v)=>setState(()=>_v46Options['resizePercent']=v.round()))])
+          else ...[_extraField('width','Genişlik (px)',initial:'1200',number:true),_extraField('height','Yükseklik (px)',initial:'1600',number:true)],
           flag('keepAspect','En-boy oranını koru',true),flag('allowUpscale','Küçük görselleri büyüt',false),
           choices('format','Çıktı biçimi',['Aynı biçim','JPEG','PNG','WebP'],['ORIGINAL','JPG','PNG','WEBP'],'ORIGINAL'),quality(),
+          choices('resizeDpi',_v670('Baskı çözünürlüğü (yalnızca JPEG)','Print resolution (JPEG only)','Druckauflösung (nur JPEG)'),[_v670('Varsayılan','Default','Standard'),'72 DPI','96 DPI','150 DPI','300 DPI'],[0,72,96,150,300],0),
           const _UiText('Çıktı en fazla 4096 px; oran korunursa seçilen alana sığdırılır.')]);
         break;
       case "JPG'e Dönüştür":
@@ -2308,6 +2311,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       'inputs':_toolInputs.map((f)=>{'path':f.path,'name':f.name}).toList(),
     };
     for(final e in _extraValues.entries){
+      if(_v46Options['resizeMode']=='percent'&&['width','height'].contains(e.key))continue;
       if (['left','top','right','bottom','page','x','y','fontSize','width','height'].contains(e.key)){
         final n=int.tryParse(e.value);
         if(n==null){setState(()=>statusMessage='Sayısal alanları kontrol edin.');return;}
@@ -3205,7 +3209,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.9',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.0',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3383,6 +3387,25 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         busy:isBusy,error:statusMessage,onBusy:(v){if(mounted)setState(()=>isBusy=v);},
         save:startFlow,changeFile:()=>pickFileNative(),
         pickImage:()async{final files=await _pickToolSourcesV665('image/*',false);return files.isEmpty?null:files.first.path;});
+    }
+    if(selectedTool=='Metinden DOCX'){
+      return LayoutBuilder(builder:(context,limits){
+        final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
+        return Column(children:[
+          Expanded(child:_WorkbenchDeckV668(key:const ValueKey('docx-editor-v680'),busy:isBusy,hideTabs:keyboard,panels:[
+            _WorkbenchPanelV668('Metin',Icons.description_outlined,_controlGroupV668([
+              TextField(controller:_createTitleController,enabled:!isBusy,decoration:InputDecoration(labelText:_ui('Belge başlığı (isteğe bağlı)'),border:const OutlineInputBorder()),onChanged:(v)=>createPdfTitle=v),
+              const SizedBox(height:8),
+              TextField(controller:_createBodyController,enabled:!isBusy,minLines:4,maxLines:12,keyboardType:TextInputType.multiline,
+                decoration:InputDecoration(labelText:_ui('Belge metni'),border:const OutlineInputBorder()),onChanged:(v)=>createPdfBody=v),
+              if(keyboard)TextButton.icon(onPressed:()=>FocusManager.instance.primaryFocus?.unfocus(),icon:const Icon(Icons.keyboard_hide),label:Text(_v670('Klavyeyi kapat','Hide keyboard','Tastatur schließen'))),
+            ])),
+            _WorkbenchPanelV668('İşlem ayarları',Icons.tune,_DocumentV45Options(operation:'docx',values:_v45Settings,busy:isBusy,defaultScript:_v45Script(selectedOcrLangs))),
+          ])),
+          if(statusMessage.isNotEmpty&&!keyboard)_UiText(statusMessage,maxLines:2),
+          if(!keyboard)Padding(padding:const EdgeInsets.fromLTRB(14,6,14,10),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy?null:(){if(createPdfBody.trim().isEmpty&&createPdfTitle.trim().isEmpty){setState(()=>statusMessage='Önce metin yazın.');return;}startFlow();},icon:const Icon(Icons.play_arrow),label:_UiText(_tr('start'))))),
+        ]);
+      });
     }
     final create = selectedTool == 'PDF Oluştur' || selectedTool == 'Metinden DOCX';
     final canRun = !isBusy && (selectedTool == 'PDF Birleştir' ? _toolInputs.length >= 2 :
@@ -4636,7 +4659,9 @@ class _ScanPageEditorScreen extends StatefulWidget {
   final Future<List<Offset>> Function() onDetectCorners;
   final Future<String?> Function(ScanPageDraft draft, {int? maxSide}) onRenderCroppedPreview;
 
+  final bool initialEraseV680;
   const _ScanPageEditorScreen({
+    this.initialEraseV680=false,
     required this.page,
     required this.onDetectCorners,
     required this.onRenderCroppedPreview,
@@ -4664,7 +4689,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   void initState() {
     super.initState();
     _draft = widget.page;
-    _refreshPreview();
+    unawaited(_refreshPreview().then((_) async{if(mounted&&widget.initialEraseV680)await _toggleErase674();}));
   }
 
   Future<void> _refreshPreview() async {
@@ -5188,6 +5213,7 @@ const _scanModesV677=<(String?,String,String,String)>[
   ('Pasaport','Pasaport','Passport','Reisepass'),('QR','QR / Barkod','QR / Barcode','QR / Barcode'),
   ('Fiş ve Fatura Tara','Fiş / Fatura','Receipt','Beleg'),('Metin OCR','Metin / OCR','Text / OCR','Text / OCR'),
   ('İmza','İmza','Signature','Unterschrift'),('Görsel düzenle','Düzenle / sil','Edit / erase','Bearbeiten / löschen'),
+  ('Akıllı Sil','Akıllı Sil','Smart erase','Intelligent löschen'),
   ('Vesikalık','Vesikalık','Portrait','Passfoto'),('Excel','Excel','Excel','Excel'),('Word','Word','Word','Word'),
 ];
 String _scanModeLabelV677(String? profile){
@@ -5662,7 +5688,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted||_pages.isEmpty)return;
       if(widget.initialActionV677=='Metin OCR')unawaited(_act(()=>_scanTextV675(_pages.first)));
-      if(['İmza','Görsel düzenle'].contains(widget.initialActionV677))unawaited(_act(()=>_editPage(0)));
+      if(['İmza','Görsel düzenle','Akıllı Sil'].contains(widget.initialActionV677))unawaited(_act(()=>_editPage(0)));
     });
   }
   void _movePage(int delta) {
@@ -7023,6 +7049,10 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
       final pad=math.min(w,h)*.035;
       final f=math.min(1.0,math.min((w-2*pad)/math.max(.1,bw),(h-2*pad)/math.max(.1,bh)));
       final ew=bw*f,eh=bh*f;
+      final tiled=!number&&v['tile']==true;
+      final spacing=(v['tileSpacing'] as int? ?? 30)/100;
+      final cols=tiled?math.max(1,math.min(12,((w-2*pad)/(ew+math.min(w,h)*spacing)).floor())):1;
+      final rows=tiled?math.max(1,math.min(12,((h-2*pad)/(eh+math.min(w,h)*spacing)).floor())):1;
       final position=(v['position'] as String? ?? (number?'bottom_center':'middle_center')).split('_');
       double anchor(String name,double available,double extent){
         return name=='left'||name=='top'?pad+extent/2:name=='right'||name=='bottom'?available-pad-extent/2:available/2;
@@ -7031,7 +7061,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
       final cx=(x==null?anchor(position.last,w,ew):x*w).clamp(pad+ew/2,math.max(pad+ew/2,w-pad-ew/2)).toDouble();
       final cy=(y==null?anchor(position.first,h,eh):y*h).clamp(pad+eh/2,math.max(pad+eh/2,h-pad-eh/2)).toDouble();
       void place(Offset point){
-        if(disabled)return;
+        if(disabled||tiled)return;
         setState((){
           v['positionX']=(point.dx/w).clamp(0.0,1.0).toDouble();
           v['positionY']=(point.dy/h).clamp(0.0,1.0).toDouble();
@@ -7044,7 +7074,8 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
         onPanUpdate:disabled?null:(d)=>place(d.localPosition),
         child:Stack(children:[
           Positioned.fill(child:Image.memory(bytes,fit:BoxFit.fill)),
-          if(order!=null&&(!imageMode||v['image'] is String))Positioned(left:cx-ew/2,top:cy-eh/2,width:ew,height:eh,
+          if(order!=null&&(!imageMode||v['image'] is String))for(var iy=0;iy<rows;iy++)for(var ix=0;ix<cols;ix++)
+          Positioned(left:(tiled?pad+(w-2*pad)*(ix+.5)/cols:cx)-ew/2,top:(tiled?pad+(h-2*pad)*(iy+.5)/rows:cy)-eh/2,width:ew,height:eh,
             child:IgnorePointer(child:Opacity(opacity:alpha,child:OverflowBox(
               minWidth:rawW*f,maxWidth:rawW*f,minHeight:rawH*f,maxHeight:rawH*f,
               child:Transform.rotate(angle:r,child:imageMode
@@ -7107,6 +7138,10 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
           if(image)OutlinedButton.icon(onPressed:disabled?null:_chooseImage,icon:const Icon(Icons.image),label:_UiText(v['imageName'] as String? ?? 'Filigran resmi seç'))
           else TextFormField(initialValue:v['text'] as String? ?? 'TOSPİK',enabled:!disabled,maxLength:180,onChanged:(s)=>_set('text',s),decoration:InputDecoration(labelText:_ui('Filigran metni'),border:const OutlineInputBorder())),
         ])),
+        _WorkbenchPanelV668(_v670('Çoklu filigran','Repeated watermark','Mehrfaches Wasserzeichen'),Icons.grid_on,_controlGroupV668([
+          SwitchListTile(title:Text(_v670('Sayfaya tekrarla','Repeat across page','Auf Seite wiederholen')),value:v['tile']==true,onChanged:disabled?null:(b)=>_set('tile',b)),
+          if(v['tile']==true)_slider('tileSpacing',_v670('Aralık','Spacing','Abstand'),30,5,60,unit:'%'),
+        ])),
         _WorkbenchPanelV668('Opaklık',Icons.opacity,_slider('opacity','Opaklık',30,5,100,unit:'%')),
         _WorkbenchPanelV668('Açı',Icons.rotate_right,_slider('angle','Açı',35,-90,90,unit:'°')),
         _WorkbenchPanelV668('Katman',Icons.layers_outlined,_controlGroupV668([
@@ -7115,7 +7150,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
         ])),
       ],
       if(number||watermark)...[
-        _WorkbenchPanelV668('Konum',Icons.open_with,_positions(number?'bottom_center':'middle_center')),
+        if(number||v['tile']!=true)_WorkbenchPanelV668('Konum',Icons.open_with,_positions(number?'bottom_center':'middle_center')),
         _WorkbenchPanelV668('Boyut',Icons.format_size,image&&watermark?_slider('imageSize','Resim boyutu',40,10,95,unit:'%'):_slider('size','Yazı boyutu',number?14:40,8,number?36:120,unit:' pt')),
         if(number||!image)_WorkbenchPanelV668('Renk',Icons.palette,_horizontalV668([
           for(final color in [0x333333,0x000000,0x6834B6,0xC62828,0x1565C0,0x2E7D32])

@@ -82,7 +82,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
         else PdfPagePlan.plan(doc.numberOfPages,"ranges",range,1,true,emptyList()).flatten().toSet()
     }
     private data class Layer(val lines:Int,val skipped:Int)
-    private fun layer(doc:PDDocument,page:PDPage,f:PDType0Font,bmp:Bitmap,vision:com.google.mlkit.vision.text.Text):Layer{
+    private fun layer(doc:PDDocument,page:PDPage,f:PDType0Font,bmp:Bitmap,regions:List<OfficeDocuments.PositionedText>):Layer{
         val box=page.cropBox;val rot=PdfDisplayGeometry.rotation(page.rotation)
         val w=if(rot%180==0)box.width else box.height;val h=if(rot%180==0)box.height else box.width
         val sx=w/bmp.width;val sy=h/bmp.height
@@ -90,8 +90,8 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
         var lines=0;var skipped=0
         PDPageContentStream(doc,page,PDPageContentStream.AppendMode.APPEND,true,true).use{cs->
             cs.saveGraphicsState();cs.transform(Matrix(m[0],m[1],m[2],m[3],m[4],m[5]))
-            for(block in vision.textBlocks)for(line in block.lines){
-                val rect=line.boundingBox?:continue
+            for(line in regions){
+                val rect=DocumentOcrV680.rect(line)
                 val text=line.text.trim()
                 if(text.isEmpty()||rect.width()<=0||rect.height()<=0)continue
                 val width=try{f.getStringWidth(text)/1000f}catch(_:Exception){skipped++;continue}
@@ -156,7 +156,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                                             PDPageContentStream(outputDoc,page).use{it.drawImage(pic,0f,0f,w.toFloat(),h.toFloat())}
                                             if(archiveText){
                                                 val vision=OcrRetryV678.read(model!!,bmp,90)
-                                                val result=layer(outputDoc,page,f!!,bmp,vision)
+                                                val result=layer(outputDoc,page,f!!,bmp,DocumentOcrV680.fromVision(context,bmp,vision).lines)
                                                 skipped+=result.skipped;if(result.lines>0)recognizedPages++ else emptyPages++
                                             }
                                         }
@@ -166,9 +166,10 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                                     if(text.isNotBlank())nativePages++ else if(model!=null){
                                         render(renderer,index,maxSide){bmp,_,_->
                                             val vision=OcrRetryV678.read(model,bmp,90)
-                                            text=vision.text.trim()
+                                            val fused=DocumentOcrV680.fromVision(context,bmp,vision,script=="latin")
+                                            text=fused.text.trim()
                                             if(pdf){
-                                                val result=layer(src,src.getPage(index),f!!,bmp,vision)
+                                                val result=layer(src,src.getPage(index),f!!,bmp,fused.lines)
                                                 skipped+=result.skipped;if(result.lines>0)recognizedPages++ else emptyPages++
                                             }else if(text.isNotBlank())recognizedPages++ else emptyPages++
                                         }

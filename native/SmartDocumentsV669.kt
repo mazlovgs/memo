@@ -103,7 +103,9 @@ class SmartDocumentsV669(private val context:Context,private val decode:(String,
         val output=File(exportDir(),"form-filled.pdf")
         try{open(path,true).use{d->
             val fontFile=listOf("/system/fonts/Roboto-Regular.ttf","/system/fonts/NotoSans-Regular.ttf","/system/fonts/Roboto-Regular.otf").map(::File).firstOrNull{it.isFile}?:error("Font not found")
-            val font=fontFile.inputStream().use{PDType0Font.load(d,it,true)}
+            val normal=fontFile.inputStream().use{PDType0Font.load(d,it,true)}
+            val boldFile=listOf("/system/fonts/Roboto-Bold.ttf","/system/fonts/NotoSans-Bold.ttf","/system/fonts/Roboto-Bold.otf").map(::File).firstOrNull{it.isFile}
+            val bold by lazy {boldFile?.inputStream()?.use{PDType0Font.load(d,it,true)}?:normal}
             for(raw in entries){
                 val e=raw as? Map<*,*>?:error("Invalid field")
                 val value=(e["value"] as? String).orEmpty().trim()
@@ -128,14 +130,16 @@ class SmartDocumentsV669(private val context:Context,private val decode:(String,
                         cs.stroke();cs.restoreGraphicsState()
                     };continue
                 }
+                val font=if(e["bold"]==true)bold else normal
                 val maxWidth=w.toFloat()*pw
                 val textWidth=font.getStringWidth(value)/1000f
-                val fs=minOf(14f,(h.toFloat()*ph*.78f),maxWidth/textWidth)
+                val fs=minOf((e["fontSize"] as? Number)?.toFloat()?.coerceIn(5f,36f)?:14f,(h.toFloat()*ph*.78f),maxWidth/textWidth)
                 require(fs.isFinite()&&fs>=5f){"Alan çok küçük; metni kısaltın."}
                 val matrix=PdfDisplayGeometry.matrix(b.lowerLeftX,b.lowerLeftY,b.width,b.height,rot)
                 PDPageContentStream(d,p,PDPageContentStream.AppendMode.APPEND,true,true).use{cs->
                     cs.saveGraphicsState();cs.transform(Matrix(matrix[0],matrix[1],matrix[2],matrix[3],matrix[4],matrix[5]))
-                    cs.beginText();cs.setFont(font,fs);cs.setNonStrokingColor(0f,0f,0f)
+                    val rgb=(e["color"] as? Number)?.toInt()?:0
+                    cs.beginText();cs.setFont(font,fs);cs.setNonStrokingColor(((rgb shr 16) and 255)/255f,((rgb shr 8) and 255)/255f,(rgb and 255)/255f)
                     cs.newLineAtOffset(x.toFloat()*pw,ph-(y+h*.84).toFloat()*ph);cs.showText(value);cs.endText();cs.restoreGraphicsState()
                 }
             }

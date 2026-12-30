@@ -4,7 +4,7 @@ import com.google.mlkit.vision.text.Text
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 
-/** Bundled Tesseract/Leptonica, used on scanned Office pages only.
+/** Bundled Tesseract/Leptonica, shared with document OCR, without touching live detection.
  * Native PDF text and the existing live scanner are not modified. */
 object OfficeOcrV679 {
     private val languages=listOf("eng","deu","tur")

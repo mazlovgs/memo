@@ -171,12 +171,12 @@ class ProfessionalV65(private val context: Context) {
             return mapOf("path" to out.absolutePath,"bytes" to out.length(),"original" to source.length(),"met" to (out.length()<=bytes))
         }catch(e:Exception){dir.deleteRecursively();throw e}
     }
-    private data class Mask(val page:Int,val x:Double,val y:Double,val w:Double,val h:Double)
+    private data class Mask(val page:Int,val x:Double,val y:Double,val w:Double,val h:Double,val color:Int)
     fun redact(path:String,raw:List<*>):String{
         val masks=raw.map { item ->
             val m=item as? Map<*,*> ?: error("Alan geçersiz.")
             fun n(k:String)=(m[k] as? Number)?.toDouble() ?: error("Koordinat eksik.")
-            val a=Mask(n("page").toInt(),n("x"),n("y"),n("w"),n("h"))
+            val a=Mask(n("page").toInt(),n("x"),n("y"),n("w"),n("h"),0xff000000.toInt() or ((m["color"] as? Number)?.toInt()?:0))
             require(listOf(a.x,a.y,a.w,a.h).all{it.isFinite()}&&a.x>=0&&a.y>=0&&a.w>0&&a.h>0&&a.x+a.w<=1.000001&&a.y+a.h<=1.000001)
             a
         }
@@ -200,6 +200,7 @@ class ProfessionalV65(private val context: Context) {
                                     page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                     val canvas=Canvas(bitmap);val black=Paint().apply{color=Color.BLACK;isAntiAlias=false}
                                     for(m in masks.filter{it.page==i}){
+                                        black.color=m.color
                                         val bounds=ProRulesV65.maskPixels(m.x,m.y,m.w,m.h,w,h)
                                         canvas.drawRect((bounds[0]-2).coerceAtLeast(0).toFloat(),(bounds[1]-2).coerceAtLeast(0).toFloat(),(bounds[2]+2).coerceAtMost(w).toFloat(),(bounds[3]+2).coerceAtMost(h).toFloat(),black)
                                     }

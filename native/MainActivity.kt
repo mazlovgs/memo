@@ -536,26 +536,47 @@ class MainActivity : FlutterFragmentActivity() {
                                     "fields"->engine.fields(path)
                                     "detectFields"->{
                                         val page=(args["page"] as? Number)?.toInt()?:0
-                                        val ocr=try{SmartRulesV669.formCandidates(canvasOcrV49(path,page,detail=true),page)}catch(_:Exception){emptyList<Map<String,Any>>()}
+                                        val regions=try{canvasOcrV49(path,page,detail=true)}catch(_:Exception){emptyList<Map<String,Any>>()}
+                                        val ocr=SmartRulesV669.formCandidates(regions,page)
                                         val png=renderReaderPage(path,page,1400)
                                         val bitmap=BitmapFactory.decodeByteArray(png,0,png.size)?:error("Page unavailable")
                                         try{
                                             val pixels=IntArray(bitmap.width*bitmap.height)
                                             bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                                            val wordRegions=regions.mapNotNull{r->
+                                                val value=r["text"] as? String?:return@mapNotNull null
+                                                fun n(k:String)=(r[k] as? Number)?.toDouble()?:0.0
+                                                OfficeDocuments.PositionedText(value,n("x")*bitmap.width,n("y")*bitmap.height,n("width")*bitmap.width,n("height")*bitmap.height,n("height")*bitmap.height,"Arial",false,false)
+                                            }
+                                            val grid=TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
+                                            val gridFields=grid?.let{g->g.cells.mapNotNull{c->
+                                                if(c.text.isNotBlank())return@mapNotNull null
+                                                val x=g.x[c.col].toDouble()/bitmap.width;val y=g.y[c.row].toDouble()/bitmap.height
+                                                val w=(g.x[c.col+c.cols]-g.x[c.col]).toDouble()/bitmap.width
+                                                val h=(g.y[c.row+c.rows]-g.y[c.row]).toDouble()/bitmap.height
+                                                if(w !in 0.03..0.55||h !in 0.009..0.09)return@mapNotNull null
+                                                if(wordRegions.any{t->t.x/bitmap.width in x..(x+w)&&t.y/bitmap.height in y..(y+h)})return@mapNotNull null
+                                                mapOf<String,Any>("name" to "grid/$page/${c.row}/${c.col}","kind" to "text","value" to "","options" to emptyList<String>(),"candidate" to true,"page" to page,"x" to x+.003,"y" to y+.002,"w" to w-.006,"h" to h-.004)
+                                            }}?:emptyList()
                                             val geometry=SmartRulesV669.boxFieldsV673(pixels,bitmap.width,bitmap.height,page)
                                             val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page).filter{r->geometry.none{g->
                                                 val rx=(r["x"] as Number).toDouble();val ry=(r["y"] as Number).toDouble()
                                                 val gx=(g["x"] as Number).toDouble();val gy=(g["y"] as Number).toDouble()
                                                 rx>=gx-.02&&rx<=gx+(g["w"] as Number).toDouble()&&ry>=gy-.02&&ry<=gy+(g["h"] as Number).toDouble()
                                             }}
-                                            (ocr+(geometry+rules).filter{g->ocr.none{o->
+                                            (ocr+(geometry+rules+gridFields).filter{g->ocr.none{o->
                                                 fun coordinate(m:Map<String,*>,k:String)=(m[k] as Number).toDouble()
                                                 kotlin.math.abs(coordinate(g,"y")-coordinate(o,"y"))<.025 &&
                                                 kotlin.math.abs(coordinate(g,"x")-coordinate(o,"x"))<.05
                                             }}).take(100)
                                         }finally{bitmap.recycle()}
                                     }
-                                    "fillDetected"->SmartDocumentsV669(this,::decodeOrientedBitmap).fillDetected(path,args["entries"] as? List<*> ?: emptyList<Any>())
+                                    "fillDetected"->{
+                                        val nativeValues=args["nativeValues"] as? Map<*,*> ?: emptyMap<String,String>()
+                                        val base=if(nativeValues.isEmpty())path else engine.fill(path,nativeValues)
+                                        try{SmartDocumentsV669(this,::decodeOrientedBitmap).fillDetected(base,args["entries"] as? List<*> ?: emptyList<Any>())}
+                                        finally{if(base!=path)File(base).delete()}
+                                    }
                                     "sensitive"->{
                                         val page=(args["page"] as? Number)?.toInt()?:0
                                         SmartRulesV669.sensitive(canvasOcrV49(path,page,detail=true),page)
@@ -892,31 +913,24 @@ class MainActivity : FlutterFragmentActivity() {
                                 val reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                 try{
                                     reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener{task->
-                                        if(task.isSuccessful&&task.result.text.isBlank()){
-                                            // Only retry an empty result, and keep image work off the UI thread.
-                                            ioExecutor.execute{
-                                                var enhanced:Bitmap?=null
-                                                try{
-                                                    enhanced=OcrRetryV678.contrast(bitmap)
-                                                    if(enhanced==null){
-                                                        runOnUiThread{result.success("")}
-                                                        reader.close();bitmap.recycle()
-                                                    }else{
-                                                        val retry=checkNotNull(enhanced)
-                                                        reader.process(InputImage.fromBitmap(retry,0)).addOnCompleteListener{second->
-                                                            try{result.success(if(second.isSuccessful)second.result.text else "")}
-                                                            finally{retry.recycle();reader.close();bitmap.recycle()}
-                                                        }
+                                        ioExecutor.execute{
+                                            try{
+                                                if(!task.isSuccessful)throw task.exception?:IllegalStateException("OCR failed")
+                                                val primary=task.result
+                                                val recognized=primary
+                                                var output=DocumentOcrV680.fromVision(this,bitmap,recognized).text
+                                                if(output.isBlank()){
+                                                    val alt=OcrRetryV678.contrast(bitmap)
+                                                    if(alt!=null){
+                                                        val retry=reader.process(InputImage.fromBitmap(alt,0))
+                                                        try{output=Tasks.await(retry,20,java.util.concurrent.TimeUnit.SECONDS).text}
+                                                        finally{if(retry.isComplete)alt.recycle()else retry.addOnCompleteListener{alt.recycle()}}
                                                     }
-                                                }catch(_:Exception){
-                                                    enhanced?.recycle();reader.close();bitmap.recycle()
-                                                    runOnUiThread{result.success("")}
                                                 }
-                                            }
-                                        }else try{
-                                            if(task.isSuccessful)result.success(task.result.text)
-                                            else result.error("SCAN_OCR",task.exception?.message,null)
-                                        }finally{reader.close();bitmap.recycle()}
+                                                runOnUiThread{result.success(output)}
+                                            }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
+                                            finally{reader.close();bitmap.recycle()}
+                                        }
                                     }
                                 }catch(e:Exception){reader.close();bitmap.recycle();throw e}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
@@ -2672,7 +2686,12 @@ class MainActivity : FlutterFragmentActivity() {
                         "height" to (bottom-top).toDouble()/h,
                         "background" to ((red shl 16) or (green shl 8) or blue),"inkColor" to ink))
                 }
-                for(block in recognized.textBlocks) for(line in block.lines){
+                // Fuse the whole page once, or explicit receipt bands; keep the existing
+                // bounded detail pass on the primary engine for responsive word selection.
+                if(input===bmp||receiptMode||regions.isEmpty()){
+                    val fused=DocumentOcrV680.fromVision(this,input,recognized)
+                    for(region in if(words)fused.words else fused.lines)addRegion(DocumentOcrV680.rect(region),region.text)
+                }else for(block in recognized.textBlocks) for(line in block.lines){
                     if(words) line.elements.forEach{addRegion(it.boundingBox,it.text)}
                     else addRegion(line.boundingBox,line.text)
                 }

@@ -115,7 +115,15 @@ class PdfToolsV43(private val context: Context) {
                         val cy=if(customX!=null&&customY!=null)((1-customY.coerceIn(0f,1f))*h).coerceIn(pad+eh/2,max(pad+eh/2,h-pad-eh/2))
                             else PdfDisplayGeometry.anchor(h,eh,ay,pad)+eh/2
                         val cosine=cos(angle).toFloat();val sine=sin(angle).toFloat()
-                        cs.transform(Matrix(cosine,sine,-sine,cosine,cx,cy))
+                        val tiled=type=="watermark"&&args["tile"]==true
+                        val spacing=min(w,h)*args.num("tileSpacing",30).coerceIn(5,60)/100f
+                        val cols=if(tiled)WorkbenchRulesV680.tileCount((w-2*pad).toDouble(),ew.toDouble(),spacing.toDouble())else 1
+                        val rows=if(tiled)WorkbenchRulesV680.tileCount((h-2*pad).toDouble(),eh.toDouble(),spacing.toDouble())else 1
+                        for(iy in 0 until rows)for(ix in 0 until cols){
+                        val tx=if(tiled)pad+(w-2*pad)*(ix+.5f)/cols else cx
+                        val ty=if(tiled)pad+(h-2*pad)*(iy+.5f)/rows else cy
+                        cs.saveGraphicsState()
+                        cs.transform(Matrix(cosine,sine,-sine,cosine,tx,ty))
                         if(image!=null) {
                             cs.drawImage(image,-rawW*scale/2,-rawH*scale/2,rawW*scale,rawH*scale)
                         } else {
@@ -126,6 +134,8 @@ class PdfToolsV43(private val context: Context) {
                             cs.setFont(textFont!!,size*scale)
                             cs.newLineAtOffset(-rawW*scale/2,-size*scale*.35f)
                             cs.showText(text);cs.endText()
+                        }
+                        cs.restoreGraphicsState()
                         }
                         cs.restoreGraphicsState()
                     }

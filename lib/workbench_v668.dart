@@ -13,7 +13,8 @@ class _WorkbenchDeckV668 extends StatefulWidget {
   final List<_WorkbenchPanelV668> panels;
   final bool busy;
   final int initialIndex;
-  const _WorkbenchDeckV668({super.key,required this.panels,this.busy=false,this.initialIndex=0});
+  final bool hideTabs;
+  const _WorkbenchDeckV668({super.key,required this.panels,this.busy=false,this.initialIndex=0,this.hideTabs=false});
   @override State<_WorkbenchDeckV668> createState()=>_WorkbenchDeckV668State();
 }
 class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
@@ -34,7 +35,7 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
           key:PageStorageKey('workbench-panel-${widget.panels[index].label}'),
           primary:false,padding:const EdgeInsets.symmetric(vertical:4),
           child:widget.panels[index].child)))),
-      if(widget.panels.length>1)Material(color:colors.surface,child:SizedBox(height:stripHeight,child:
+      if(widget.panels.length>1&&!widget.hideTabs)Material(color:colors.surface,child:SizedBox(height:stripHeight,child:
         ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
           itemCount:widget.panels.length,separatorBuilder:(_,__)=>const SizedBox(width:5),itemBuilder:(_,i){
             final p=widget.panels[i];final selected=i==index;
