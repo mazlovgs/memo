@@ -245,7 +245,7 @@ class ExtraTools(private val context: Context,
                 try{
                     renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
                         val vision=OcrRetryV678.read(recognizer,bmp,60)
-                        pages[selected.indexOf(i)]=PdfLayoutV669.ocr(vision,bmp.width,bmp.height)
+                        pages[selected.indexOf(i)]=OfficeOcrV679.layout(bmp,vision,OfficeOcrV679.words(context,bmp,vision))
                     }
                 }finally{recognizer.close()}
             }
@@ -283,7 +283,7 @@ class ExtraTools(private val context: Context,
                     // Unsupported geometry must not silently replace native text with OCR.
                     val raw=if(native.isEmpty())PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()else ""
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
-                        PdfLayoutV669.gridOcr(OcrRetryV678.read(recognizer,bmp,60))
+                        OfficeOcrV679.words(context,bmp,OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
                     val grid=PdfLayoutV669.grid(bmp,w,h,words)
                     grids.add(grid)

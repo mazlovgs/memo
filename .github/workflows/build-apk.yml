@@ -64,13 +64,14 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test tests/V678RegressionTest.java native/OcrContrastV678.java tests/V677RegressionTest.java native/BookDewarpV675.java tests/V675RegressionTest.java native/TableGridV674.java tests/V674RegressionTest.java native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java tests/V672RegressionTest.java tests/V673RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          javac -d /tmp/tospik-detector-test tests/V679RegressionTest.java native/FormGridV679.java native/OcrFusionV679.java native/OfficeEditorV679.java tests/V678RegressionTest.java native/OcrContrastV678.java tests/V677RegressionTest.java native/BookDewarpV675.java tests/V675RegressionTest.java native/TableGridV674.java tests/V674RegressionTest.java native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java tests/V672RegressionTest.java tests/V673RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
           java -cp /tmp/tospik-detector-test V671RegressionTest
           java -cp /tmp/tospik-detector-test V672RegressionTest
           java -cp /tmp/tospik-detector-test V673RegressionTest
           java -cp /tmp/tospik-detector-test V675RegressionTest
           java -cp /tmp/tospik-detector-test V677RegressionTest
           java -cp /tmp/tospik-detector-test V678RegressionTest
+          java -cp /tmp/tospik-detector-test V679RegressionTest
           java -cp /tmp/tospik-detector-test V674RegressionTest
           java -cp /tmp/tospik-detector-test SmartRulesV669Test
           java -cp /tmp/tospik-detector-test ReverseFormatsV661Test
@@ -145,6 +146,7 @@ jobs:
           python3 tests/check_v675_source.py
           python3 tests/check_v676_source.py
           python3 tests/check_v678_source.py
+          python3 tests/check_v679_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -204,6 +206,8 @@ jobs:
               "-keep class androidx.sqlite.** { *; }",
               "-keep class androidx.startup.** { *; }",
               "-keep class com.google.mlkit.** { *; }",
+              "-keep class com.googlecode.tesseract.android.** { *; }",
+              "-keep class com.googlecode.leptonica.android.** { *; }",
               "-keep class com.google.android.gms.** { *; }",
               "-dontwarn com.google.mlkit.**",
               "-dontwarn com.google.android.gms.**",
@@ -216,6 +220,14 @@ jobs:
           if missing:
               proguard_file.write_text(existing.rstrip() + "\n" + "\n".join(missing) + "\n", encoding="utf-8")
 
+          # Flutter's generated root project declares all-project repositories.
+          for root_gradle in (app_dir.parent / "build.gradle.kts", app_dir.parent / "build.gradle"):
+              if root_gradle.exists():
+                  root_text = root_gradle.read_text(encoding="utf-8")
+                  repo = 'maven { url = uri("https://jitpack.io"); content { includeGroup("cz.adaptech.tesseract4android") } }'
+                  if "https://jitpack.io" not in root_text:
+                      assert "repositories {" in root_text
+                      root_gradle.write_text(root_text.replace("repositories {", "repositories {\n        " + repo, 1), encoding="utf-8")
           gradle_kts = app_dir / "build.gradle.kts"
           gradle_groovy = app_dir / "build.gradle"
           camerax_ver = "1.3.4"
@@ -227,6 +239,7 @@ jobs:
           implementation("com.google.mlkit:text-recognition:16.0.1")
           implementation("com.google.mlkit:barcode-scanning:17.3.0")
           implementation("com.google.zxing:core:3.5.4")
+          implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
           implementation("com.google.mlkit:translate:17.0.3")
           implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
           implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
@@ -247,6 +260,7 @@ jobs:
           implementation 'com.google.mlkit:text-recognition:16.0.1'
           implementation 'com.google.mlkit:barcode-scanning:17.3.0'
           implementation 'com.google.zxing:core:3.5.4'
+          implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
           implementation 'com.google.mlkit:translate:17.0.3'
           implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
           implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
@@ -519,6 +533,18 @@ jobs:
           for msg in candidates:
               print("::error::" + escape(msg[:1200]))
           PY
+
+      - name: Bundle offline Tesseract models (TR EN DE)
+        run: |
+          set -euo pipefail
+          dest=/tmp/app/android/app/src/main/assets/tessdata
+          mkdir -p "$dest"
+          # Fixed upstream model release; no document is sent to any server.
+          for lang in eng deu tur; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "$dest/$lang.traineddata"
+            test "$(wc -c < "$dest/$lang.traineddata")" -gt 100000
+          done
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/LICENSE" -o "$dest/LICENSE"
 
       - name: Resolve Flutter dependencies
         run: |

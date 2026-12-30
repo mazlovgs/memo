@@ -13,5 +13,5 @@ assert 'translateTextV675' in s and 'requireWifi()' in n and 'translator.close()
 assert w.count('com.google.mlkit:translate:17.0.3')==2
 assert 'flutter build appbundle --release' in w and 'jarsigner -verify' in w and 'Bundle signing certificate mismatch' in w
 assert 'TOSPIK_RELEASE_BUILD' in w and 'workflow_dispatch' in w
-assert '1.4.62+65' in read('pubspec.yaml')
+assert '1.4.63+66' in read('pubspec.yaml')
 print('V6.7.5 integration checks PASS (not Android execution)')

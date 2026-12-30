@@ -435,6 +435,21 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "officePreviewV679", "officeSaveV679" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        executeProgressV64 {
+                            try{
+                                val source=File(args["sourcePath"] as? String ?: error("Missing document"))
+                                require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx") )
+                                val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source)else{
+                                    val target=File(File(cacheDir,"exports").apply{mkdirs()},"office_"+java.util.UUID.randomUUID()+"."+source.extension)
+                                    OfficeEditorV679.save(source,target,args["changes"] as? Map<*,*> ?: error("Missing edits"))
+                                    target.absolutePath
+                                }
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("OFFICE679",e.message,null)}}
+                        }
+                    }
                     "convertV66" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
@@ -2771,8 +2786,9 @@ class MainActivity : FlutterFragmentActivity() {
                                     }
                                 }else{
                                     val vision=OcrRetryV678.read(recognizer,bitmap,60)
-                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,PdfLayoutV669.gridOcr(vision))
-                                    if(grid!=null)sink.table674(grid)else sink.positioned(PdfLayoutV669.ocr(vision,width,height))
+                                    val words=OfficeOcrV679.words(this,bitmap,vision)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words)
+                                    if(grid!=null)sink.table674(grid)else sink.positioned(OfficeOcrV679.layout(bitmap,vision,words))
                                 }
                             }finally{bitmap.recycle()}
                         }

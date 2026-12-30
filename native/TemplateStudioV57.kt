@@ -95,6 +95,15 @@ class TemplateStudioV57(private val context:Context){
                                 "rect"->{val rw=n("w")*w;val rh=n("h")*h;cs.addRect(x,y-rh,rw,rh);if(command["fill"]==true)cs.fill()else cs.stroke()}
                                 "text"->{val text=(command["text"] as? String ?: "");val face=face(command)
                                     require(text.length<=(if(command["wrapWidth"]!=null)1000 else 150))
+                                    val angle=(command["rotation"] as? Number)?.toDouble() ?: 0.0
+                                    require(angle.isFinite()&&angle in -180.0..180.0)
+                                    cs.saveGraphicsState()
+                                    try{
+                                    if(angle!=0.0){
+                                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(x,y))
+                                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(-Math.toRadians(angle),0f,0f))
+                                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(-x,-y))
+                                    }
                                     if(command["wrapWidth"]!=null){drawParagraphV673(cs,face,command,text,w,h,x,y);continue}
                                     require(!text.contains('\n'))
                                     val fs=(n("size")*w).coerceIn(1f,144f)
@@ -108,7 +117,7 @@ class TemplateStudioV57(private val context:Context){
                                         if(command["underline"]==true){val line=y-fitted*.12f;cs.moveTo(x,line);cs.lineTo(right,line);cs.stroke()}
                                         if(command["strike"]==true){val line=y+fitted*.30f;cs.moveTo(x,line);cs.lineTo(right,line);cs.stroke()}
                                         cs.setLineWidth((w*.0012f).coerceAtLeast(.4f))
-                                    }}
+                                    }}finally{cs.restoreGraphicsState()}}
                                 else->error("Unsupported drawing command")
                             }
                         }

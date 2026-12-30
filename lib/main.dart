@@ -29,6 +29,7 @@ part 'professional_v66.dart';
 part 'workbench_v668.dart';
 part 'smart_v669.dart';
 part 'release_v670.dart';
+part 'office_editor_v679.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
 const defaultFavoriteToolsV667 = <String>[
@@ -1979,8 +1980,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     currentTab=_toolOriginTab;
   }
 
+  final _templateStudioKeyV679 = GlobalKey<_TemplateStudioV57State>();
   Future<void> _closeTool() async {
     if(isBusy||_leaveDialogOpen)return;
+    final studio=_templateStudioKeyV679.currentState;
+    if(studio!=null){
+      if(studio.consumeBackV679())return;
+      _leaveDialogOpen=true;
+      final allow=await studio.confirmLeaveV679();
+      _leaveDialogOpen=false;
+      if(!mounted||!allow)return;
+      setState(_clearToolSession);return;
+    }
     final hadWork=_toolInputs.isNotEmpty||((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&createPdfBody.trim().isNotEmpty)||
       ((selectedTool=='PDF Oluştur'||selectedTool=='Metinden DOCX')&&(createPdfTitle!=_ui('Tospik Belge')||_v45Settings.isNotEmpty));
     if(hadWork){
@@ -2155,11 +2166,25 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _rememberOpened(item.path);
       Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
         _FullScreenPageViewer(path: item.path, pdfPath: item.path)));
+    } else if (['XLSX','DOCX'].contains(item.ext)) {
+      _editOfficeV679(item);
     } else if (['TXT','CSV','MD'].contains(item.ext)) {
       _viewTextV666(item);
     } else {
       openItem(item);
     }
+  }
+
+  Future<void> _editOfficeV679(ProcessedItem item)async{
+    if(isBusy)return;
+    _rememberOpened(item.path);
+    final path=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_OfficeEditorV679(item:item,onExternal:()=>openItem(item))));
+    if(!mounted||path==null)return;
+    try{
+      final stem=item.name.contains('.')?item.name.substring(0,item.name.lastIndexOf('.')):item.name;
+      await _registerOutputs([path],item.tool,customName:'$stem - ${_v670('Düzenlendi','Edited','Bearbeitet')}.${item.ext.toLowerCase()}');
+      if(mounted)_notify(_v670('Düzenlenmiş kopya kaydedildi','Edited copy saved','Bearbeitete Kopie gespeichert'));
+    }catch(e){if(mounted)_notify(_errorV664(e));}
   }
 
   Future<void> _viewTextV666(ProcessedItem item) async {
@@ -3180,7 +3205,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.8',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.7.9',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3349,7 +3374,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Widget _buildToolSession() {
     if(selectedTool=='PDF Oluştur'&&!_classicCreateV57){
-      return TemplateStudioV57(busy:isBusy,onCreate:_createTemplateV57,onClassic:()=>setState(()=>_classicCreateV57=true));
+      return TemplateStudioV57(key:_templateStudioKeyV679,busy:isBusy,onCreate:_createTemplateV57,onClassic:()=>setState(()=>_classicCreateV57=true));
     }
     final canvasOperation=_v44Operation(selectedTool);
     if(cachedPath!=null&&(canvasOperation=='edit'||canvasOperation=='sign')){
@@ -3643,8 +3668,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
   Future<void> _reopenTemplateV671(ProcessedItem item)async{
     if(isBusy||item.templateV671==null)return;
+    final key=GlobalKey<_TemplateStudioV57State>();
     final args=await Navigator.push<Map<String,dynamic>>(context,MaterialPageRoute(builder:(ctx)=>Scaffold(
-      appBar:AppBar(title:Text(item.name)),body:TemplateStudioV57(busy:false,initial:{...item.templateV671!,'name':item.name},onClassic:()=>Navigator.pop(ctx),onCreate:(args)async{Navigator.pop(ctx,args);})
+      appBar:AppBar(title:Text(item.name),leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:()=>key.currentState?.backStandaloneV679())),body:TemplateStudioV57(key:key,busy:false,initial:{...item.templateV671!,'name':item.name},onClassic:()=>Navigator.pop(ctx),onCreate:(args)async{Navigator.pop(ctx,args);})
     )));
     if(mounted&&args!=null){_toolOriginTab=currentTab;await _createTemplateV57(args);}
   }

@@ -405,6 +405,7 @@ class _TemplatePainterV57 extends CustomPainter{
   @override void paint(Canvas canvas,Size size){
     canvas.drawRect(Offset.zero & size,Paint()..color=Color(0xff000000|background));
     for(final cmd in commands){
+      if(cmd['deleted']==true)continue;
       double n(String k)=>(cmd[k] as num).toDouble();
       final color=Color(0xff000000|(cmd['color'] as int));
       final p=Paint()..color=color..strokeWidth=math.max(.55,size.width*.0012);
@@ -412,17 +413,18 @@ class _TemplatePainterV57 extends CustomPainter{
       if(cmd['type']=='line')canvas.drawLine(Offset(x,y),Offset(n('x2')*size.width,n('y2')*size.height),p);
       if(cmd['type']=='rect'){p.style=cmd['fill']==true?PaintingStyle.fill:PaintingStyle.stroke;canvas.drawRect(Rect.fromLTWH(x,y,n('w')*size.width,n('h')*size.height),p);}
       if(cmd['type']=='text'){
+        canvas.save();canvas.translate(x,y);canvas.rotate((cmd['rotation'] as num? ?? 0)*math.pi/180);canvas.translate(-x,-y);
         if(cmd['wrapWidth']!=null){
           final (tp,box)=_paragraphLayoutV673(cmd,size);
           canvas.save();canvas.clipRect(box);tp.paint(canvas,box.topLeft);canvas.restore();
           if(showRegions||(selected!=null&&selected!<commands.length&&identical(commands[selected!],cmd)))canvas.drawRect(box,Paint()..color=(tp.height>box.height?Colors.red:Colors.blueAccent)..style=PaintingStyle.stroke..strokeWidth=1.5);
-          tp.dispose();continue;
+          tp.dispose();canvas.restore();continue;
         }
         final tp=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:n('size')*size.width,color:color,height:1,fontFamily:_canvasFontV669(cmd['font']),fontWeight:cmd['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:cmd['italic']==true?FontStyle.italic:FontStyle.normal,decoration:TextDecoration.combine([if(cmd['underline']==true)TextDecoration.underline,if(cmd['strike']==true)TextDecoration.lineThrough]))),textDirection:TextDirection.ltr,maxLines:1)..layout();
         final available=math.max(1.0,size.width-x-size.width*.013);
         final scale=tp.width>available?available/tp.width:1.0;
         canvas.save();canvas.translate(x,y);canvas.scale(scale);tp.paint(canvas,Offset(0,-tp.height));canvas.restore();
-        if(showRegions||(selected!=null&&selected!<commands.length&&identical(commands[selected!],cmd)))canvas.drawRect(Rect.fromLTWH(x,y-tp.height*scale,tp.width*scale,tp.height*scale).inflate(2),Paint()..color=Colors.blueAccent..style=PaintingStyle.stroke..strokeWidth=1.5);tp.dispose();
+        if(showRegions||(selected!=null&&selected!<commands.length&&identical(commands[selected!],cmd)))canvas.drawRect(Rect.fromLTWH(x,y-tp.height*scale,tp.width*scale,tp.height*scale).inflate(2),Paint()..color=Colors.blueAccent..style=PaintingStyle.stroke..strokeWidth=1.5);tp.dispose();canvas.restore();
       }
     }
   }
@@ -468,13 +470,50 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
       restored=(initial['commands'] as List? ?? []).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();
     }
   }
-  void editText(int index,Map<String,dynamic> command){
+  Map<String,dynamic>? selectionStartV679;
+  List<Map<String,dynamic>>? selectionUndoV679,selectionRedoV679;
+  bool exitPromptV679=false;
+  bool get dirtyV679=>edits.isNotEmpty||extra.isNotEmpty||
+      name.text.trim()!=(widget.initial?['name'] as String? ?? '')||
+      paper!=(widget.initial?['paper'] as String? ?? 'A4')||landscape!=(widget.initial?['landscape']==true)||
+      count!=(widget.initial?['count'] as num? ?? 1)||background!=(widget.initial?['background'] as num? ?? 0xffffff)||accent!=0x12695e;
+  bool consumeBackV679(){
+    if(widget.busy)return true;
+    if(MediaQuery.viewInsetsOf(context).bottom>0){FocusManager.instance.primaryFocus?.unfocus();return true;}
+    if(selected!=null){finishTextV678();return true;}
+    if(editingV672&&widget.initial==null){setState(()=>editingV672=false);return true;}
+    return false;
+  }
+  Future<bool> confirmLeaveV679()async{
+    if(!dirtyV679)return true;
+    if(exitPromptV679)return false;
+    exitPromptV679=true;
+    final value=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_v670('Değişiklikler silinsin mi?','Discard changes?','Änderungen verwerfen?')),
+      content:Text(_v670('Kaydedilmemiş düzenlemeler kaybolacak.','Unsaved edits will be lost.','Ungespeicherte Änderungen gehen verloren.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),
+      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_v670('Vazgeç','Discard','Verwerfen')))]));
+    exitPromptV679=false;return value==true;
+  }
+  Future<void> backStandaloneV679()async{
+    if(consumeBackV679())return;
+    if(await confirmLeaveV679()&&mounted)widget.onClassic();
+  }
+  void cancelTextV679(){
+    final start=selectionStartV679;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState((){if(start!=null)restoreV673(start);if(selectionUndoV679!=null){undoV672..clear()..addAll(selectionUndoV679!);redoV673..clear()..addAll(selectionRedoV679!);}selected=null;selectionStartV679=null;selectionUndoV679=null;selectionRedoV679=null;});
+  }
+  void editText(int index,Map<String,dynamic> command,{Map<String,dynamic>? before,List<Map<String,dynamic>>? beforeUndo,List<Map<String,dynamic>>? beforeRedo}){
+    if(selected==index)return;
+    selectionStartV679=before??snapshotV673();selectionUndoV679=beforeUndo??List.of(undoV672);selectionRedoV679=beforeRedo??List.of(redoV673);
+
     textField.text=command['text'] as String;
     setState((){editingV672=true;selected=index;});
   }
   void finishTextV678(){
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(()=>selected=null);
+    setState((){selected=null;selectionStartV679=null;selectionUndoV679=null;selectionRedoV679=null;});
   }
   // Existing vector object is updated in place, not appended as a second label.
   void updateTextV678(Map<String,dynamic> command,String value,double aspect){
@@ -496,8 +535,8 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
         final y=(command['y'] as num).toDouble();
         // Single-line coordinates use the baseline; paragraph coordinates use the top.
         edit['y']=math.max(0.0,y-(command['size'] as num).toDouble()*aspect);
-        edit['wrapWidth']=math.min(.72,1-x);
-        edit['boxHeight']=.22;
+        edit['wrapWidth']=math.min(.90,1-x);
+        edit['boxHeight']=math.min(.36,1-(edit['y'] as double));
       }
     });
   }
@@ -508,14 +547,16 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
   }
   void hitText(Offset local,Size size,List<Map<String,dynamic>> commands){
     for(var i=commands.length-1;i>=0;i--){
-      final cmd=commands[i];if(cmd['type']!='text')continue;
-      if(cmd['wrapWidth']!=null){final (tp,rect)=_paragraphLayoutV673(cmd,size);tp.dispose();if(rect.inflate(4).contains(local)){editText(i,cmd);return;}continue;}
+      final cmd=commands[i];if(cmd['type']!='text'||cmd['deleted']==true)continue;
+      final anchor=Offset((cmd['x'] as num).toDouble()*size.width,(cmd['y'] as num).toDouble()*size.height);final delta=local-anchor;final angle=-(cmd['rotation'] as num? ?? 0)*math.pi/180;final point=anchor+Offset(delta.dx*math.cos(angle)-delta.dy*math.sin(angle),delta.dx*math.sin(angle)+delta.dy*math.cos(angle));
+      if(cmd['wrapWidth']!=null){final (tp,rect)=_paragraphLayoutV673(cmd,size);tp.dispose();if(rect.inflate(4).contains(point)){editText(i,cmd);return;}continue;}
       final x=(cmd['x'] as num).toDouble()*size.width,y=(cmd['y'] as num).toDouble()*size.height,font=(cmd['size'] as num).toDouble()*size.width;
       final p=TextPainter(text:TextSpan(text:cmd['text'] as String,style:TextStyle(fontSize:font,height:1,fontFamily:_canvasFontV669(cmd['font']),fontWeight:cmd['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:cmd['italic']==true?FontStyle.italic:FontStyle.normal,decoration:TextDecoration.combine([if(cmd['underline']==true)TextDecoration.underline,if(cmd['strike']==true)TextDecoration.lineThrough]))),textDirection:TextDirection.ltr,maxLines:1)..layout();
       final available=math.max(1.0,size.width-x-size.width*.013);final scale=p.width>available?available/p.width:1.0;
       final rect=Rect.fromLTWH(x,y-p.height*scale,p.width*scale,p.height*scale).inflate(5);p.dispose();
-      if(rect.contains(local)){editText(i,cmd);return;}
+      if(rect.contains(point)){editText(i,cmd);return;}
     }
+    if(selected!=null)finishTextV678();
   }
   @override void dispose(){name.dispose();textField.dispose();super.dispose();}
   @override Widget build(BuildContext context){
@@ -523,18 +564,19 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     final lang=Localizations.localeOf(context).languageCode;
     final ratio=switch(paper){'A5'=>148/210,'Letter'=>612/792,'Legal'=>612/1008,_=>210/297};
     final aspect=landscape?1/ratio:ratio;
+    final pageWidthPt=landscape?(paper=='A5'?595:paper=='Letter'?792:paper=='Legal'?1008:842):(paper=='A5'?420:paper=='Letter'||paper=='Legal'?612:595);
     final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
     final base=[...(restored??templateCommandsV57(kind,accent,lang,variant:variant)),...extra];
     final commands=[for(var i=0;i<base.length;i++) <String,dynamic>{...base[i],...?edits[editKey(i)]}];
     final availableTemplates=_templateNamesV57.entries.where((e)=>tr(e.value).toLowerCase().contains(templateQueryV673.toLowerCase())).toList();
-    return PopScope(canPop:selected==null,onPopInvokedWithResult:(didPop,_) {if(!didPop&&selected!=null&&!widget.busy)finishTextV678();},child:Column(children:[
+    return PopScope(canPop:widget.initial==null,onPopInvokedWithResult:(didPop,_) {if(!didPop&&widget.initial!=null)backStandaloneV679();},child:Column(children:[
 
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
-        if(selected!=null)IconButton(key:const ValueKey('template-text-back-v678'),tooltip:_v670('Düzenleyiciye dön','Back to editor','Zum Editor zurück'),onPressed:widget.busy?null:finishTextV678,icon:const Icon(Icons.arrow_back)),
+        if(selected!=null)IconButton(key:const ValueKey('template-text-back-v678'),tooltip:_v670('Düzenleyiciye dön','Back to editor','Zum Editor zurück'),onPressed:widget.busy?null:consumeBackV679,icon:const Icon(Icons.arrow_back)),
         if(editingV672)IconButton(tooltip:_ui('Geri al'),onPressed:widget.busy||undoV672.isEmpty?null:()=>setState((){redoV673.add(snapshotV673());restoreV673(undoV672.removeLast());}),icon:const Icon(Icons.undo)),
         if(editingV672)IconButton(tooltip:tr(['Yinele','Redo','Wiederholen']),onPressed:widget.busy||redoV673.isEmpty?null:()=>setState((){undoV672.add(snapshotV673());restoreV673(redoV673.removeLast());}),icon:const Icon(Icons.redo)),
         Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium,maxLines:1,overflow:TextOverflow.ellipsis)),
-        if(selected==null)TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(widget.initial!=null?_ui('Geri'):tr(['Klasik oluştur','Classic creation','Klassisch erstellen']))),
+        if(selected==null)TextButton(onPressed:widget.busy?null:(widget.initial!=null?backStandaloneV679:widget.onClassic),child:Text(widget.initial!=null?_ui('Geri'):tr(['Klasik oluştur','Classic creation','Klassisch erstellen']))),
       ])),
       Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(child:Padding(padding:const EdgeInsets.all(14),child:AspectRatio(aspectRatio:aspect,child:DecoratedBox(decoration:const BoxDecoration(boxShadow:[BoxShadow(color:Colors.black26,blurRadius:6)]),child:LayoutBuilder(builder:(_,box)=>GestureDetector(onTapUp:widget.busy?null:(d)=>hitText(d.localPosition,box.biggest,commands),onPanStart:widget.busy||selected==null?null:(_)=>checkpointV673(),onPanUpdate:widget.busy||selected==null||selected!>=commands.length?null:(d){
         final cmd=commands[selected!];
@@ -544,6 +586,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
       if(selected!=null&&selected!<commands.length) ...[
         Padding(padding:const EdgeInsets.fromLTRB(12,5,12,0),child:Row(children:[
           Expanded(child:TextField(controller:textField,maxLines:commands[selected!]['wrapWidth']!=null?3:1,maxLength:1000,decoration:InputDecoration(labelText:_v670('Metin','Text','Text'),counterText:''),onChanged:(v)=>updateTextV678(commands[selected!],v,aspect))),
+          IconButton(tooltip:_ui('İptal'),onPressed:widget.busy?null:cancelTextV679,icon:const Icon(Icons.close)),
           IconButton(tooltip:_ui('Tamam'),onPressed:widget.busy?null:finishTextV678,icon:const Icon(Icons.check_circle,color:Color(0xff12695e))),
         ])),
         if(!keyboard)SizedBox(height:50,child:_horizontalV668([
@@ -553,7 +596,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
           IconButton(tooltip:tr(['Altı çizili','Underline','Unterstrichen']),isSelected:commands[selected!]['underline']==true,onPressed:()=>changeSelected('underline',commands[selected!]['underline']!=true),icon:const Icon(Icons.format_underlined)),
           IconButton(tooltip:tr(['Üstü çizili','Strikethrough','Durchgestrichen']),isSelected:commands[selected!]['strike']==true,onPressed:()=>changeSelected('strike',commands[selected!]['strike']!=true),icon:const Icon(Icons.format_strikethrough)),
           IconButton(tooltip:tr(['Paragraf kutusu','Paragraph box','Absatzfeld']),isSelected:commands[selected!]['wrapWidth']!=null,onPressed:(){
-            final c=commands[selected!];if(c['wrapWidth']==null){checkpointV673();setState(()=>edits.putIfAbsent(editKey(selected!),()=>{}).addAll({'wrapWidth':.72,'boxHeight':.18}));}else if(!textField.text.contains('\n')&&textField.text.length<=150){checkpointV673();setState(()=>edits.putIfAbsent(editKey(selected!),()=>{}).addAll({'wrapWidth':null,'boxHeight':null}));}
+            final c=commands[selected!];if(c['wrapWidth']==null){checkpointV673();setState(()=>edits.putIfAbsent(editKey(selected!),()=>{}).addAll({'wrapWidth':.72,'boxHeight':.18,'y':math.max(0.0,(c['y'] as num).toDouble()-(c['size'] as num).toDouble()*aspect)}));}else if(!textField.text.contains('\n')&&textField.text.length<=150){checkpointV673();setState(()=>edits.putIfAbsent(editKey(selected!),()=>{}).addAll({'wrapWidth':null,'boxHeight':null,'y':math.min(.99,(c['y'] as num).toDouble()+(c['size'] as num).toDouble()*aspect)}));}
           },icon:const Icon(Icons.notes_rounded)),
           if(commands[selected!]['wrapWidth']!=null)for(final alignment in ['left','center','right','justify'])IconButton(isSelected:(commands[selected!]['align']??'left')==alignment,onPressed:()=>changeSelected('align',alignment),icon:Icon(switch(alignment){'center'=>Icons.format_align_center,'right'=>Icons.format_align_right,'justify'=>Icons.format_align_justify,_=>Icons.format_align_left})),
           for(final color in [0x111111,0xffffff,0x12695e,0x1565c0,0xc62828])IconButton(onPressed:()=>changeSelected('color',color),icon:Icon(Icons.circle,color:Color(0xff000000|color))),
@@ -562,29 +605,44 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
           Text(tr(['Genişlik','Width','Breite'])),SizedBox(width:126,child:Slider(min:.12,max:.95,value:(commands[selected!]['wrapWidth'] as num).toDouble().clamp(.12,.95).toDouble(),onChanged:(v)=>changeSelected('wrapWidth',v))),
           Text(tr(['Yükseklik','Height','Höhe'])),SizedBox(width:126,child:Slider(min:.045,max:.75,value:(commands[selected!]['boxHeight'] as num).toDouble().clamp(.045,.75).toDouble(),onChanged:(v)=>changeSelected('boxHeight',v))),
         ])),
-        if(!keyboard)Slider(min:.012,max:.075,value:(commands[selected!]['size'] as num).toDouble().clamp(.012,.075).toDouble(),onChanged:(v)=>changeSelected('size',v)),
+        if(!keyboard)SizedBox(height:44,child:_horizontalV668([
+          Text('${tr(['Boyut','Size','Größe'])} · ${((commands[selected!]['size'] as num)*pageWidthPt).toStringAsFixed(1)} pt'),
+          SizedBox(width:145,child:Slider(min:.012,max:.075,value:(commands[selected!]['size'] as num).toDouble().clamp(.012,.075).toDouble(),onChanged:(v)=>changeSelected('size',v))),
+          Text(tr(['Konum X','Position X','Position X'])),
+          SizedBox(width:126,child:Slider(min:.015,max:.94,value:(commands[selected!]['x'] as num).toDouble().clamp(.015,.94).toDouble(),onChangeStart:(_)=>checkpointV673(),onChanged:(v)=>changeSelected('x',v))),
+          Text(tr(['Konum Y','Position Y','Position Y'])),
+          SizedBox(width:126,child:Slider(min:.04,max:.97,value:(commands[selected!]['y'] as num).toDouble().clamp(.04,.97).toDouble(),onChangeStart:(_)=>checkpointV673(),onChanged:(v)=>changeSelected('y',v))),
+          Text(tr(['Döndür','Rotate','Drehen'])),
+          SizedBox(width:145,child:Slider(min:-180,max:180,value:(commands[selected!]['rotation'] as num? ?? 0).toDouble().clamp(-180,180).toDouble(),onChanged:(v)=>changeSelected('rotation',v))),
+          IconButton(tooltip:tr(['Çoğalt','Duplicate','Duplizieren']),onPressed:base.length>=1500?null:(){
+            final c=Map<String,dynamic>.from(commands[selected!]);
+            c['x']=((c['x'] as num)+.025).clamp(.015,.94).toDouble();c['y']=((c['y'] as num)+.035).clamp(.04,.97).toDouble();
+            final before=snapshotV673(),u=List<Map<String,dynamic>>.of(undoV672),r=List<Map<String,dynamic>>.of(redoV673);checkpointV673();setState(()=>extra.add(c));editText(base.length,c,before:before,beforeUndo:u,beforeRedo:r);
+          },icon:const Icon(Icons.copy)),
+          IconButton(tooltip:tr(['Sil','Delete','Löschen']),onPressed:(){changeSelected('deleted',true);finishTextV678();},icon:const Icon(Icons.delete_outline)),
+        ])),
       ] else ...[
       if(editingV672)Row(mainAxisAlignment:MainAxisAlignment.center,children:[TextButton.icon(onPressed:widget.busy||base.length>=1500?null:(){
         final index=base.length;
         final command=<String,dynamic>{'type':'text','x':.12,'y':.30+(extra.length%12)*.045,'size':.03,'text':_v670('Yeni metin','New text','Neuer Text'),'color':0x111111};
-        checkpointV673();setState(()=>extra.add(command));editText(index,command);
+        final before=snapshotV673(),u=List<Map<String,dynamic>>.of(undoV672),r=List<Map<String,dynamic>>.of(redoV673);checkpointV673();setState(()=>extra.add(command));editText(index,command,before:before,beforeUndo:u,beforeRedo:r);
       },icon:const Icon(Icons.add),label:const _UiText('Metin ekle')),
       TextButton.icon(onPressed:widget.busy||base.length>=1500?null:(){
         final index=base.length;
         final command=<String,dynamic>{'type':'text','x':.12,'y':.32,'size':.027,'wrapWidth':.74,'boxHeight':.22,'text':tr(['Paragraf yaz','Write a paragraph','Absatz schreiben']),'color':0x111111};
-        checkpointV673();setState(()=>extra.add(command));editText(index,command);
+        final before=snapshotV673(),u=List<Map<String,dynamic>>.of(undoV672),r=List<Map<String,dynamic>>.of(redoV673);checkpointV673();setState(()=>extra.add(command));editText(index,command,before:before,beforeUndo:u,beforeRedo:r);
       },icon:const Icon(Icons.notes_rounded),label:Text(tr(['Paragraf ekle','Add paragraph','Absatz hinzufügen'])))]),
       if(!editingV672)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:SizedBox(height:40,child:TextField(onChanged:(v)=>setState(()=>templateQueryV673=v),decoration:InputDecoration(isDense:true,prefixIcon:const Icon(Icons.search),hintText:tr(['100 şablonda ara','Search 100 templates','100 Vorlagen durchsuchen']),border:const OutlineInputBorder())))),
       if(!editingV672)SizedBox(height:100,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(8),itemCount:availableTemplates.length,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i){
         final entry=availableTemplates[i];
-        return InkWell(onTap:widget.busy?null:()=>setState((){kind=entry.key;restored=null;extra.clear();edits.clear();undoV672.clear();redoV673.clear();selected=null;}),child:Container(width:86,padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),border:Border.all(color:kind==entry.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,width:kind==entry.key?2:1)),child:Column(children:[
+        return InkWell(onTap:widget.busy?null:()async{if(entry.key==kind)return;if((edits.isNotEmpty||extra.isNotEmpty)&&!await confirmLeaveV679())return;if(!mounted)return;setState((){kind=entry.key;restored=null;extra.clear();edits.clear();undoV672.clear();redoV673.clear();selected=null;});},child:Container(width:86,padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),border:Border.all(color:kind==entry.key?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,width:kind==entry.key?2:1)),child:Column(children:[
           Expanded(child:AspectRatio(aspectRatio:.71,child:CustomPaint(painter:_TemplatePainterV57(templateCommandsV57(entry.key,accent,lang),background)))),
           Text(tr(entry.value),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
         ])));
       })),
       if(!editingV672&&!keyboard)SizedBox(height:42,child:_horizontalV668([
         for(final v in [(0,['Klasik','Classic','Klassisch']),(1,['Cilt payı','Binding','Bindung']),(2,['Yan notlar','Side notes','Randnotizen']),(3,['Alt notlar','Bottom notes','Fußnotizen']),(4,['Başlık alanı','Header fields','Kopffelder'])])
-          ChoiceChip(label:Text(tr(v.$2)),selected:variant==v.$1,onSelected:widget.busy?null:(_)=>setState((){variant=v.$1;restored=null;extra.clear();edits.clear();undoV672.clear();redoV673.clear();selected=null;})),
+          ChoiceChip(label:Text(tr(v.$2)),selected:variant==v.$1,onSelected:widget.busy?null:(_)async{if(v.$1==variant)return;if((edits.isNotEmpty||extra.isNotEmpty)&&!await confirmLeaveV679())return;if(mounted)setState((){variant=v.$1;restored=null;extra.clear();edits.clear();undoV672.clear();redoV673.clear();selected=null;});}),
       ])),
       if(!keyboard)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Expanded(child:DropdownButton<String>(isExpanded:true,value:paper,items:['A4','A5','Letter','Legal'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:widget.busy?null:(v)=>setState(()=>paper=v!))),
@@ -604,7 +662,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
         if(mounted&&result!=null)setState((){});
       },icon:const Icon(Icons.drive_file_rename_outline),label:Text(name.text.trim().isEmpty?tr(['Dosya adı (isteğe bağlı)','File name (optional)','Dateiname (optional)']):compactFileNameV57(name.text,limit:28))),
       ],
-      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:widget.busy?null:()async{if(!editingV672){setState(()=>editingV672=true);return;}await widget.onCreate({'commands':commands,'paper':paper,'landscape':landscape,'count':count,'background':background,'name':name.text.trim().isEmpty?tr(_templateNamesV57[kind]!):name.text.trim()});},icon:const Icon(Icons.note_add_outlined),label:Text(editingV672?tr(['PDF olarak kaydet','Save as PDF','Als PDF speichern']):tr(['Oluştur ve düzenle','Create and edit','Erstellen und bearbeiten'])))))) ,
+      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:widget.busy?null:()async{if(!editingV672){setState(()=>editingV672=true);return;}await widget.onCreate({'commands':commands.where((c)=>c['deleted']!=true).toList(),'paper':paper,'landscape':landscape,'count':count,'background':background,'name':name.text.trim().isEmpty?tr(_templateNamesV57[kind]!):name.text.trim()});},icon:const Icon(Icons.note_add_outlined),label:Text(editingV672?tr(['PDF olarak kaydet','Save as PDF','Als PDF speichern']):tr(['Oluştur ve düzenle','Create and edit','Erstellen und bearbeiten'])))))) ,
     ]));
   }
 }
