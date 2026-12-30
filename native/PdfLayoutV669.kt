@@ -71,12 +71,10 @@ object PdfLayoutV669 {
             "ppt","word"->learned()?.takeIf{DocumentEngineV685.preserves(it,words)}
             "classic"->old()?.takeIf{DocumentEngineV685.preserves(it,words)}
             else->{
-                val base=detailed()
-                val candidate=compact(base)
-                val chosen=TospikEngineManagerV686.chooseGrid(base,candidate,words)
-                if(TospikEngineManagerV686.needsAlternative(chosen)){
-                    TospikEngineManagerV686.chooseGrid(chosen,learned(),words)
-                }else chosen
+                val base=old()
+                val candidate=compact(null)
+                val chosen=TospikEngineManagerV686.chooseOpenForm(base,candidate,words)
+                chosen ?: detailed()?.takeIf{DocumentEngineV685.preserves(it,words)}
             }
         }
     }

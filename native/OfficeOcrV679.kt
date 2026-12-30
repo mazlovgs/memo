@@ -68,7 +68,8 @@ object OfficeOcrV679 {
         }
         val confidence=primary.map{it.confidence}.average()/100.0
         if(fastIfReliable&&OcrQualityV684.reliable(vision.text,confidence,primary.size))return primary.map{it.region}
-        val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable",e);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable",e);emptyList()}
+        if(!TospikEngineManagerV686.acquireSecondary())return primary.map{it.region}
+        val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable",e);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable",e);emptyList()}finally{TospikEngineManagerV686.releaseSecondary()}
         return TospikEngineManagerV686.chooseWords(primary,fallback)
     }
 }

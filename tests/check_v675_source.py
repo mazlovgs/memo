@@ -13,5 +13,5 @@ assert 'extractedTextPageV685' in s and 'exportExtractedTextV685' in n and 'tran
 assert 'com.google.mlkit:translate:' not in w
 assert 'flutter build appbundle --release' in w and 'jarsigner -verify' in w and 'Bundle signing certificate mismatch' in w
 assert 'TOSPIK_RELEASE_BUILD' in w and 'workflow_dispatch' in w
-assert '1.4.70+73' in read('pubspec.yaml')
+assert '1.4.71+74' in read('pubspec.yaml')
 print('V6.7.5 integration checks PASS (not Android execution)')

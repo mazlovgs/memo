@@ -30,5 +30,16 @@ public final class TospikEngineManagerV686 {
         if(ruleLength(second)<ruleLength(first)*.70)return first;
         return second;
     }
+    // Open forms are not closed ruled tables. Prefer fewer columns only after
+    // validating content; retain the classic grid when the candidate loses text.
+    public static TableGridV674.Grid chooseOpenForm(TableGridV674.Grid classic,TableGridV674.Grid textFirst,List<OfficeDocuments.PositionedText> words){
+        boolean a=DocumentEngineV685.preserves(classic,words), b=DocumentEngineV685.preserves(textFirst,words);
+        if(!a)return b?textFirst:null;
+        if(!b)return classic;
+        return textFirst.cols()<classic.cols() && ruleLength(textFirst)>=ruleLength(classic)*.70 ? textFirst:classic;
+    }
+    private static final java.util.concurrent.Semaphore secondarySlot=new java.util.concurrent.Semaphore(1);
+    public static boolean acquireSecondary(){return secondarySlot.tryAcquire();}
+    public static void releaseSecondary(){secondarySlot.release();}
     public static boolean needsAlternative(TableGridV674.Grid grid){return grid==null||grid.cols()>12;}
 }

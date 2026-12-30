@@ -1,0 +1,131 @@
+[
+  {
+    "scale": 1,
+    "psm": 3,
+    "seconds": 0.951,
+    "label_hits": 9,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "CITY NAME",
+      "PHONE NUMBER",
+      "E-MAIL ADDRESS",
+      "WEBSITE",
+      "FULL NAME",
+      "ZIP CODE",
+      "CITY",
+      "COUNTRY",
+      "PLACE OF BIRTH",
+      "REGION",
+      "FATHER'S NAME",
+      "ID NUMBER",
+      "TIN NUMBER",
+      "OTHER ID",
+      "GENDER",
+      "DATE OF BIRTH",
+      "RESIDENCE STATUS"
+    ]
+  },
+  {
+    "scale": 1,
+    "psm": 6,
+    "seconds": 1.005,
+    "label_hits": 8,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "CITY NAME",
+      "PHONE NUMBER",
+      "E-MAIL ADDRESS",
+      "WEBSITE",
+      "FULL NAME",
+      "ZIP CODE",
+      "CITY",
+      "COUNTRY",
+      "PLACE OF BIRTH",
+      "REGION",
+      "MOTHER'S NAME",
+      "FATHER'S NAME",
+      "NATIONALITY",
+      "ID NUMBER",
+      "TIN NUMBER",
+      "OTHER ID",
+      "DATE OF BIRTH",
+      "RESIDENCE STATUS"
+    ]
+  },
+  {
+    "scale": 1,
+    "psm": 11,
+    "seconds": 0.903,
+    "label_hits": 10,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "CITY NAME",
+      "E-MAIL ADDRESS",
+      "WEBSITE",
+      "FULL NAME",
+      "ZIP CODE",
+      "CITY",
+      "COUNTRY",
+      "PLACE OF BIRTH",
+      "REGION",
+      "FATHER'S NAME",
+      "ID NUMBER",
+      "TIN NUMBER",
+      "OTHER ID",
+      "GENDER",
+      "DATE OF BIRTH",
+      "RESIDENCE STATUS"
+    ]
+  },
+  {
+    "scale": 3,
+    "psm": 3,
+    "seconds": 1.433,
+    "label_hits": 20,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "PHONE NUMBER",
+      "E-MAIL ADDRESS",
+      "PLACE OF BIRTH",
+      "FATHER'S NAME",
+      "ID NUMBER",
+      "DATE OF BIRTH"
+    ]
+  },
+  {
+    "scale": 3,
+    "psm": 6,
+    "seconds": 1.915,
+    "label_hits": 20,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "CITY NAME",
+      "E-MAIL ADDRESS",
+      "WEBSITE",
+      "PLACE OF BIRTH",
+      "ID NUMBER",
+      "DATE OF BIRTH"
+    ]
+  },
+  {
+    "scale": 3,
+    "psm": 11,
+    "seconds": 2.479,
+    "label_hits": 20,
+    "label_total": 27,
+    "missing": [
+      "STREET NAME",
+      "PHONE NUMBER",
+      "E-MAIL ADDRESS",
+      "PLACE OF BIRTH",
+      "FATHER'S NAME",
+      "ID NUMBER",
+      "DATE OF BIRTH"
+    ]
+  }
+]

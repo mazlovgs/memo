@@ -15,5 +15,5 @@ assert 'editableTables' in read('lib/main.dart') and 'editableTables' in read('n
 assert 'pptTableV681' in read('native/OfficeDocuments.java')
 assert 'TableModelV681.grid(this,bitmap,pixels' in read('native/MainActivity.kt')
 assert '--split-per-abi' not in w
-assert 'version: 1.4.70+73' in read('pubspec.yaml')
+assert 'version: 1.4.71+74' in read('pubspec.yaml')
 print('V681 source wiring PASS (not Android runtime)')

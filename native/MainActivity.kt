@@ -918,7 +918,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=call.argument<String>("path").orEmpty()
                         scanOcrExecutorV684.execute{
                             try{
-                                val bitmap=decodeOrientedBitmap(path,3200)
+                                val bitmap=decodeOrientedBitmap(path,2200)
                                 val reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                 try{
                                     // Await ML Kit completion before releasing its input.
@@ -952,11 +952,12 @@ class MainActivity : FlutterFragmentActivity() {
                                                 try{val trial=recognize(alt);if(score(trial)>score(best)*1.08){if(bestBitmap!==bitmap)bestBitmap.recycle();bestBitmap=alt;best=trial}}finally{if(alt!==bestBitmap)alt.recycle()}
                                             }
                                         }
-                                        val output=DocumentOcrV680.fromVision(this,bestBitmap,best,fastIfReliable=true).text
+                                        val output=best.text
                                         runOnUiThread{result.success(output)}
                                     }finally{if(bestBitmap!==bitmap)bestBitmap.recycle()}
                                 }finally{reader.close();bitmap.recycle()}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("SCAN_OCR_MEMORY","Document too large for device memory.",null)}}
                         }
                     }
                     "exportExtractedTextV685" -> {
@@ -2768,7 +2769,7 @@ class MainActivity : FlutterFragmentActivity() {
                 // Fuse the whole page once, or explicit receipt bands; keep the existing
                 // bounded detail pass on the primary engine for responsive word selection.
                 if(input===bmp||receiptMode||regions.isEmpty()){
-                    val fused=DocumentOcrV680.fromVision(this,input,recognized)
+                    val fused=DocumentOcrV680.fromVision(this,input,recognized,latin=receiptMode,fastIfReliable=true)
                     for(region in if(words)fused.words else fused.lines)addRegion(DocumentOcrV680.rect(region),region.text)
                 }else for(block in recognized.textBlocks) for(line in block.lines){
                     if(words) line.elements.forEach{addRegion(it.boundingBox,it.text)}

@@ -4,7 +4,7 @@ m=read('lib/main.dart')
 canvas=read('lib/workspace_v48.dart')
 android=read('native/MainActivity.kt')
 workflow=read('.github/workflows/build-apk.yml')
-assert '1.4.70+73' in read('pubspec.yaml')
+assert '1.4.71+74' in read('pubspec.yaml')
 for method in ['pickCertificateV682','signCertificateV682','verifySignatureV682']:
     assert method in m and method in android
 assert 'certificateSignV682' in canvas and 'CertificateSignV682.sign' in android

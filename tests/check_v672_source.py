@@ -5,7 +5,7 @@ native=Path('native/PdfToolsV45.kt').read_text()
 form=Path('lib/professional_v65.dart').read_text()
 workflow=Path('.github/workflows/build-apk.yml').read_text()
 banner=Path('lib/showcase_v592.dart').read_text()
-assert 'version: 1.4.70+73' in Path('pubspec.yaml').read_text()
+assert 'version: 1.4.71+74' in Path('pubspec.yaml').read_text()
 assert '_syncDeviceV676(offer:true)' in main and '_syncDeviceV676()' in main
 assert 'TOSPIK_ALL_FILES_APPROVED' in workflow
 assert "return _pickInputs(mime,multiple,startLocation:source=='device'?'default':source)" in main
