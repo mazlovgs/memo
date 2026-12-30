@@ -516,3 +516,13 @@ class ToolBannerV672 extends StatelessWidget {
     ));
   }
 }
+
+/// Compact, uncropped original artwork in the tool title.
+class ToolTitleV676 extends StatelessWidget {
+  const ToolTitleV676({super.key,required this.tool,required this.label});
+  final String tool,label;
+  @override Widget build(BuildContext context)=>Row(children:[
+    SceneV597(asset:toolVisualV597(tool,operation:true),width:36,height:36,fit:BoxFit.contain,animate:false),
+    const SizedBox(width:8),Expanded(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis)),
+  ]);
+}

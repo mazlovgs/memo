@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      TOSPIK_RELEASE_BUILD: ${{ vars.TOSPIK_RELEASE_BUILD }}
+      TOSPIK_ALL_FILES_APPROVED: ${{ vars.TOSPIK_ALL_FILES_APPROVED }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -138,6 +141,7 @@ jobs:
           python3 tests/check_v673_source.py
           python3 tests/check_v674_source.py
           python3 tests/check_v675_source.py
+          python3 tests/check_v676_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -317,6 +321,12 @@ jobs:
                   attrs = {uses_perm_tag: permission}
                   if maximum: attrs[f"{{{ANDROID_NS}}}maxSdkVersion"] = maximum
                   root.insert(0, ET.Element("uses-permission", attrs))
+
+          # Broad storage access is for device testing unless explicitly approved for release.
+          if os.environ.get("TOSPIK_RELEASE_BUILD") != "true" or os.environ.get("TOSPIK_ALL_FILES_APPROVED") == "true":
+              permission = "android.permission.MANAGE_EXTERNAL_STORAGE"
+              if permission not in existing_perms:
+                  root.insert(0, ET.Element("uses-permission", {uses_perm_tag: permission}))
 
           queries = root.find("queries")
           if queries is None:

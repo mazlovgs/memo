@@ -414,12 +414,12 @@ class _ProV65State extends State<_ProV65Page>{
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:Scaffold(
-    appBar:AppBar(title:Text(AppStrings(widget.lang).tool(widget.mode,widget.mode))),
+    appBar:AppBar(title:ToolTitleV676(tool:widget.mode,label:AppStrings(widget.lang).tool(widget.mode,widget.mode))),
     body:SafeArea(top:false,child:LayoutBuilder(builder:(_,limits){
       final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
       final hasPreview=files.isNotEmpty&&count>0&&!compare&&!keyboard&&limits.maxHeight>330;
       return Column(children:[
-        if(!keyboard&&limits.maxHeight>310)ToolBannerV672(tool:widget.mode,height:math.min(105.0,limits.maxHeight*.16)),
+
         if(busy)const LinearProgressIndicator(),
         if(files.isEmpty)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
           FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':receipt?_v670('Tara veya dosya seç','Scan or choose file','Scannen oder Datei wählen'):'PDF seç')),

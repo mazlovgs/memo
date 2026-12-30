@@ -617,8 +617,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(!offer||!_accessSupportedV55||_accessV55||status['prompted']==true||_promptV55)return;
       _promptV55=true;
       try {
+        final allow=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+          title:const _UiText('Dosya erişimi'),
+          content:const _UiText('İndirilen belgeleri listelemek için Android dosya erişimi gerekir. Dosyalar cihazda kalır. İzin vermeden de dosya seçebilirsiniz.'),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Şimdi değil')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('İzin ver'))]));
+        if(!mounted)return;
         await _channel.invokeMethod<bool>('rememberDevicePromptV55');
-        await _channel.invokeMethod<bool>('requestDeviceAccessV55');
+        if(allow==true)await _channel.invokeMethod<bool>('requestDeviceAccessV55');
         if(mounted)await _accessStatusV55();
       } finally {_promptV55=false;}
     }catch(_){/* Optional permission; manual picker remains available. */}
@@ -662,9 +667,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){
-      // Device discovery is no longer performed on resume.
+      if(_startupReadyV55&&!_promptV55)unawaited(_syncDeviceV676());
       if(_startupReadyV55&&widget.enableCommerce){unawaited(_commerce.start());if(_accountV58.verified)unawaited(_commerce.restore());}
     }
+  }
+  Future<void> _syncDeviceV676({bool offer=false}) async {
+    await _accessStatusV55(offer:offer);
+    if(mounted)await _refreshDeviceV54(force:true);
   }
   Future<void> _refreshDeviceV54({bool force=false}) async {
     if(!mounted||_promptV55)return;
@@ -953,6 +962,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await settingsReady;
       if(!mounted)return;
       _startupReadyV55=true;
+      unawaited(_syncDeviceV676(offer:true));
       if(widget.enableCommerce&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)unawaited(_commerce.start());
     });
 
@@ -2919,6 +2929,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       :_homeHistory=='downloads'
         ?processedItems.where((i)=>_downloadsV53.contains(i.path))
         :processedItems.where((i)=>i.tool!='İçe aktarıldı')).take(10).toList();
+    final deviceRecentV676=_deviceV54.where((r)=>r['source']=='downloads'||r['source']=='folder'||r['source']=='document'||(r['uri'] as String).contains('/Download/')).take(10).toList();
     final toolsById = {for(final t in tools) t.id:t};
     final favorites = _favoriteTools.map((id)=>toolsById[id=='Fiş ve Fatura Tara'?'Fiş ve Fatura Bilgileri':id]).whereType<ToolSpec>().toSet().toList();
     return Stack(fit:StackFit.expand,children:[
@@ -2936,9 +2947,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ])),
       const SizedBox(height:10),
       if(_homeHistory=='downloads')...[
-        SizedBox(height:184,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:1+recent.length,
-          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>i==0?_deviceCardV55(null,borderless:true):SizedBox(width:126,child:InkWell(
-            onTap:()=>_viewItem(recent[i-1]),child:Column(children:[Expanded(child:_archiveThumb(recent[i-1])),Text(compactFileNameV57(recent[i-1].name),maxLines:1,overflow:TextOverflow.ellipsis)]))))),
+        if(_accessSupportedV55&&!_accessV55)TextButton.icon(onPressed:isBusy?null:()=>_grantV54('requestDeviceAccessV55'),icon:const Icon(Icons.folder_open),label:const _UiText('Dosya erişimine izin ver')),
+        if(!_accessV55)TextButton.icon(onPressed:isBusy?null:()=>_grantV54('connectFolderV54'),icon:const Icon(Icons.folder_copy_outlined),label:const _UiText('Klasör seç')),
+        SizedBox(height:184,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:1+deviceRecentV676.length+recent.length,
+          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>i==0?_deviceCardV55(null,borderless:true):i<=deviceRecentV676.length?_deviceCardV55(deviceRecentV676[i-1],borderless:true):SizedBox(width:126,child:InkWell(
+            onTap:()=>_viewItem(recent[i-1-deviceRecentV676.length]),child:Column(children:[Expanded(child:_archiveThumb(recent[i-1-deviceRecentV676.length])),Text(compactFileNameV57(recent[i-1-deviceRecentV676.length].name),maxLines:1,overflow:TextOverflow.ellipsis)]))))),
       ],
       if (recent.isEmpty && _homeHistory!='downloads')
         Card(child: Padding(padding: const EdgeInsets.all(14), child: _UiText(
@@ -2988,7 +3001,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
     return Column(
       children: [
-        const Padding(padding:EdgeInsets.fromLTRB(16,8,16,0),child:SceneV597(asset:"tool_30",height:92)),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: Row(
@@ -3155,7 +3167,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.5',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.7.6',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3462,8 +3474,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final sourcePanel=_WorkbenchPanelV668(create?'Metin / fotoğraf':'Dosyalar',Icons.folder_open,_controlGroupV668(sourceWidgets));
       final settings=_WorkbenchPanelV668('İşlem ayarları',Icons.tune,_controlGroupV668(optionWidgets));
       return Column(children:[
-        if(!keyboard&&limits.maxHeight>310)
-          ToolBannerV672(tool:selectedTool,height:math.min(112.0,limits.maxHeight*.17)),
+
         if(decorator)ListTile(dense:true,visualDensity:VisualDensity.compact,title:Text(selectedName??'',maxLines:1,overflow:TextOverflow.ellipsis),
           trailing:IconButton(tooltip:_tr('change'),onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.swap_horiz))),
         if(showPreview)Expanded(flex:5,child:Padding(padding:const EdgeInsets.fromLTRB(10,4,10,0),
@@ -4120,7 +4131,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         leading: showCompleted ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_leaveCompleted) : _toolSession && !showProcessing ? IconButton(tooltip:_tr('back'),icon:const Icon(Icons.arrow_back),onPressed:isBusy?null:_closeTool) : null,
         title:!_toolSession&&!showProcessing&&!showCompleted
           ?Row(children:[const _TospikBrandV56(),const SizedBox(width:9),const Expanded(child:Text('TospikPDF',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800)))])
-          :_UiText(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
+          :_toolSession&&!showProcessing&&!showCompleted?ToolTitleV676(tool:selectedTool,label:_toolTitle(selectedTool)):_UiText(showProcessing ? _tr('processing') : showCompleted ? _tr('completed') : _toolSession ? _toolTitle(selectedTool) : appTitle),
         centerTitle: false,
         actions: [
           if (!_toolSession && !showProcessing && !showCompleted && (currentTab == 0 || currentTab == 1 || currentTab == 3))IconButton(tooltip:_ui('Dosya adı ara'),onPressed:isBusy?null:_searchDocumentsV664,icon:const Icon(Icons.search)),

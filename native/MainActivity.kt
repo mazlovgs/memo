@@ -1060,7 +1060,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "deviceAccessV55" -> {
                         val prefs=getSharedPreferences("tospik_prefs",Context.MODE_PRIVATE)
-                        result.success(mapOf("supported" to (Build.VERSION.SDK_INT>=30),
+                        result.success(mapOf("supported" to (Build.VERSION.SDK_INT>=30 && packageManager.getPackageInfo(packageName,PackageManager.GET_PERMISSIONS).requestedPermissions?.contains("android.permission.MANAGE_EXTERNAL_STORAGE")==true),
                             "granted" to DeviceFilesV55.granted(),"prompted" to prefs.getBoolean("device_prompt_v55",false)))
                     }
                     "rememberDevicePromptV55" -> {

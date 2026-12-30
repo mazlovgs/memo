@@ -36,7 +36,7 @@ public final class BookDewarpV675 {
                 if(score>best){best=score;shift=d;}
             }
             if(best<.38 || Math.abs(shift)>=limit-1)return null;
-            shifts[s]=shift/h;
+            shifts[s]=(double)shift/h;
         }
         // Remove linear tilt; perspective correction already handles slant.
         double l=shifts[0],r=shifts[strips-1],peak=0,sign=0;

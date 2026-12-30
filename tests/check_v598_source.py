@@ -19,5 +19,5 @@ assert all((r/'assets/cloud_v598'/f'{name}.png').is_file() for name in ['drive',
 assert 'FacebookAuthProvider' in (r/'backend_v58/server.mjs').read_text() and 'serverConfigured' in a
 assert len(re.findall(r'^\s*ToolSpec\(id:',m,re.M))==42
 assert len(list((r/'assets/visual_v597').glob('*.jpg')))==68
-assert 'version: 1.4.59+62' in (r/'pubspec.yaml').read_text()
+assert 'version: 1.4.60+63' in (r/'pubspec.yaml').read_text()
 print('V5.9.8 source PASS: manual capture gate, crop session, source PDF edits, brand assets, storage and consent. Not device execution.')

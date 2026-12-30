@@ -8,7 +8,7 @@ assert 'cachedDeviceV56' in m and 'recentDeviceV56' in m and 'recentExecutorV56'
 assert 'startActivityForResult(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION' in n
 assert 'if(!granted())' in d and 'device_metadata_v56' in d
 home=m[m.index('Widget _buildHomeTab()'):m.index('Widget _buildScannerTab()')]
-assert 'LinearProgressIndicator' not in home and 'connectFolderV54' not in home and 'template' not in home.lower()
+assert 'LinearProgressIndicator' not in home and 'connectFolderV54' in home and 'template' not in home.lower()
 assert 'erasePolylineV56' in c and 'eraseRectV56' in c and '_eraseCheckpointV56' in c
 assert c.count('_clearV55(all:true)')==1 and '_clearV55(all:false)' not in c
 assert all('"'+label+'"' in t for label in ('Şekiller','Daire','Çizgi'))

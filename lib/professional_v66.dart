@@ -106,8 +106,8 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
   }
   @override Widget build(BuildContext context){
     final formats=reverse?reverseOptions:options;
-    return Scaffold(appBar:AppBar(title:const _UiText('Dosya Dönüştürücü')),body:SafeArea(top:false,child:Column(children:[
-      if(MediaQuery.viewInsetsOf(context).bottom==0)const ToolBannerV672(tool:'Diğer Çeviriler',height:80),
+    return Scaffold(appBar:AppBar(title:const ToolTitleV676(tool:'Diğer Çeviriler',label:'Dosya Dönüştürücü')),body:SafeArea(top:false,child:Column(children:[
+
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’ye dönüştür')),selected:!reverse,onSelected:busy?null:(_)=>direction(false))),
         const SizedBox(width:8),

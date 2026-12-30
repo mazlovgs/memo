@@ -499,7 +499,7 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     final commands=[for(var i=0;i<base.length;i++) <String,dynamic>{...base[i],...?edits[editKey(i)]}];
     final availableTemplates=_templateNamesV57.entries.where((e)=>tr(e.value).toLowerCase().contains(templateQueryV673.toLowerCase())).toList();
     return Column(children:[
-      if(!keyboard&&MediaQuery.sizeOf(context).height>520)const ToolBannerV672(tool:'PDF Oluştur',height:66),
+
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         if(editingV672)IconButton(tooltip:_ui('Geri al'),onPressed:widget.busy||undoV672.isEmpty?null:()=>setState((){redoV673.add(snapshotV673());restoreV673(undoV672.removeLast());}),icon:const Icon(Icons.undo)),
         if(editingV672)IconButton(tooltip:tr(['Yinele','Redo','Wiederholen']),onPressed:widget.busy||redoV673.isEmpty?null:()=>setState((){undoV672.add(snapshotV673());restoreV673(redoV673.removeLast());}),icon:const Icon(Icons.redo)),

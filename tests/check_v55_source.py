@@ -4,7 +4,7 @@ r=Path(__file__).resolve().parents[1]
 m=(r/'lib/main.dart').read_text(); c=(r/'lib/workspace_v48.dart').read_text()
 n=(r/'native/MainActivity.kt').read_text(); d=(r/'native/DeviceFilesV55.kt').read_text()
 w=(r/'.github/workflows/build-apk.yml').read_text(); t=(r/'lib/ui_strings_v472.dart').read_text()
-assert 'android.permission.MANAGE_EXTERNAL_STORAGE' not in w  # V6.7.2 SAF only
+assert 'android.permission.MANAGE_EXTERNAL_STORAGE' in w and 'TOSPIK_ALL_FILES_APPROVED' in w
 assert 'Environment.isExternalStorageManager()' in d and 'if (!granted()) return DeviceFilesV54(context).list()' in d
 assert 'Android/data' in d and 'Android/obb' in d and 'canonicalFile' in d
 assert 'ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION' in n and 'rememberDevicePromptV55' in m
