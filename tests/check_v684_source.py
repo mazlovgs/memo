@@ -3,7 +3,7 @@ r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart')
 n=read('native/MainActivity.kt')
-assert 'TospikPDF V6.8.5' in m and '1.4.70+73' in read('pubspec.yaml')
+assert 'TospikPDF V6.8.6' in m and '1.4.70+73' in read('pubspec.yaml')
 assert '(_profileV677==\'Metin OCR\'&&!automatic)' in m
 assert '_erasePointersV684' in m and '_eraseUndoV684' in m and '_eraseRedoV684' in m
 assert "('Görsel düzenle','Düzenle / sil'" not in m
