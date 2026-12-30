@@ -4,7 +4,7 @@ import re
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart'); c=read('lib/cloud_access_v64.dart'); p=read('lib/professional_v65.dart'); l=read('lib/locale.dart') if (r/'lib/locale.dart').exists() else read('lib/ui_strings_v472.dart'); n=read('native/MainActivity.kt'); logo=read('lib/logo_studio_v599.dart')
-assert '1.4.66+69' in read('pubspec.yaml')
+assert '1.4.67+70' in read('pubspec.yaml')
 assert len(set(re.findall(r"ToolSpec\(id: (['\"])(.*?)\1,",m)))==42
 assert "favoriteDocsV665" not in m and 'itemCount:favorites.length' in m
 assert "favorite-tools-heart-v667" in m and "favoriteDefaultsAppliedV667" in m
@@ -14,7 +14,7 @@ assert '"android.provider.action.PICK_IMAGES"' in n
 assert 'selectMime:mime' in m and 'compatibleV665' in c
 assert 'pendingMutationV665=mutation' in c and "mutation['account']==accountId" in c and "mutation['site']==site" in c and "mutation['folder']==folder" in c
 assert 'grantWrite()' not in c and 'pendingMutationV665=null' in c
-assert "if(progress>0) Text(" in m and "'100%'" in m
+assert "value: progress," in m and "processing-percent-v64" in m and "'100%'" in m
 assert 'strict:strictIndex||showProcessing' in m
 assert 'Aynı aracı tekrar kullan' in m and 'Araçlara dön' in m
 assert "await _captureScanSession(const [],profile:profile);" in m[m.index('Future<void> _professionalScanV65'):m.index('Future<ScanPageDraft?> _editScanPath')]

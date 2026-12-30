@@ -326,6 +326,7 @@ class ExtraTools(private val context: Context,
                 require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
                 val selected=ConversionRulesV46.pages(doc.numberOfPages,args.str("range"))
                 require(selected.size<=300){"1–300 pages."}
+                var completed=0
                 renderPdf(source,2500,args.str("range")){i,bmp,w,h->
                     val native=PdfLayoutV669.gridGlyphs(doc,i,bmp.width,bmp.height)
                     // Unsupported geometry must not silently replace native text with OCR.
@@ -333,13 +334,17 @@ class ExtraTools(private val context: Context,
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
                         OfficeOcrV679.words(context,bmp,OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
+                    OperationProgressV64.stage(completed,selected.size,1,3)
                     val grid=PdfLayoutV669.grid(bmp,w,h,words,context,args["tableEngine"] as? String?:"auto")
+                    OperationProgressV64.stage(completed,selected.size,2,3)
                     grids.add(grid)
                     sheets.add(when{
                         grid!=null->emptyList()
                         raw.isNotBlank()->raw.lines().filter{it.isNotBlank()}.map{listOf(it)}
                         else->ConversionRulesV46.table(words.map{f->ConversionRulesV46.Fragment(f.text,f.x,f.y+f.h,f.w,f.h)})
                     })
+                    completed++
+                    OperationProgressV64.stage(completed,selected.size,0,3)
                 }
             }
             require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}

@@ -1,7 +1,7 @@
 name: tospik_pdf_app
 description: Tospik PDF donusturucu
 publish_to: "none"
-version: 1.4.66+69
+version: 1.4.67+70
 
 environment:
   sdk: ">=3.6.0 <4.0.0"

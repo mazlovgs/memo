@@ -544,35 +544,29 @@ class MainActivity : FlutterFragmentActivity() {
                                         try{
                                             val pixels=IntArray(bitmap.width*bitmap.height)
                                             bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
-                                            val wordRegions=regions.mapNotNull{r->
-                                                val value=r["text"] as? String?:return@mapNotNull null
-                                                fun n(k:String)=(r[k] as? Number)?.toDouble()?:0.0
-                                                OfficeDocuments.PositionedText(value,n("x")*bitmap.width,n("y")*bitmap.height,n("width")*bitmap.width,n("height")*bitmap.height,n("height")*bitmap.height,"Arial",false,false)
-                                            }
                                             val geometry=SmartRulesV669.boxFieldsV673(pixels,bitmap.width,bitmap.height,page)
-                                            val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page).filter{r->geometry.none{g->
-                                                val rx=(r["x"] as Number).toDouble();val ry=(r["y"] as Number).toDouble()
-                                                val gx=(g["x"] as Number).toDouble();val gy=(g["y"] as Number).toDouble()
-                                                rx>=gx-.02&&rx<=gx+(g["w"] as Number).toDouble()&&ry>=gy-.02&&ry<=gy+(g["h"] as Number).toDouble()
-                                            }}
-                                            val grid=TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
-                                                ?:if(ocr.isEmpty()&&geometry.isEmpty()&&rules.isEmpty())
-                                                    TableModelV681.grid(this,bitmap,pixels,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
-                                                else null
-                                            val gridFields=grid?.let{g->g.cells.mapNotNull{c->
-                                                if(c.text.isNotBlank())return@mapNotNull null
-                                                val x=g.x[c.col].toDouble()/bitmap.width;val y=g.y[c.row].toDouble()/bitmap.height
-                                                val w=(g.x[c.col+c.cols]-g.x[c.col]).toDouble()/bitmap.width
-                                                val h=(g.y[c.row+c.rows]-g.y[c.row]).toDouble()/bitmap.height
-                                                if(w !in 0.03..0.55||h !in 0.009..0.09)return@mapNotNull null
-                                                if(wordRegions.any{t->t.x/bitmap.width in x..(x+w)&&t.y/bitmap.height in y..(y+h)})return@mapNotNull null
-                                                mapOf<String,Any>("name" to "grid/$page/${c.row}/${c.col}","kind" to "text","value" to "","options" to emptyList<String>(),"candidate" to true,"page" to page,"x" to x+.003,"y" to y+.002,"w" to w-.006,"h" to h-.004)
-                                            }}?:emptyList()
-                                            (ocr+(geometry+rules+gridFields).filter{g->ocr.none{o->
-                                                fun coordinate(m:Map<String,*>,k:String)=(m[k] as Number).toDouble()
-                                                kotlin.math.abs(coordinate(g,"y")-coordinate(o,"y"))<.025 &&
-                                                kotlin.math.abs(coordinate(g,"x")-coordinate(o,"x"))<.05
-                                            }}).take(100)
+                                            val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page)+
+                                                SmartRulesV669.contrastFieldsV683(pixels,bitmap.width,bitmap.height,page)
+                                            val detected=SmartRulesV669.validatedFormV683(ocr,geometry,rules,regions,page)
+                                            if(detected.isNotEmpty())detected else {
+                                                // Retain learned table recognition as a fallback, but
+                                                // only show empty cells with independent nearby label evidence.
+                                                val wordRegions=regions.mapNotNull{r->
+                                                    val value=r["text"] as? String?:return@mapNotNull null
+                                                    fun n(k:String)=(r[k] as? Number)?.toDouble()?:0.0
+                                                    OfficeDocuments.PositionedText(value,n("x")*bitmap.width,n("y")*bitmap.height,n("width")*bitmap.width,n("height")*bitmap.height,n("height")*bitmap.height,"Arial",false,false)
+                                                }
+                                                val grid=TableModelV681.grid(this,bitmap,pixels,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
+                                                val candidates=grid?.let{g->g.cells.mapNotNull{c->
+                                                    if(c.text.isNotBlank())return@mapNotNull null
+                                                    val x=g.x[c.col].toDouble()/bitmap.width;val y=g.y[c.row].toDouble()/bitmap.height
+                                                    val w=(g.x[c.col+c.cols]-g.x[c.col]).toDouble()/bitmap.width
+                                                    val h=(g.y[c.row+c.rows]-g.y[c.row]).toDouble()/bitmap.height
+                                                    if(w !in 0.03..0.55||h !in 0.009..0.065||c.borders==0)return@mapNotNull null
+                                                    mapOf<String,Any>("name" to "grid/$page/${c.row}/${c.col}","kind" to "text","value" to "","options" to emptyList<String>(),"candidate" to true,"page" to page,"x" to x+.003,"y" to y+.002,"w" to w-.006,"h" to h-.004)
+                                                }}?:emptyList()
+                                                SmartRulesV669.validatedFormV683(emptyList(),emptyList(),candidates,regions,page)
+                                            }
                                         }finally{bitmap.recycle()}
                                     }
                                     "fillDetected"->{
@@ -940,25 +934,81 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
                         }
                     }
-                    "translateTextV675" -> {
+                    "prepareTranslationV683", "translateTextV675" -> {
                         val text=call.argument<String>("text").orEmpty()
                         val source=call.argument<String>("source").orEmpty()
                         val target=call.argument<String>("target").orEmpty()
+                        val prepare=call.method=="prepareTranslationV683"
                         val allowed=setOf("tr","en","de","fr","es","it","ar")
-                        if(text.isBlank()||text.length>30000||source !in allowed||target !in allowed){
+                        if((!prepare&&(text.isBlank()||text.length>30000))||source !in allowed||target !in allowed){
                             result.error("TRANSLATE","Invalid text or language.",null)
-                        }else if(source==target){result.success(text)}
+                        }else if(source==target){result.success(if(prepare)true else text)}
                         else{
                             val opts=com.google.mlkit.nl.translate.TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()
                             val translator=com.google.mlkit.nl.translate.Translation.getClient(opts)
-                            val conditions=com.google.mlkit.common.model.DownloadConditions.Builder().requireWifi().build()
-                            translator.downloadModelIfNeeded(conditions).onSuccessTask{translator.translate(text)}.addOnCompleteListener{task->
+                            val builder=com.google.mlkit.common.model.DownloadConditions.Builder()
+                            if(call.argument<Boolean>("wifiOnly")==true)builder.requireWifi()
+                            val conditions=builder.build()
+                            val handler=android.os.Handler(android.os.Looper.getMainLooper())
+                            val replied=java.util.concurrent.atomic.AtomicBoolean(false)
+                            val timeout=Runnable {
+                                if(replied.compareAndSet(false,true)){
+                                    result.error("TRANSLATE_TIMEOUT","Language model or translation timed out.",null)
+                                }
+                            }
+                            handler.postDelayed(timeout,if(prepare)120000L else 150000L)
+                            fun finish(value:Any?,failure:Exception?){
+                                handler.removeCallbacks(timeout)
                                 try{
-                                    if(task.isSuccessful)result.success(task.result)
-                                    else result.error("TRANSLATE",task.exception?.message,null)
+                                    if(replied.compareAndSet(false,true)){
+                                        if(failure==null)result.success(value)
+                                        else result.error("TRANSLATE",failure.message,null)
+                                    }
                                 }finally{translator.close()}
                             }
+                            translator.downloadModelIfNeeded(conditions).addOnCompleteListener{download->
+                                if(!download.isSuccessful)finish(null,download.exception?:IllegalStateException("Model unavailable"))
+                                else if(prepare)finish(true,null)
+                                else if(replied.get())translator.close()
+                                else translator.translate(text).addOnCompleteListener{task->
+                                    finish(if(task.isSuccessful)task.result else null,if(task.isSuccessful)null else task.exception?:IllegalStateException("Translation failed"))
+                                }
+                            }
                         }
+                    }
+                    "exportTranslationV683" -> {
+                        val text=call.argument<String>("text").orEmpty()
+                        val format=call.argument<String>("format").orEmpty()
+                        ioExecutor.execute{
+                            try{
+                                require(text.isNotBlank()&&text.length<=100000&&format in setOf("txt","docx","pdf"))
+                                val path=if(format=="txt"){
+                                    File(File(cacheDir,"exports").apply{mkdirs()},"translation_${java.util.UUID.randomUUID()}.txt").apply{writeText(text,Charsets.UTF_8)}.absolutePath
+                                }else{
+                                    PdfToolsV45(this,::decodeOrientedBitmap).run(mapOf("operation" to if(format=="pdf")"create" else "docx","title" to "","body" to text,"name" to "translation"))["path"] as String
+                                }
+                                runOnUiThread{result.success(path)}
+                            }catch(e:Exception){runOnUiThread{result.error("TRANSLATE_EXPORT",e.message,null)}}
+                        }
+                    }
+                    "codeActionV683" -> {
+                        try{
+                            val raw=call.argument<String>("value").orEmpty().trim()
+                            require(raw.isNotBlank()&&raw.length<=8192)
+                            val uri=Uri.parse(raw)
+                            val intent=when(call.argument<String>("action")){
+                                "url"->{require(uri.scheme in setOf("http","https")&&!uri.host.isNullOrBlank());Intent(Intent.ACTION_VIEW,uri)}
+                                "tel"->{require(uri.scheme=="tel");Intent(Intent.ACTION_DIAL,uri)}
+                                "mail"->{require(uri.scheme=="mailto");Intent(Intent.ACTION_SENDTO,uri)}
+                                "sms"->{require(uri.scheme in setOf("sms","smsto"));Intent(Intent.ACTION_SENDTO,uri)}
+                                "geo"->{require(uri.scheme=="geo");Intent(Intent.ACTION_VIEW,uri)}
+                                "wifi"->{require(raw.startsWith("WIFI:",true));Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)}
+                                "product"->{require(raw.matches(Regex("[0-9]{8}|[0-9]{12,14}")));Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q",raw).build())}
+                                "share"->Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,raw),null)
+                                else->error("Unsupported action")
+                            }
+                            startActivity(intent);result.success(null)
+                        }catch(e:Exception){result.error("CODE_ACTION",e.message,null)}
                     }
                     "readScanCodesV674" -> {
                         val path=call.argument<String>("path") ?: ""
@@ -1033,7 +1083,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
                                     if(call.argument<Boolean>("sharpenV675")==true)ScanStudioV675.sharpen(processed)
-                                    ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"),call.argument<Boolean>("inkOnlyV675")==true)
+                                    ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"),call.argument<Boolean>("inkOnlyV675")==true,call.argument<List<*>>("eraseBrushV683"))
                                     ScanCleanupV674.stamp(processed,call.argument<String>("stampV674"))
                                     ScanStudioV675.signature(processed,call.argument<String>("signaturePath"),call.argument<Number>("signatureXV675")?.toDouble()?:.85,call.argument<Number>("signatureYV675")?.toDouble()?:.85,call.argument<Number>("signatureWidthV675")?.toDouble()?:.30)
                                     FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
@@ -2513,7 +2563,7 @@ class MainActivity : FlutterFragmentActivity() {
 
             try {
                 if(p["sharpenV675"]==true)ScanStudioV675.sharpen(processed)
-                ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>,p["inkOnlyV675"]==true)
+                ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>,p["inkOnlyV675"]==true,p["eraseBrushV683"] as? List<*>)
                 ScanCleanupV674.stamp(processed,p["stampV674"] as? String)
                 ScanStudioV675.signature(processed,p["signaturePath"] as? String,(p["signatureXV675"] as? Number)?.toDouble()?:.85,(p["signatureYV675"] as? Number)?.toDouble()?:.85,(p["signatureWidthV675"] as? Number)?.toDouble()?:.30)
                 val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }

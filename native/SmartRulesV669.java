@@ -356,6 +356,74 @@ public final class SmartRulesV669 {
         }
         return out;
     }
+    /** Relative-contrast line detection for pale gray printed fields. */
+    public static List<Map<String,Object>> contrastFieldsV683(int[] p,int w,int h,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        if(p==null||w<80||h<80||(long)w*h!=p.length)return out;
+        int offset=Math.max(3,Math.min(10,h/180)),min=Math.max(24,w/12);
+        byte[] gray=new byte[p.length];
+        for(int i=0;i<p.length;i++){int c=p[i];gray[i]=(byte)((((c>>16)&255)*30+((c>>8)&255)*59+(c&255)*11)/100);}
+        for(int y=offset+Math.max(8,h/40);y<h-offset;y++){
+            int start=-1,end=-1,gap=0;
+            for(int x=2;x<w-1;x++){
+                int v=gray[y*w+x]&255;
+                boolean line=x<w-2&&v<=235&&Math.min(gray[(y-offset)*w+x]&255,gray[(y+offset)*w+x]&255)-v>=16;
+                if(line){if(start<0)start=x;end=x;gap=0;continue;}
+                if(start<0||(++gap<=2&&x<w-2))continue;
+                int left=start,right=end+1;start=-1;
+                if(right-left<min||right-left>w*.75)continue;
+                double nx=(double)left/w,ny=(double)(y-Math.max(8,h/40))/h;
+                double nw=(double)(right-left)/w,nh=(double)Math.max(8,h/40)/h;
+                boolean duplicate=false;
+                for(Map<String,Object> f:out)if(Math.abs(num(f,"x")-nx)<.012&&Math.abs(num(f,"y")-ny)<.009&&Math.abs(num(f,"w")-nw)<.02){duplicate=true;break;}
+                if(duplicate)continue;
+                Map<String,Object> f=new LinkedHashMap<>();
+                f.put("name","pale/"+page+"/"+out.size());f.put("kind","text");f.put("value","");f.put("options",Collections.emptyList());f.put("candidate",true);f.put("page",page);
+                f.put("x",nx);f.put("y",ny);f.put("w",nw);f.put("h",nh);out.add(f);
+                if(out.size()>=100)return out;
+            }
+        }
+        return out;
+    }
+    /** Screen visual candidates against text and require a nearby printed
+     * label for inferred rules/boxes. Do not equate every empty table cell
+     * with a writable form field. */
+    public static List<Map<String,Object>> validatedFormV683(List<Map<String,Object>> explicit,List<Map<String,Object>> boxes,List<Map<String,Object>> rules,List<? extends Map<String,?>> words,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        List<Map<String,Object>> all=new ArrayList<>(explicit);all.addAll(boxes);all.addAll(rules);
+        for(Map<String,Object> f:all){
+            double x=num(f,"x"),y=num(f,"y"),w=num(f,"w"),h=num(f,"h");
+            if(w<=0||h<=0||x<0||y<0||x+w>1.001||y+h>1.001)continue;
+            boolean marker=explicit.contains(f),check="checkCandidate".equals(f.get("kind"));
+            String label="";double best=Double.MAX_VALUE;boolean occupied=false;
+            for(Map<String,?> t:words)try{
+                double tx=num(t,"x"),ty=num(t,"y"),tw=num(t,"width"),th=num(t,"height");
+                String value=Objects.toString(t.get("text"),"").trim();
+                if(value.isEmpty()||tw<=0||th<=0)continue;
+                double iw=Math.max(0,Math.min(x+w,tx+tw)-Math.max(x,tx)),ih=Math.max(0,Math.min(y+h,ty+th)-Math.max(y,ty));
+                if(iw*ih>Math.min(w*h,tw*th)*.30&&!marker){occupied=true;break;}
+                double gap=x-(tx+tw);
+                if(check&&tx>=x+w-.005)gap=tx-(x+w);
+                double dy=Math.abs(y+h/2-ty-th/2);
+                if(gap>=-.012&&gap<.17&&dy<Math.max(.018,Math.max(h,th)*.65)&&dy+gap<best){best=dy+gap;label=value;}
+                double above=y-(ty+th);
+                if(!check&&above>=-.008&&above<.03&&tx>=x-.04&&tx<x+w&&above+.045<best){best=above+.045;label=value;}
+            }catch(RuntimeException ignored){}
+            if(occupied||(!marker&&label.isEmpty()))continue;
+            boolean duplicate=false;
+            for(Map<String,Object> o:out){
+                double ox=num(o,"x"),oy=num(o,"y"),ow=num(o,"w"),oh=num(o,"h");
+                double overlap=Math.max(0,Math.min(x+w,ox+ow)-Math.max(x,ox))*Math.max(0,Math.min(y+h,oy+oh)-Math.max(y,oy));
+                if(overlap>Math.min(w*h,ow*oh)*.5){duplicate=true;break;}
+            }
+            if(duplicate)continue;
+            Map<String,Object> item=new LinkedHashMap<>(f);
+            if(!label.isEmpty())item.put("label",label);
+            item.put("name","visual/"+page+"/"+out.size());
+            out.add(item);if(out.size()>=100)break;
+        }
+        return out;
+    }
     /** Check receipt arithmetic independently of merchant and OCR voting. */
     public static List<String> receiptWarningsV673(Map<String,?> receipt){
         List<String> warnings=new ArrayList<>();

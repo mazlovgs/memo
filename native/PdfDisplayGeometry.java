@@ -29,6 +29,21 @@ public final class PdfDisplayGeometry {
         }
         return new float[]{x+w*l/100,y+h*b/100,w*(100-l-r)/100,h*(100-t-b)/100};
     }
+    /** PDF annotation rectangle to displayed page normalized top-left bounds. */
+    public static float[] normalizedWidgetV683(float x,float y,float w,float h,int degrees,float l,float b,float r,float t){
+        if(w<=0||h<=0||r<=l||t<=b)return null;
+        float u0=(l-x)/w,u1=(r-x)/w,v0=(b-y)/h,v1=(t-y)/h;
+        if(!Float.isFinite(u0+u1+v0+v1))return null;
+        float a,c,d,e;
+        switch(rotation(degrees)){
+            case 90:a=v0;c=u0;d=v1;e=u1;break;
+            case 180:a=1-u1;c=v0;d=1-u0;e=v1;break;
+            case 270:a=1-v1;c=1-u1;d=1-v0;e=1-u0;break;
+            default:a=u0;c=1-v1;d=u1;e=1-v0;
+        }
+        a=Math.max(0,a);c=Math.max(0,c);d=Math.min(1,d);e=Math.min(1,e);
+        return d>a&&e>c?new float[]{a,c,d-a,e-c}:null;
+    }
     public static float anchor(float available,float extent,int alignment,float padding) {
         if(alignment==0)return padding;
         if(alignment==2)return available-padding-extent;

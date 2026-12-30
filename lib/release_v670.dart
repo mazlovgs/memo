@@ -224,6 +224,9 @@ class _TypedSignatureV670State extends State<_TypedSignatureV670>{
   ]),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const _UiText('İptal')),FilledButton(onPressed:busy||name.text.trim().isEmpty?null:save,child:const _UiText('Ekle'))]);
 }
 
+/// Public entry used by widget tests and other document workflows.
+Widget translationPageV683(String text,MethodChannel channel)=>_TranslatePageV675(text:text,channel:channel);
+
 /// Local translation. Model download is only requested when the user explicitly
 /// starts translation; originals remain unchanged.
 class _TranslatePageV675 extends StatefulWidget {
@@ -235,20 +238,41 @@ class _TranslatePageV675 extends StatefulWidget {
 class _TranslatePageV675State extends State<_TranslatePageV675>{
   late final _input=TextEditingController(text:widget.text);
   String _source='de',_target='tr',_result='',_error='';
-  bool _busy=false,_output=false;
+  bool _busy=false,_output=false,_wifiOnly=false;
+  int _job=0;
+  String _phase='';
   static const languages={'tr':'Türkçe','en':'English','de':'Deutsch','fr':'Français','es':'Español','it':'Italiano','ar':'العربية'};
   @override void dispose(){_input.dispose();super.dispose();}
+  void _cancel(){_job++;setState((){_busy=false;_phase='';});}
   Future<void> _translate()async{
     if(_busy||_input.text.trim().isEmpty)return;
     FocusManager.instance.primaryFocus?.unfocus();
-    setState((){_busy=true;_error='';_result='';});
+    final job=++_job;
+    final args={'text':_input.text,'source':_source,'target':_target,'wifiOnly':_wifiOnly};
+    setState((){_busy=true;_error='';_result='';_phase=_v670('Dil modelini hazırlıyor…','Preparing language model…','Sprachmodell wird vorbereitet…');});
     try{
-      final translated=await widget.channel.invokeMethod<String>('translateTextV675',{'text':_input.text,'source':_source,'target':_target});
-      if(!mounted)return;
+      await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:125));
+      if(!mounted||job!=_job)return;
+      setState(()=>_phase=_v670('Metin çevriliyor…','Translating text…','Text wird übersetzt…'));
+      final translated=await widget.channel.invokeMethod<String>('translateTextV675',args).timeout(const Duration(seconds:155));
+      if(!mounted||job!=_job)return;
       if(translated==null||translated.trim().isEmpty)throw StateError('No translation returned.');
       setState((){_result=translated;_output=true;});
-    }catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
-    finally{if(mounted)setState(()=>_busy=false);}
+    }catch(e){if(mounted&&job==_job)setState(()=>_error=_v670('Çeviri tamamlanamadı. İnternet bağlantısını ve dil seçimini kontrol edip yeniden dene.','Translation failed. Check your connection and selected languages, then retry.','Übersetzung fehlgeschlagen. Verbindung und Sprachen prüfen, dann erneut versuchen.')+'\n'+_errorV664(e));}
+    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
+  }
+  Future<void> _exportV683(String format)async{
+    if(_busy||_result.isEmpty)return;
+    final job=++_job;
+    setState((){_busy=true;_phase=_v670('Dosya hazırlanıyor…','Preparing file…','Datei wird vorbereitet…');_error='';});
+    try{
+      final path=await widget.channel.invokeMethod<String>('exportTranslationV683',{'text':_result,'format':format});
+      if(!mounted||job!=_job||path==null)return;
+      final mime=switch(format){'pdf'=>'application/pdf','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document',_=>'text/plain'};
+      final saved=await widget.channel.invokeMethod<bool>('saveFile',{'sourcePath':path,'fileName':'Tospik-translation.$format','mimeType':mime});
+      if(mounted&&job==_job&&saved==true)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Çeviri kaydedildi','Translation saved','Übersetzung gespeichert'))));
+    }catch(e){if(mounted&&job==_job)setState(()=>_error=_errorV664(e));}
+    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
   }
   Widget language(String value,ValueChanged<String?> change)=>Expanded(child:DropdownButton<String>(
     isExpanded:true,value:value,items:[for(final e in languages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
@@ -261,9 +285,10 @@ class _TranslatePageV675State extends State<_TranslatePageV675>{
       SingleChildScrollView(child:SelectableText(_result.isEmpty?_v670('Henüz çeviri yok','No translation yet','Noch keine Übersetzung'):_result)):
       TextField(controller:_input,enabled:!_busy,expands:true,minLines:null,maxLines:null,maxLength:30000,textAlignVertical:TextAlignVertical.top,decoration:const InputDecoration(border:InputBorder.none))))),
     if(_error.isNotEmpty)Text(_error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    Text(_v670('İlk kullanımda dil modeli Wi-Fi ile indirilir. Metin cihazda çevrilir; belge düzeni aktarılmaz.','First use downloads language models over Wi-Fi. Text is translated on-device; layout is not retained.','Beim ersten Gebrauch werden Sprachmodelle per WLAN geladen. Text wird lokal übersetzt; das Layout bleibt nicht erhalten.'),style:Theme.of(context).textTheme.bodySmall),
-    if(_busy)const LinearProgressIndicator(),
-    Row(children:[Expanded(child:FilledButton.icon(onPressed:_busy?null:_translate,icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen')))),IconButton(onPressed:_result.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_result)),icon:const Icon(Icons.copy),tooltip:_ui('Kopyala'))]),
+    if(!_busy)Row(children:[Expanded(child:Text(_v670('Yalnız Wi-Fi ile model indir','Download model on Wi-Fi only','Modell nur per WLAN laden'))),Switch(value:_wifiOnly,onChanged:(v)=>setState(()=>_wifiOnly=v))]),
+    Text(_v670('İlk kullanımda dil modeli internetten indirilir. Çeviri cihazda yapılır; belge düzeni aktarılmaz.','First use downloads language models. Translation is on-device; layout is not retained.','Beim ersten Gebrauch werden Sprachmodelle geladen. Übersetzung lokal; Layout bleibt nicht erhalten.'),style:Theme.of(context).textTheme.bodySmall),
+    if(_busy)Row(children:[const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)),const SizedBox(width:8),Expanded(child:Text(_phase)),TextButton(onPressed:_cancel,child:Text(_v670('Beklemeyi bırak','Stop waiting','Warten beenden')))]),
+    Row(children:[Expanded(child:FilledButton.icon(onPressed:_busy?null:_translate,icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen')))),IconButton(onPressed:_result.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_result)),icon:const Icon(Icons.copy),tooltip:_ui('Kopyala')),PopupMenuButton<String>(enabled:!_busy&&_result.isNotEmpty,icon:const Icon(Icons.download),onSelected:_exportV683,itemBuilder:(_)=>[for(final format in ['txt','docx','pdf'])PopupMenuItem(value:format,child:Text(format.toUpperCase()))])]),
   ]))));
 }
 

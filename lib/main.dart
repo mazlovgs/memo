@@ -39,6 +39,25 @@ const defaultFavoriteToolsV667 = <String>[
 Set<String> migratedFavoriteToolsV667(Iterable<String> existing,{required bool initialized}) =>
   <String>{...existing,if(!initialized)...defaultFavoriteToolsV667};
 
+/// No external action is launched merely by recognizing a QR code.
+String qrActionV683(String value){
+  final text=value.trim();
+  if(text.toUpperCase().startsWith('WIFI:'))return 'wifi';
+  final u=Uri.tryParse(text);
+  if(u!=null){
+    if(['http','https'].contains(u.scheme)&&u.host.isNotEmpty)return 'url';
+    if(u.scheme=='tel'&&u.path.isNotEmpty)return 'tel';
+    if(u.scheme=='mailto'&&u.path.isNotEmpty)return 'mail';
+    if(['sms','smsto'].contains(u.scheme)&&u.path.isNotEmpty)return 'sms';
+    if(u.scheme=='geo'&&u.path.isNotEmpty)return 'geo';
+  }
+  if(RegExp(r'^\d+$').hasMatch(text)&&[8,12,13,14].contains(text.length)){
+    int sum=0;
+    for(int i=text.length-2,weight=3;i>=0;i--,weight=4-weight){sum+=int.parse(text[i])*weight;}
+    if((10-sum%10)%10==int.parse(text[text.length-1]))return 'product';
+  }
+  return 'text';
+}
 void main() {
   runApp(const TospikPdfApp(enableCommerce: true));
 }
@@ -283,6 +302,28 @@ class _ScanSessionSettings {
   bool screenModeV601 = false;
 }
 
+class ScanBrushV683 {
+  const ScanBrushV683(this.points,this.radius);
+  final List<Offset> points;
+  final double radius;
+  Map<String,dynamic> toMap()=>{'points':points.map((p)=>[p.dx,p.dy]).toList(),'radius':radius};
+}
+class _BrushPainterV683 extends CustomPainter {
+  const _BrushPainterV683(this.points,this.radius);
+  final List<Offset> points;
+  final double radius;
+  @override void paint(Canvas canvas,Size size){
+    if(points.isEmpty)return;
+    final r=radius*math.min(size.width,size.height);
+    Offset p(Offset v)=>Offset(v.dx*size.width,v.dy*size.height);
+    final ink=Paint()..color=Colors.tealAccent.withValues(alpha:.55)..strokeWidth=2*r..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+    if(points.length==1){canvas.drawCircle(p(points.first),r,ink);return;}
+    final path=Path()..moveTo(p(points.first).dx,p(points.first).dy);
+    for(final point in points.skip(1)){path.lineTo(p(point).dx,p(point).dy);}
+    ink.style=PaintingStyle.stroke;canvas.drawPath(path,ink);
+  }
+  @override bool shouldRepaint(covariant _BrushPainterV683 old)=>true;
+}
 class ScanPageDraft {
   final String id;
   final String sourcePath;
@@ -299,6 +340,8 @@ class ScanPageDraft {
   double signatureXV675,signatureYV675,signatureWidthV675;
   bool inkOnlyV675,sharpenV675;
   List<Rect> eraseRegionsV674;
+  final List<ScanBrushV683> eraseBrushV683;
+  bool get hasRetouchV683=>eraseRegionsV674.isNotEmpty||eraseBrushV683.isNotEmpty;
   String? stampV674;
   final List<Offset> captureSeed;
   final bool captureFallback;
@@ -319,6 +362,7 @@ class ScanPageDraft {
     List<TextOverlayItem>? textOverlays,
     List<Offset>? corners,
     List<Rect>? eraseRegionsV674,
+    List<ScanBrushV683>? eraseBrushV683,
     this.stampV674,
     this.signatureXV675=.85,this.signatureYV675=.85,this.signatureWidthV675=.30,
     this.inkOnlyV675=false,this.sharpenV675=false,
@@ -326,7 +370,8 @@ class ScanPageDraft {
     this.captureFallback = false,
     this.captureAnalyzed = false,
     this.softFocus = false,
-  })  : eraseRegionsV674 = List<Rect>.of(eraseRegionsV674 ?? const []),
+  })  : eraseBrushV683 = List<ScanBrushV683>.of(eraseBrushV683??const []),
+        eraseRegionsV674 = List<Rect>.of(eraseRegionsV674 ?? const []),
         textOverlays = textOverlays ?? const [],
         corners = corners ??
             const [
@@ -901,6 +946,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'path': draft.sourcePath,
           'filter': draft.filter,
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
+          'eraseBrushV683':draft.eraseBrushV683.map((p)=>p.toMap()).toList(),
           'stampV674': draft.stampV674,
           'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'signaturePath':draft.signaturePath,
@@ -1471,6 +1517,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602),
       rotateDeg: existing?.rotateDeg ?? 0,
       eraseRegionsV674: existing?.eraseRegionsV674,
+      eraseBrushV683:existing?.eraseBrushV683,
       stampV674: existing?.stampV674,
       signaturePath: existing?.signaturePath,
       inkOnlyV675:existing?.inkOnlyV675??false,sharpenV675:existing?.sharpenV675??false,
@@ -1583,6 +1630,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'path': draft.sourcePath,
           'filter': draft.filter,
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
+          'eraseBrushV683':draft.eraseBrushV683.map((p)=>p.toMap()).toList(),
           'stampV674': draft.stampV674,
           'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
@@ -2825,13 +2873,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     width: 148,
                     height: 148,
                     child: CircularProgressIndicator(
-                      value: progress>0?progress:null,
+                      value: progress,
                       strokeWidth: 10,
                       backgroundColor: Colors.grey.shade200,
                       valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF34C759)),
                     ),
                   ),
-                  if(progress>0) Text('${(progress*100).floor()}%',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:32)) else Icon(Icons.hourglass_top_rounded,size:34,color:Theme.of(context).colorScheme.primary),
+                  Text('${(progress*100).floor()}%',key:const ValueKey('processing-percent-v64'),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:32)),
                 ],
               ),
             ),
@@ -3212,7 +3260,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.2',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.3',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -4709,11 +4757,15 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   Size? _eraseSize674;
   Offset? _eraseStart674;
   Rect? _eraseRect674;
+  bool _brushModeV683=false;
+  double _brushRadiusV683=.018;
+  List<Offset> _brushPointsV683=[];
 
   @override
   void initState() {
     super.initState();
     _draft = widget.page;
+    _brushModeV683=_draft.eraseBrushV683.isNotEmpty;
     unawaited(_refreshPreview().then((_) async{if(mounted&&widget.initialEraseV680)await _toggleErase674();}));
   }
 
@@ -4818,13 +4870,13 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     if(_eraseMode674){setState(()=>_eraseMode674=false);return;}
     final path=_draft.processedPreviewPath;
     if(path==null||_rendering)return;
-    if(_draft.eraseRegionsV674.isEmpty){
+    if(!_draft.hasRetouchV683){
       final choice=await showDialog<bool>(context:context,builder:(ctx)=>SimpleDialog(title:Text(_v670('Silme modu','Retouch mode','Retuschemodus')),children:[
         SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,false),child:Text(_v670('Seçilen alanı sil','Remove selected area','Ausgewählten Bereich entfernen'))),
         SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,true),child:Text(_v670('Renkli mürekkep (kırmızı / mavi)','Colored ink (red / blue)','Farbige Tinte (rot / blau)'))),
       ]));
       if(!mounted||choice==null)return;
-      setState(()=>_draft.inkOnlyV675=choice);
+      setState((){_draft.inkOnlyV675=choice;_brushModeV683=!choice;});
     }
     try{
       final codec=await ui.instantiateImageCodec(await File(path).readAsBytes());
@@ -4842,9 +4894,16 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     final w=size.width*scale,h=size.height*scale;
     Offset normal(Offset p)=>Offset((p.dx/w).clamp(0,1).toDouble(),(p.dy/h).clamp(0,1).toDouble());
     return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
-      onPanStart:_rendering?null:(e)=>setState(()=>_eraseStart674=normal(e.localPosition)),
-      onPanUpdate:_rendering?null:(e){if(_eraseStart674!=null)setState(()=>_eraseRect674=Rect.fromPoints(_eraseStart674!,normal(e.localPosition)));},
+      onPanStart:_rendering?null:(e)=>setState((){_eraseStart674=normal(e.localPosition);if(_brushModeV683)_brushPointsV683=[_eraseStart674!];}),
+      onPanUpdate:_rendering?null:(e){if(_eraseStart674!=null)setState((){if(_brushModeV683){final point=normal(e.localPosition);if(_brushPointsV683.length<512&&(point-_brushPointsV683.last).distance>.002)_brushPointsV683.add(point);}else{_eraseRect674=Rect.fromPoints(_eraseStart674!,normal(e.localPosition));}});},
       onPanEnd:_rendering?null:(_){
+        if(_brushModeV683){
+          final points=List<Offset>.of(_brushPointsV683);
+          setState((){_brushPointsV683=[];_eraseStart674=null;});
+          if(points.isEmpty||_draft.eraseBrushV683.length>=12)return;
+          setState(()=>_draft.eraseBrushV683.add(ScanBrushV683(points,_brushRadiusV683)));
+          unawaited(_refreshPreview());return;
+        }
         final r=_eraseRect674;
         setState((){_eraseRect674=null;_eraseStart674=null;});
         if(r==null||r.width<.006||r.height<.006)return;
@@ -4853,9 +4912,10 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
         }
         setState(()=>_draft.eraseRegionsV674.add(r));unawaited(_refreshPreview());
       },
-      onPanCancel:()=>setState((){_eraseStart674=null;_eraseRect674=null;}),
+      onPanCancel:()=>setState((){_eraseStart674=null;_eraseRect674=null;_brushPointsV683=[];}),
       child:Stack(fit:StackFit.expand,children:[
         Image.file(File(path),fit:BoxFit.fill,gaplessPlayback:true),
+        if(_brushPointsV683.isNotEmpty)Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_BrushPainterV683(_brushPointsV683,_brushRadiusV683)))),
         if(_eraseRect674!=null)Positioned(left:_eraseRect674!.left*w,top:_eraseRect674!.top*h,width:_eraseRect674!.width*w,height:_eraseRect674!.height*h,
           child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(color:Colors.teal.withValues(alpha:.28),border:Border.all(color:Colors.tealAccent,width:2))))),
       ]),
@@ -4927,9 +4987,15 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 ),
               ),
             ),
+            if(_eraseMode674&&!_draft.inkOnlyV675)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+              ChoiceChip(label:Text(_v670('Fırça','Brush','Pinsel')),selected:_brushModeV683,onSelected:_rendering||_draft.eraseRegionsV674.isNotEmpty?null:(_)=>setState(()=>_brushModeV683=true)),
+              const SizedBox(width:8),
+              ChoiceChip(label:Text(_v670('Alan','Area','Bereich')),selected:!_brushModeV683,onSelected:_rendering||_draft.eraseBrushV683.isNotEmpty?null:(_)=>setState(()=>_brushModeV683=false)),
+              if(_brushModeV683)Expanded(child:Slider(value:_brushRadiusV683,min:.006,max:.06,onChanged:_rendering?null:(v)=>setState(()=>_brushRadiusV683=v))),
+            ]),
             if(_eraseMode674)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
               Expanded(child:Text(_draft.inkOnlyV675?_v670('Renkli mürekkep alanını seçin. El yazısı tanıma değildir.','Select colored ink region. Not handwriting recognition.','Farbtintenbereich wählen. Keine Handschrifterkennung.'):_ui('Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.'),style:const TextStyle(color:Colors.white70))),
-              IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||_draft.eraseRegionsV674.isEmpty?null:(){setState(()=>_draft.eraseRegionsV674.removeLast());unawaited(_refreshPreview());},icon:const Icon(Icons.undo,color:Colors.white)),
+              IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||!_draft.hasRetouchV683?null:(){setState((){if(_draft.eraseBrushV683.isNotEmpty)_draft.eraseBrushV683.removeLast();else _draft.eraseRegionsV674.removeLast();});unawaited(_refreshPreview());},icon:const Icon(Icons.undo,color:Colors.white)),
               TextButton(onPressed:_rendering?null:_toggleErase674,child:const _UiText('Bitti',style:TextStyle(color:Colors.white))),
             ])),
             if (_renderError != null)
@@ -5004,7 +5070,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                       label: 'Kenar\nalgılama',
                       enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
-                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
+                        if(_draft.hasRetouchV683){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         final res = await Navigator.push<List<Offset>>(
                           context,
                           MaterialPageRoute(builder: (_) => _CornerCropStepPage(page: _draft, onAutoDetect: widget.onDetectCorners)),
@@ -5022,7 +5088,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                       label: 'Döndür',
                       enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
-                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
+                        if(_draft.hasRetouchV683){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360);
                         await _refreshPreview();
                       },
@@ -5034,7 +5100,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                       label: _draft.distortionEnabled ? 'Perspektif\naçık' : 'Perspektif\nkapalı',
                       enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
-                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
+                        if(_draft.hasRetouchV683){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         setState(() => _draft.distortionEnabled = !_draft.distortionEnabled);
                         await _refreshPreview();
                       },
@@ -5274,6 +5340,29 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   bool _batchV677=true;
   bool _switchingV677=false;
   List<String> _codesV677=[];
+  Future<void> _showCodesV683()async{
+    final codes=List<String>.of(_codesV677);
+    if(codes.isEmpty)return;
+    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.65,child:Column(children:[
+      Text(_v670('Okunan kodlar','Scanned codes','Gelesene Codes'),style:Theme.of(ctx).textTheme.titleLarge),
+      Expanded(child:ListView.separated(itemCount:codes.length,separatorBuilder:(_,__)=>const Divider(),itemBuilder:(_,i){
+        final raw=codes[i];final action=qrActionV683(raw);
+        final title=switch(action){'url'=>_v670('Bağlantı','Link','Link'),'tel'=>_v670('Telefon','Phone','Telefon'),'mail'=>_v670('E-posta','Email','E-Mail'),'sms'=>'SMS','geo'=>_v670('Konum','Location','Standort'),'wifi'=>'Wi-Fi','product'=>_v670('Ürün barkodu','Product barcode','Produktbarcode'),_=>_v670('Metin','Text','Text')};
+        Future<void> perform(String a)async{
+          try{await widget.channel.invokeMethod<void>('codeActionV683',{'action':a,'value':raw});}
+          catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
+        }
+        return Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(title,style:Theme.of(ctx).textTheme.titleMedium),SelectableText(raw),
+          Wrap(spacing:8,children:[
+            if(action!='text')FilledButton.tonalIcon(onPressed:()=>perform(action),icon:Icon(action=='product'?Icons.search:action=='wifi'?Icons.wifi:Icons.open_in_new),label:Text(action=='product'?_v670('Ürünü ara','Search product','Produkt suchen'):action=='wifi'?_v670('Wi-Fi ayarları','Wi-Fi settings','WLAN-Einstellungen'):_v670('Aç','Open','Öffnen'))),
+            TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:raw)),icon:const Icon(Icons.copy),label:const _UiText('Kopyala')),
+            TextButton.icon(onPressed:()=>perform('share'),icon:const Icon(Icons.share),label:const _UiText('Paylaş')),
+          ]),
+        ]));
+      })),
+    ]))));
+  }
   Future<void> _changeModeV677(String? selected)async{
     if(_capturing||_switchingV677||_sessionPages.isNotEmpty||selected==_profileV677)return;
     setState((){_switchingV677=true;_profileV677=selected;_codesV677=[];_error=null;if(selected=='Vesikalık'){_autoScan=false;_batchV677=false;}else if(selected=='Pasaport'){_batchV677=false;_autoScan=true;}else if(selected==null){_autoScan=true;}_awaitingNext=false;_docFound=false;_stable=false;_liveCorners=[];_retryAfter=null;_focusRetries=0;_movedRetries=0;});
@@ -5587,6 +5676,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             const SizedBox(height: 6),
             if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
               Expanded(child:Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):_codesV677.first,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white))),
+              IconButton(tooltip:_v670('Kod işlemleri','Code actions','Code-Aktionen'),onPressed:_codesV677.isEmpty?null:_showCodesV683,icon:const Icon(Icons.open_in_new,color:Colors.white)),
               IconButton(tooltip:_ui('Kopyala'),onPressed:_codesV677.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_codesV677.join('\n'))),icon:const Icon(Icons.copy,color:Colors.white)),
               IconButton(tooltip:_ui('Temizle'),onPressed:()=>setState(()=>_codesV677=[]),icon:const Icon(Icons.refresh,color:Colors.white)),
             ]))else

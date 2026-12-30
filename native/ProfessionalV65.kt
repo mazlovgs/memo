@@ -47,8 +47,24 @@ class ProfessionalV65(private val context: Context) {
         val form=doc.documentCatalog.acroForm ?: return@use emptyList()
         form.fieldTree.mapNotNull { f ->
             val kind=when(f){is PDTextField->"text";is PDCheckBox->"check";is PDChoice->if(f.isMultiSelect) null else "choice";else->null}
-            if(kind==null || f.isReadOnly) null else mapOf("name" to f.fullyQualifiedName,"value" to f.valueAsString,
-                "kind" to kind,"options" to (if(f is PDChoice) f.options else if(f is PDCheckBox) listOf("Off",f.onValue) else emptyList<String>()))
+            if(kind==null || f.isReadOnly) null else {
+                val row=mutableMapOf<String,Any>("name" to f.fullyQualifiedName,"value" to f.valueAsString,
+                    "kind" to kind,"options" to (if(f is PDChoice) f.options else if(f is PDCheckBox) listOf("Off",f.onValue) else emptyList<String>()))
+                // Overlay native widgets only when the page and rectangle can be
+                // located. Native form semantics and save path remain unchanged.
+                try{
+                    for(widget in f.widgets){
+                        val rect=widget.rectangle?:continue
+                        val pageIndex=widget.page?.let{doc.pages.indexOf(it)}?.takeIf{it>=0}
+                            ?: (0 until doc.numberOfPages).firstOrNull{idx->doc.getPage(idx).annotations.any{it.cosObject==widget.cosObject}}
+                            ?:continue
+                        val pg=doc.getPage(pageIndex);val crop=pg.cropBox
+                        val box=PdfDisplayGeometry.normalizedWidgetV683(crop.lowerLeftX,crop.lowerLeftY,crop.width,crop.height,pg.rotation,rect.lowerLeftX,rect.lowerLeftY,rect.upperRightX,rect.upperRightY)
+                        if(box!=null){row.putAll(mapOf("page" to pageIndex,"x" to box[0],"y" to box[1],"w" to box[2],"h" to box[3]));break}
+                    }
+                }catch(_:Exception){/* Native field remains editable using the list. */}
+                row
+            }
         }.take(200).toList()
     }
     fun fill(path:String,values:Map<*,*>): String {

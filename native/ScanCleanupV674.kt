@@ -32,11 +32,11 @@ object ScanCleanupV674 {
         canvas.drawRoundRect(right-tw-2*pad,bottom-height,right,bottom,pad*.4f,pad*.4f,bg)
         canvas.drawText(label,right-tw-pad,bottom-pad-fm.descent,paint)
     }
-    fun apply(bitmap:Bitmap,raw:List<*>?,inkOnly:Boolean=false){
-        if(raw.isNullOrEmpty())return
-        require(raw.size<=12){"Too many retouch regions."}
+    fun apply(bitmap:Bitmap,raw:List<*>?,inkOnly:Boolean=false,brush:List<*>?=null){
+        if(raw.isNullOrEmpty()&&brush.isNullOrEmpty())return
+        require(raw.orEmpty().size<=12 && brush.orEmpty().size<=12){"Too many retouch regions."}
         val w=bitmap.width;val h=bitmap.height
-        val rects=raw.map{entry->
+        val rects=raw.orEmpty().map{entry->
             val row=entry as? List<*> ?: error("Invalid retouch region.")
             require(row.size==4)
             val a=row.map{(it as? Number)?.toDouble()?:error("Invalid retouch coordinate.")}
@@ -68,7 +68,28 @@ object ScanCleanupV674 {
                     }
                 }
             }
-            if(org.opencv.core.Core.countNonZero(mask)==0)return
+            if(!inkOnly)for(entry in brush.orEmpty()){
+                val stroke=entry as? Map<*,*> ?: error("Invalid brush")
+                val radius=(stroke["radius"] as? Number)?.toDouble()?:error("Invalid radius")
+                require(radius.isFinite()&&radius in 0.006..0.06)
+                val points=stroke["points"] as? List<*> ?: error("Invalid brush points")
+                require(points.size in 1..512)
+                val r=(radius*minOf(w,h)).roundToInt().coerceAtLeast(1)
+                var previous:Point?=null
+                for(value in points){
+                    val xy=value as? List<*> ?: error("Invalid point")
+                    require(xy.size==2)
+                    val x=(xy[0] as Number).toDouble();val y=(xy[1] as Number).toDouble()
+                    require(x.isFinite()&&y.isFinite()&&x in 0.0..1.0&&y in 0.0..1.0)
+                    val point=Point(x*(w-1),y*(h-1))
+                    previous?.let{Imgproc.line(mask,it,point,Scalar(255.0),2*r)}
+                    Imgproc.circle(mask,point,r,Scalar(255.0),-1)
+                    previous=point
+                }
+            }
+            val marked=org.opencv.core.Core.countNonZero(mask)
+            require(marked<=w.toLong()*h*.65){"Retouch area too large."}
+            if(marked==0)return
             if(inkOnly){
                 val kernel=Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,org.opencv.core.Size(3.0,3.0))
                 try{Imgproc.dilate(mask,mask,kernel)}finally{kernel.release()}

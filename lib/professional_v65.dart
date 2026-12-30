@@ -1,5 +1,11 @@
 part of 'main.dart';
 
+/// Direct form route for a previously selected file.
+Widget smartFormPageV683({required String path,required MethodChannel channel,required void Function(String,Map<String,dynamic>) onSubmit,String lang='tr'})=>_ProV65Page(
+  mode:'Akıllı Form Doldur',lang:lang,channel:channel,initial:[_ToolInput(path,path.split('/').last,null)],
+  pick:()async=>[],pickImage:()async=>null,submit:(job)=>onSubmit(job.action,job.args),edit:(_,__) {},
+);
+
 class _ProV65Page extends StatefulWidget {
   final String mode,lang;
   final MethodChannel channel;
@@ -204,16 +210,31 @@ class _ProV65State extends State<_ProV65Page>{
     if(!mounted)return;_checkpointV680();formPagesV673.add(page);
     for(final r in raw.whereType<Map>()){
       final e=Map<String,dynamic>.from(r);
-      if(!fields.any((f)=>f['name']==e['name'])&&fields.length<100){fields.add(e);values[e['name'] as String]='';}
+      if(e['name'] is String && ['x','y','w','h'].every((k)=>e[k] is num&&(e[k] as num).isFinite) && (e['x'] as num)>=0 && (e['y'] as num)>=0 && (e['w'] as num)>0 && (e['h'] as num)>0 && (e['x'] as num)+(e['w'] as num)<=1.001 && (e['y'] as num)+(e['h'] as num)<=1.001 && !fields.any((f)=>f['name']==e['name'])&&fields.length<100){fields.add(e);values[e['name'] as String]='';}
     }
     if(fields.isNotEmpty){formIndex=math.max(0,fields.indexWhere((f)=>f['page']==page));}
     status=raw.isEmpty&&!fields.any((f)=>f['page']==page)?t669('Boş alan bulunamadı; elle ekleyebilirsin.','No blank field found; add one manually.','Kein Leerfeld gefunden; manuell hinzufügen.'):t669('Alanları önizlemede doğrula.','Confirm fields in the preview.','Felder in der Vorschau prüfen.');
   }
-  void addManualFieldV672(Rect r){
-    if(r.width<.008||r.height<.008||fields.length>=100)return;
+  Map<String,dynamic>? addManualFieldV672(Rect r){
+    if(r.width<.008||r.height<.008||fields.length>=100)return null;
     final id=(page+1).toString()+': '+t669('Alan','Field','Feld')+' '+(++_fieldSequenceV680).toString();
     fields.add({'name':id,'kind':'text','value':'','options':<String>[],'candidate':true,'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});
-    values[id]='';formIndex=fields.length-1;manualFormV672=false;status='';
+    values[id]='';formIndex=fields.length-1;manualFormV672=false;status='';return fields.last;
+  }
+  Future<void> _editFieldV683(Map<String,dynamic> field)async{
+    if(busy||!mounted)return;
+    final id=field['name'] as String;
+    setState(()=>formIndex=fields.indexOf(field));
+    String draft=values[id]??'';
+    final check=field['kind']=='checkCandidate'||field['kind']=='check';
+    final choices=(field['options'] as List? ?? []).map((v)=>v.toString()).toSet().toList();
+    final on=field['kind']=='checkCandidate'?'On':choices.firstWhere((v)=>v!='Off',orElse:()=>'On');
+    final result=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,local)=>AlertDialog(
+      title:Text(t669('Form alanını düzenle','Edit form field','Formularfeld bearbeiten')),
+      content:check?SwitchListTile(title:Text(t669('İşaretle','Check','Markieren')),value:draft==on,onChanged:(v)=>local(()=>draft=v?on:'Off')):field['kind']=='choice'?DropdownButtonFormField<String>(value:choices.contains(draft)?draft:null,isExpanded:true,items:choices.map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v)=>local(()=>draft=v??'')):TextFormField(initialValue:draft,autofocus:true,maxLength:field['candidate']==true?250:4000,minLines:1,maxLines:3,onChanged:(v)=>draft=v,decoration:InputDecoration(labelText:field['label']?.toString()??t669('Metin','Text','Text'))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,draft),child:const _UiText('Uygula'))],
+    )));
+    if(mounted&&result!=null&&fields.contains(field)){_checkpointV680();setState((){values[id]=result;_historyRevisionV680++;});}
   }
   Widget pageView(){
     if(image==null)return const SizedBox(height:180,child:Center(child:CircularProgressIndicator()));
@@ -231,8 +252,10 @@ class _ProV65State extends State<_ProV65Page>{
         onPointerUp:(e){
           _pointersV680.remove(e.pointer);
           if(drawing&&!_pinchV680&&start!=null&&end!=null){
-            final r=Rect.fromPoints(start!,end!);
-            if(r.width>.006&&r.height>.006){_checkpointV680();setState((){if(form)addManualFieldV672(r);else if(masks.length<1000){masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});_maskIndexV680=masks.length-1;maskZoom=true;}});}
+            final r=Rect.fromPoints(start!,norm(e.localPosition,c));
+            Map<String,dynamic>? added;
+            if(r.width>.006&&r.height>.006){_checkpointV680();setState((){if(form)added=addManualFieldV672(r);else if(masks.length<1000){masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});_maskIndexV680=masks.length-1;maskZoom=true;}});}
+            if(added!=null)unawaited(_editFieldV683(added!));
           }
           if(_pointersV680.isEmpty){_pinchV680=false;setState((){start=null;end=null;});}
         },
@@ -240,8 +263,8 @@ class _ProV65State extends State<_ProV65Page>{
         child:Stack(fit:StackFit.expand,children:[
           Image.memory(image!,fit:BoxFit.fill),
           for(final m in current)Positioned.fromRect(rect:region(m),child:GestureDetector(onTap:drawing?null:()=>setState(()=>_maskIndexV680=masks.indexOf(m)),child:DecoratedBox(decoration:BoxDecoration(color:Color(0xff000000|((m['color'] as int?)??0)),border:identical(m,_selectedV680)?Border.all(color:Colors.cyanAccent,width:2):null)))) ,
-          if(form)for(final f in fields.where((f)=>f['candidate']==true&&f['page']==page))
-            Positioned.fromRect(rect:region(f),child:GestureDetector(onTap:busy||manualFormV672?null:()=>setState(()=>formIndex=fields.indexOf(f)),child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:identical(_selectedV680,f)?Colors.teal:Colors.blueAccent,width:1.5),color:Colors.teal.withValues(alpha:.12)),child:FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,child:Text(f['kind']=='checkCandidate'?(values[f['name']]=='On'?'✓':''):(values[f['name']]??''),style:TextStyle(color:Color(0xff000000|((f['color'] as int?)??0)),fontWeight:f['bold']==true?FontWeight.bold:FontWeight.normal)))))),
+          if(form)for(final f in fields.where((f)=>f['page']==page&&['x','y','w','h'].every((k)=>f[k] is num)))
+            Positioned.fromRect(rect:region(f),child:GestureDetector(key:ValueKey("form-box/${f['name']}"),behavior:HitTestBehavior.opaque,onTap:busy||manualFormV672?null:()=>unawaited(_editFieldV683(f)),child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:identical(_selectedV680,f)?Colors.teal:Colors.blueAccent,width:1.5),color:Colors.teal.withValues(alpha:.12)),child:FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,child:Text((f['kind']=='checkCandidate'||f['kind']=='check')?((values[f['name']]??'Off')!='Off'&&(values[f['name']]??'').isNotEmpty?'✓':''):(values[f['name']]??''),style:TextStyle(color:Color(0xff000000|((f['color'] as int?)??0)),fontWeight:f['bold']==true?FontWeight.bold:FontWeight.normal)))))),
           if(start!=null&&end!=null)Positioned.fromRect(rect:Rect.fromPoints(Offset(start!.dx*c.maxWidth,start!.dy*c.maxHeight),Offset(end!.dx*c.maxWidth,end!.dy*c.maxHeight)),child:const ColoredBox(color:Colors.black54))
         ]));
     }));
@@ -280,19 +303,19 @@ class _ProV65State extends State<_ProV65Page>{
     final f=fields.isEmpty?null:fields[formIndex.clamp(0,fields.length-1).toInt()];
     return _controlGroupV668([
       if(f==null)Text(t669('Boş alan ara veya belge üzerinde alan çiz.','Find blank fields or draw a field on the document.','Leerfelder suchen oder auf dem Dokument ein Feld zeichnen.')),
-      FilledButton.tonalIcon(onPressed:busy?null:()=>setState(()=>manualFormV672=!manualFormV672),icon:const Icon(Icons.crop_free),label:Text(manualFormV672?t669('Belge üzerinde alanı çiz','Draw the field on the document','Feld auf dem Dokument zeichnen'):t669('Elle alan ekle','Add field manually','Feld manuell hinzufügen'))),
+      FilledButton.tonalIcon(onPressed:busy?null:()=>setState(()=>manualFormV672=!manualFormV672),icon:Icon(manualFormV672?Icons.pan_tool_outlined:Icons.crop_free),label:Text(manualFormV672?t669('Çizimden çık / taşı','Exit drawing / pan','Zeichnen beenden / verschieben'):t669('Elle alan ekle','Add field manually','Feld manuell hinzufügen'))),
       FilledButton.tonalIcon(onPressed:busy?null:()=>work(detectFormV672),icon:const Icon(Icons.auto_awesome),label:Text(t669('Bu sayfada boş alan ara','Find blank fields on this page','Leerfelder auf dieser Seite suchen'))),
       if(f!=null)...[
         DropdownButtonFormField<int>(value:formIndex.clamp(0,fields.length-1).toInt(),isExpanded:true,
           decoration:const InputDecoration(label:_UiText('Form alanı')),
-          items:[for(var i=0;i<fields.length;i++)DropdownMenuItem(value:i,child:Text(fields[i]['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis))],
+          items:[for(var i=0;i<fields.length;i++)DropdownMenuItem(value:i,child:Text((fields[i]['label']??fields[i]['name']).toString(),maxLines:1,overflow:TextOverflow.ellipsis))],
           onChanged:busy?null:(i){if(i!=null){setState(()=>formIndex=i);final p=fields[i]['page'];if(p is int&&p!=page)unawaited(work(()=>go(p)));}}),
         const SizedBox(height:8),
         if(f['kind']=='checkCandidate')SwitchListTile(title:Text(t669('Kutuyu işaretle','Check box','Kästchen markieren')),value:values[f['name']]=='On',onChanged:busy?null:(v)=>setState(()=>values[f['name'] as String]=v?'On':'Off'))
         else if(f['kind']=='text')TextFormField(key:ValueKey(files.first.path+f['name'].toString()+_historyRevisionV680.toString()),maxLength:f['candidate']==true?250:4000,initialValue:values[f['name']],enabled:!busy,
-          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v){_checkpointV680();setState(()=>values[f['name'] as String]=v);})
+          decoration:InputDecoration(labelText:(f['label']??f['name']).toString(),border:const OutlineInputBorder()),onChanged:(v){_checkpointV680();setState(()=>values[f['name'] as String]=v);})
         else DropdownButtonFormField<String>(value:(f['options'] as List).contains(values[f['name']])?values[f['name']]:null,isExpanded:true,
-          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),
+          decoration:InputDecoration(labelText:(f['label']??f['name']).toString(),border:const OutlineInputBorder()),
           items:(f['options'] as List).cast<String>().toSet().map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),
           onChanged:busy?null:(v){if(v!=null)setState(()=>values[f['name'] as String]=v);}),
       ],
@@ -403,7 +426,7 @@ class _ProV65State extends State<_ProV65Page>{
   Widget _fixedPreview(){
     return LayoutBuilder(builder:(_,c){
       final maxW=math.min(c.maxWidth,math.max(1.0,c.maxHeight)*aspect);
-      final preview=Center(child:SizedBox(width:maxW,child:pageView()));
+      final preview=Center(child:SizedBox(width:maxW,height:maxW/aspect,child:pageView()));
       return InteractiveViewer(key:ValueKey('pro-preview/$page'),transformationController:_zoomV680,panEnabled:!(redact&&!maskZoom||form&&manualFormV672),minScale:1,maxScale:5,
         child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:preview));
     });

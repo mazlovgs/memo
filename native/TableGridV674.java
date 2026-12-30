@@ -174,6 +174,9 @@ public final class TableGridV674 {
      * shading and page borders do not qualify. Original pixels are still
      * used for cell fills. Call only when the original detectors fail. */
     public static Grid detectForm678(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){
+        return detectForm683(p,w,h,pw,ph,words,false);
+    }
+    public static Grid detectForm683(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,boolean compactRows){
         if(w<40||h<40||p.length!=(long)w*h||pw<=0||ph<=0||words.size()<4||words.size()>8000)return null;
         int offset=Math.max(3,Math.min(10,h/180));
         int minRun=Math.max(24,w/12);
@@ -198,9 +201,10 @@ public final class TableGridV674 {
             if(rules.size()>160)return null;
         }
         rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
-        return buildForm677(p,w,h,pw,ph,words,rules);
+        return buildForm677(p,w,h,pw,ph,words,rules,compactRows);
     }
-    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){
+    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){return buildForm677(p,w,h,pw,ph,words,rules,false);}
+    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules,boolean compactRows){
         if(rules.size()<3)return null;
         List<OfficeDocuments.PositionedText> sorted=new ArrayList<>();
         for(OfficeDocuments.PositionedText t:words){
@@ -231,7 +235,7 @@ public final class TableGridV674 {
             if(!group.isEmpty())groups.add(group);
             double top=row.stream().mapToDouble(t->t.y).min().orElse(0);
             double bottom=row.stream().mapToDouble(t->t.y+t.h).max().orElse(h);
-            yy.add((int)Math.floor(Math.max(0,top-2)));
+            if(!compactRows)yy.add((int)Math.floor(Math.max(0,top-2)));
             // include nearby field underlines in the same row
             double edge=bottom+2;
             for(int[] rule:rules)if(rule[2]>=bottom-2&&rule[2]<=bottom+Math.max(5,(bottom-top)*.7))edge=Math.max(edge,rule[2]+1);
@@ -242,6 +246,20 @@ public final class TableGridV674 {
             xx.add((int)Math.ceil(group.stream().mapToDouble(t->t.x+t.w).max().orElse(0)+2));
         }
         for(int[] rule:rules){xx.add(rule[0]);xx.add(rule[1]+1);yy.add(rule[2]+1);}
+        if(compactRows){
+            // Avoid an artificial empty row before each OCR line. Keep physical
+            // height and underline positions; every text group still has its own row.
+            List<Integer> rowEnds=new ArrayList<>(Arrays.asList(0,h));
+            for(int i=0;i<lines.size();i++){
+                final double center=center677(lines.get(i).get(0));
+                final double next=i+1<lines.size()?center677(lines.get(i+1).get(0)):h;
+                double bottom=lines.get(i).stream().mapToDouble(t->t.y+t.h).max().orElse(center);
+                int boundary=(int)Math.round((center+next)/2);
+                for(int[] rule:rules)if(rule[2]+1>center&&rule[2]+1<next&&Math.abs(rule[2]+1-bottom)<=Math.max(8,h/70)){boundary=rule[2]+1;break;}
+                if(boundary>center&&boundary<next)rowEnds.add(boundary);
+            }
+            yy=rowEnds;
+        }
         int[] x=axis677(xx,w,Math.max(3,w/160)),y=axis677(yy,h,Math.max(3,h/280));
         int nr=y.length-1,nc=x.length-1;
         if(nr<1||nc<1||nr>300||nc>100||nr*nc>16000)return null;
