@@ -34,10 +34,17 @@ void main(){
     expect(list.length,1);
     expect(list.first['page'],0);
     expect(find.text('Test belge'),findsOneWidget);
+    final objectRect=tester.getRect(find.byKey(ObjectKey(list.first)));
+    for(final key in ['v50-rotate-handle','v50-resize-handle']){
+      final handle=find.byKey(ValueKey(key));
+      expect(handle,findsOneWidget);
+      expect(tester.getRect(handle).overlaps(objectRect),isFalse);
+    }
     await tester.drag(find.text('Test belge'),const Offset(40,30));
     await tester.pumpAndSettle();
     expect(list.first['x'],greaterThan(.1));
     expect(list.first['y'],greaterThan(.15));
+    expect(list.first['angle'],0.0);
     await tester.tap(find.byTooltip('Sonraki sayfa'));await tester.pumpAndSettle();
     expect(find.text('Sayfa 2 / 2'),findsOneWidget);
     expect(find.text('Test belge'),findsNothing);

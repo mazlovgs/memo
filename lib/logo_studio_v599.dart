@@ -19,6 +19,13 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   final _initials=TextEditingController();
   bool _frame=true;
   int _panelV665=0;
+  final _controlsScrollV6741=ScrollController();
+  void _selectPanelV6741(int panel){
+    if(_busy||panel==_panelV665)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if(_controlsScrollV6741.hasClients)_controlsScrollV6741.jumpTo(0);
+    setState(()=>_panelV665=panel);
+  }
   double _gestureScaleV665=1,_gestureRotationV665=0;
   static const _motifNames=['A','Halka','Dağ','Dünya','Onay','M','Yaprak','Güneş','Ok','Göz','Taç','Sonsuzluk','Yıldız','Elmas','Kitap','Kalkan','Monogram','Boş'];
   Future<void> _customColor(bool background)async{
@@ -81,7 +88,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   }
   String _format='PNG';
   static const _colors=[Color(0xff16856b),Color(0xffc8983d),Color(0xff3165b4),Color(0xff9a4a9b),Color(0xff27333a),Color(0xffd66b32)];
-  @override void dispose(){_name.dispose();_tag.dispose();_initials.dispose();_custom?.dispose();super.dispose();}
+  @override void dispose(){_name.dispose();_tag.dispose();_initials.dispose();_controlsScrollV6741.dispose();_custom?.dispose();super.dispose();}
   Future<void> _export()async{
     if(_busy)return;
     setState(()=>_busy=true);
@@ -137,9 +144,14 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       ])),
       SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:12),children:[
         for(final panel in const [(0,Icons.layers_outlined,'Katmanlar'),(1,Icons.dashboard_customize_outlined,'Şablonlar'),(2,Icons.palette_outlined,'Stil'),(3,Icons.open_with,'Konum'),(4,Icons.file_download_outlined,'Dışa aktar')])
-          Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(key:ValueKey("logo-panel-v665-${panel.$1}"),avatar:Icon(panel.$2,size:17),label:_UiText(panel.$3),selected:_panelV665==panel.$1,onSelected:_busy?null:(_)=>setState(()=>_panelV665=panel.$1))),
+          Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(key:ValueKey("logo-panel-v665-${panel.$1}"),avatar:Icon(panel.$2,size:17),label:_UiText(panel.$3),selected:_panelV665==panel.$1,onSelected:_busy?null:(_)=>_selectPanelV6741(panel.$1))),
       ])),
-      Expanded(child:ListView(key:const ValueKey('logo-controls-v603'),padding:const EdgeInsets.fromLTRB(16,6,16,16),children:[
+      Expanded(child:SingleChildScrollView(key:const ValueKey('logo-controls-v603'),controller:_controlsScrollV6741,padding:const EdgeInsets.fromLTRB(16,6,16,16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(_panelV665==0)...[
+      const SizedBox(height:4),
+      TextField(controller:_name,maxLength:26,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Marka adı'),border:const OutlineInputBorder())),
+      TextField(controller:_tag,maxLength:42,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Slogan (isteğe bağlı)'),border:const OutlineInputBorder())),
+      ],
       if(_panelV665==0||_panelV665==2||_panelV665==3)...[
       const SizedBox(height:8),
       Wrap(spacing:6,children:[for(var i=0;i<3;i++)ChoiceChip(label:_UiText(['Simge','Marka adı','Slogan'][i]),selected:_layer==i,onSelected:(_)=>setState(()=>_layer=i))]),
@@ -148,9 +160,6 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       if(_panelV665==0)...[
       if(widget.pickImage!=null)Row(children:[Expanded(child:OutlinedButton.icon(onPressed:_busy?null:_import,icon:const Icon(Icons.add_photo_alternate_outlined),label:const _UiText('Resim ekle'))),
         if(_custom!=null)IconButton(onPressed:(){final old=_custom;setState(()=>_custom=null);old?.dispose();},icon:const Icon(Icons.delete_outline))]),
-      const SizedBox(height:14),
-      TextField(controller:_name,maxLength:26,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Marka adı'),border:const OutlineInputBorder())),
-      TextField(controller:_tag,maxLength:42,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:_ui('Slogan (isteğe bağlı)'),border:const OutlineInputBorder())),
       ],
       if(_panelV665==1)...[
       _UiText('Profesyonel koleksiyon · ${_LogoPresetsV602.names.length}',style:const TextStyle(fontWeight:FontWeight.w700)),
@@ -224,7 +233,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
       _horizontalV668([for(final f in ['PNG','JPG','PDF','SVG'])ChoiceChip(avatar:Icon(f=='PDF'?Icons.picture_as_pdf:Icons.image_outlined,size:18),label:Text(f),selected:_format==f,onSelected:(_)=>setState(()=>_format=f))]),
       ],
       const SizedBox(height:12),
-    ])),
+    ]))),
     Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_busy?null:_export,icon:const Icon(Icons.download),label:_UiText(_busy?'Kaydediliyor…':'Logoyu kaydet')))),
     ]))));
   }

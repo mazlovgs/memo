@@ -745,11 +745,39 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final x=_n(e,'x',.1).clamp(0.0,math.max(0.0,1-ew/w)).toDouble()*w;
     final y=_n(e,'y',.1).clamp(0.0,math.max(0.0,1-eh/h)).toDouble()*h;
     final center=Offset(x+ew/2,y+eh/2);
-    Widget handle(bool rotate){
-      final px=rotate?x+ew/2:x+ew+17;
-      final py=rotate?y-20:y+eh+20;
-      final hx=px.clamp(18.0,math.max(18.0,w-18)).toDouble();
-      final hy=py.clamp(18.0,math.max(18.0,h-18)).toDouble();
+    // Clamping an off-page control to the page edge can cover the object.
+    // Allocate complete, non-intersecting hit rectangles instead.
+    final body=Rect.fromLTWH(x,y,ew,eh);
+    final occupied=<Rect>[body.inflate(1)];
+    Rect? placeHandle(List<Offset> candidates, List<double> diameters){
+      for(final diameter in diameters){
+        if(w<diameter||h<diameter)continue;
+        final half=diameter/2;
+        for(final candidate in candidates){
+          final hx=candidate.dx.clamp(half,w-half).toDouble();
+          final hy=candidate.dy.clamp(half,h-half).toDouble();
+          final rect=Rect.fromCenter(center:Offset(hx,hy),width:diameter,height:diameter);
+          if(occupied.any((other)=>other.overlaps(rect)))continue;
+          occupied.add(rect.inflate(1));
+          return rect;
+        }
+      }
+      return null;
+    }
+    Widget? handle(bool rotate){
+      final rect=placeHandle(rotate?[
+        Offset(center.dx,y-20),Offset(x+ew+20,y-20),
+        Offset(x-20,y-20),Offset(center.dx,y+eh+20),
+        Offset(x-20,y+eh+20),Offset(x+ew+20,center.dy),
+        Offset(x-20,center.dy),Offset(x+ew+20,y+eh+20),
+      ]:[
+        Offset(x+ew+20,y+eh+20),Offset(x+ew+20,center.dy),
+        Offset(center.dx,y+eh+20),Offset(x+ew+20,y-20),
+        Offset(x-20,y+eh+20),Offset(x-20,center.dy),
+        Offset(center.dx,y-20),Offset(x-20,y-20),
+      ],const [36.0,28.0,24.0]);
+      // On very small pages the existing toolbar remains available.
+      if(rect==null)return null;
       void update(Offset global){
         final c=_handleCenter,start=_handleStart;
         if(c==null||start==null||!_handleStarted)return;
@@ -775,7 +803,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           }
         });
       }
-      return Positioned(left:hx-18,top:hy-18,width:36,height:36,child:Listener(
+      return Positioned(left:rect.left,top:rect.top,width:rect.width,height:rect.height,child:Listener(
         key:ValueKey(rotate?'v50-rotate-handle':'v50-resize-handle'),
         behavior:HitTestBehavior.opaque,
         onPointerDown:(d){
@@ -797,13 +825,22 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         onPointerUp:(d){if(_handlePointerV6662==d.pointer){_handlePointerV6662=null;_handleStarted=false;_handleStart=null;}},
         onPointerCancel:(d){if(_handlePointerV6662==d.pointer){_handlePointerV6662=null;_handleStarted=false;_handleStart=null;}},
         child:Center(child:Tooltip(message:_ui(rotate?'Sürükleyerek döndür':'Sürükleyerek boyutlandır'),
-          child:Container(width:26,height:26,decoration:BoxDecoration(color:Colors.blueAccent,shape:BoxShape.circle,
+          child:Container(width:math.min(26.0,rect.width),height:math.min(26.0,rect.height),decoration:BoxDecoration(color:Colors.blueAccent,shape:BoxShape.circle,
             border:Border.all(color:Colors.white,width:1.5)),child:Icon(rotate?Icons.rotate_right:Icons.open_in_full,color:Colors.white,size:16))))));
     }
-    return [handle(true),handle(false),
-      if(e['kind']=='text'&&w>76&&h>76)Positioned(left:(x-33).clamp(0.0,math.max(0.0,w-32)).toDouble(),top:(y+eh+5).clamp(0.0,math.max(0.0,h-32)).toDouble(),
-        width:32,height:32,child:Material(color:Theme.of(context).colorScheme.primary,borderRadius:BorderRadius.circular(8),child:IconButton(padding:EdgeInsets.zero,tooltip:_ui('Seçili metni düzenle'),onPressed:()=>_text(existing:e),icon:const Icon(Icons.edit,color:Colors.white,size:16)))),
+    final rotation=handle(true),resize=handle(false);
+    final edit=e['kind']=='text'?placeHandle([
+      Offset(x-20,y+eh+20),Offset(x-20,center.dy),
+      Offset(center.dx,y+eh+20),Offset(x+ew+20,center.dy),
+      Offset(center.dx,y-20),Offset(x+ew+20,y-20),
+    ],const [32.0,28.0,24.0]):null;
+    return [
+      if(rotation!=null)rotation,
+      if(resize!=null)resize,
+      if(edit!=null)Positioned(left:edit.left,top:edit.top,width:edit.width,height:edit.height,
+        child:Material(color:Theme.of(context).colorScheme.primary,borderRadius:BorderRadius.circular(8),child:IconButton(padding:EdgeInsets.zero,tooltip:_ui('Seçili metni düzenle'),onPressed:()=>_text(existing:e),icon:const Icon(Icons.edit,color:Colors.white,size:16)))),
     ];
+
   }
 
   final _miniV57=<int,Future<Uint8List?>>{};

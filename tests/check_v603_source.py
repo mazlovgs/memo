@@ -10,7 +10,7 @@ assert 'OpenCVLoader.initLocal()' in n and 'Imgproc.Canny' in n and 'Imgproc.fin
 assert 'PageOutlineV476.analyzeLiveOriented' in n and 'ScanRankV603.choose' in n
 assert w.count('org.opencv:opencv:4.12.0')==2
 assert 'ScanRankV603Test' in w
-assert 'LayoutBuilder(builder:(context,limits)=>Column' in s and 'Expanded(child:ListView' in s
+assert 'LayoutBuilder(builder:(context,limits)=>Column' in s and 'Expanded(child:SingleChildScrollView' in s
 assert 'styles.length' in a and '_collectionStyle*_LogoPresetsV602.motifCount+index' in s
 assert '_LogoBackgroundV603.palettes' in s and 'studioBg' in s
 png=(r/'native/tospik_launcher_v63.png').read_bytes()

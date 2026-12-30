@@ -24,6 +24,7 @@ void main(){
     expect(preview,findsOneWidget);
     expect(scrollable,findsOneWidget);
     final top=tester.getTopLeft(preview);
+    expect(find.byType(TextField),findsNWidgets(2));
     await tester.scrollUntilVisible(find.byType(TextField).first,70,scrollable:scrollable);
     await tester.enterText(find.byType(TextField).first,'Tospik');
     FocusManager.instance.primaryFocus?.unfocus();
