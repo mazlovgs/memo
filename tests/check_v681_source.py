@@ -9,11 +9,11 @@ assert 'TIFFReadRGBAImageOriented' in read('native/tiff_v681/tiff_core.cpp')
 assert 'TiffEngineV681.writePage(dst,i>0' in read('native/ConversionsV66.kt') and 'out_tiff' in read('lib/professional_v66.dart')
 assert 'TiffEngineV681.count(it)' in read('native/ConversionsV66.kt') and 'TiffEngineV681.decode(file,index,2400)' in read('native/ConversionsV66.kt')
 assert 'session.run(inputs)' in read('native/TableModelV681.kt') and 'env.createSession(file.absolutePath' in read('native/TableModelV681.kt')
-assert 'if(exact!=null)return exact' in p and '"classic"->old()' in p
+assert 'if(exact!=null&&DocumentEngineV685.preserves(exact,words))return exact' in p and '"classic"->old()?.takeIf' in p
 assert 'tableEngine' in read('lib/main.dart') and 'tableEngine' in read('native/ExtraTools.kt')
 assert 'editableTables' in read('lib/main.dart') and 'editableTables' in read('native/ExtraTools.kt')
 assert 'pptTableV681' in read('native/OfficeDocuments.java')
 assert 'TableModelV681.grid(this,bitmap,pixels' in read('native/MainActivity.kt')
 assert '--split-per-abi' not in w
-assert 'version: 1.4.68+71' in read('pubspec.yaml')
+assert 'version: 1.4.69+72' in read('pubspec.yaml')
 print('V681 source wiring PASS (not Android runtime)')

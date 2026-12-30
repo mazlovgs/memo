@@ -3,7 +3,7 @@ p=Path(__file__).resolve().parents[1]
 def r(x): return (p/x).read_text()
 m=r('lib/main.dart'); pro=r('lib/professional_v65.dart'); c=r('lib/professional_v66.dart')
 n=r('native/MainActivity.kt'); cloud=r('native/CloudAccessV64.kt'); w=r('.github/workflows/build-apk.yml')
-assert '1.4.68+71' in r('pubspec.yaml')
+assert '1.4.69+72' in r('pubspec.yaml')
 assert '_runProJobV66' in m and 'strictIndex:true' in m
 assert '_PremiumCrownV66' in m and 'currentTab <= 3' in m
 assert '_ProJobV66' in pro and 'convertV66' in m and '"convertV66"' in n

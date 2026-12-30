@@ -343,7 +343,7 @@ class ExtraTools(private val context: Context,
                     sheets.add(when{
                         grid!=null->emptyList()
                         raw.isNotBlank()->raw.lines().filter{it.isNotBlank()}.map{listOf(it)}
-                        else->ConversionRulesV46.table(words.map{f->ConversionRulesV46.Fragment(f.text,f.x,f.y+f.h,f.w,f.h)})
+                        else->DocumentEngineV685.safeRows(words)
                     })
                     completed++
                     OperationProgressV64.stage(completed,selected.size,0,5)

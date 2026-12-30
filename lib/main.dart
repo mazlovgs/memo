@@ -851,6 +851,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   int _workspaceTab = 0;
   bool _indexReady = false;
   List<_ToolInput> _toolInputs = [];
+  List<_ToolInput> _comparisonInputsV685 = [];
   final Set<String> _favoriteTools = {};
   bool _favoriteDefaultsAppliedV667 = false;
   bool _indexLoadSucceededV667 = false;
@@ -1144,6 +1145,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   void _startProgressSimulation(String tool) {
     _progressTimer?.cancel();
     _completedToolV665=tool;
+    _comparisonInputsV685=_toolSession?List<_ToolInput>.of(_toolInputs):[];
     setState(() {
       showProcessing = true;
       showCompleted = false;
@@ -2335,7 +2337,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
           flag('numericCells','Uygun sayıları sayısal hücreye dönüştür',false),
           flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-          Text(_v670('Çizgili tabloların mevcut motoru korunur. Yapay zekâ çizgisiz tablolarda yeni hücre düzeni önerir. Sonucu kontrol edin.','The existing ruled-table engine is retained. AI suggests cell layout for borderless tables. Review the result.','Die bestehende Erkennung für Tabellen mit Linien bleibt erhalten. KI schlägt für rahmenlose Tabellen eine Zellstruktur vor. Ergebnis prüfen.'))]);break;
+          Text(_v670('Çizgili tabloların mevcut motoru korunur. Otomatik mod açık formları kompakt hücrelere dönüştürür. Klasik mod ayrıntılı fiziksel düzeni korur. Sonucu kontrol edin.','The existing ruled-table engine is retained. Automatic mode uses compact cells for open forms. Classic mode retains detailed physical layout. Review the result.','Die bestehende Erkennung für Tabellen mit Linien bleibt erhalten. Automatisch erstellt kompakte Zellen für offene Formulare. Klassisch erhält das detaillierte Seitenlayout. Ergebnis prüfen.'))]);break;
       case 'PowerPoint -> PDF':
         groups=['Slaytlar','Bilgi'];
         children.addAll([range(),const _UiText('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
@@ -2940,7 +2942,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
                   icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
-                if(_completedToolV665=='PDF Sıkıştır'&&singleItem!=null&&_toolInputs.length==1)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_compareCompressionV672(_toolInputs.first.path,singleItem!.path),icon:const Icon(Icons.compare),label:Text(_v670('Önce / sonra','Before / after','Vorher / nachher')))),
+                if(_comparisonInputsV685.isNotEmpty&&count>0&&_comparisonInputsV685.any((f)=>File(f.path).existsSync()))SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_chooseComparisonV685(),icon:const Icon(Icons.compare),label:Text(_v670('Önce / sonra','Before / after','Vorher / nachher')))),
                 if(singleItem?.templateV671!=null)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_reopenTemplateV671(singleItem!),icon:const Icon(Icons.edit_outlined),label:Text(_v670('Tasarımı düzenle','Edit design','Entwurf bearbeiten')))),
                 const SizedBox(height:8),
                 SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>setState((){
@@ -3261,7 +3263,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.4',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.5',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3362,13 +3364,24 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     )));
   }
 
-  Future<void> _compareCompressionV672(String original,String output)async{
-    await Navigator.push<void>(context,MaterialPageRoute(builder:(ctx)=>Scaffold(appBar:AppBar(title:Text(_v670('Sıkıştırma karşılaştırması','Compression comparison','Komprimierungsvergleich'))),body:SafeArea(child:Row(children:[
-      for(final entry in [(original,_v670('Önce','Before','Vorher')),(output,_v670('Sonra','After','Nachher'))])Expanded(child:Column(children:[
-        Padding(padding:const EdgeInsets.all(8),child:Text(entry.$2+' • '+_formatSize(File(entry.$1).lengthSync()))),
-        Expanded(child:_WorkspacePreviewV48(channel:_channel,path:entry.$1,pdf:true,image:false,expand:true)),
-      ])),
-    ])))));
+  Future<void> _chooseComparisonV685()async{
+    final sources=_comparisonInputsV685.where((f)=>File(f.path).existsSync()).toList();
+    final outputs=outputPaths.where((p)=>File(p).existsSync()).toList();
+    if(sources.isEmpty||outputs.isEmpty)return;
+    String? original=sources.first.path,output=outputs.first;
+    if(sources.length>1||outputs.length>1){
+      final choice=await showDialog<(String,String)>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:Text(_v670('Karşılaştırılacak dosyalar','Files to compare','Dateien vergleichen')),
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButton<String>(isExpanded:true,value:original,items:[for(final f in sources)DropdownMenuItem(value:f.path,child:Text(f.name,overflow:TextOverflow.ellipsis))],onChanged:(v)=>update(()=>original=v)),
+          DropdownButton<String>(isExpanded:true,value:output,items:[for(final p in outputs)DropdownMenuItem(value:p,child:Text(_fileNameFromPath(p),overflow:TextOverflow.ellipsis))],onChanged:(v)=>update(()=>output=v)),
+        ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,(original!,output!)),child:const _UiText('Tamam'))]))); 
+      if(choice==null||!mounted)return;original=choice.$1;output=choice.$2;
+    }
+    await _compareFilesV685(original!,output!);
+  }
+  Future<void> _compareFilesV685(String original,String output)async{
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_FileComparisonV685(channel:_channel,original:original,output:output,formatSize:_formatSize)));
   }
 
   Widget _buildCompressionOptions() {
@@ -5902,7 +5915,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     finally{if(high!=null&&high!=page.sourcePath&&high!=page.processedPreviewPath){try{await File(high).delete();}catch(_){}}}
     if(!mounted)return;
     if(text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:_UiText('Okunabilir metin yok.')));return;}
-    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_TranslatePageV675(text:text,channel:channel)));
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_ExtractedTextPageV685(text:text,channel:channel)));
   }
   Future<void> _readCodes674(ScanPageDraft page) async{
     const channel=MethodChannel('tospik/saf_picker');

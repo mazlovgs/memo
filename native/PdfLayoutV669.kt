@@ -59,15 +59,29 @@ object PdfLayoutV669 {
         bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
         val pw=pageWidth.toDouble();val ph=pageHeight.toDouble()
         val exact=TableGridV674.detect(pixels,bitmap.width,bitmap.height,pw,ph,words)
-        if(exact!=null)return exact // never replace an exact ruled table
+        if(exact!=null&&DocumentEngineV685.preserves(exact,words))return exact // never replace a complete exact ruled table
         fun old()=FormGridV679.compact(TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pw,ph,words))
             ?:FormGridV679.compact(TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pw,ph,words))
         fun learned()=context?.let{TableModelV681.grid(it,bitmap,pixels,pw,ph,words)}
+        fun detailed()=FormGridV679.compact(TableGridV674.detectForm684(pixels,bitmap.width,bitmap.height,pw,ph,words,true,true))
+            ?:FormGridV679.compact(TableGridV674.detectForm683(pixels,bitmap.width,bitmap.height,pw,ph,words,true))?:old()
+        fun compact(base:TableGridV674.Grid?)=DocumentEngineV685.compact(base,bitmap.width,bitmap.height,pw,ph,words)
         return when(engine){
-            "learned"->learned()?:old()
-            "ppt"->learned()
-            "classic"->old()
-            else->FormGridV679.compact(TableGridV674.detectForm684(pixels,bitmap.width,bitmap.height,pw,ph,words,true,true))?:FormGridV679.compact(TableGridV674.detectForm683(pixels,bitmap.width,bitmap.height,pw,ph,words,true))?:old()?:learned()
+            "learned"->learned()?.takeIf{DocumentEngineV685.preserves(it,words)}?:detailed()?.let{DocumentEngineV685.choose(it,compact(it),words)}?:compact(null)
+            "ppt","word"->learned()?.takeIf{DocumentEngineV685.preserves(it,words)}
+            "classic"->old()?.takeIf{DocumentEngineV685.preserves(it,words)}
+            else->{
+                val base=detailed()
+                val candidate=compact(base)
+                val chosen=DocumentEngineV685.choose(base,candidate,words)
+                // Fragmented open forms must not win merely because the old
+                // detector returned non-null. Try the trained model if the
+                // semantic candidate cannot reduce excessive fragmentation.
+                if(chosen==null||chosen===base&&base!=null&&base.cols()>20){
+                    val ai=learned()?.takeIf{DocumentEngineV685.preserves(it,words)}
+                    if(ai!=null&&(chosen==null||ai.cols()<chosen.cols()))ai else chosen
+                }else chosen
+            }
         }
     }
     fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{

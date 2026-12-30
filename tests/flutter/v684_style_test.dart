@@ -18,6 +18,11 @@ void main(){
     final values=<String,dynamic>{};
     await tester.pumpWidget(MaterialApp(locale:const Locale('tr'),supportedLocales:const [Locale('tr')],localizationsDelegates:GlobalMaterialLocalizations.delegates,home:Scaffold(body:PdfCanvasV48(channel:ch,path:'/mock.pdf',name:'mock.pdf',operation:'edit',values:values,pickImage:()async=>null,save:()async{},changeFile:()async{},onBusy:(_){},busy:false,error:''))));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('style-brush-v685')),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('style-brush-v685')));await tester.pumpAndSettle();
+    expect(find.byType(SnackBar),findsOneWidget);
+    ScaffoldMessenger.of(tester.element(find.byType(PdfCanvasV48))).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
     Future<void> add(String text)async{
       await tester.tap(find.text('Metin ekle'));await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField),text);

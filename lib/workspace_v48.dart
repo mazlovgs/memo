@@ -1002,6 +1002,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(Icons.redo,'Yinele',_blocked||_redo.isEmpty?null:_restoreRedo),
         _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;})),
         _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
+
+
       ])),
         Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
           if(!_signOnly)_tool(Icons.text_fields,'Metin ekle',_blocked||_bytes==null?null:()=>_text()),
@@ -1076,10 +1078,14 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] is String ? e['find'] as String : e['text'] is String ? e['text'] as String : _ui('Seçili OCR satırını düzenle'),maxLines:1,overflow:TextOverflow.ellipsis)),
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
       ])),
-      if(selected!=null&&selected['kind']=='text')SizedBox(height:42,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      if(!_signOnly&&_drawMode==null&&!_ocrMode&&(selected==null||selected['kind']!='text'))SizedBox(height:36,child:Center(child:TextButton.icon(key:const ValueKey('style-brush-v685'),onPressed:_blocked?null:(){
+          if(selected!=null&&selected['kind']=='text'){_copyStyleV684(selected);return;}
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Stil fırçası: eklenmiş bir metni seç. Özgün PDF / OCR biçimi kopyalanmaz.','Style brush: select an added text object. Native PDF / OCR styles are not copied.','Stilpinsel: hinzugefügten Text auswählen. PDF-/OCR-Originalstile werden nicht kopiert.'))));
+        },icon:const Icon(Icons.format_paint_outlined),label:Text(_v670('Stil fırçası','Style brush','Stilpinsel'))))),
+      if(selected!=null&&selected['kind']=='text')SizedBox(height:42,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         TextButton.icon(key:const ValueKey('style-copy-v684'),onPressed:_blocked?null:()=>_copyStyleV684(selected),icon:const Icon(Icons.format_paint_outlined),label:Text(_v670('Stili kopyala','Copy style','Stil kopieren'))),
         TextButton.icon(key:const ValueKey('style-apply-v684'),onPressed:_blocked||_styleBrushV684==null?null:()=>_applyStyleV684(selected),icon:const Icon(Icons.check),label:Text(_v670('Stili uygula','Apply style','Stil anwenden'))),
-      ])),
+      ]))),
       if(selected!=null&&selected['kind']!='replace'&&selected['kind']!='moveImageV598') Column(mainAxisSize:MainAxisSize.min,children:[
         if(selected['kind']=='signature') SizedBox(height:44,child:Row(children:[
           PopupMenuButton<String>(tooltip:_v670('İmza seçenekleri','Signature options','Unterschriftsoptionen'),onSelected:(v)=>_signatureActionV671(selected,v),itemBuilder:(_)=>[
@@ -1200,7 +1206,7 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
       if(widget.expand)Expanded(child:preview)else SizedBox(height:widget.previewHeight,child:preview),
       if(widget.pdf&&_count>0)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         IconButton(tooltip:_ui('Önceki sayfa'),onPressed:_page>0?()=>_load(_page-1):null,icon:const Icon(Icons.chevron_left)),
-        _UiText('Sayfa ${_page+1} / $_count'),
+        Flexible(child:_UiText('Sayfa ${_page+1} / $_count',maxLines:1,overflow:TextOverflow.ellipsis)),
         IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:_page+1<_count?()=>_load(_page+1):null,icon:const Icon(Icons.chevron_right)),
       ])
     ]));

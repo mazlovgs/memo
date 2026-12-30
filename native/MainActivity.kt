@@ -438,6 +438,15 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "comparisonContentV685" -> {
+                        val path=call.argument<String>("path").orEmpty()
+                        ioExecutor.execute{
+                            try{
+                                val data=ComparisonV685.read(File(path))
+                                runOnUiThread{result.success(data)}
+                            }catch(e:Exception){runOnUiThread{result.error("COMPARISON",e.message,null)}}
+                        }
+                    }
                     "officePreviewV679", "officeSaveV679" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
@@ -940,7 +949,7 @@ class MainActivity : FlutterFragmentActivity() {
                                         }
                                         if(!OcrQualityV684.reliable(best.text,confidence(best),best.textBlocks.flatMap{it.lines}.sumOf{it.elements.size})){
                                             OcrRetryV678.contrast(bestBitmap)?.let{alt->
-                                                try{val trial=recognize(alt);if(score(trial)>score(best)*1.08)best=trial}finally{alt.recycle()}
+                                                try{val trial=recognize(alt);if(score(trial)>score(best)*1.08){if(bestBitmap!==bitmap)bestBitmap.recycle();bestBitmap=alt;best=trial}}finally{if(alt!==bestBitmap)alt.recycle()}
                                             }
                                         }
                                         val output=DocumentOcrV680.fromVision(this,bestBitmap,best,fastIfReliable=true).text
@@ -950,65 +959,19 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OCR",e.message,null)}}
                         }
                     }
-                    "prepareTranslationV683", "translateTextV675" -> {
-                        val text=call.argument<String>("text").orEmpty()
-                        val source=call.argument<String>("source").orEmpty()
-                        val target=call.argument<String>("target").orEmpty()
-                        val prepare=call.method=="prepareTranslationV683"
-                        val allowed=setOf("tr","en","de","fr","es","it","ar")
-                        if((!prepare&&(text.isBlank()||text.length>30000))||source !in allowed||target !in allowed){
-                            result.error("TRANSLATE","Invalid text or language.",null)
-                        }else if(source==target){result.success(if(prepare)true else text)}
-                        else{
-                            val opts=com.google.mlkit.nl.translate.TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()
-                            val translator=com.google.mlkit.nl.translate.Translation.getClient(opts)
-                            val builder=com.google.mlkit.common.model.DownloadConditions.Builder()
-                            if(call.argument<Boolean>("wifiOnly")==true)builder.requireWifi()
-                            val conditions=builder.build()
-                            val handler=android.os.Handler(android.os.Looper.getMainLooper())
-                            val replied=java.util.concurrent.atomic.AtomicBoolean(false)
-                            val timeout=Runnable {
-                                if(replied.compareAndSet(false,true)){
-                                    result.error("TRANSLATE_TIMEOUT","Language model or translation timed out.",null)
-                                }
-                            }
-                            handler.postDelayed(timeout,if(prepare)90000L else 35000L)
-                            fun finish(value:Any?,failure:Exception?){
-                                handler.removeCallbacks(timeout)
-                                try{
-                                    if(replied.compareAndSet(false,true)){
-                                        if(failure==null)result.success(value)
-                                        else result.error("TRANSLATE",failure.message,null)
-                                    }
-                                }finally{translator.close()}
-                            }
-                            fun translatePrepared(){
-                                if(replied.get()){translator.close();return}
-                                translator.translate(text).addOnCompleteListener{task->
-                                    finish(if(task.isSuccessful)task.result else null,if(task.isSuccessful)null else task.exception?:IllegalStateException("Translation failed"))
-                                }
-                            }
-                            if(!prepare&&call.argument<Boolean>("modelsPreparedV684")==true)translatePrepared()
-                            else translator.downloadModelIfNeeded(conditions).addOnCompleteListener{download->
-                                if(!download.isSuccessful)finish(null,download.exception?:IllegalStateException("Model unavailable"))
-                                else if(prepare)finish(true,null)
-                                else translatePrepared()
-                            }
-                        }
-                    }
-                    "exportTranslationV683" -> {
+                    "exportExtractedTextV685" -> {
                         val text=call.argument<String>("text").orEmpty()
                         val format=call.argument<String>("format").orEmpty()
                         ioExecutor.execute{
                             try{
                                 require(text.isNotBlank()&&text.length<=100000&&format in setOf("txt","docx","pdf"))
                                 val path=if(format=="txt"){
-                                    File(File(cacheDir,"exports").apply{mkdirs()},"translation_${java.util.UUID.randomUUID()}.txt").apply{writeText(text,Charsets.UTF_8)}.absolutePath
+                                    File(File(cacheDir,"exports").apply{mkdirs()},"ocr_${java.util.UUID.randomUUID()}.txt").apply{writeText(text,Charsets.UTF_8)}.absolutePath
                                 }else{
-                                    PdfToolsV45(this,::decodeOrientedBitmap).run(mapOf("operation" to if(format=="pdf")"create" else "docx","title" to "","body" to text,"name" to "translation"))["path"] as String
+                                    PdfToolsV45(this,::decodeOrientedBitmap).run(mapOf("operation" to if(format=="pdf")"create" else "docx","title" to "","body" to text,"name" to "ocr"))["path"] as String
                                 }
                                 runOnUiThread{result.success(path)}
-                            }catch(e:Exception){runOnUiThread{result.error("TRANSLATE_EXPORT",e.message,null)}}
+                            }catch(e:Exception){runOnUiThread{result.error("OCR_EXPORT",e.message,null)}}
                         }
                     }
                     "codeActionV683" -> {
@@ -2919,15 +2882,15 @@ class MainActivity : FlutterFragmentActivity() {
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
                                 }else if(native.isNotBlank()&&nativeText!=null){
                                     val glyphs=PdfLayoutV669.gridGlyphs(nativeText,i,width,height)
-                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs,this)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs,this,"word")
                                     if(grid!=null)sink.table674(grid)else{
                                         val layout=PdfLayoutV669.page(nativeText,i)
-                                        if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
+                                        if(layout.text.isNotEmpty()&&DocumentEngineV685.sameText(native,layout.text.map{it.text}))sink.positioned(layout)else sink.text(native.lines())
                                     }
                                 }else{
                                     val vision=OcrRetryV678.read(recognizer,bitmap,60)
                                     val words=OfficeOcrV679.words(this,bitmap,vision)
-                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words,this)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words,this,"word")
                                     if(grid!=null)sink.table674(grid)else sink.positioned(OfficeOcrV679.layout(bitmap,vision,words))
                                 }
                             }finally{bitmap.recycle()}

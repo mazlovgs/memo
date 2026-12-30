@@ -224,96 +224,59 @@ class _TypedSignatureV670State extends State<_TypedSignatureV670>{
   ]),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const _UiText('İptal')),FilledButton(onPressed:busy||name.text.trim().isEmpty?null:save,child:const _UiText('Ekle'))]);
 }
 
-/// Public entry used by widget tests and other document workflows.
-Widget translationPageV683(String text,MethodChannel channel)=>_TranslatePageV675(text:text,channel:channel);
-
-/// Local translation. Model download is only requested when the user explicitly
-/// starts translation; originals remain unchanged.
-class _TranslatePageV675 extends StatefulWidget {
-  const _TranslatePageV675({required this.text,required this.channel});
+/// Extracted text stays on device. No translation or model download.
+Widget extractedTextPageV685(String text,MethodChannel channel)=>_ExtractedTextPageV685(text:text,channel:channel);
+class _ExtractedTextPageV685 extends StatefulWidget {
+  const _ExtractedTextPageV685({required this.text,required this.channel});
   final String text;
   final MethodChannel channel;
-  @override State<_TranslatePageV675> createState()=>_TranslatePageV675State();
+  @override State<_ExtractedTextPageV685> createState()=>_ExtractedTextPageV685State();
 }
-class _TranslatePageV675State extends State<_TranslatePageV675>{
+class _ExtractedTextPageV685State extends State<_ExtractedTextPageV685>{
   late final _input=TextEditingController(text:widget.text);
-  String _source='de',_target='tr',_result='',_error='';
-  bool _busy=false,_output=false,_wifiOnly=false;
-  int _job=0;
-  String _phase='';
-  final _preparedV684=<String>{};
-  static const languages={'tr':'Türkçe','en':'English','de':'Deutsch','fr':'Français','es':'Español','it':'Italiano','ar':'العربية'};
+  bool _busy=false;
+  String _error='';
   @override void dispose(){_input.dispose();super.dispose();}
-  void _cancel(){_job++;setState((){_busy=false;_phase='';});}
-  String get _modelKeyV684{final pair=[_source,_target]..sort();return pair.join('/');}
-  Future<void> _prepareOnlyV684()async{
-    if(_busy)return;
-    final job=++_job,key=_modelKeyV684;
-    final args={'source':_source,'target':_target,'wifiOnly':_wifiOnly};
-    setState((){_busy=true;_error='';_phase=_v670('Dil modelleri kontrol ediliyor / indiriliyor…','Checking / downloading language models…','Sprachmodelle werden geprüft / geladen…');});
-    try{
-      final ready=await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:95));
-      if(ready!=true)throw StateError('Language models unavailable.');
-      if(mounted&&job==_job)setState(()=>_preparedV684.add(key));
-    }catch(e){if(mounted&&job==_job)setState(()=>_error=_v670('Model hazır değil. Bağlantıyı kontrol et ve tekrar dene.','Model not ready. Check the connection and retry.','Modell nicht bereit. Verbindung prüfen und erneut versuchen.')+'\n'+_errorV664(e));}
-    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
-  }
-  Future<void> _translate()async{
+  Future<void> _export(String format)async{
     if(_busy||_input.text.trim().isEmpty)return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final job=++_job;
-    final args={'text':_input.text,'source':_source,'target':_target,'wifiOnly':_wifiOnly};
-    setState((){_busy=true;_error='';_result='';_phase=_v670('Dil modelini hazırlıyor…','Preparing language model…','Sprachmodell wird vorbereitet…');});
+    setState((){_busy=true;_error='';});
     try{
-      final modelKey=_modelKeyV684;
-      if(!_preparedV684.contains(modelKey)){
-        final ready=await widget.channel.invokeMethod<bool>('prepareTranslationV683',args).timeout(const Duration(seconds:95));
-        if(ready!=true)throw StateError('Language models unavailable.');
-        if(!mounted||job!=_job)return;
-        _preparedV684.add(modelKey);
-      }
-      if(!mounted||job!=_job)return;
-      setState(()=>_phase=_v670('Metin çevriliyor…','Translating text…','Text wird übersetzt…'));
-      final translated=await widget.channel.invokeMethod<String>('translateTextV675',{...args,'modelsPreparedV684':true}).timeout(const Duration(seconds:40));
-      if(!mounted||job!=_job)return;
-      if(translated==null||translated.trim().isEmpty)throw StateError('No translation returned.');
-      setState((){_result=translated;_output=true;});
-    }catch(e){_preparedV684.clear();if(mounted&&job==_job)setState(()=>_error=_v670('Çeviri tamamlanamadı. İnternet bağlantısını ve dil seçimini kontrol edip yeniden dene.','Translation failed. Check your connection and selected languages, then retry.','Übersetzung fehlgeschlagen. Verbindung und Sprachen prüfen, dann erneut versuchen.')+'\n'+_errorV664(e));}
-    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
-  }
-  Future<void> _exportV683(String format)async{
-    if(_busy||_result.isEmpty)return;
-    final job=++_job;
-    setState((){_busy=true;_phase=_v670('Dosya hazırlanıyor…','Preparing file…','Datei wird vorbereitet…');_error='';});
-    try{
-      final path=await widget.channel.invokeMethod<String>('exportTranslationV683',{'text':_result,'format':format});
-      if(!mounted||job!=_job||path==null)return;
+      final path=await widget.channel.invokeMethod<String>('exportExtractedTextV685',{'text':_input.text,'format':format});
+      if(!mounted||path==null)return;
       final mime=switch(format){'pdf'=>'application/pdf','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document',_=>'text/plain'};
-      final saved=await widget.channel.invokeMethod<bool>('saveFile',{'sourcePath':path,'fileName':'Tospik-translation.$format','mimeType':mime});
-      if(mounted&&job==_job&&saved==true)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Çeviri kaydedildi','Translation saved','Übersetzung gespeichert'))));
-    }catch(e){if(mounted&&job==_job)setState(()=>_error=_errorV664(e));}
-    finally{if(mounted&&job==_job)setState((){_busy=false;_phase='';});}
+      final saved=await widget.channel.invokeMethod<bool>('saveFile',{'sourcePath':path,'fileName':'Tospik-OCR.$format','mimeType':mime});
+      if(mounted&&saved==true)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Metin kaydedildi','Text saved','Text gespeichert'))));
+    }catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
   }
-  Widget language(String value,ValueChanged<String?> change)=>Expanded(child:DropdownButton<String>(
-    isExpanded:true,value:value,items:[for(final e in languages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
-    onChanged:_busy?null:change));
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Belge çevirisi','Document translation','Dokumentübersetzung'))),body:SafeArea(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
-    Row(children:[language(_source,(v){if(v!=null)setState(()=>_source=v);}),IconButton(onPressed:_busy?null:()=>setState((){final a=_source;_source=_target;_target=a;}),icon:const Icon(Icons.swap_horiz)),language(_target,(v){if(v!=null)setState(()=>_target=v);})]),
-    SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text(_v670('Kaynak','Source','Quelle'))),ButtonSegment(value:true,label:Text(_v670('Çeviri','Translation','Übersetzung')))],selected:{_output},onSelectionChanged:(v)=>setState(()=>_output=v.first)),
-    const SizedBox(height:8),
-    Expanded(child:Card(clipBehavior:Clip.antiAlias,child:Padding(padding:const EdgeInsets.all(12),child:_output?
-      SingleChildScrollView(child:SelectableText(_result.isEmpty?_v670('Henüz çeviri yok','No translation yet','Noch keine Übersetzung'):_result)):
-      TextField(controller:_input,enabled:!_busy,expands:true,minLines:null,maxLines:null,maxLength:30000,textAlignVertical:TextAlignVertical.top,decoration:const InputDecoration(border:InputBorder.none))))),
-    if(_error.isNotEmpty)Text(_error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    if(!_busy)Row(children:[Expanded(child:Text(_v670('Yalnız Wi-Fi ile model indir','Download model on Wi-Fi only','Modell nur per WLAN laden'))),Switch(value:_wifiOnly,onChanged:(v)=>setState(()=>_wifiOnly=v))]),
-    if(!_busy)Row(children:[
-      Expanded(child:Text(_preparedV684.contains(_modelKeyV684)?_v670('Dil modelleri hazır','Language models ready','Sprachmodelle bereit'):_v670('Dil modeli kontrol edilmedi','Language model not checked','Sprachmodell nicht geprüft'),style:Theme.of(context).textTheme.bodySmall)),
-      TextButton.icon(onPressed:_preparedV684.contains(_modelKeyV684)?null:_prepareOnlyV684,icon:const Icon(Icons.download_for_offline_outlined),label:Text(_v670('Modeli hazırla','Prepare model','Modell vorbereiten'))),
+  Future<void> _share()async{
+    if(_input.text.trim().isEmpty)return;
+    try{await widget.channel.invokeMethod<void>('shareText',{'text':_input.text});}
+    catch(e){if(mounted)setState(()=>_error=_errorV664(e));}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(_v670('Algılanan metin','Extracted text','Erkannter Text')),actions:[
+      IconButton(tooltip:_v670('Özgün metne dön','Restore original text','Originaltext wiederherstellen'),onPressed:_busy?null:()=>setState(()=>_input.text=widget.text),icon:const Icon(Icons.restart_alt)),
     ]),
-    Text(_v670('İlk kullanımda dil modeli internetten indirilir. Çeviri cihazda yapılır; belge düzeni aktarılmaz.','First use downloads language models. Translation is on-device; layout is not retained.','Beim ersten Gebrauch werden Sprachmodelle geladen. Übersetzung lokal; Layout bleibt nicht erhalten.'),style:Theme.of(context).textTheme.bodySmall),
-    if(_busy)Row(children:[const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)),const SizedBox(width:8),Expanded(child:Text(_phase)),TextButton(onPressed:_cancel,child:Text(_v670('Beklemeyi bırak','Stop waiting','Warten beenden')))]),
-    Row(children:[Expanded(child:FilledButton.icon(onPressed:_busy?null:_translate,icon:const Icon(Icons.translate),label:Text(_v670('Çevir','Translate','Übersetzen')))),IconButton(onPressed:_result.isEmpty?null:()=>Clipboard.setData(ClipboardData(text:_result)),icon:const Icon(Icons.copy),tooltip:_ui('Kopyala')),PopupMenuButton<String>(enabled:!_busy&&_result.isNotEmpty,icon:const Icon(Icons.download),onSelected:_exportV683,itemBuilder:(_)=>[for(final format in ['txt','docx','pdf'])PopupMenuItem(value:format,child:Text(format.toUpperCase()))])]),
-  ]))));
+    body:SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
+      Row(children:[const Icon(Icons.document_scanner_outlined),const SizedBox(width:8),Expanded(child:Text(_v670('OCR sonucunu kontrol edip düzelt.','Review and correct the OCR result.','OCR-Ergebnis überprüfen und korrigieren.')))]),
+      const SizedBox(height:8),
+      Expanded(child:Card(clipBehavior:Clip.antiAlias,child:Padding(padding:const EdgeInsets.all(12),child:TextField(
+        key:const ValueKey('ocr-result-v685'),controller:_input,enabled:!_busy,expands:true,minLines:null,maxLines:null,
+        textAlignVertical:TextAlignVertical.top,onChanged:(_)=>setState((){}),decoration:const InputDecoration(border:InputBorder.none))))),
+      if(_error.isNotEmpty)Text(_error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_busy)const LinearProgressIndicator(),
+      Text(_v670('${_input.text.length} karakter','${_input.text.length} characters','${_input.text.length} Zeichen'),style:Theme.of(context).textTheme.bodySmall),
+      Row(children:[
+        Expanded(child:FilledButton.icon(onPressed:_busy||_input.text.isEmpty?null:()async{
+          await Clipboard.setData(ClipboardData(text:_input.text));
+          if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Metin kopyalandı','Text copied','Text kopiert'))));
+        },icon:const Icon(Icons.copy),label:Text(_ui('Kopyala')))),
+        IconButton(tooltip:_ui('Paylaş'),onPressed:_busy||_input.text.isEmpty?null:_share,icon:const Icon(Icons.share)),
+        PopupMenuButton<String>(key:const ValueKey('ocr-export-v685'),tooltip:_v670('Dışa aktar','Export','Exportieren'),enabled:!_busy&&_input.text.isNotEmpty,icon:const Icon(Icons.download),onSelected:_export,itemBuilder:(_)=>[for(final format in ['txt','docx','pdf'])PopupMenuItem(value:format,child:Text(format.toUpperCase()))]),
+      ]),
+    ]))));
 }
 
 /// Reuses the same signature pad, typed signature, and encrypted collection
@@ -359,4 +322,67 @@ class _IdQualityV675State extends State<_IdQualityV675>{
     if(hints.isEmpty)return const SizedBox.shrink();
     return Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Text(hints.join(' • ')+' — '+_v670('Yazıları kontrol edin.','Check the text.','Text prüfen.'),style:TextStyle(color:Theme.of(context).colorScheme.error)));
   });
+}
+
+/// File-level before/after. Office is a content preview, not simulated pixel
+/// rendering; unsupported formats display metadata and can be opened externally.
+Widget fileComparisonV685(MethodChannel channel,String original,String output)=>_FileComparisonV685(channel:channel,original:original,output:output,formatSize:(n)=>n==null?'—':'$n B');
+class _FileComparisonV685 extends StatefulWidget {
+  const _FileComparisonV685({required this.channel,required this.original,required this.output,required this.formatSize});
+  final MethodChannel channel;
+  final String original,output;
+  final String Function(int?) formatSize;
+  @override State<_FileComparisonV685> createState()=>_FileComparisonV685State();
+}
+class _FileComparisonV685State extends State<_FileComparisonV685>{
+  int _display=2;
+  Widget panel(String path,String title)=>_ComparisonPanelV685(key:ValueKey(path),channel:widget.channel,path:path,title:title,formatSize:widget.formatSize);
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Önce / sonra','Before / after','Vorher / nachher'))),body:SafeArea(child:Column(children:[
+    Padding(padding:const EdgeInsets.all(6),child:SegmentedButton<int>(segments:[
+      ButtonSegment(value:0,label:Text(_v670('Önce','Before','Vorher'))),
+      ButtonSegment(value:1,label:Text(_v670('Yan yana','Side by side','Nebeneinander'))),
+      ButtonSegment(value:2,label:Text(_v670('Sonra','After','Nachher'))),
+    ],selected:{_display},onSelectionChanged:(v)=>setState(()=>_display=v.first))),
+    Expanded(child:_display==0?panel(widget.original,_v670('Önce','Before','Vorher')):_display==2?panel(widget.output,_v670('Sonra','After','Nachher')):Row(children:[Expanded(child:panel(widget.original,_v670('Önce','Before','Vorher'))),Expanded(child:panel(widget.output,_v670('Sonra','After','Nachher')))])),
+  ])));
+}
+class _ComparisonPanelV685 extends StatefulWidget{
+  const _ComparisonPanelV685({super.key,required this.channel,required this.path,required this.title,required this.formatSize});
+  final MethodChannel channel;final String path,title;final String Function(int?) formatSize;
+  @override State<_ComparisonPanelV685> createState()=>_ComparisonPanelV685State();
+}
+class _ComparisonPanelV685State extends State<_ComparisonPanelV685>{
+  String get ext=>widget.path.split('.').last.toLowerCase();
+  bool get pdf=>ext=='pdf';
+  bool get image=>const ['jpg','jpeg','png','webp','gif','bmp'].contains(ext);
+  bool get content=>const ['xlsx','docx','pptx','txt','csv','md'].contains(ext);
+  Future<List<Map>>? _data;
+  int _part=0;
+  @override void initState(){super.initState();if(content)_data=widget.channel.invokeListMethod<Map>('comparisonContentV685',{'path':widget.path}).then((v)=>v??[]);}
+  Widget preview(){
+    if(pdf||image)return _WorkspacePreviewV48(channel:widget.channel,path:widget.path,pdf:pdf,image:image,expand:true);
+    if(!content)return Center(child:Text(_v670('Bu biçim için dosya bilgileri gösteriliyor.','Showing file details for this format.','Dateiinformationen für dieses Format.')));
+    return FutureBuilder<List<Map>>(future:_data,builder:(ctx,snap){
+      if(snap.hasError)return Center(child:Text(_v670('İçerik önizlenemedi. Dosyayı aç.','Content preview unavailable. Open the file.','Inhaltsvorschau nicht verfügbar. Datei öffnen.')));
+      if(!snap.hasData)return const Center(child:CircularProgressIndicator());
+      final items=snap.data!;
+      if(items.isEmpty)return Center(child:Text(_v670('İçerik önizlemesi yok.','No content preview.','Keine Inhaltsvorschau.')));
+      final p=items[_part],rows=p['rows'] as List?;
+      return Column(children:[
+        Padding(padding:const EdgeInsets.all(6),child:Text(_v670('İçerik önizlemesi — özgün sayfa görünümü değil','Content preview — not original page rendering','Inhaltsvorschau — keine originale Seitendarstellung'),style:Theme.of(context).textTheme.bodySmall)),
+        if(items.length>1)Row(children:[IconButton(onPressed:_part>0?()=>setState(()=>_part--):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('${_part+1} / ${items.length}',textAlign:TextAlign.center)),IconButton(onPressed:_part+1<items.length?()=>setState(()=>_part++):null,icon:const Icon(Icons.chevron_right))]),
+        Expanded(child:rows==null?SingleChildScrollView(padding:const EdgeInsets.all(8),child:SelectableText((p['text'] as String? ?? '').isEmpty?_v670('Düzenlenebilir metin yok. Görüntüyü dosyayı açarak incele.','No editable text. Open the file to view its image.','Kein bearbeitbarer Text. Datei zur Bildansicht öffnen.'):(p['text'] as String))):
+          SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(width:math.max(1,rows.fold<int>(0,(n,r)=>math.max(n,(r as List).length)))*105.0,child:ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>Row(children:[for(final cell in rows[i] as List)Container(width:105,height:32,padding:const EdgeInsets.all(4),decoration:BoxDecoration(border:Border.all(color:Theme.of(context).dividerColor)),child:Text('$cell',maxLines:1,overflow:TextOverflow.ellipsis))]))))),
+        if(p['truncated']==true)Text(_v670('Sınırlı önizleme','Limited preview','Begrenzte Vorschau')),
+      ]);
+    });
+  }
+  @override Widget build(BuildContext context)=>Column(children:[
+    Padding(padding:const EdgeInsets.all(6),child:Column(children:[
+      Text(widget.title,style:const TextStyle(fontWeight:FontWeight.bold)),
+      Text('${ext.toUpperCase()} • ${widget.formatSize(File(widget.path).existsSync()?File(widget.path).lengthSync():null)}',maxLines:1,overflow:TextOverflow.ellipsis),
+    ])),
+    Expanded(child:preview()),
+    TextButton.icon(onPressed:()async{try{await widget.channel.invokeMethod<void>('openFile',{'sourcePath':widget.path,'mimeType':pdf?'application/pdf':image?'image/*':ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':ext=='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':ext=='pptx'?'application/vnd.openxmlformats-officedocument.presentationml.presentation':const ['txt','csv','md'].contains(ext)?'text/plain':'application/octet-stream'});}catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}},icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç')),
+  ]);
 }

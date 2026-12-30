@@ -22,40 +22,40 @@ void main(){
     expect(draft.eraseBrushV683.first.toMap(),{'points':[[.2,.3],[.4,.5]],'radius':.02});
     expect(draft.eraseRegionsV674,isEmpty);
   });
-  testWidgets('translation prepares models first and shows translated output',(tester)async{
-    const ch=MethodChannel('tospik/v683_test');
+  testWidgets('OCR result is editable and exports actual corrected text without translation',(tester)async{
+    const ch=MethodChannel('tospik/v685_ocr');
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final calls=<String>[];
     messenger.setMockMethodCallHandler(ch,(call)async{
       calls.add(call.method);
-      expect(call.arguments['wifiOnly'],false);
-      if(call.method=='prepareTranslationV683')return true;
-      if(call.method=='translateTextV675')return 'Çeviri metni';
+      if(call.method=='exportExtractedTextV685'){expect(call.arguments['text'],'Corrected text');expect(call.arguments['format'],'txt');return '/ocr.txt';}
+      if(call.method=='saveFile'){expect(call.arguments['fileName'],'Tospik-OCR.txt');return true;}
       return null;
     });
     addTearDown(()=>messenger.setMockMethodCallHandler(ch,null));
-    await tester.pumpWidget(MaterialApp(home:translationPageV683('Hallo',ch)));
+    await tester.pumpWidget(MaterialApp(home:extractedTextPageV685('Hallo',ch)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton));await tester.pumpAndSettle();
-    expect(calls,['prepareTranslationV683','translateTextV675']);
-    expect(find.text('Çeviri metni'),findsOneWidget);
-    expect(tester.takeException(),isNull);
+    final editor=find.byKey(const ValueKey('ocr-result-v685'));
+    expect(tester.widget<TextField>(editor).controller!.text,'Hallo');
+    await tester.enterText(editor,'Corrected text');await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ocr-export-v685')));await tester.pumpAndSettle();
+    await tester.tap(find.text('TXT'));await tester.pumpAndSettle();
+    expect(calls,['exportExtractedTextV685','saveFile']);expect(tester.takeException(),isNull);
   });
-  testWidgets('prepared model is reused for repeat translation',(tester)async{
-    const ch=MethodChannel('tospik/v684_translation');
+  testWidgets('OCR share and restore retains original and does not request models',(tester)async{
+    const ch=MethodChannel('tospik/v685_ocr_share');
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    var prepared=0,translated=0;
-    messenger.setMockMethodCallHandler(ch,(call)async{
-      if(call.method=='prepareTranslationV683'){prepared++;return true;}
-      if(call.method=='translateTextV675'){translated++;expect(call.arguments['modelsPreparedV684'],true);return 'Translated';}
-      return null;
-    });
+    final calls=<String>[];
+    messenger.setMockMethodCallHandler(ch,(call)async{calls.add(call.method);if(call.method=='shareText')expect(call.arguments['text'],'Edited');return null;});
     addTearDown(()=>messenger.setMockMethodCallHandler(ch,null));
-    await tester.pumpWidget(MaterialApp(home:translationPageV683('Hello',ch)));
+    await tester.pumpWidget(MaterialApp(home:extractedTextPageV685('Original',ch)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton));await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton));await tester.pumpAndSettle();
-    expect(prepared,1);expect(translated,2);expect(tester.takeException(),isNull);
+    final editor=find.byKey(const ValueKey('ocr-result-v685'));
+    await tester.enterText(editor,'Edited');await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.share));await tester.pumpAndSettle();
+    expect(calls,['shareText']);
+    await tester.tap(find.byIcon(Icons.restart_alt));await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller!.text,'Original');expect(tester.takeException(),isNull);
   });
   testWidgets('form box opens editing immediately and keeps draft after confirming',(tester)async{
     const ch=MethodChannel('tospik/v683_form');

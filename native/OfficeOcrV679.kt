@@ -27,24 +27,31 @@ object OfficeOcrV679 {
         val api=TessBaseAPI()
         try{
             if(!api.init(data(context).absolutePath,languages.joinToString("+")))return emptyList()
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            api.setImage(bitmap)
-            if(api.getUTF8Text().isNullOrBlank())return emptyList()
-            val iterator=api.getResultIterator() ?: return emptyList()
-            val level=TessBaseAPI.PageIteratorLevel.RIL_WORD
-            val words=mutableListOf<OcrFusionV679.Word>()
-            try{
-                iterator.begin()
-                do{
-                    val value=iterator.getUTF8Text(level)?.trim().orEmpty()
-                    val b=iterator.getBoundingRect(level)
-                    if(value.isNotEmpty()&&b!=null&&b.width()>0&&b.height()>0&&b.left>=0&&b.top>=0&&b.right<=bitmap.width&&b.bottom<=bitmap.height){
-                        val region=OfficeDocuments.PositionedText(value,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false)
-                        words.add(OcrFusionV679.Word(region,iterator.confidence(level).toDouble()))
-                    }
-                }while(words.size<5000&&iterator.next(level))
-            }finally{iterator.delete()}
-            return words
+            fun recognize(mode:Int):List<OcrFusionV679.Word>{
+                api.setPageSegMode(mode)
+                api.setImage(bitmap)
+                if(api.getUTF8Text().isNullOrBlank())return emptyList()
+                val iterator=api.getResultIterator() ?: return emptyList()
+                val level=TessBaseAPI.PageIteratorLevel.RIL_WORD
+                val words=mutableListOf<OcrFusionV679.Word>()
+                try{
+                    iterator.begin()
+                    do{
+                        val value=iterator.getUTF8Text(level)?.trim().orEmpty()
+                        val b=iterator.getBoundingRect(level)
+                        if(value.isNotEmpty()&&b!=null&&b.width()>0&&b.height()>0&&b.left>=0&&b.top>=0&&b.right<=bitmap.width&&b.bottom<=bitmap.height){
+                            val region=OfficeDocuments.PositionedText(value,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false)
+                            words.add(OcrFusionV679.Word(region,iterator.confidence(level).toDouble()))
+                        }
+                    }while(words.size<5000&&iterator.next(level))
+                }finally{iterator.delete()}
+                return words
+            }
+            val auto=recognize(TessBaseAPI.PageSegMode.PSM_AUTO)
+            val avg=auto.map{it.confidence}.average()
+            if(auto.size>=8&&avg>=85)return auto
+            val sparse=recognize(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+            return if(OcrFusionV679.preferAlternateV685(auto,sparse))sparse else auto
         }finally{api.recycle()}
     }
     fun layout(bitmap:Bitmap,vision:Text,words:List<OfficeDocuments.PositionedText>):OfficeDocuments.LayoutPage{

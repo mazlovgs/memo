@@ -9,9 +9,9 @@ assert 'BookDewarpV675.estimate' in read('native/ScanStudioV675.kt')
 assert "'dewarpV675':dewarp" in s and 'ScanStudioV675.dewarp(half)' in read('native/ProfessionalV65.kt')
 assert 'portrait35x45' in m and 'portrait35x45' in n and 'for(row in 0..1)for(col in 0..2)' in n
 assert '125f' in n and '88f' in n and '85.6f' in n and '53.98f' in n
-assert 'translateTextV675' in s and 'requireWifi()' in n and 'translator.close()' in n
-assert w.count('com.google.mlkit:translate:17.0.3')==2
+assert 'extractedTextPageV685' in s and 'exportExtractedTextV685' in n and 'translateTextV675' not in n
+assert 'com.google.mlkit:translate:' not in w
 assert 'flutter build appbundle --release' in w and 'jarsigner -verify' in w and 'Bundle signing certificate mismatch' in w
 assert 'TOSPIK_RELEASE_BUILD' in w and 'workflow_dispatch' in w
-assert '1.4.68+71' in read('pubspec.yaml')
+assert '1.4.69+72' in read('pubspec.yaml')
 print('V6.7.5 integration checks PASS (not Android execution)')

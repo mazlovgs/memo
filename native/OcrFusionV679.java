@@ -36,6 +36,16 @@ public final class OcrFusionV679 {
         for(Word word:output)result.add(word.region);
         return result;
     }
+    /** A second page segmentation is selected only if it has comparable
+     * lexical coverage and materially better confidence. No text is fabricated. */
+    public static boolean preferAlternateV685(List<Word> first,List<Word> second){
+        if(second.isEmpty())return false;
+        if(first.isEmpty())return second.stream().mapToDouble(w->w.confidence).average().orElse(0)>=45;
+        int a=first.stream().mapToInt(w->(int)w.region.text.codePoints().filter(Character::isLetterOrDigit).count()).sum();
+        int b=second.stream().mapToInt(w->(int)w.region.text.codePoints().filter(Character::isLetterOrDigit).count()).sum();
+        double ca=first.stream().mapToDouble(w->w.confidence).average().orElse(0),cb=second.stream().mapToDouble(w->w.confidence).average().orElse(0);
+        return b>=a*.93&&cb>=ca+5;
+    }
     /** Layout groups words on the same baseline but not across distant columns. */
     public static OfficeDocuments.LayoutPage layout(int width,int height,List<OfficeDocuments.PositionedText> source){
         List<OfficeDocuments.PositionedText> words=new ArrayList<>(source),out=new ArrayList<>();
