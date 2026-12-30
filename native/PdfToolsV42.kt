@@ -225,7 +225,7 @@ class PdfToolsV42(private val context: Context) {
         }
     }
 
-    fun compress(path: String, name: String, level: String): Map<String, Any> {
+    fun compress(path: String, name: String, level: String, customQuality:Int=80, customSide:Int=1800): Map<String, Any> {
         PDFBoxResourceLoader.init(context.applicationContext)
         val out = directory()
         val source = File(path)
@@ -234,6 +234,8 @@ class PdfToolsV42(private val context: Context) {
             "low" -> 2400 to .88f
             "medium" -> 1800 to .74f
             "high" -> 1300 to .55f
+            "custom" -> customSide.coerceIn(1000,3000) to (customQuality.coerceIn(40,98)/100f)
+            "lossless" -> 2400 to 1f
             "v65_very_high" -> 1000 to .40f
             "v65_max" -> 720 to .28f
             else -> throw IllegalArgumentException("Sıkıştırma seviyesi geçersiz.")
@@ -246,7 +248,7 @@ class PdfToolsV42(private val context: Context) {
                 val seen = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
                 val replacements = IdentityHashMap<COSStream, PDImageXObject?>()
                 for (page in doc.pages) page.resources?.let { queue.add(it) }
-                while (queue.isNotEmpty()) {
+                while (level!="lossless" && queue.isNotEmpty()) {
                     val resources = queue.removeFirst()
                     if (!seen.add(resources.cosObject)) continue
                     for (n in resources.xObjectNames.toList()) {
@@ -265,7 +267,7 @@ class PdfToolsV42(private val context: Context) {
                         }
                     }
                 }
-                if (changed > 0) doc.save(target) else source.copyTo(target)
+                if (changed > 0 || level=="lossless") doc.save(target) else source.copyTo(target)
                 if (target.length() >= originalBytes) {
                     source.copyTo(target, overwrite = true)
                     changed = 0

@@ -61,8 +61,11 @@ jobs:
       - name: Test document detection, Office documents and image enhancement
         run: |
           mkdir -p /tmp/tospik-detector-test
-          javac -d /tmp/tospik-detector-test native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
+          javac -d /tmp/tospik-detector-test native/TableGridV674.java tests/V674RegressionTest.java native/SmartRulesV669.java tests/SmartRulesV669Test.java tests/V671RegressionTest.java tests/V672RegressionTest.java tests/V673RegressionTest.java native/ReverseFormatsV661.java tests/ReverseFormatsV661Test.java native/ConversionRulesV66.java tests/ConversionRulesV66Test.java native/ProRulesV65.java tests/ProRulesV65Test.java native/DocxContentV64.java tests/DocxContentV64Test.java native/ScanRankV603.java tests/ScanRankV603Test.java native/DocumentPriorityV602.java tests/DocumentPriorityV602Test.java tests/LiveScanV599Test.java tests/LiveScanV598Test.java tests/LiveScanV597Test.java tests/LiveScanV596Test.java tests/LiveScanV595Test.java tests/LiveScanV594Test.java native/LivePageGateV593.java tests/LivePageGateV593Test.java native/DocumentDetector.java native/DocumentEnhancement.java native/OfficeDocuments.java native/CaptureGeometry.java tests/DocumentDetectorTest.java tests/OfficeDocumentsTest.java tests/CaptureGeometryTest.java native/PdfPagePlan.java tests/PdfPagePlanTest.java native/PdfDisplayGeometry.java tests/PdfDisplayGeometryTest.java native/PdfEditRules.java tests/PdfEditRulesTest.java native/TextDocumentV45.java tests/TextDocumentV45Test.java native/ConversionRulesV46.java tests/ConversionRulesV46Test.java native/PreferencesV47.java tests/PreferencesV47Test.java native/LiveScanRulesV472.java tests/LiveScanRulesV472Test.java native/LiveQuadTrackerV475.java tests/LiveQuadTrackerV475Test.java native/PageOutlineV476.java tests/PageOutlineV476Test.java native/UniformPageV477.java native/EdgeRefineV477.java tests/PageOutlineV477Test.java native/PdfCanvasRulesV48.java tests/PdfCanvasRulesV48Test.java native/ScanToneV49.java native/PdfCanvasRulesV49.java tests/V49RegressionTest.java native/PdfEditorV50Rules.java tests/V50RegressionTest.java
           java -cp /tmp/tospik-detector-test V671RegressionTest
+          java -cp /tmp/tospik-detector-test V672RegressionTest
+          java -cp /tmp/tospik-detector-test V673RegressionTest
+          java -cp /tmp/tospik-detector-test V674RegressionTest
           java -cp /tmp/tospik-detector-test SmartRulesV669Test
           java -cp /tmp/tospik-detector-test ReverseFormatsV661Test
           java -cp /tmp/tospik-detector-test ConversionRulesV66Test
@@ -70,7 +73,7 @@ jobs:
           java -cp /tmp/tospik-detector-test DocumentPriorityV602Test
           java -cp /tmp/tospik-detector-test ScanRankV603Test
           java -cp /tmp/tospik-detector-test DocumentDetectorTest
-          java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest
+          java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest "$(mktemp -d)"
           java -cp /tmp/tospik-detector-test CaptureGeometryTest
           java -cp /tmp/tospik-detector-test PdfPagePlanTest
           java -cp /tmp/tospik-detector-test DocxContentV64Test
@@ -130,6 +133,9 @@ jobs:
           python3 tests/check_v669_source.py
           python3 tests/check_v670_source.py
           python3 tests/check_v671_source.py
+          python3 tests/check_v672_source.py
+          python3 tests/check_v673_source.py
+          python3 tests/check_v674_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
 
       - name: Prepare Android project
@@ -210,6 +216,7 @@ jobs:
           implementation("com.google.android.gms:play-services-auth:21.3.0")
           implementation("com.dropbox.core:dropbox-android-sdk:7.0.0")
           implementation("com.google.mlkit:text-recognition:16.0.1")
+          implementation("com.google.mlkit:barcode-scanning:17.3.0")
           implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
           implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
           implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
@@ -227,6 +234,7 @@ jobs:
           implementation 'com.google.android.gms:play-services-auth:21.3.0'
           implementation 'com.dropbox.core:dropbox-android-sdk:7.0.0'
           implementation 'com.google.mlkit:text-recognition:16.0.1'
+          implementation 'com.google.mlkit:barcode-scanning:17.3.0'
           implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
           implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
           implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
@@ -300,7 +308,7 @@ jobs:
               if permission not in existing_perms:
                   root.insert(0, ET.Element("uses-permission", {uses_perm_tag: permission}))
 
-          for permission, maximum in (("android.permission.MANAGE_EXTERNAL_STORAGE", None), ("android.permission.READ_EXTERNAL_STORAGE", "32"), ("android.permission.READ_MEDIA_IMAGES", None), ("android.permission.READ_MEDIA_VISUAL_USER_SELECTED", None)):
+          for permission, maximum in (("android.permission.READ_EXTERNAL_STORAGE", "32"), ("android.permission.READ_MEDIA_IMAGES", None), ("android.permission.READ_MEDIA_VISUAL_USER_SELECTED", None)):
               if permission not in existing_perms:
                   attrs = {uses_perm_tag: permission}
                   if maximum: attrs[f"{{{ANDROID_NS}}}maxSdkVersion"] = maximum

@@ -10,6 +10,50 @@ import java.util.UUID
 
 /** Converts the preview's bounded normalized vector instructions into a real PDF. */
 class TemplateStudioV57(private val context:Context){
+    private fun drawParagraphV673(cs:PDPageContentStream,face:PDType0Font,command:Map<*,*>,text:String,w:Float,h:Float,x:Float,y:Float){
+        val width=minOf((command["wrapWidth"] as Number).toFloat().coerceIn(.12f,.95f)*w,w-x)
+        val height=minOf((command["boxHeight"] as? Number)?.toFloat()?.coerceIn(.045f,.75f)?.times(h)?:h*.18f,y)
+        require(width>0&&height>0)
+        var size=((command["size"] as Number).toFloat()*w).coerceIn(1f,144f)
+        fun measure(value:String)=face.getStringWidth(value)/1000f*size
+        fun wrap():List<String>{
+            val out=mutableListOf<String>()
+            for(paragraph in text.lines()){
+                if(paragraph.isEmpty()){out.add("");continue}
+                var rest=paragraph
+                while(rest.isNotEmpty()){
+                    if(measure(rest)<=width){out.add(rest);break}
+                    var end=0;var space=-1
+                    while(end<rest.length){
+                        val next=end+Character.charCount(rest.codePointAt(end))
+                        if(end>0&&measure(rest.substring(0,next))>width)break
+                        if(rest[end].isWhitespace())space=end
+                        end=next
+                    }
+                    val split=if(space>0)space else end.coerceAtLeast(1)
+                    out.add(rest.substring(0,split).trimEnd());rest=rest.substring(split).trimStart()
+                }
+            }
+            return out
+        }
+        val minimum=minOf(size,w*.007f).coerceAtLeast(1f);var lines=wrap()
+        while(lines.size*size*1.15f>height&&size>minimum){size=maxOf(minimum,size*.94f);lines=wrap()}
+        require(lines.size*size*1.15f<=height){"Paragraph does not fit; enlarge the text box."}
+        for((i,line) in lines.withIndex()){
+            val baseline=y-size-i*size*1.15f
+            val left=when(command["align"]){"center"->x+(width-measure(line))/2;"right"->x+width-measure(line);else->x}
+            cs.beginText();cs.setFont(face,size)
+            if(command["align"]=="justify"&&i<lines.lastIndex&&line.contains(" ")){
+                val words=line.split(Regex("\\s+"));val gap=(width-words.sumOf{measure(it).toDouble()}.toFloat())/(words.size-1)
+                var xx=x
+                for(word in words){cs.setTextMatrix(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(xx,baseline));cs.showText(word);xx+=measure(word)+gap}
+            }else{cs.newLineAtOffset(left,baseline);cs.showText(line)}
+            cs.endText()
+            val end=left+measure(line)
+            if(command["underline"]==true){cs.moveTo(left,baseline-size*.12f);cs.lineTo(end,baseline-size*.12f);cs.stroke()}
+            if(command["strike"]==true){cs.moveTo(left,baseline+size*.30f);cs.lineTo(end,baseline+size*.30f);cs.stroke()}
+        }
+    }
     fun create(args:Map<*,*>):String{
         val commands=(args["commands"] as? List<*>)?.map{it as? Map<*,*> ?: error("Invalid command")}?:error("Missing template")
         require(commands.size<=1500)
@@ -49,12 +93,22 @@ class TemplateStudioV57(private val context:Context){
                             when(command["type"]){
                                 "line"->{cs.moveTo(x,y);cs.lineTo(n("x2")*w,h-n("y2")*h);cs.stroke()}
                                 "rect"->{val rw=n("w")*w;val rh=n("h")*h;cs.addRect(x,y-rh,rw,rh);if(command["fill"]==true)cs.fill()else cs.stroke()}
-                                "text"->{val text=(command["text"] as? String ?: "").take(150);val face=face(command)
+                                "text"->{val text=(command["text"] as? String ?: "");val face=face(command)
+                                    require(text.length<=(if(command["wrapWidth"]!=null)1000 else 150))
+                                    if(command["wrapWidth"]!=null){drawParagraphV673(cs,face,command,text,w,h,x,y);continue}
+                                    require(!text.contains('\n'))
                                     val fs=(n("size")*w).coerceIn(1f,144f)
                                     val width=face.getStringWidth(text)/1000f*fs
                                     val available=(w-x-w*.013f).coerceAtLeast(1f)
                                     val fitted=if(width>available)fs*available/width else fs
-                                    cs.beginText();cs.setFont(face,fitted);cs.newLineAtOffset(x,y);cs.showText(text);cs.endText()}
+                                    cs.beginText();cs.setFont(face,fitted);cs.newLineAtOffset(x,y);cs.showText(text);cs.endText()
+                                    if(command["underline"]==true||command["strike"]==true){
+                                        val right=x+face.getStringWidth(text)/1000f*fitted
+                                        cs.setLineWidth((fitted*.055f).coerceAtLeast(.3f))
+                                        if(command["underline"]==true){val line=y-fitted*.12f;cs.moveTo(x,line);cs.lineTo(right,line);cs.stroke()}
+                                        if(command["strike"]==true){val line=y+fitted*.30f;cs.moveTo(x,line);cs.lineTo(right,line);cs.stroke()}
+                                        cs.setLineWidth((w*.0012f).coerceAtLeast(.4f))
+                                    }}
                                 else->error("Unsupported drawing command")
                             }
                         }

@@ -6,7 +6,7 @@ m=read('lib/main.dart'); n=read('native/MainActivity.kt'); c=read('lib/workspace
 assert 'softFocusV600' in n and 'softFocus:photo?' in m
 assert '_screenModeV600' in m and 'focusStartedV600' in n and 'focusFinishedV600' in n
 assert 'fitV600' in p and 'fitTextV600' in c and 'textColorV600' in c
-assert 'PDFormXObject' in p and 'selectedSize*sizeFactor' in p
+assert 'PDFormXObject' in p and 'selectedSize*effectiveSizeFactor' in p
 assert '_positions' in l and '_scales' in l and '_angles' in l and 'custom:_custom' in l and 'Future<String> svg()' in l and "format==\"SVG\"" in n
 assert 'image/svg+xml' in m and len(re.findall(r'case \d+:return p\.\.',l))>=10
 assert 'facebookSignInV600' in n and 'facebook.com' in a and 'TOSPIK_FACEBOOK_ENABLED' in w
@@ -15,5 +15,5 @@ assert 'TOSPIK_FACEBOOK_APP_SECRET' not in w
 cloud=m[m.index('Future<void> _openCloudProvider'):m.index('Widget _archiveThumb')]
 assert 'if(!_commerce.cloudAccessV602)' in cloud and "_pickInputs('*/*',true)" in cloud and '_CloudAccessV64' in cloud and '"cloudV64" ->' in n
 assert (r/'native/tospik_launcher_v60.png').is_file()
-assert 'version: 1.4.54+57' in read('pubspec.yaml')
+assert 'version: 1.4.57+60' in read('pubspec.yaml')
 print('V6.0 source contracts PASS; not Flutter/Android runtime.')

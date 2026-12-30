@@ -14,9 +14,11 @@ class _ProV65Page extends StatefulWidget {
 }
 class _ProV65State extends State<_ProV65Page>{
   late List<_ToolInput> files=List.of(widget.initial);
-  bool busy=false,night=false,maskZoom=true;
+  bool busy=false,night=false,maskZoom=true,manualFormV672=false;
   int formIndex=0,comparisonIndex=0;
+  final formPagesV673=<int>{};
   String receiptRaw="";
+  List<String> receiptWarningsV673=[];
   List<Map<String,dynamic>> receiptItemsV669=[];
   bool receiptItemsManualV669=false,archiveReceiptV669=true;
   final receiptPageDraftsV669=<int,Map<String,dynamic>>{};
@@ -60,7 +62,7 @@ class _ProV65State extends State<_ProV65Page>{
     final picked=await widget.pick();if(!mounted||picked.isEmpty)return;
     if(compare&&files.length+picked.length>2){status='Karşılaştırma için iki belge seç.';return;}
     files=compare?[...files,...picked]:[picked.first];
-    count=0;page=0;image=null;masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();manualReceipt.clear();receiptRaw='';receiptItemsV669=[];receiptItemsManualV669=false;receiptPageDraftsV669.clear();textDiffV669=null;textDiffPageV669=null;formIndex=0;comparisonIndex=0;receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
+    count=0;page=0;image=null;manualFormV672=false;formPagesV673.clear();masks.clear();fields=[];values.clear();comparison=null;filledPath=null;text='';draftNotes.clear();note.clear();manualReceipt.clear();receiptRaw='';receiptWarningsV673=[];receiptItemsV669=[];receiptItemsManualV669=false;receiptPageDraftsV669.clear();textDiffV669=null;textDiffPageV669=null;formIndex=0;comparisonIndex=0;receiptSeller.clear();receiptDate.clear();receiptTotal.clear();for(final c in receiptExtra.values)c.clear();
     await load();
   }
   Future<void> load()async{
@@ -70,6 +72,7 @@ class _ProV65State extends State<_ProV65Page>{
       for(final f in fields){values[f['name'] as String]=f['value']?.toString()??'';}
     }
     if(reader||redact||receipt||form||compress){count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':files.first.path})??0;if(count<1)throw StateError('PDF sayfası bulunamadı.');if(reader){final saved=await call('bookmark') as int? ?? 0;page=saved.clamp(0,count-1).toInt();}await preview();}
+    if(form&&fields.isEmpty&&mounted){try{await detectFormV672();}catch(e){if(mounted)status=_errorV664(e);}}
     if(receipt&&mounted){try{await receiptHints();}catch(e){if(mounted)status=_errorV664(e);}}
   }
   Future<void> preview()async{
@@ -83,16 +86,17 @@ class _ProV65State extends State<_ProV65Page>{
     if(reader)await widget.channel.invokeMethod<void>('ttsStopV65');
     if(receipt){
       final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
-      receiptPageDraftsV669[page]={'values':{for(final e in controllers.entries)e.key:e.value.text},'manual':manualReceipt.toList(),'raw':receiptRaw,'items':[for(final row in receiptItemsV669)Map<String,dynamic>.from(row)],'manualItems':receiptItemsManualV669};
+      receiptPageDraftsV669[page]={'values':{for(final e in controllers.entries)e.key:e.value.text},'manual':manualReceipt.toList(),'raw':receiptRaw,'warnings':receiptWarningsV673,'items':[for(final row in receiptItemsV669)Map<String,dynamic>.from(row)],'manualItems':receiptItemsManualV669};
       final saved=receiptPageDraftsV669[p];final savedValues=saved?['values'] as Map? ?? {};
       for(final e in controllers.entries)e.value.text=savedValues[e.key]?.toString()??'';
       manualReceipt..clear()..addAll((saved?['manual'] as List? ?? []).cast<String>());
-      receiptRaw=saved?['raw']?.toString()??'';
+      receiptRaw=saved?['raw']?.toString()??'';receiptWarningsV673=(saved?['warnings'] as List? ?? []).cast<String>();
       receiptItemsV669=(saved?['items'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
       receiptItemsManualV669=saved?['manualItems']==true;
     }
-    draftNotes[page]=note.text;page=p;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;
+    draftNotes[page]=note.text;page=p;manualFormV672=false;image=null;text='';note.text=draftNotes[p]??'';start=null;end=null;
     await preview();if(receipt&&!receiptPageDraftsV669.containsKey(p))await receiptHints();
+    if(form&&fields.every((f)=>f['candidate']==true)&&!formPagesV673.contains(p))await detectFormV672();
   }
   void submit(String action,Map<String,dynamic> args){
     widget.submit(_ProJobV66(action,{'path':files.first.path,...args}));
@@ -126,7 +130,7 @@ class _ProV65State extends State<_ProV65Page>{
   Future<void> receiptHints({bool enhanced=false})async{
     final r=Map<String,dynamic>.from(await call('receiptHints',{'page':page,'enhanced':enhanced}) as Map);
     if(!mounted)return;
-    receiptRaw=r['rawText']?.toString()??'';
+    receiptRaw=r['rawText']?.toString()??'';receiptWarningsV673=(r['warningsV673'] as List? ?? []).cast<String>();
     if(!receiptItemsManualV669)receiptItemsV669=(r['items'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
     final controllers={'seller':receiptSeller,'date':receiptDate,'total':receiptTotal,...receiptExtra};
     for(final e in controllers.entries){
@@ -142,23 +146,37 @@ class _ProV65State extends State<_ProV65Page>{
     if(speak)await widget.channel.invokeMethod<void>('ttsSpeakV65',{'text':text,'lang':speechLanguage});
   }
   Offset norm(Offset p,BoxConstraints c)=>Offset((p.dx/c.maxWidth).clamp(0,1).toDouble(),(p.dy/c.maxHeight).clamp(0,1).toDouble());
+  Future<void> detectFormV672()async{
+    final raw=await call('detectFields',{'page':page}) as List? ?? [];
+    if(!mounted)return;formPagesV673.add(page);
+    for(final r in raw.whereType<Map>()){
+      final e=Map<String,dynamic>.from(r);
+      if(!fields.any((f)=>f['name']==e['name'])&&fields.length<100){fields.add(e);values[e['name'] as String]='';}
+    }
+    if(fields.isNotEmpty){formIndex=math.max(0,fields.indexWhere((f)=>f['page']==page));}
+    status=raw.isEmpty?t669('Boş alan bulunamadı; elle ekleyebilirsin.','No blank field found; add one manually.','Kein Leerfeld gefunden; manuell hinzufügen.'):t669('Alanları önizlemede doğrula.','Confirm fields in the preview.','Felder in der Vorschau prüfen.');
+  }
+  void addManualFieldV672(Rect r){
+    if(r.width<.008||r.height<.008||fields.length>=100)return;
+    final id=(page+1).toString()+': '+t669('Alan','Field','Feld')+' '+(fields.length+1).toString();
+    fields.add({'name':id,'kind':'text','value':'','options':<String>[],'candidate':true,'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});
+    values[id]='';formIndex=fields.length-1;manualFormV672=false;
+  }
   Widget pageView(){
     if(image==null)return const SizedBox(height:180,child:Center(child:CircularProgressIndicator()));
     return AspectRatio(aspectRatio:aspect,child:LayoutBuilder(builder:(_,c){
       final current=masks.where((m)=>m['page']==page);
       Rect region(Map<String,dynamic> m)=>Rect.fromLTWH((m['x'] as num).toDouble()*c.maxWidth,(m['y'] as num).toDouble()*c.maxHeight,(m['w'] as num).toDouble()*c.maxWidth,(m['h'] as num).toDouble()*c.maxHeight);
       return GestureDetector(
-        onPanStart:redact&&!busy&&!maskZoom?(d)=>setState((){start=norm(d.localPosition,c);end=start;}):null,
-        onPanUpdate:redact&&!busy&&!maskZoom?(d)=>setState(()=>end=norm(d.localPosition,c)):null,
-        onPanEnd:redact&&!busy&&!maskZoom?(_){if(start==null||end==null)return;final r=Rect.fromPoints(start!,end!);setState((){if(r.width>.006&&r.height>.006)masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});start=null;end=null;});}:null,
-        onPanCancel:redact&&!maskZoom?()=>setState((){start=null;end=null;}):null,
+        onPanStart:(redact&&!maskZoom||form&&manualFormV672)&&!busy?(d)=>setState((){start=norm(d.localPosition,c);end=start;}):null,
+        onPanUpdate:(redact&&!maskZoom||form&&manualFormV672)&&!busy?(d)=>setState(()=>end=norm(d.localPosition,c)):null,
+        onPanEnd:(redact&&!maskZoom||form&&manualFormV672)&&!busy?(_){if(start==null||end==null)return;final r=Rect.fromPoints(start!,end!);setState((){if(form)addManualFieldV672(r);else if(r.width>.006&&r.height>.006)masks.add({'page':page,'x':r.left,'y':r.top,'w':r.width,'h':r.height});start=null;end=null;});}:null,
+        onPanCancel:(redact&&!maskZoom||form&&manualFormV672)?()=>setState((){start=null;end=null;}):null,
         child:Stack(fit:StackFit.expand,children:[
           Image.memory(image!,fit:BoxFit.fill),
           for(final m in current)Positioned.fromRect(rect:region(m),child:const ColoredBox(color:Colors.black)),
-          if(form&&fields.isNotEmpty&&formIndex<fields.length&&fields[formIndex]['candidate']==true&&fields[formIndex]['page']==page)
-            Positioned.fromRect(rect:region(fields[formIndex]),child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:Colors.teal,width:2),color:Colors.teal.withValues(alpha:.12)))),
-
-
+          if(form)for(final f in fields.where((f)=>f['candidate']==true&&f['page']==page))
+            Positioned.fromRect(rect:region(f),child:GestureDetector(onTap:busy||manualFormV672?null:()=>setState(()=>formIndex=fields.indexOf(f)),child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:fields[formIndex]==f?Colors.teal:Colors.blueAccent,width:1.5),color:Colors.teal.withValues(alpha:.12)),child:FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,child:Text(f['kind']=='checkCandidate'?(values[f['name']]=='On'?'✓':''):(values[f['name']]??'')))))),
           if(start!=null&&end!=null)Positioned.fromRect(rect:Rect.fromPoints(Offset(start!.dx*c.maxWidth,start!.dy*c.maxHeight),Offset(end!.dx*c.maxWidth,end!.dy*c.maxHeight)),child:const ColoredBox(color:Colors.black54))
         ]));
     }));
@@ -196,23 +214,18 @@ class _ProV65State extends State<_ProV65Page>{
   Widget formFields(){
     final f=fields.isEmpty?null:fields[formIndex.clamp(0,fields.length-1).toInt()];
     return _controlGroupV668([
-      if(f==null)const _UiText('Doldurulabilir PDF form alanı yok. Düz PDF için metin düzenleyiciyi kullan.'),
-      if(f==null||fields.any((f)=>f['candidate']==true))FilledButton.tonalIcon(onPressed:busy?null:()=>work(()async{
-        final raw=await call('detectFields',{'page':page}) as List? ?? [];
-        final found=raw.map((e)=>Map<String,dynamic>.from(e as Map)).toList();
-        if(found.isEmpty){status=t669('Bu sayfada belirgin boş alan bulunamadı.','No explicit blank fields found on this page.','Keine eindeutigen Leerfelder auf dieser Seite gefunden.');return;}
-        for(final e in found){if(!fields.any((f)=>f['name']==e['name'])){fields.add(e);values[e['name'] as String]='';}}
-        formIndex=fields.indexWhere((f)=>f['page']==page).clamp(0,fields.length-1).toInt();
-        status=t669('Alan konumlarını belge üzerinde kontrol et.','Review field positions on the document.','Feldpositionen im Dokument prüfen.');
-      }),icon:const Icon(Icons.auto_awesome),label:Text(t669('Bu sayfada boş alan ara','Find blank fields on this page','Leerfelder auf dieser Seite suchen'))),
+      if(f==null)Text(t669('Boş alan ara veya belge üzerinde alan çiz.','Find blank fields or draw a field on the document.','Leerfelder suchen oder auf dem Dokument ein Feld zeichnen.')),
+      if(fields.isEmpty||fields.every((f)=>f['candidate']==true))FilledButton.tonalIcon(onPressed:busy?null:()=>setState(()=>manualFormV672=!manualFormV672),icon:const Icon(Icons.crop_free),label:Text(manualFormV672?t669('Belge üzerinde alanı çiz','Draw the field on the document','Feld auf dem Dokument zeichnen'):t669('Elle alan ekle','Add field manually','Feld manuell hinzufügen'))),
+      if(f==null||fields.every((f)=>f['candidate']==true))FilledButton.tonalIcon(onPressed:busy?null:()=>work(detectFormV672),icon:const Icon(Icons.auto_awesome),label:Text(t669('Bu sayfada boş alan ara','Find blank fields on this page','Leerfelder auf dieser Seite suchen'))),
       if(f!=null)...[
         DropdownButtonFormField<int>(value:formIndex.clamp(0,fields.length-1).toInt(),isExpanded:true,
           decoration:const InputDecoration(label:_UiText('Form alanı')),
           items:[for(var i=0;i<fields.length;i++)DropdownMenuItem(value:i,child:Text(fields[i]['name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis))],
           onChanged:busy?null:(i){if(i!=null){setState(()=>formIndex=i);final p=fields[i]['page'];if(p is int&&p!=page)unawaited(work(()=>go(p)));}}),
         const SizedBox(height:8),
-        if(f['kind']=='text')TextFormField(key:ValueKey(files.first.path+f['name'].toString()),initialValue:values[f['name']],enabled:!busy,
-          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v)=>values[f['name'] as String]=v)
+        if(f['kind']=='checkCandidate')SwitchListTile(title:Text(t669('Kutuyu işaretle','Check box','Kästchen markieren')),value:values[f['name']]=='On',onChanged:busy?null:(v)=>setState(()=>values[f['name'] as String]=v?'On':'Off'))
+        else if(f['kind']=='text')TextFormField(key:ValueKey(files.first.path+f['name'].toString()),initialValue:values[f['name']],enabled:!busy,
+          decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),onChanged:(v)=>setState(()=>values[f['name'] as String]=v))
         else DropdownButtonFormField<String>(value:(f['options'] as List).contains(values[f['name']])?values[f['name']]:null,isExpanded:true,
           decoration:InputDecoration(labelText:f['name'].toString(),border:const OutlineInputBorder()),
           items:(f['options'] as List).cast<String>().toSet().map((v)=>DropdownMenuItem(value:v,child:Text(v,overflow:TextOverflow.ellipsis))).toList(),
@@ -326,7 +339,7 @@ class _ProV65State extends State<_ProV65Page>{
     return LayoutBuilder(builder:(_,c){
       final maxW=math.min(c.maxWidth,math.max(1.0,c.maxHeight)*aspect);
       final preview=Center(child:SizedBox(width:maxW,child:pageView()));
-      return redact&&!maskZoom?preview:InteractiveViewer(key:ValueKey('pro-preview/$page'),minScale:1,maxScale:5,
+      return (redact&&!maskZoom||form&&manualFormV672)?preview:InteractiveViewer(key:ValueKey('pro-preview/$page'),minScale:1,maxScale:5,
         child:ColorFiltered(colorFilter:night?const ColorFilter.matrix([-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0]):const ColorFilter.mode(Colors.transparent,BlendMode.dst),child:preview));
     });
   }
@@ -406,10 +419,10 @@ class _ProV65State extends State<_ProV65Page>{
       final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
       final hasPreview=files.isNotEmpty&&count>0&&!compare&&!keyboard&&limits.maxHeight>330;
       return Column(children:[
+        if(!keyboard&&limits.maxHeight>310)ToolBannerV672(tool:widget.mode,height:math.min(105.0,limits.maxHeight*.16)),
         if(busy)const LinearProgressIndicator(),
         if(files.isEmpty)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          SceneV597(asset:toolVisualV597(widget.mode),height:112),
-          FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':'PDF seç')),
+          FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':receipt?_v670('Tara veya dosya seç','Scan or choose file','Scannen oder Datei wählen'):'PDF seç')),
         ])))else...[
           if(receipt&&!hasPreview&&!keyboard)_receiptHeaderV667() else if(!keyboard)ListTile(dense:true,visualDensity:VisualDensity.compact,
             title:Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis),
@@ -419,6 +432,14 @@ class _ProV65State extends State<_ProV65Page>{
           if(hasPreview)_pageNavigation(),
           if(compare&&comparison!=null&&!keyboard&&limits.maxHeight>330)Expanded(flex:5,child:comparisonPreview()),
           Expanded(flex:4,child:_WorkbenchDeckV668(key:ValueKey('professional/${files.first.path}/${comparison!=null}'),panels:_panels(),busy:busy)),
+          if(receipt&&receiptWarningsV673.isNotEmpty&&!keyboard)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:TextButton.icon(icon:const Icon(Icons.warning_amber_rounded),onPressed:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(t669('OCR kontrolü','OCR review','OCR-Prüfung')),content:Text(receiptWarningsV673.map((w)=>switch(w){
+            'totalMissing'=>t669('Toplam okunamadı.','Total not found.','Gesamtbetrag nicht erkannt.'),
+            'totalConflict'=>t669('OCR okumaları farklı toplamlar buldu; fişi kontrol et.','OCR passes disagree on the total; check the receipt.','OCR-Durchläufe liefern unterschiedliche Beträge; Beleg prüfen.'),
+            'sellerMissing'=>t669('Satıcı okunamadı.','Merchant not found.','Händler nicht erkannt.'),
+            'dateMissing'=>t669('Tarih okunamadı.','Date not found.','Datum nicht erkannt.'),
+            'taxMismatch'=>t669('Net + vergi toplamla uyuşmuyor.','Net plus tax does not match total.','Netto plus Steuer stimmt nicht mit Gesamtbetrag überein.'),
+            _=>t669('Kalem toplamı farklı; indirim veya eksik satır kontrolü gerekli.','Item sum differs; check discounts and missing rows.','Positionssumme weicht ab; Rabatte und fehlende Zeilen prüfen.')
+          }).join('\n')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Tamam'))])),label:Text(t669('OCR önerilerinde kontrol gerekiyor','OCR suggestions require review','OCR-Vorschläge prüfen')))),
           if(status.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:_UiText(status,maxLines:2,overflow:TextOverflow.ellipsis)),
           if(!reader)Padding(padding:const EdgeInsets.fromLTRB(14,6,14,10),child:SizedBox(width:double.infinity,child:FilledButton.icon(
             onPressed:busy||(receipt&&count==0)||(form&&fields.isEmpty&&filledPath==null)||(compare&&files.length!=2)?null:(){if(comparison!=null&&compare){submit('compareReport',{'other':files[1].path});}else{unawaited(work(run));}},

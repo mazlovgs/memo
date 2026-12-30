@@ -115,6 +115,19 @@ class SmartDocumentsV669(private val context:Context,private val decode:(String,
                 ProRulesV65.maskPixels(x,y,w,h,1000,1000)
                 val p=d.getPage(index);val b=p.cropBox;val rot=PdfDisplayGeometry.rotation(p.rotation)
                 val pw=if(rot%180==0)b.width else b.height;val ph=if(rot%180==0)b.height else b.width
+                if(e["kind"]=="checkCandidate"){
+                    if(value=="Off")continue
+                    require(value=="On")
+                    val matrix=PdfDisplayGeometry.matrix(b.lowerLeftX,b.lowerLeftY,b.width,b.height,rot)
+                    PDPageContentStream(d,p,PDPageContentStream.AppendMode.APPEND,true,true).use{cs->
+                        cs.saveGraphicsState();cs.transform(Matrix(matrix[0],matrix[1],matrix[2],matrix[3],matrix[4],matrix[5]))
+                        cs.setStrokingColor(0f,0f,0f);cs.setLineWidth(1.4f)
+                        cs.moveTo(((x+w*.18)*pw).toFloat(),(ph-(y+h*.52)*ph).toFloat())
+                        cs.lineTo(((x+w*.42)*pw).toFloat(),(ph-(y+h*.77)*ph).toFloat())
+                        cs.lineTo(((x+w*.82)*pw).toFloat(),(ph-(y+h*.2)*ph).toFloat())
+                        cs.stroke();cs.restoreGraphicsState()
+                    };continue
+                }
                 val maxWidth=w.toFloat()*pw
                 val textWidth=font.getStringWidth(value)/1000f
                 val fs=minOf(14f,(h.toFloat()*ph*.78f),maxWidth/textWidth)

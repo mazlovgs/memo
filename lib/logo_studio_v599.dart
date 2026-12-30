@@ -114,6 +114,7 @@ class _LogoStudioV599State extends State<LogoStudioV599>{
   @override Widget build(BuildContext context){
     final color=_layerColors[0];
     return Scaffold(appBar:AppBar(title:const _UiText('Logo Stüdyosu')),body:SafeArea(child:LayoutBuilder(builder:(context,limits)=>Column(children:[
+      if(MediaQuery.viewInsetsOf(context).bottom==0&&limits.maxHeight>400)const ToolBannerV672(tool:'Logo Stüdyosu',height:70),
       Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Center(child:SizedBox(
         key:const ValueKey('logo-preview-v603'),
         width:math.min(240.0,math.min(limits.maxWidth-24,limits.maxHeight*(MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.19 : 0.39))),

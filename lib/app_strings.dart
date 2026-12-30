@@ -130,6 +130,7 @@ class AppStrings {
     'about_text':['Tospik PDF; belge tarama ve PDF araçlarını bir araya getiren bağımsız bir projedir.','Tospik PDF is an independent project combining document scanning and PDF tools.','Tospik PDF ist ein unabhängiges Projekt für Dokumentenscans und PDF-Werkzeuge.'],
   };
   static const displayNamesV668={
+    'Fiş ve Fatura Bilgileri':'Fiş ve Fatura',
     'Profesyonel Okuyucu':'Metni Sesli Oku','PDF Resimlerini Çıkar':'Belgeden Görsel Çıkar',
     'PDF Karşılaştır':'Belge Karşılaştır','PDF İmzala':'Belge İmzala','Diğer Çeviriler':'Dosya Dönüştürücü',
   };
@@ -143,7 +144,7 @@ class AppStrings {
     'Kimlik Tara':['Scan ID','Ausweis scannen'],
     'Kitap Tara':['Scan book','Buch scannen'],
     'Fiş ve Fatura Tara':['Scan receipts and invoices','Belege und Rechnungen scannen'],
-    'Fiş ve Fatura Bilgileri':['Receipt and invoice data','Beleg- und Rechnungsdaten'],
+    'Fiş ve Fatura Bilgileri':['Receipts and invoices','Belege und Rechnungen'],
 
     'PDF Birleştir':['Merge PDF','PDF zusammenführen'],
     'PDF Ayır':['Split PDF','PDF teilen'],

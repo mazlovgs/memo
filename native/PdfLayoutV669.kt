@@ -15,6 +15,50 @@ object PdfLayoutV669 {
         }
         return OfficeDocuments.LayoutPage(width.toDouble(),height.toDouble(),rows)
     }
+    /** Individual PDF glyph bounds for cell assignment, preserving native text. */
+    fun gridGlyphs(doc:PDDocument,index:Int,width:Int,height:Int):List<OfficeDocuments.PositionedText>{
+        val page=doc.getPage(index);val box=page.cropBox
+        if(page.rotation%360!=0||abs(box.lowerLeftX)>.01f||abs(box.lowerLeftY)>.01f)return emptyList()
+        val sx=width.toDouble()/box.width;val sy=height.toDouble()/box.height
+        val words=mutableListOf<OfficeDocuments.PositionedText>()
+        var unsupported=false
+        val stripper=object:PDFTextStripper(){
+            override fun writeString(text:String,positions:MutableList<TextPosition>){
+                for(pos in positions){
+                    val value=pos.unicode.orEmpty()
+                    if(value.isBlank())continue
+                    if(abs(pos.dir)>.01f||words.size>=60000){unsupported=true;continue}
+                    val left=pos.xDirAdj*sx;val top=(pos.yDirAdj-pos.heightDir)*sy
+                    val w=pos.widthDirAdj*sx;val h=pos.heightDir*sy
+                    if(w<=0||h<=0){unsupported=true;continue}
+                    val name=pos.font?.name.orEmpty().substringAfter('+')
+                    val lower=name.lowercase(java.util.Locale.ROOT)
+                    val family=when{
+                        lower.contains("times")||lower.contains("serif")&&!lower.contains("sans")->"Times New Roman"
+                        lower.contains("courier")||lower.contains("mono")->"Courier New"
+                        else->"Arial"
+                    }
+                    words.add(OfficeDocuments.PositionedText(value,left,top,w,h,pos.fontSizeInPt*sy,family,
+                        listOf("bold","heavy","black","demi").any{lower.contains(it)},lower.contains("italic")||lower.contains("oblique")))
+                }
+            }
+        }.apply{setSortByPosition(true);startPage=index+1;endPage=index+1}
+        stripper.getText(doc)
+        return if(unsupported)emptyList()else words
+    }
+    fun gridOcr(vision:com.google.mlkit.vision.text.Text):List<OfficeDocuments.PositionedText>{
+        return vision.textBlocks.flatMap{it.lines}.flatMap{it.elements}.mapNotNull{word->
+            val b=word.boundingBox?:return@mapNotNull null
+            if(b.width()<=0||b.height()<=0)return@mapNotNull null
+            OfficeDocuments.PositionedText(word.text,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false)
+        }
+    }
+    fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>):TableGridV674.Grid?{
+        if(words.isEmpty())return null
+        val pixels=IntArray(bitmap.width*bitmap.height)
+        bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+        return TableGridV674.detect(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words)
+    }
     fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{
         val p=doc.getPage(index);val b=p.cropBox
         val rows=mutableListOf<OfficeDocuments.PositionedText>()

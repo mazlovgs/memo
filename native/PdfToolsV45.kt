@@ -110,6 +110,8 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
         require(source.isFile&&source.length()>0){"PDF dosyası okunamadı."}
         val pdf=op=="ocr";val archive=op=="pdfa";val txt=op=="txt"
         val script=args.str("script","latin")
+        val profile=args.str("profile","2b")
+        require(!archive||profile in setOf("1b","2b","3b")){"Unsupported PDF/A profile"}
         require(!pdf||script=="latin"){"Aranabilir PDF için Latin modeli kullanılabilir. Diğer alfabeleri TXT aracında kullanın."}
         val target=out(args.str("name","Tospik"),if(pdf)"ocr" else if(archive)"pdfa_aday" else "metin",if(txt)"txt" else "pdf")
         var nativePages=0;var recognizedPages=0;var emptyPages=0;var skipped=0
@@ -124,7 +126,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                 val arch=if(archive)PDDocument(memory())else null
                 try{
                     if(arch!=null){
-                        arch.setVersion(1.7f)
+                        arch.setVersion(if(profile=="1b")1.4f else 1.7f)
                         context.assets.open("tospik_srgb.icc").use{stream->
                             val intent=PDOutputIntent(arch,stream)
                             intent.setInfo("sRGB IEC61966-2.1");intent.setOutputCondition("sRGB IEC61966-2.1")
@@ -133,7 +135,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                         }
                         val xmp="""<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
                             <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                            <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
+                            <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>${profile.first()}</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
                             </rdf:RDF></x:xmpmeta><?xpacket end="w"?>""".trimIndent()
                         val metadata=PDMetadata(arch);metadata.importXMPMetadata(xmp.toByteArray(Charsets.UTF_8));arch.documentCatalog.metadata=metadata
                     }
@@ -181,13 +183,29 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                     }finally{writer?.close()}
                     OperationProgressV64.units(selected.size,selected.size)
                     if(!archive)require(nativePages+recognizedPages>0){"Seçilen sayfalarda okunabilir metin bulunamadı."}
+                    if(pdf&&recognizedPages==0&&emptyPages==0&&skipped==0){
+                        return mapOf("unchanged" to true,"nativePages" to nativePages,"ocrPages" to 0,"emptyPages" to 0,"skippedLines" to 0)
+                    }
+                    if(pdf&&recognizedPages==0)error("No new searchable text could be added.")
                     if(pdf)src.save(target)
                     if(archive)arch!!.save(target)
-                    if(!txt)PDDocument.load(target,memory()).use{check(it.numberOfPages==src.numberOfPages){"Sayfa sayısı değişti."}}
+                    if(!txt)PDDocument.load(target,memory()).use{verified->
+                        check(verified.numberOfPages==src.numberOfPages){"Sayfa sayısı değişti."}
+                        if(archive){
+                            // Structural preflight, not ISO certification.
+                            check(!verified.isEncrypted&&verified.documentCatalog.metadata!=null&&verified.documentCatalog.outputIntents.isNotEmpty()){"PDF/A metadata or output intent missing"}
+                            check(verified.version<=(if(profile=="1b")1.4f else 1.7f)){"PDF/A version mismatch"}
+                            for(p in verified.pages){
+                                val resources=p.resources?:error("Missing page resources")
+                                for(name in resources.fontNames)check(resources.getFont(name).isEmbedded){"PDF/A font not embedded"}
+                                check(p.annotations.isEmpty()){"Unexpected annotation in archive candidate"}
+                            }
+                        }
+                    }
                 }finally{model?.close();arch?.close()}
             }
             check(target.isFile&&target.length()>0){"Çıktı dosyası oluşmadı."}
-            return mapOf("path" to target.absolutePath,"nativePages" to nativePages,"ocrPages" to recognizedPages,"emptyPages" to emptyPages,"skippedLines" to skipped)
+            return mapOf("path" to target.absolutePath,"nativePages" to nativePages,"ocrPages" to recognizedPages,"emptyPages" to emptyPages,"skippedLines" to skipped,"archivePreflightV673" to archive)
         }catch(e:Exception){target.delete();throw e}
     }
     private fun create(args:Map<*,*>):Map<String,Any>{

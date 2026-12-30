@@ -45,6 +45,8 @@ void main() {
 enum ScanColorFilter {
   original('Hiçbiri', 'original'),
   photo('Fotoğraf', 'photo'),
+  whiteboard('Beyaz tahta', 'whiteboard'),
+  screen('Ekran / slayt', 'screen'),
   paper('Temiz renk', 'paper'),
   paperGray('Temiz gri', 'paper_gray'),
   document('Belge', 'document'),
@@ -293,6 +295,8 @@ class ScanPageDraft {
   String? signaturePath;
   List<TextOverlayItem> textOverlays;
   List<Offset> corners;
+  List<Rect> eraseRegionsV674;
+  String? stampV674;
   final List<Offset> captureSeed;
   final bool captureFallback;
   final bool captureAnalyzed;
@@ -311,11 +315,14 @@ class ScanPageDraft {
     this.signaturePath,
     List<TextOverlayItem>? textOverlays,
     List<Offset>? corners,
+    List<Rect>? eraseRegionsV674,
+    this.stampV674,
     this.captureSeed = const [],
     this.captureFallback = false,
     this.captureAnalyzed = false,
     this.softFocus = false,
-  })  : textOverlays = textOverlays ?? const [],
+  })  : eraseRegionsV674 = List<Rect>.of(eraseRegionsV674 ?? const []),
+        textOverlays = textOverlays ?? const [],
         corners = corners ??
             const [
               Offset(0.06, 0.06),
@@ -334,6 +341,10 @@ class ScanPageDraft {
         return ScanColorFilter.mono;
       case 'photo':
         return ScanColorFilter.photo;
+      case 'whiteboard':
+        return ScanColorFilter.whiteboard;
+      case 'screen':
+        return ScanColorFilter.screen;
       case 'paper':
         return ScanColorFilter.paper;
       case 'paper_gray':
@@ -465,6 +476,8 @@ List<double> _matrixForFilter(String filter, double contrast, double brightness)
   double saturation = 1, gain = 1, offset = 0;
   switch (filter) {
     case 'photo': gain = 1.06; offset = -8; break;
+    case 'whiteboard': gain = 1.35; offset = -22; break;
+    case 'screen': gain = 1.10; offset = -10; break;
     // Approximate thumbnails only; native rendering uses local paper correction.
     case 'paper': gain = 1.18; offset = -10; break;
     case 'paper_gray': saturation = 0; gain = 1.18; offset = -10; break;
@@ -509,6 +522,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   final _toolSearchFocusV664=FocusNode();
   int imageQuality = 75;
   String compressLevel = 'medium';
+  double _compressQualityV672=80;
+  int _compressSideV672=1800;
   String splitRange = '1-2';
   String _splitMode = 'ranges';
   String _splitChunk = '2';
@@ -643,7 +658,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){
-      if(!_promptV55)unawaited(_accessStatusV55().then((_)=>_refreshDeviceV54(force:true)));
+      // Device discovery is no longer performed on resume.
       if(_startupReadyV55&&widget.enableCommerce){unawaited(_commerce.start());if(_accountV58.verified)unawaited(_commerce.restore());}
     }
   }
@@ -743,22 +758,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(chosen!=null&&mounted)_viewItem(chosen);
   }
   Future<void> _allDeviceV54() async {
-    var grid=true;var query='';
-    final row=await showModalBottomSheet<Map<String,dynamic>>(context:context,isScrollControlled:true,builder:(ctx)=>StatefulBuilder(
-      builder:(ctx,update){
-        final rows=_deviceV54.where((r)=>(r['name'] as String).toLowerCase().contains(query.toLowerCase())).toList();
-        return SafeArea(child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.85,child:Column(children:[
-          Row(children:[Expanded(child:Padding(padding:const EdgeInsets.all(14),child:_UiText('Cihazdaki belgeler',style:Theme.of(ctx).textTheme.titleLarge))),
-            IconButton(tooltip:_ui('Görünümü değiştir'),onPressed:()=>update(()=>grid=!grid),icon:Icon(grid?Icons.view_list:Icons.grid_view))]),
-          Padding(padding:const EdgeInsets.all(12),child:TextField(onChanged:(v)=>update(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:_ui('Dosya adı ara')))),
-          Expanded(child:grid?GridView.builder(padding:const EdgeInsets.all(12),gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:160,childAspectRatio:.72,crossAxisSpacing:8,mainAxisSpacing:8),
-            itemCount:rows.length,itemBuilder:(_,i)=>_deviceCardV55(rows[i],onTap:()=>Navigator.pop(ctx,rows[i]))):
-            ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>ListTile(
-              leading:SizedBox(width:45,height:56,child:_previewV55(_thumbnailV55(rows[i]),rows[i]['name'] as String)),
-              title:Text(rows[i]['name'] as String,maxLines:2,overflow:TextOverflow.ellipsis),onTap:()=>Navigator.pop(ctx,rows[i])))),
-        ])));
-      }));
-    if(row!=null&&mounted)await _openDeviceV54(row);
+    await _importFiles(startLocation:'default',stayHome:currentTab==0);
   }
   Future<void> _templatesV54() async{
     final type=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -857,8 +857,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ToolSpec(id: 'Kimlik Tara', label: 'Kimlik Tara', shortLabel: 'Kimlik Tara', icon: Icons.badge, color: Color(0xFF12695E), category: 'Profesyonel'),
     ToolSpec(id: 'Kitap Tara', label: 'Kitap Tara', shortLabel: 'Kitap Tara', icon: Icons.auto_stories, color: Color(0xFF12695E), category: 'Profesyonel'),
     ToolSpec(id: 'Diğer Çeviriler', label: 'Dosya Dönüştürücü', shortLabel: 'Dosya Dönüştürücü', icon: Icons.swap_horiz, color: Color(0xFF12695E), category: 'Dönüştür'),
-    ToolSpec(id: 'Fiş ve Fatura Bilgileri', label: 'Fiş ve Fatura Bilgileri', shortLabel: 'Fiş ve Fatura Bilgileri', icon: Icons.receipt_long, color: Color(0xFF12695E), category: 'Profesyonel'),
-    ToolSpec(id: 'Fiş ve Fatura Tara', label: 'Fiş ve Fatura Tara', shortLabel: 'Fiş ve Fatura Tara', icon: Icons.receipt_long, color: Color(0xFF12695E), category: 'Profesyonel'),
+    ToolSpec(id: 'Fiş ve Fatura Bilgileri', label: 'Fiş ve Fatura', shortLabel: 'Fiş ve Fatura', icon: Icons.receipt_long, color: Color(0xFF12695E), category: 'Profesyonel'),
 
   ];
 
@@ -881,6 +880,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'maxSide': maxSide ?? 2000,
           'path': draft.sourcePath,
           'filter': draft.filter,
+          'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
+          'stampV674': draft.stampV674,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
@@ -944,15 +945,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await settingsReady;
       if(!mounted)return;
-      await _accessStatusV55(offer:true);
-      if(!mounted)return;
-      unawaited(_refreshDeviceV54(force:true));
       _startupReadyV55=true;
       if(widget.enableCommerce&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)unawaited(_commerce.start());
     });
-    if(widget.enableCommerce)_deviceTimerV55=Timer.periodic(const Duration(seconds:45),(_){
-      if(mounted&&currentTab==0&&!isBusy&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)_refreshDeviceV54();
-    });
+
   }
 
   String? _lastUidV58;
@@ -1234,7 +1230,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if (data['favoriteTools'] is List) {
             _favoriteTools
               ..clear()
-              ..addAll((data['favoriteTools'] as List).whereType<String>());
+              ..addAll((data['favoriteTools'] as List).whereType<String>().map((id)=>id=='Fiş ve Fatura Tara'?'Fiş ve Fatura Bilgileri':id));
           }
           _favoriteDefaultsAppliedV667 = data['favoriteDefaultsAppliedV667'] == true;
         });
@@ -1361,6 +1357,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   bool _scannerRouteActive = false;
+  bool _bookTransitionV672=false;
   final _scanSettingsV598 = _ScanSessionSettings();
 
   // Keep the scanner route alive during crop; Android analysis is suspended.
@@ -1398,6 +1395,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     // Direct capture; Android camera permission remains mandatory.
     if(!mounted)return;
     _scannerRouteActive=true;
+    if(profile=='Kitap Tara')setState(()=>_bookTransitionV672=true);
     try{
       var pages=await _captureScanSession(const [],profile:profile);
       if(!mounted||pages.isEmpty)return;
@@ -1406,7 +1404,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }
       if(profile=='Kitap Tara'){pages=await _splitBookPagesV670(pages);if(pages.isEmpty)return;}
       if(mounted)await _reviewScanBatch(pages,profile:profile);
-    }catch(e){_notify(_errorV664(e));}finally{_scannerRouteActive=false;}
+    }catch(e){_notify(_errorV664(e));}finally{_scannerRouteActive=false;if(mounted&&_bookTransitionV672)setState(()=>_bookTransitionV672=false);}
   }
 
   Future<List<ScanPageDraft>> _splitBookPagesV670(List<ScanPageDraft> pages)async{
@@ -1441,6 +1439,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       softFocus: existing?.softFocus ?? captured?.softFocus ?? false,
       distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602),
       rotateDeg: existing?.rotateDeg ?? 0,
+      eraseRegionsV674: existing?.eraseRegionsV674,
+      stampV674: existing?.stampV674,
       signaturePath: existing?.signaturePath,
       watermarkText: existing?.watermarkText,
       textOverlays: existing == null ? [] : List<TextOverlayItem>.of(existing.textOverlays),
@@ -1548,6 +1548,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         for (final draft in drafts) {
           'path': draft.sourcePath,
           'filter': draft.filter,
+          'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
+          'stampV674': draft.stampV674,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
@@ -1832,7 +1834,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _activateTool(String id, {List<ProcessedItem> fromFiles = const []}) async {
+    if(isBusy||!_indexReady)return;
+    if(id=='Fiş ve Fatura Tara')id='Fiş ve Fatura Bilgileri';
+    if(id=='Fiş ve Fatura Bilgileri'&&fromFiles.length>1){_notify('Bu araç tek belgeyle çalışır. Bir belge seç.');return;}
+    if(id=='Fiş ve Fatura Bilgileri'&&fromFiles.isNotEmpty&&fromFiles.first.ext!='PDF'){
+      try{
+        final paths=await _channel.invokeListMethod<String>('convertV66',{'kind':'image','paper':'auto','paths':[fromFiles.first.path]})??[];
+        if(!mounted)return;
+        if(paths.isEmpty){_notify('Belge dönüştürülemedi.');return;}
+        fromFiles=[ProcessedItem(path:paths.first,name:_fileNameFromPath(paths.first),tool:id,mimeType:'application/pdf',createdAt:DateTime.now())];
+      }catch(e){if(mounted)_notify(_errorV664(e));return;}
+    }
     if (isBusy || !_indexReady) return;
+    if(fromFiles.length==1&&fromFiles.first.templateV671!=null&&(id=='Metin Düzenle'||id=="PDF'yi Düzenle")){await _reopenTemplateV671(fromFiles.first);return;}
     if(id=='Diğer Çeviriler'){
       final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ConversionsPageV66(pick:(mime,multiple)=>_pickToolSourcesV665(mime,multiple),initial:fromFiles.map((f)=>_ToolInput(f.path,f.name,File(f.path).existsSync()?File(f.path).lengthSync():null)).toList())));
       if(mounted&&job!=null)await _runProJobV66(id,job);
@@ -1846,7 +1860,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       String? nextTool,nextPath;
       final job=await Navigator.push<_ProJobV66>(context,MaterialPageRoute(builder:(_)=>_ProV65Page(
         mode:id,channel:_channel,initial:initial,lang:selectedAppLang,
-        pick:()=>_pickToolSourcesV665('application/pdf',id=='PDF Karşılaştır'),
+        pick:()=>_pickToolSourcesV665('application/pdf',id=='PDF Karşılaştır',scanProfile:id=='Fiş ve Fatura Bilgileri'?'Fiş ve Fatura Tara':null),
         pickImage:()async{final f=await _pickToolSourcesV665('image/*',false);return f.isEmpty?null:f.first.path;},
         submit:(job)=>Navigator.of(context).pop(job),
         edit:(tool,path){nextTool=tool;nextPath=path;Navigator.of(context).pop();},
@@ -1878,6 +1892,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       }catch(e){if(mounted)_notify(_errorV664(e));}
       finally{if(mounted)setState(()=>isBusy=false);}
       if(!mounted||initialPick==null||initialPick.isEmpty)return;
+    }
+    if(initialPick?.length==1&&(id=='Metin Düzenle'||id=="PDF'yi Düzenle")){
+      final item=_itemForPath(initialPick!.first.path);
+      if(item?.templateV671!=null){await _reopenTemplateV671(item!);return;}
     }
     setState(() {
       _toolOriginTab=originTab;
@@ -1978,7 +1996,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
   // Every document tool shares the same real sources. File identities and
   // document content are never translated; cloud access still requires Premium.
-  Future<List<_ToolInput>> _pickToolSourcesV665(String mime,bool multiple) async {
+  Future<List<_ToolInput>> _pickToolSourcesV665(String mime,bool multiple,{String? scanProfile}) async {
     if(!mounted)return [];
     final pdf=mime=='application/pdf', image=mime=='image/*';
     final source=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -2003,7 +2021,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if(source=='gallery'){
         pictures=await _devicePickV670('image/*',pdf||multiple,'gallery');
       }else{
-        final drafts=await _captureScanSession(const []);
+        final drafts=await _captureScanSession(const [],profile:scanProfile);
         pictures=[];
         for(final d in drafts){
           final path=await _renderCroppedPreview(d,maxSide:2600);
@@ -2028,7 +2046,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<List<_ToolInput>> _devicePickV670(String mime,bool multiple,String source)async{
-    return await Navigator.push<List<_ToolInput>>(context,MaterialPageRoute(builder:(_)=>_DevicePickerV670(channel:_channel,mime:mime,multiple:multiple,location:source,browse:()=>_pickInputs(mime,multiple,startLocation:source=='device'?'default':source))))??[];
+    return _pickInputs(mime,multiple,startLocation:source=='device'?'default':source);
   }
 
   Future<void> pickFileNative({bool append=false,bool initial=false}) async {
@@ -2198,12 +2216,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             const _UiText('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
         break;
       case 'PDF -> Excel':
-        groups=['Sayfalar','Hücre düzeni','Çalışma sayfası','Sayı biçimi','OCR','Bilgi'];
+        groups=['Sayfalar','Hücre düzeni','Tablo sınırları','Çalışma sayfası','Sayı biçimi','OCR','Bilgi'];
         children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
+          flag('gridLayout','Tablo çizgilerini ve birleşik hücreleri algıla',true),
           flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
           flag('numericCells','Uygun sayıları sayısal hücreye dönüştür',false),
           flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-          const _UiText('Tablo yapısı tahmini çıkarılır; hücre içeriği ve sayısal değerleri kontrol edin.')]);break;
+          const _UiText('Çizgili tabloda ölçüler, dolgu ve birleşimler aktarılır. Emin olunmayan sayfalarda konuma göre tablo oluşturulur; sonucu kontrol edin.')]);break;
       case 'PowerPoint -> PDF':
         groups=['Slaytlar','Bilgi'];
         children.addAll([range(),const _UiText('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
@@ -2321,26 +2340,33 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _startProgressSimulation(selectedTool);
     try {
       final totals=<String,int>{};
+      int unchanged=0;
       final paths=<String>[];
       Future<List<String>> invoke(Map<String,dynamic> input)async{
         final result=await _channel.invokeMapMethod<String,dynamic>('documentV45',input);
         final path=result?['path'] as String?;
-        if(path==null||path.isEmpty)throw StateError('Dosya oluşturulamadı.');
         for(final key in ['nativePages','ocrPages','emptyPages','skippedLines']){
           totals[key]=(totals[key]??0)+((result?[key] as num?)?.toInt()??0);
         }
+        if(result?['unchanged']==true){unchanged++;return [];}
+        if(path==null||path.isEmpty)throw StateError('Dosya oluşturulamadı.');
         return [path];
       }
       if(operation=='create'||operation=='docx'){paths.addAll(await invoke(args));}
-      else{paths.addAll(await _batchConvertV668((f)=>invoke({...args,'path':f.path,'name':f.name})));}
+      else{paths.addAll(await _batchConvertV668((f)=>invoke({...args,'path':f.path,'name':f.name}),allowEmpty:operation=='ocr'));}
+      if(operation=='ocr'&&paths.isEmpty&&unchanged>0){
+        _finishProgress(success:false);
+        if(mounted)await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(_v670('Belge zaten aranabilir','Document already searchable','Dokument bereits durchsuchbar')),content:Text(_v670('Yeni metin katmanı gerekmedi. Yeni dosya oluşturulmadı.','No additional text layer was needed. No new file was created.','Keine zusätzliche Textebene nötig. Keine neue Datei erstellt.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Tamam'))]));
+        return;
+      }
       await _registerOutputs(paths,selectedTool);
       if(!mounted)return;
       filesFilter=operation=='txt'?'TXT':operation=='docx'?'DOCX':'PDF';
       if(operation=='ocr'||operation=='txt'||operation=='pdfa'&&_v45Settings['searchable']==true){
         _operationSummary='Mevcut metin: ${totals['nativePages']??0} sayfa • OCR: ${totals['ocrPages']??0} sayfa'
-          '\nMetin bulunamayan: ${totals['emptyPages']??0} • Atlanan OCR satırı: ${totals['skippedLines']??0}';
+          '\nMetin bulunamayan: ${totals['emptyPages']??0} • Atlanan OCR satırı: ${totals['skippedLines']??0} • Değişmeyen belge: $unchanged';
       }
-      if(operation=='pdfa')_operationSummary=('${_operationSummary??''}\nPDF/A-2b adayı: standart uygunluğu harici doğrulayıcı gerektirir.').trim();
+      if(operation=='pdfa')_operationSummary=('${_operationSummary??''}\nPDF/A-${_v45Settings['profile']??'2b'} adayı: yapısal ön kontrol tamamlandı; standart uygunluğu harici doğrulayıcı gerektirir.').trim();
       statusMessage=_operationSummary??'${paths.length} dosya hazır.';
       _finishProgress(success:true);
     }catch(e){
@@ -2350,7 +2376,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
-  Future<List<String>> _batchConvertV668(Future<List<String>> Function(_ToolInput) convert) async{
+  Future<List<String>> _batchConvertV668(Future<List<String>> Function(_ToolInput) convert,{bool allowEmpty=false}) async{
     final inputs=List<_ToolInput>.of(_toolInputs);
     final paths=<String>[];
     for(var i=0;i<inputs.length;i++){
@@ -2358,7 +2384,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       await _channel.invokeMethod<void>('resetProgressV64');
       if(mounted)setState(()=>processingStage='${i+1}/${inputs.length} • ${inputs[i].name}');
       final files=await convert(inputs[i]);
-      if(files.isEmpty||files.any((p)=>p.isEmpty))throw StateError('Çıktı dosyası oluşmadı.');
+      if((!allowEmpty&&files.isEmpty)||files.any((p)=>p.isEmpty))throw StateError('Çıktı dosyası oluşmadı.');
       paths.addAll(files);
       if(mounted)setState(()=>progress=math.max(progress,.90*(i+1)/inputs.length));
     }
@@ -2481,7 +2507,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           await _channel.invokeMethod<void>('resetProgressV64');
           if (mounted) setState(() => processingStage = '${i + 1}/${inputs.length} • ${input.name}');
           final res = await _channel.invokeMapMethod<String, dynamic>('compressPdf', {
-            'cachedPath': input.path, 'sourceName': input.name, 'level': compressLevel,
+            'cachedPath': input.path, 'sourceName': input.name, 'level': compressLevel,'quality':_compressQualityV672.round(),'maxSide':_compressSideV672,
           });
           final outPath = res?['path'] as String?;
           if (outPath == null || outPath.isEmpty) throw StateError('Sıkıştırma çıktısı oluşmadı.');
@@ -2800,6 +2826,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
                   icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
+                if(_completedToolV665=='PDF Sıkıştır'&&singleItem!=null&&_toolInputs.length==1)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_compareCompressionV672(_toolInputs.first.path,singleItem!.path),icon:const Icon(Icons.compare),label:Text(_v670('Önce / sonra','Before / after','Vorher / nachher')))),
                 if(singleItem?.templateV671!=null)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_reopenTemplateV671(singleItem!),icon:const Icon(Icons.edit_outlined),label:Text(_v670('Tasarımı düzenle','Edit design','Entwurf bearbeiten')))),
                 const SizedBox(height:8),
                 SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>setState((){
@@ -2809,7 +2836,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()async{
                   final tool=_completedToolV665??selectedTool;
                   setState((){showCompleted=false;_operationSummary=null;_sizeAnalysisV668=null;_clearToolSession();currentTab=2;});
-                  if(tool=='Belge Tara'||tool=='Taranan Görsel'){await openLiveCameraScanner();}else if(tools.any((t)=>t.id==tool)){await _activateTool(tool);}
+                  if(tool=='Fiş ve Fatura Tara'){await _activateTool('Fiş ve Fatura Bilgileri');}else if(tool=='Belge Tara'||tool=='Taranan Görsel'){await openLiveCameraScanner();}else if(tools.any((t)=>t.id==tool)){await _activateTool(tool);}
                 },icon:const Icon(Icons.replay_rounded),label:const _UiText('Aynı aracı tekrar kullan'))),
 
             Row(children:[
@@ -2882,10 +2909,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         ?processedItems.where((i)=>_downloadsV53.contains(i.path))
         :processedItems.where((i)=>i.tool!='İçe aktarıldı')).take(10).toList();
     final toolsById = {for(final t in tools) t.id:t};
-    final favorites = _favoriteTools.map((id)=>toolsById[id]).whereType<ToolSpec>().toList();
+    final favorites = _favoriteTools.map((id)=>toolsById[id=='Fiş ve Fatura Tara'?'Fiş ve Fatura Bilgileri':id]).whereType<ToolSpec>().toSet().toList();
     return Stack(fit:StackFit.expand,children:[
       const IgnorePointer(child:CustomPaint(painter:MintBackdropV598())),
-      RefreshIndicator(onRefresh:()=>_refreshDeviceV54(force:true),child:ListView(
+      ListView(
       physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
       Row(children:[
         Expanded(child:_UiText(_tr('recent'),style:const TextStyle(fontSize:21,fontWeight:FontWeight.w700))),
@@ -2898,10 +2925,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       ])),
       const SizedBox(height:10),
       if(_homeHistory=='downloads')...[
-        SizedBox(height:184,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:1+math.min(30,_deviceV54.length),
-          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>_deviceCardV55(i==0?null:_deviceV54[i-1],borderless:true))),
-        if(_accessSupportedV55&&!_accessV55)TextButton.icon(
-          onPressed:isBusy?null:()=>_grantV54('requestDeviceAccessV55'),icon:const Icon(Icons.folder_shared_outlined),label:const _UiText('Cihaz belgelerine erişim')),
+        SizedBox(height:184,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:1+recent.length,
+          separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>i==0?_deviceCardV55(null,borderless:true):SizedBox(width:126,child:InkWell(
+            onTap:()=>_viewItem(recent[i-1]),child:Column(children:[Expanded(child:_archiveThumb(recent[i-1])),Text(compactFileNameV57(recent[i-1].name),maxLines:1,overflow:TextOverflow.ellipsis)]))))),
       ],
       if (recent.isEmpty && _homeHistory!='downloads')
         Card(child: Padding(padding: const EdgeInsets.all(14), child: _UiText(
@@ -2941,7 +2967,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,mainAxisSpacing:8,crossAxisSpacing:8,mainAxisExtent:116),
         itemBuilder:(_,i)=>_toolTile(favorites[i])),
       if(favorites.isEmpty) Padding(padding:const EdgeInsets.symmetric(vertical:16),child:_UiText('Araçları favorilere eklemek için yıldızı kullan.')),
-    ])),]);
+    ]),]);
   }
 
   Widget _buildScannerTab() {
@@ -3118,7 +3144,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.1',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.7.4',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3219,11 +3245,22 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     )));
   }
 
+  Future<void> _compareCompressionV672(String original,String output)async{
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(ctx)=>Scaffold(appBar:AppBar(title:Text(_v670('Sıkıştırma karşılaştırması','Compression comparison','Komprimierungsvergleich'))),body:SafeArea(child:Row(children:[
+      for(final entry in [(original,_v670('Önce','Before','Vorher')),(output,_v670('Sonra','After','Nachher'))])Expanded(child:Column(children:[
+        Padding(padding:const EdgeInsets.all(8),child:Text(entry.$2+' • '+_formatSize(File(entry.$1).lengthSync()))),
+        Expanded(child:_WorkspacePreviewV48(channel:_channel,path:entry.$1,pdf:true,image:false,expand:true)),
+      ])),
+    ])))));
+  }
+
   Widget _buildCompressionOptions() {
     const levels = <(String, String, String)>[
+      ('lossless', 'Kayıpsız', 'Görseller yeniden kodlanmaz'),
       ('low', 'Hafif', 'Kalite öncelikli'),
       ('medium', 'Dengeli', 'Kalite ve boyut dengesi'),
       ('high', 'Güçlü', 'Daha küçük dosya'),
+      ('custom', 'Özel', 'Görüntü kalitesi ve çözünürlük'),
     ];
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3231,6 +3268,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         _horizontalV668([for(final item in levels)ChoiceChip(label:_UiText(item.$2),selected:compressLevel==item.$1,
           onSelected:isBusy?null:(_)=>setState(()=>compressLevel=item.$1))]),
         _UiText(levels.firstWhere((e)=>e.$1==compressLevel,orElse:()=>levels[1]).$3),
+        Text(_v670('Kaynak boyutu','Source size','Quellgröße')+': '+_formatSize(_toolInputs.fold<int>(0,(n,f)=>n+(f.size??0))),style:const TextStyle(fontWeight:FontWeight.bold)),
+        if(compressLevel=='custom')...[
+          Text('${_compressQualityV672.round()}% • ${_compressSideV672}px'),
+          Slider(min:40,max:98,value:_compressQualityV672,onChanged:isBusy?null:(v)=>setState(()=>_compressQualityV672=v)),
+          _horizontalV668([for(final n in [1000,1300,1800,2400,3000])ChoiceChip(label:Text('$n px'),selected:_compressSideV672==n,onSelected:isBusy?null:(_)=>setState(()=>_compressSideV672=n))]),
+        ],
         const SizedBox(height: 10),
         const _UiText('Metin ve vektörler görüntüye çevrilmez. Uygun fotoğraflar sıkıştırılır; zaten küçük olan PDF büyütülmez.'),
       ],
@@ -3359,7 +3402,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               title:const _UiText('Görünümü koru'),subtitle:const _UiText('Sayfaları görüntü olarak aktarır.'),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
             RadioListTile<String>(value:'editable',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
-              title:const _UiText('Düzenlenebilir metin'),subtitle:const _UiText('Metin aktarılır; özgün düzen korunmayabilir.'),
+              title:const _UiText('Düzenlenebilir metin'),subtitle:const _UiText('Metin ve algılanan tablolar düzenlenebilir; özgün düzen her zaman korunmayabilir.'),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
           ]))),
         if(selectedTool=='PDF -> JPG')_ControlGroupsV668(busy:isBusy,groups:[
@@ -3408,8 +3451,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       final sourcePanel=_WorkbenchPanelV668(create?'Metin / fotoğraf':'Dosyalar',Icons.folder_open,_controlGroupV668(sourceWidgets));
       final settings=_WorkbenchPanelV668('İşlem ayarları',Icons.tune,_controlGroupV668(optionWidgets));
       return Column(children:[
-        if(_toolInputs.isEmpty&&!create&&!keyboard)
-          Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:ClipRRect(borderRadius:BorderRadius.circular(20),child:SceneV597(key:ValueKey(selectedTool),asset:toolVisualV597(selectedTool,operation:true),height:math.min(144.0,limits.maxHeight*.25)))),
+        if(!keyboard&&limits.maxHeight>310)
+          ToolBannerV672(tool:selectedTool,height:math.min(112.0,limits.maxHeight*.17)),
         if(decorator)ListTile(dense:true,visualDensity:VisualDensity.compact,title:Text(selectedName??'',maxLines:1,overflow:TextOverflow.ellipsis),
           trailing:IconButton(tooltip:_tr('change'),onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.swap_horiz))),
         if(showPreview)Expanded(flex:5,child:Padding(padding:const EdgeInsets.fromLTRB(10,4,10,0),
@@ -3809,9 +3852,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
       ListTile(leading:const Icon(Icons.folder_open),title:const _UiText('Dosya seç'),onTap:(){Navigator.pop(ctx);_importFiles(startLocation:'internal');}),
       ListTile(leading:const Icon(Icons.grid_view),title:const _UiText('Cihazdaki belgeler'),onTap:(){Navigator.pop(ctx);_allDeviceV54();}),
-      if(_accessSupportedV55&&!_accessV55)ListTile(leading:const Icon(Icons.folder_shared_outlined),title:const _UiText('Cihaz belgelerine erişim'),onTap:(){Navigator.pop(ctx);_grantV54('requestDeviceAccessV55');}),
-      if(!_accessV55)ListTile(leading:const Icon(Icons.photo_library_outlined),title:const _UiText('Fotoğraf erişimi'),onTap:(){Navigator.pop(ctx);_grantV54('grantMediaV54');}),
-      ListTile(leading:const Icon(Icons.create_new_folder_outlined),title:const _UiText('Klasör bağla'),onTap:(){Navigator.pop(ctx);_grantV54('connectFolderV54');}),
     ])));
   }
 
@@ -4016,6 +4056,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       body = _buildProcessingView();
     } else if (showCompleted) {
       body = _buildCompletedView();
+    } else if (_bookTransitionV672) {
+      body=Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const CircularProgressIndicator(),const SizedBox(height:16),Text(_v670('Kitap sayfaları hazırlanıyor','Preparing book pages','Buchseiten werden vorbereitet'))]));
     } else if (_toolSession) {
       body = _buildToolSession();
     } else {
@@ -4104,7 +4146,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               child: Icon(fabMenuOpen ? Icons.close : Icons.add),
             )
           : null,
-      bottomNavigationBar: (showProcessing || showCompleted || _toolSession)
+      bottomNavigationBar: (showProcessing || showCompleted || _toolSession || _bookTransitionV672)
           ? null
           : NavigationBar(
               selectedIndex: currentTab,
@@ -4551,6 +4593,10 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   bool _originalV666=false;
   bool _adjustmentsV666=false;
   String? _thumbnailGeometry;
+  bool _eraseMode674=false;
+  Size? _eraseSize674;
+  Offset? _eraseStart674;
+  Rect? _eraseRect674;
 
   @override
   void initState() {
@@ -4606,7 +4652,62 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     }
   }
 
-  void _adjustImage() => setState(()=>_adjustmentsV666=!_adjustmentsV666);
+  Future<void> _stamp674() async{
+    final now=DateTime.now();
+    String pad(int n)=>n.toString().padLeft(2,'0');
+    final date='${now.year}-${pad(now.month)}-${pad(now.day)} ${pad(now.hour)}:${pad(now.minute)}';
+    var value=_draft.stampV674??date;
+    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const _UiText('Tarih / saat damgası'),
+      content:TextFormField(initialValue:value,onChanged:(v)=>value=v,maxLength:100,decoration:InputDecoration(labelText:_ui('Tarih, saat veya isteğe bağlı konum'))),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,''),child:const _UiText('Kaldır')),
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,value.trim()),child:const _UiText('Uygula')),
+      ],
+    ));
+    if(result!=null&&mounted){setState(()=>_draft.stampV674=result.isEmpty?null:result);await _refreshPreview();}
+  }
+  Future<void> _toggleErase674() async {
+    if(_eraseMode674){setState(()=>_eraseMode674=false);return;}
+    final path=_draft.processedPreviewPath;
+    if(path==null||_rendering)return;
+    try{
+      final codec=await ui.instantiateImageCodec(await File(path).readAsBytes());
+      try{
+        final frame=await codec.getNextFrame();
+        final size=Size(frame.image.width.toDouble(),frame.image.height.toDouble());
+        frame.image.dispose();
+        if(mounted)setState((){_eraseSize674=size;_eraseMode674=true;_originalV666=false;});
+      }finally{codec.dispose();}
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Önizleme hazırlanamadı. Yeniden deneyin.')));}
+  }
+  Widget _erasePreview674(String path)=>LayoutBuilder(builder:(_,constraints){
+    final size=_eraseSize674!;
+    final scale=math.min(constraints.maxWidth/size.width,constraints.maxHeight/size.height);
+    final w=size.width*scale,h=size.height*scale;
+    Offset normal(Offset p)=>Offset((p.dx/w).clamp(0,1).toDouble(),(p.dy/h).clamp(0,1).toDouble());
+    return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
+      onPanStart:_rendering?null:(e)=>setState(()=>_eraseStart674=normal(e.localPosition)),
+      onPanUpdate:_rendering?null:(e){if(_eraseStart674!=null)setState(()=>_eraseRect674=Rect.fromPoints(_eraseStart674!,normal(e.localPosition)));},
+      onPanEnd:_rendering?null:(_){
+        final r=_eraseRect674;
+        setState((){_eraseRect674=null;_eraseStart674=null;});
+        if(r==null||r.width<.006||r.height<.006)return;
+        if(r.width*r.height>.20||_draft.eraseRegionsV674.length>=12||_draft.eraseRegionsV674.fold<double>(r.width*r.height,(sum,rect)=>sum+rect.width*rect.height)>=.65){
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Daha küçük bir alan seçin (en fazla 12 alan).')));return;
+        }
+        setState(()=>_draft.eraseRegionsV674.add(r));unawaited(_refreshPreview());
+      },
+      onPanCancel:()=>setState((){_eraseStart674=null;_eraseRect674=null;}),
+      child:Stack(fit:StackFit.expand,children:[
+        Image.file(File(path),fit:BoxFit.fill,gaplessPlayback:true),
+        if(_eraseRect674!=null)Positioned(left:_eraseRect674!.left*w,top:_eraseRect674!.top*h,width:_eraseRect674!.width*w,height:_eraseRect674!.height*h,
+          child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(color:Colors.teal.withValues(alpha:.28),border:Border.all(color:Colors.tealAccent,width:2))))),
+      ]),
+    )));
+  });
+    void _adjustImage() => setState(()=>_adjustmentsV666=!_adjustmentsV666);
   void _toneV666({double? contrast,double? brightness}){
     setState((){
       _originalV666=false;
@@ -4633,7 +4734,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 children: [
                   IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
                   const Spacer(),
-                  TextButton.icon(onPressed:_thumbnailPath==null?null:()=>setState(()=>_originalV666=!_originalV666),icon:const Icon(Icons.compare,color:Colors.white),label:_UiText(_originalV666?'Orijinal':'Düzenlenen',style:const TextStyle(color:Colors.white))),
+                  TextButton.icon(onPressed:_thumbnailPath==null||_eraseMode674?null:()=>setState(()=>_originalV666=!_originalV666),icon:const Icon(Icons.compare,color:Colors.white),label:_UiText(_originalV666?'Orijinal':'Düzenlenen',style:const TextStyle(color:Colors.white))),
                   IconButton(onPressed: _adjustImage,
                     tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
                   TextButton(
@@ -4649,7 +4750,9 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    if (hasCroppedPreview)
+                    if (hasCroppedPreview&&_eraseMode674&&_eraseSize674!=null)
+                      _erasePreview674(previewPath!)
+                    else if (hasCroppedPreview)
                       InteractiveViewer(minScale:1,maxScale:5,child:Image.file(File(_originalV666?(_thumbnailPath??previewPath!):previewPath!), fit: BoxFit.contain, gaplessPlayback: true))
                     else if (_rendering)
                       const Center(child: CircularProgressIndicator(color: Colors.white))
@@ -4669,6 +4772,11 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 ),
               ),
             ),
+            if(_eraseMode674)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
+              const Expanded(child:_UiText('Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.',style:TextStyle(color:Colors.white70))),
+              IconButton(tooltip:_ui('Geri al'),onPressed:_rendering||_draft.eraseRegionsV674.isEmpty?null:(){setState(()=>_draft.eraseRegionsV674.removeLast());unawaited(_refreshPreview());},icon:const Icon(Icons.undo,color:Colors.white)),
+              TextButton(onPressed:_rendering?null:_toggleErase674,child:const _UiText('Bitti',style:TextStyle(color:Colors.white))),
+            ])),
             if (_renderError != null)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -4738,7 +4846,9 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     child: _BottomBarBtn(
                       icon: Icons.crop_free,
                       label: 'Kenar\nalgılama',
+                      enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
+                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         final res = await Navigator.push<List<Offset>>(
                           context,
                           MaterialPageRoute(builder: (_) => _CornerCropStepPage(page: _draft, onAutoDetect: widget.onDetectCorners)),
@@ -4754,7 +4864,9 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     child: _BottomBarBtn(
                       icon: Icons.rotate_right,
                       label: 'Döndür',
+                      enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
+                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         setState(() => _draft.rotateDeg = (_draft.rotateDeg + 90) % 360);
                         await _refreshPreview();
                       },
@@ -4764,12 +4876,16 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                     child: _BottomBarBtn(
                       icon: Icons.grid_on,
                       label: _draft.distortionEnabled ? 'Perspektif\naçık' : 'Perspektif\nkapalı',
+                      enabled:!_eraseMode674&&!_rendering,
                       onTap: () async {
+                        if(_draft.eraseRegionsV674.isNotEmpty){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:_UiText('Kırpma veya döndürmeden önce silmeleri geri alın.')));return;}
                         setState(() => _draft.distortionEnabled = !_draft.distortionEnabled);
                         await _refreshPreview();
                       },
                     ),
                   ),
+                  Expanded(child:_BottomBarBtn(icon:Icons.auto_fix_high,label:'Akıllı sil',onTap:(){unawaited(_toggleErase674());})),
+                  Expanded(child:_BottomBarBtn(icon:Icons.schedule,label:'Damga',enabled:!_rendering&&!_eraseMode674,onTap:(){unawaited(_stamp674());})),
                   SizedBox(
                     width: 58,
                     height: 58,
@@ -5399,6 +5515,19 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
     final replacement=await widget.retake?.call(index);
     if(mounted&&replacement!=null&&replacement.length==1)setState(()=>_pages[index]=replacement.single);
   }
+  Future<void> _readCodes674(ScanPageDraft page) async{
+    const channel=MethodChannel('tospik/saf_picker');
+    final values=await channel.invokeListMethod<String>('readScanCodesV674',{'path':page.processedPreviewPath??page.sourcePath})??const <String>[];
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:const _UiText('QR ve barkod'),
+      content:SizedBox(width:320,child:values.isEmpty?const _UiText('Okunabilir kod bulunamadı.'):ListView.separated(
+        shrinkWrap:true,itemCount:values.length,separatorBuilder:(_,__)=>const Divider(),
+        itemBuilder:(_,i)=>Row(children:[Expanded(child:SelectableText(values[i])),IconButton(tooltip:_ui('Kopyala'),onPressed:()=>Clipboard.setData(ClipboardData(text:values[i])),icon:const Icon(Icons.copy))]),
+      )),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('Kapat'))],
+    ));
+  }
   Widget _pageReview() {
     if (_pages.isEmpty) return const Center(child: _UiText('Yeni sayfa ekleyin.'));
     final index = _selected.clamp(0, _pages.length - 1).toInt();
@@ -5428,8 +5557,12 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
         IconButton(onPressed: index < _pages.length - 1 && !_busy ? () => _movePage(1) : null,
           icon: const Icon(Icons.chevron_right), tooltip: _ui('Sonraki sayfa')),
       ]),
-      TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
-        icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
+      Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
+          icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
+        if(!widget.idMode)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_readCodes674(page)),
+          icon:const Icon(Icons.qr_code_scanner),label:const _UiText('QR ve barkod')),
+      ]),
       if(widget.idMode)_IdGlareHintV671(key:ValueKey(page.sourcePath),path:page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(widget.idMode&&widget.retake!=null)TextButton.icon(
@@ -7101,9 +7234,13 @@ class _DocumentV45OptionsState extends State<_DocumentV45Options>{
         ])),
         _WorkbenchPanelV668('Sayfa numarası',Icons.pin,_toggle('numbers','Sayfa numarası ekle')),
       ]else if(op=='pdfa')...[
+        _WorkbenchPanelV668('PDF/A',Icons.archive_outlined,_controlGroupV668([
+          for(final profile in ['1b','2b','3b'])RadioListTile<String>(dense:true,value:profile,groupValue:v['profile'] as String? ?? '2b',title:Text('PDF/A-$profile'),subtitle:Text(_v670('Doğrulanmamış arşiv adayı','Unvalidated archive candidate','Ungeprüfter Archivkandidat')),onChanged:widget.busy?null:(a)=>_set('profile',a)),
+          Text(_v670('1a, 2a, 2u, 3a, 3u, 4, 4e ve 4f henüz desteklenmiyor.','1a, 2a, 2u, 3a, 3u, 4, 4e and 4f are not supported yet.','1a, 2a, 2u, 3a, 3u, 4, 4e und 4f werden noch nicht unterstützt.')),
+        ])),
         _WorkbenchPanelV668('Kalite',Icons.tune,_quality()),
         _WorkbenchPanelV668('OCR',Icons.document_scanner,_toggle('searchable','Latin OCR ile aranabilir metin ekle')),
-        const _WorkbenchPanelV668('Bilgi',Icons.info_outline,_UiText('PDF/A-2b adayı — sRGB renk profili ve arşiv meta verisi eklenir. Sayfalar görsel tabanlı yeniden oluşturulur; etkileşimli öğeler korunmaz. Standart uygunluğu harici doğrulayıcı ile kontrol edilmelidir.')),
+        const _WorkbenchPanelV668('Bilgi',Icons.info_outline,_UiText('PDF/A arşiv adayı — sRGB renk profili ve arşiv meta verisi eklenir. Sayfalar görsel tabanlı yeniden oluşturulur; etkileşimli öğeler korunmaz. Standart uygunluğu harici doğrulayıcı ile kontrol edilmelidir.')),
       ]else...[
         if(txt)...[
           _WorkbenchPanelV668('OCR modeli',Icons.language,DropdownButtonFormField<String>(value:v['script'] as String? ?? widget.defaultScript,

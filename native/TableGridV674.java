@@ -1,0 +1,148 @@
+import java.util.*;
+
+/** Conservative reconstruction of an axis-aligned ruled table from the rendered
+ * page. Coordinates are pixels; physical dimensions are supplied by the PDF.
+ * Never interprets a missing line as a merge unless the component is rectangular. */
+public final class TableGridV674 {
+    private TableGridV674(){}
+    public static final class Cell {
+        public final int row,col,rows,cols;
+        public String text="", fill="FFFFFF", family="Arial";
+        public double size=11;
+        public boolean bold,italic;
+        public String align="left";
+        Cell(int r,int c,int rs,int cs){row=r;col=c;rows=rs;cols=cs;}
+    }
+    public static final class Grid {
+        public final int[] x,y; public final double sx,sy;
+        public final List<Cell> cells;
+        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells){this.x=x;this.y=y;this.sx=sx;this.sy=sy;this.cells=cells;}
+        public int rows(){return y.length-1;}
+        public int cols(){return x.length-1;}
+    }
+    private static boolean dark(int p){
+        int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+        return (r*30+g*59+b*11)/100<155;
+    }
+    private static int pixel(int[] p,int w,int x,int y){return p[y*w+x];}
+    private static boolean ink(int[] p,int w,int h,int x,int y,boolean horizontal){
+        for(int d=-1;d<=1;d++){
+            int xx=x+(horizontal?0:d),yy=y+(horizontal?d:0);
+            if(xx>=0&&xx<w&&yy>=0&&yy<h&&dark(pixel(p,w,xx,yy)))return true;
+        }
+        return false;
+    }
+    private static double coverage(int[] p,int w,int h,int fixed,int lo,int hi,boolean horizontal){
+        int hits=0,n=0;
+        for(int i=lo+2;i<hi-1;i++){n++;if(ink(p,w,h,horizontal?i:fixed,horizontal?fixed:i,horizontal))hits++;}
+        return n==0?0:(double)hits/n;
+    }
+    private static int[] lines(int[] p,int w,int h,boolean horizontal){
+        int length=horizontal?w:h,count=horizontal?h:w;
+        int min=Math.max(24,(int)(length*.12));
+        List<Integer> positions=new ArrayList<>();
+        int start=-1,last=-1;
+        for(int k=2;k<count-2;k++){
+            int run=0,miss=0,best=0;
+            for(int j=2;j<length-2;j++){
+                if(dark(pixel(p,w,horizontal?j:k,horizontal?k:j))){run+=miss+1;miss=0;best=Math.max(best,run);}
+                else if(++miss>2){run=0;miss=0;}
+            }
+            if(best>=min){
+                if(start<0)start=k;
+                last=k;
+            }else if(start>=0&&k-last>2){positions.add((start+last)/2);start=-1;}
+        }
+        if(start>=0)positions.add((start+last)/2);
+        return positions.stream().mapToInt(Integer::intValue).toArray();
+    }
+    private static int find(int[] a,int i){while(a[i]!=i){a[i]=a[a[i]];i=a[i];}return i;}
+    private static void join(int[] a,int i,int j){a[find(a,i)]=find(a,j);}
+    private static int bin(int[] a,double v){int i=Arrays.binarySearch(a,(int)Math.floor(v));if(i<0)i=-i-2;return i>=0&&i<a.length-1?i:-1;}
+    private static String fill(int[] p,int w,int x1,int y1,int x2,int y2){
+        int[] rs=new int[25],gs=new int[25],bs=new int[25];int n=0;
+        for(int j=1;j<=5;j++)for(int i=1;i<=5;i++){
+            int c=pixel(p,w,x1+(x2-x1)*i/6,y1+(y2-y1)*j/6);
+            rs[n]=(c>>16)&255;gs[n]=(c>>8)&255;bs[n++]=c&255;
+        }
+        Arrays.sort(rs);Arrays.sort(gs);Arrays.sort(bs);
+        return String.format(Locale.ROOT,"%02X%02X%02X",rs[12],gs[12],bs[12]);
+    }
+    /** Returns null for uncertain, multiple, unruled or nonrectangular geometry.
+     * Text coordinates use top-left pixel bounds, not baselines. */
+    public static Grid detect(int[] p,int w,int h,double pageW,double pageH,List<OfficeDocuments.PositionedText> words){
+        if(w<40||h<40||p.length!=(long)w*h||pageW<=0||pageH<=0)return null;
+        int[] x=lines(p,w,h,false),y=lines(p,w,h,true);
+        if(x.length<3||y.length<3||x.length>81||y.length>301)return null;
+        int l=x[0],r=x[x.length-1],t=y[0],b=y[y.length-1];
+        if(r-l<w*.15||b-t<h*.07)return null;
+        if(coverage(p,w,h,t,l,r,true)<.8||coverage(p,w,h,b,l,r,true)<.8||
+           coverage(p,w,h,l,t,b,false)<.8||coverage(p,w,h,r,t,b,false)<.8)return null;
+        int nr=y.length-1,nc=x.length-1;
+        for(int i=0;i<nr;i++)if(y[i+1]-y[i]<7)return null;
+        for(int i=0;i<nc;i++)if(x[i+1]-x[i]<7)return null;
+        int[] parent=new int[nr*nc];for(int i=0;i<parent.length;i++)parent[i]=i;
+        for(int i=0;i<nr;i++)for(int j=0;j<nc;j++){
+            if(j+1<nc){
+                double v=coverage(p,w,h,x[j+1],y[i],y[i+1],false);
+                if(v<.20)join(parent,i*nc+j,i*nc+j+1);else if(v<.72)return null;
+            }
+            if(i+1<nr){
+                double v=coverage(p,w,h,y[i+1],x[j],x[j+1],true);
+                if(v<.20)join(parent,i*nc+j,(i+1)*nc+j);else if(v<.72)return null;
+            }
+        }
+        Map<Integer,int[]> bounds=new LinkedHashMap<>();
+        for(int i=0;i<nr;i++)for(int j=0;j<nc;j++){
+            int k=find(parent,i*nc+j);int[] a=bounds.get(k);
+            if(a==null){a=new int[]{i,j,i,j,0};bounds.put(k,a);}
+            a[0]=Math.min(a[0],i);a[1]=Math.min(a[1],j);a[2]=Math.max(a[2],i);a[3]=Math.max(a[3],j);a[4]++;
+        }
+        Map<Integer,Cell> map=new LinkedHashMap<>();Map<Integer,List<OfficeDocuments.PositionedText>> content=new HashMap<>();
+        double sx=pageW/w,sy=pageH/h;
+        for(Map.Entry<Integer,int[]> e:bounds.entrySet()){
+            int[] a=e.getValue();int rs=a[2]-a[0]+1,cs=a[3]-a[1]+1;
+            if(rs*cs!=a[4])return null;
+            // Rectangular union alone is insufficient: an internal visible
+            // divider would be lost if the region were exported as a merge.
+            for(int rr=a[0];rr<=a[2];rr++)for(int cc=a[1];cc<=a[3];cc++){
+                if(cc<a[3]&&coverage(p,w,h,x[cc+1],y[rr],y[rr+1],false)>=.20)return null;
+                if(rr<a[2]&&coverage(p,w,h,y[rr+1],x[cc],x[cc+1],true)>=.20)return null;
+            }
+            Cell c=new Cell(a[0],a[1],rs,cs);c.fill=fill(p,w,x[c.col],y[c.row],x[c.col+cs],y[c.row+rs]);map.put(e.getKey(),c);
+        }
+        for(OfficeDocuments.PositionedText f:words){
+            if(f.text==null||f.text.trim().isEmpty())continue;
+            int col=bin(x,f.x+f.w/2),row=bin(y,f.y+f.h/2);
+            // Do not discard text outside the table or spanning a real boundary.
+            if(row<0||col<0)return null;
+            int k=find(parent,row*nc+col);Cell c=map.get(k);
+            if(f.x<x[c.col]-3||f.x+f.w>x[c.col+c.cols]+3||f.y<y[c.row]-3||f.y+f.h>y[c.row+c.rows]+3)return null;
+            content.computeIfAbsent(k,z->new ArrayList<>()).add(f);
+        }
+        if(content.isEmpty())return null;
+        for(Map.Entry<Integer,List<OfficeDocuments.PositionedText>> e:content.entrySet()){
+            Cell c=map.get(e.getKey());List<OfficeDocuments.PositionedText> fs=e.getValue();
+            fs.sort(Comparator.comparingDouble(f->f.y+f.h/2));
+            List<List<OfficeDocuments.PositionedText>> rows=new ArrayList<>();
+            for(OfficeDocuments.PositionedText f:fs){
+                if(rows.isEmpty()||Math.abs(rows.get(rows.size()-1).get(0).y-f.y)>Math.max(3,f.h*.5))rows.add(new ArrayList<>());
+                rows.get(rows.size()-1).add(f);
+            }
+            StringBuilder v=new StringBuilder();double left=Double.MAX_VALUE,right=0;
+            for(List<OfficeDocuments.PositionedText> line:rows){
+                line.sort(Comparator.comparingDouble(f->f.x));if(v.length()>0)v.append('\n');
+                OfficeDocuments.PositionedText prev=null;
+                for(OfficeDocuments.PositionedText f:line){
+                    if(prev!=null&&f.x-prev.x-prev.w>Math.max(1,f.h*.19))v.append(' ');
+                    v.append(f.text);prev=f;left=Math.min(left,f.x);right=Math.max(right,f.x+f.w);
+                }
+            }
+            OfficeDocuments.PositionedText first=fs.get(0);
+            c.text=v.toString();c.family=first.family;c.size=Math.max(6,Math.min(72,first.size*sy));c.bold=first.bold;c.italic=first.italic;
+            double lm=left-x[c.col],rm=x[c.col+c.cols]-right;
+            c.align=Math.abs(lm-rm)<Math.max(3,(x[c.col+c.cols]-x[c.col])*.08)?"center":rm<lm*.35?"right":"left";
+        }
+        return new Grid(x,y,sx,sy,new ArrayList<>(map.values()));
+    }
+}

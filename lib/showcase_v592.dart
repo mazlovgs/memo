@@ -436,7 +436,7 @@ class _SceneV597State extends State<SceneV597> with SingleTickerProviderStateMix
           final t=reduced?0.0:math.sin(motion.value*math.pi);
           final slide=reduced?0.0:math.sin(motion.value*math.pi*2);
           return Stack(fit:StackFit.expand,children:[
-            Transform.translate(offset:Offset(slide*2, -t*3),child:Transform.scale(scale:1+t*.055,child:child)),
+            Transform.translate(offset:widget.fit==BoxFit.contain?Offset.zero:Offset(slide*2, -t*3),child:Transform.scale(scale:widget.fit==BoxFit.contain?1-t*.025:1+t*.055,child:child)),
             if(widget.brand)Positioned(top:8,right:8,child:Transform.rotate(angle:slide*.065,child:
               Image.asset('assets/tospik_brand_v592.png',width:50,height:50))),
             if(!reduced&&widget.height>=100)IgnorePointer(child:CustomPaint(painter:_SceneLightV597(motion.value))),
@@ -501,4 +501,18 @@ class RaisedIconV598 extends StatelessWidget {
       gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xffd5f5e4),Color(0xff5eb897)]),
       border:Border.all(color:const Color(0xffa3e4c3)),boxShadow:const [BoxShadow(color:Color(0x29156145),blurRadius:5,offset:Offset(1,3))]),
     child:Icon(icon,color:const Color(0xff125642),size:size*.58));
+}
+
+/// Original per-tool artwork, retained while a document is selected.
+class ToolBannerV672 extends StatelessWidget {
+  const ToolBannerV672({super.key,required this.tool,this.height=100});
+  final String tool; final double height;
+  @override Widget build(BuildContext context){
+    final scheme=Theme.of(context).colorScheme;
+    return Padding(padding:const EdgeInsets.fromLTRB(12,5,12,5),child:Container(
+      decoration:BoxDecoration(color:scheme.primaryContainer.withValues(alpha:.28),borderRadius:BorderRadius.circular(16),border:Border.all(color:scheme.outlineVariant),boxShadow:[BoxShadow(color:scheme.shadow.withValues(alpha:.09),blurRadius:7,offset:const Offset(0,3))]),
+      clipBehavior:Clip.antiAlias,
+      child:SceneV597(key:ValueKey('banner/$tool'),asset:toolVisualV597(tool,operation:true),height:height,fit:BoxFit.contain),
+    ));
+  }
 }

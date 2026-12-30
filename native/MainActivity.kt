@@ -487,7 +487,24 @@ class MainActivity : FlutterFragmentActivity() {
                                     "fields"->engine.fields(path)
                                     "detectFields"->{
                                         val page=(args["page"] as? Number)?.toInt()?:0
-                                        SmartRulesV669.formCandidates(canvasOcrV49(path,page,detail=true),page)
+                                        val ocr=try{SmartRulesV669.formCandidates(canvasOcrV49(path,page,detail=true),page)}catch(_:Exception){emptyList<Map<String,Any>>()}
+                                        val png=renderReaderPage(path,page,1400)
+                                        val bitmap=BitmapFactory.decodeByteArray(png,0,png.size)?:error("Page unavailable")
+                                        try{
+                                            val pixels=IntArray(bitmap.width*bitmap.height)
+                                            bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                                            val geometry=SmartRulesV669.boxFieldsV673(pixels,bitmap.width,bitmap.height,page)
+                                            val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page).filter{r->geometry.none{g->
+                                                val rx=(r["x"] as Number).toDouble();val ry=(r["y"] as Number).toDouble()
+                                                val gx=(g["x"] as Number).toDouble();val gy=(g["y"] as Number).toDouble()
+                                                rx>=gx-.02&&rx<=gx+(g["w"] as Number).toDouble()&&ry>=gy-.02&&ry<=gy+(g["h"] as Number).toDouble()
+                                            }}
+                                            (ocr+(geometry+rules).filter{g->ocr.none{o->
+                                                fun coordinate(m:Map<String,*>,k:String)=(m[k] as Number).toDouble()
+                                                kotlin.math.abs(coordinate(g,"y")-coordinate(o,"y"))<.025 &&
+                                                kotlin.math.abs(coordinate(g,"x")-coordinate(o,"x"))<.05
+                                            }}).take(100)
+                                        }finally{bitmap.recycle()}
                                     }
                                     "fillDetected"->SmartDocumentsV669(this,::decodeOrientedBitmap).fillDetected(path,args["entries"] as? List<*> ?: emptyList<Any>())
                                     "sensitive"->{
@@ -789,6 +806,22 @@ class MainActivity : FlutterFragmentActivity() {
                             "corners" to if (detected) state.corners else emptyList<List<Double>>()
                         ))
                     }
+                    "readScanCodesV674" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        ioExecutor.execute {
+                            try{
+                                val bitmap=decodeOrientedBitmap(path,2400)
+                                try{
+                                    val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
+                                    try{
+                                        val codes=Tasks.await(reader.process(InputImage.fromBitmap(bitmap,0)),25,TimeUnit.SECONDS)
+                                        val values=codes.mapNotNull{code->code.rawValue?.take(8192)}.distinct().take(30)
+                                        runOnUiThread{result.success(values)}
+                                    }finally{reader.close()}
+                                }finally{bitmap.recycle()}
+                            }catch(e:Exception){runOnUiThread{result.error("SCAN_CODE_ERR",e.message,null)}}
+                        }
+                    }
                     "normalizeScanImage" -> {
                         val path = call.argument<String>("path") ?: ""
                         ioExecutor.execute {
@@ -838,6 +871,8 @@ class MainActivity : FlutterFragmentActivity() {
                                 val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
+                                    ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"))
+                                    ScanCleanupV674.stamp(processed,call.argument<String>("stampV674"))
                                     FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
                                 } finally { processed.recycle() }
                                 runOnUiThread { result.success(outFile.absolutePath) }
@@ -1056,12 +1091,11 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         try {
                             // Android photo picker grants only selected media, no broad gallery permission.
-                            if(startLocation=="gallery"&&mime=="image/*"&&Build.VERSION.SDK_INT>=33){
+                            if(startLocation=="gallery"&&mime=="image/*"&&Build.VERSION.SDK_INT>=33&&!allowMultiple){
                                 try{
                                     val photoPicker=Intent("android.provider.action.PICK_IMAGES").apply{
                                         type="image/*"
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        if(allowMultiple)putExtra("android.provider.extra.PICK_IMAGES_MAX",20)
                                     }
                                     startActivityForResult(photoPicker,reqPickFiles)
                                 }catch(_:android.content.ActivityNotFoundException){startActivityForResult(intent,reqPickFiles)}
@@ -1573,7 +1607,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
                         executeProgressV64 {
                             try {
-                                val out = PdfToolsV42(this).compress(cachedPath, sourceName, level)
+                                val out = PdfToolsV42(this).compress(cachedPath, sourceName, level, call.argument<Int>("quality")?:80, call.argument<Int>("maxSide")?:1800)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("COMP_PDF_ERR", e.message, null) }
@@ -2111,13 +2145,13 @@ class MainActivity : FlutterFragmentActivity() {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         // The adaptive paper filters must operate on the oriented crop, not
         // on the full frame or a previously processed preview.
-        if (filter in setOf("paper", "paper_gray", "document", "bw", "mono")) {
+        if (filter in setOf("paper", "paper_gray", "document", "bw", "mono", "whiteboard")) {
             canvas.drawBitmap(rotated, 0f, 0f, paint)
             if (rotated !== src) rotated.recycle()
             try {
                 // Normalize illumination before applying the filter-specific tonal curve.
                 // Preview and final export use this exact same path at their respective resolutions.
-                enhancePaper(out, filter != "paper", 1f, 0f)
+                enhancePaper(out, filter != "paper" && filter != "whiteboard", 1f, 0f)
                 if (filter == "paper") sharpenDocument(out, ink = true)
                 ScanToneV49.enhance(out.width,out.height,filter,contrast.toDouble(),brightness.toDouble(),
                     object : ScanToneV49.Rows {
@@ -2135,6 +2169,12 @@ class MainActivity : FlutterFragmentActivity() {
         val cm = ColorMatrix()
         when (filter) {
             "original" -> Unit
+            "screen" -> {
+                cm.postConcat(ColorMatrix(floatArrayOf(
+                    1.10f,0f,0f,0f,-10f, 0f,1.10f,0f,0f,-10f,
+                    0f,0f,1.10f,0f,-10f, 0f,0f,0f,1f,0f
+                )))
+            }
             "photo" -> {
                 cm.postConcat(ColorMatrix(floatArrayOf(
                     1.06f, 0f, 0f, 0f, -8f,
@@ -2262,6 +2302,8 @@ class MainActivity : FlutterFragmentActivity() {
             val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
 
             try {
+                ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>)
+                ScanCleanupV674.stamp(processed,p["stampV674"] as? String)
                 val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }
                 val png = !saveAsPdf && imageFormat == "PNG"
                 val ext = if(png) "png" else "jpg"
@@ -2557,10 +2599,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val native=if(nativeText!=null&&stripper!=null){
                             stripper.startPage=i+1;stripper.endPage=i+1;stripper.getText(nativeText).trim()
                         }else ""
-                        if(editable&&native.isNotBlank()){
-                            val layout=PdfLayoutV669.page(nativeText!!,i)
-                            if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
-                        }else renderer.openPage(i).use{page->
+                        renderer.openPage(i).use{page->
                             val scale=minOf(2f,1800f/page.width,2546f/page.height)
                             val width=(page.width*scale).toInt().coerceAtLeast(1)
                             val height=(page.height*scale).toInt().coerceAtLeast(1)
@@ -2570,9 +2609,17 @@ class MainActivity : FlutterFragmentActivity() {
                                 page.render(bitmap,null,Matrix().apply{setScale(width.toFloat()/page.width,height.toFloat()/page.height)},PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                 if(recognizer==null)sink.image(page.width,page.height){stream->
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
+                                }else if(native.isNotBlank()&&nativeText!=null){
+                                    val glyphs=PdfLayoutV669.gridGlyphs(nativeText,i,width,height)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs)
+                                    if(grid!=null)sink.table674(grid)else{
+                                        val layout=PdfLayoutV669.page(nativeText,i)
+                                        if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
+                                    }
                                 }else{
                                     val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),60,java.util.concurrent.TimeUnit.SECONDS)
-                                    sink.positioned(PdfLayoutV669.ocr(vision,width,height))
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,PdfLayoutV669.gridOcr(vision))
+                                    if(grid!=null)sink.table674(grid)else sink.positioned(PdfLayoutV669.ocr(vision,width,height))
                                 }
                             }finally{bitmap.recycle()}
                         }

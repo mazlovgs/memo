@@ -27,6 +27,14 @@ public final class PdfEditRules {
         if(ratio<.65f)throw new IllegalArgumentException("Metin çok uzun. Kısaltın veya yeni metin kutusu ekleyin.");
         return new float[]{horizontal*ratio,0f};
     }
+    /** Proportional font fitting with a readable lower bound. */
+    public static float autoSizeV672(float original,float replacement,float requested,float fontSize,boolean enabled) {
+        if(!Float.isFinite(original)||!Float.isFinite(replacement)||!Float.isFinite(requested)||!Float.isFinite(fontSize)
+            ||original<=0||replacement<0||requested<=0||fontSize<=0)throw new IllegalArgumentException("Invalid text geometry");
+        if(!enabled||replacement==0||replacement*requested<=original)return requested;
+        float factor=Math.min(requested,original/replacement);
+        return Math.max(Math.min(requested,3f/fontSize),factor);
+    }
     public static void password(String p) {
         if(p==null||p.trim().isEmpty()||p.length()<8||p.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>127)
             throw new IllegalArgumentException("Parola en az 8 karakter ve en fazla 127 UTF-8 bayt olmalı.");

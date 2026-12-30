@@ -345,15 +345,15 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
-  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=true,bool fitText=true,double textSize=1,int? textColor,double moveX=0,double moveY=0}) async {
+  Future<void> _replaceOriginal(Map<String,dynamic> region,String replacement,{bool fallbackFont=true,bool fitText=true,double textSize=1,int? textColor,double moveX=0,double moveY=0,bool paragraph=false,double paragraphWidth=.65,double paragraphHeight=.16}) async {
     if(_blocked)return;
     final before=region['text'] as String;
-    if(before==replacement&&moveX==0&&moveY==0&&textSize==1&&textColor==null){
+    if(!paragraph&&before==replacement&&moveX==0&&moveY==0&&textSize==1&&textColor==null){
       final prior=_entries.where((e)=>e['kind']=='replace'&&e['page']==_page&&e['find']==before).toList();
       if(prior.isNotEmpty){_checkpoint();setState((){_entries.removeWhere((e)=>prior.any((p)=>identical(p,e)));_selected=null;_ocrMode=false;});}
       return;
     }
-    final item=<String,dynamic>{'kind':'replace','page':_page,'find':before,'replacement':replacement,'fallbackFontV599':fallbackFont,'fitTextV600':fitText,'textSizeV600':textSize,'textColorV600':textColor,'moveXV599':moveX,'moveYV599':moveY};
+    final item=<String,dynamic>{'kind':'replace','page':_page,'find':before,'replacement':paragraph?'':replacement,if(paragraph)...{'paragraphV673':replacement,'paragraphWidthV673':paragraphWidth,'paragraphHeightV673':paragraphHeight,'x':region['x'],'y':region['y'],'inkColor':region['inkColor']},'fallbackFontV599':fallbackFont,'fitTextV600':fitText,'textSizeV600':textSize,'textColorV600':textColor,'moveXV599':moveX,'moveYV599':moveY};
     Map<String,dynamic>? prior;
     for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==before){prior=e;break;}}
     if(prior!=null&&moveX==0&&moveY==0){
@@ -366,7 +366,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         'name':widget.name,'previewPage':_page});
       if(!mounted)return;
       if(result==null||result.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
-      if(prior!=null){_checkpoint();setState((){prior!.addAll(item);_ocrMode=false;_selected=null;});}else{_add(item);}
+      if(prior!=null){_checkpoint();setState((){prior!.clear();prior!.addAll(item);_ocrMode=false;_selected=null;});}else{_add(item);}
       if(widget.objectModeV599&&_entries.where((e)=>e['page']==_page).every((e)=>e['kind']=='replace'||e['kind']=='moveImageV598')){
         final key=jsonEncode([widget.path,_page,_entries.where((e)=>e['page']==_page&&(e['kind']=='replace'||e['kind']=='moveImageV598')).toList()]);
         setState((){_nativePreviewV598=result;_previewKeyV598=key;_previewRequestV598=key;_selected=null;});
@@ -381,7 +381,11 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     String value=(existing?['text']??region['text']) as String;
     final native=region['native']==true&&existing==null;
     bool fallbackFont=true,fitText=true;double textSize=1;int? textColor;
-    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']){value=e['replacement'] as String;fallbackFont=e['fallbackFontV599']!=false;fitText=e['fitTextV600']!=false;textSize=_n(e,'textSizeV600',1);textColor=e['textColorV600'] as int?;}}}
+    bool paragraph=existing?['paragraphWidthV673']!=null;
+    double paragraphWidth=_n(existing??region,'paragraphWidthV673',.65).clamp(.05,.95).toDouble();
+    double paragraphHeight=_n(existing??region,'paragraphHeightV673',.16).clamp(.03,.75).toDouble();
+
+    if(native){for(final e in _entries){if(e['kind']=='replace'&&e['page']==_page&&e['find']==region['text']){value=(e['paragraphV673']??e['replacement']) as String;paragraph=e['paragraphV673']!=null;paragraphWidth=_n(e,'paragraphWidthV673',.65);paragraphHeight=_n(e,'paragraphHeightV673',.16);fallbackFont=e['fallbackFontV599']!=false;fitText=e['fitTextV600']!=false;textSize=_n(e,'textSizeV600',1);textColor=e['textColorV600'] as int?;}}}
     double factor=_n(existing??region,'fontFactor',.78).clamp(.50,1.05).toDouble();
     int color=(existing?['color']??region['inkColor']??0x111111) as int;
     final result=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
@@ -389,9 +393,17 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         _UiText(native?'Özgün font ve renk önceliklidir. Eksik harflerde uyumlu font kullanılabilir; sonuç PDF önizlemesinde kontrol edilir.':'Bu işlem görsel bir yama oluşturur; özgün tarama içeriği kalabilir.'),
         const SizedBox(height:10),
-        TextFormField(initialValue:value,autofocus:true,maxLength:native?300:500,maxLines:1,
+        TextFormField(initialValue:value,autofocus:true,maxLength:paragraph?1000:native?300:500,maxLines:paragraph?4:1,
           decoration:InputDecoration(labelText:_ui('Yeni metin (boşsa sil)'),border:const OutlineInputBorder()),
           onChanged:(s)=>value=s),
+        SwitchListTile(contentPadding:EdgeInsets.zero,value:paragraph,title:Text(_v670('Paragraf kutusu','Paragraph box','Absatzfeld')),onChanged:(v)=>update(()=>paragraph=v)),
+        if(paragraph)...[
+          Text(_v670('Kutunun genişliğini ve yüksekliğini ayarla. Diğer içerikler otomatik taşınmaz; önizlemeyi kontrol et.','Adjust box width and height. Other content is not reflowed; check preview.','Breite und Höhe einstellen. Andere Inhalte werden nicht verschoben; Vorschau prüfen.')),
+          Text(_v670('Genişlik','Width','Breite')+' %${(paragraphWidth*100).round()}'),
+          Slider(min:.05,max:.95,value:paragraphWidth,onChanged:(v)=>update(()=>paragraphWidth=v)),
+          Text(_v670('Yükseklik','Height','Höhe')+' %${(paragraphHeight*100).round()}'),
+          Slider(min:.03,max:.75,value:paragraphHeight,onChanged:(v)=>update(()=>paragraphHeight=v)),
+        ],
         _ControlGroupsV668(groups:[
           _WorkbenchPanelV668('Metin',Icons.text_fields,const _UiText('Özgün biçim tercih edilir.')),
           _WorkbenchPanelV668('Biçim',Icons.format_bold,_controlGroupV668([
@@ -412,7 +424,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         ],
         if(native)CheckboxListTile(contentPadding:EdgeInsets.zero,value:fitText,
           title:const _UiText('Uzun metni alana sığdır'),
-          subtitle:const _UiText('Yazı yüksekliği korunur; harf genişliği azaltılabilir.'),
+          subtitle:const _UiText('Gerekirse yazı boyutu küçültülür; okunamayacak kadar küçük metin kabul edilmez.'),
           onChanged:(v)=>update(()=>fitText=v??true)),
         if(native)CheckboxListTile(contentPadding:EdgeInsets.zero,value:fallbackFont,
           title:const _UiText('Gerekirse uyumlu font kullan'),
@@ -426,7 +438,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
 
         FilledButton(onPressed:()=>Navigator.pop(ctx,native?'native':'visual'),child:_UiText(native?'Kaydet':'Görsel düzeltmeyi uygula'))])));
     if(!mounted||result==null)return;
-    if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont,fitText:fitText,textSize:textSize,textColor:textColor);return;}
+    if(!paragraph&&value.contains('\n')){setState(()=>_error=_v670('Çok satırlı metin için paragraf kutusunu aç.','Enable paragraph box for multiple lines.','Für mehrere Zeilen Absatzfeld aktivieren.'));return;}
+    if(result=='native'){await _replaceOriginal(region,value.trim(),fallbackFont:fallbackFont,fitText:fitText,textSize:textSize,textColor:textColor,paragraph:paragraph&&value.trim().isNotEmpty,paragraphWidth:paragraphWidth,paragraphHeight:paragraphHeight);return;}
     if(result=='visualNative'){
       final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:const _UiText('Görsel yama'),
@@ -436,7 +449,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(!mounted||accepted!=true)return;
       color=textColor??color;factor=(factor*textSize).clamp(.50,1.05).toDouble();
     }
-    final item=<String,dynamic>{...region,'native':false,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor};
+    final item=<String,dynamic>{...region,'native':false,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor,'paragraphWidthV673':paragraph?paragraphWidth:null,'paragraphHeightV673':paragraph?paragraphHeight:null};
     // Validate the actual PDF output before committing, including text width.
     setState((){_working=true;_error=null;});widget.onBusy(true);
     try{
@@ -563,7 +576,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h,ew=_n(e,'width',0)*w,eh=_n(e,'height',0)*h;
     final active=identical(_selected,e)||identical(_activeRegionV671,e);
     final image=!patch&&e.containsKey('imageOp');
-    final movable=!widget.textOnlyV668&&(image||(!patch&&!_signOnly&&e['native']==true));
+    final movable=!widget.textOnlyV668&&(image||(!patch&&!_signOnly&&e['native']==true&&!_entries.any((p)=>p['page']==_page&&p['find']==e['text']&&p['paragraphV673']!=null)));
     final delta=active&&movable?(_objectDragV599??Offset.zero):Offset.zero;
     return Positioned(left:(x+delta.dx).clamp(0.0,math.max(0.0,w-ew)).toDouble(),top:(y+delta.dy).clamp(0.0,math.max(0.0,h-eh)).toDouble(),width:ew,height:eh,child:GestureDetector(
       key:patch?ObjectKey(e):null,behavior:HitTestBehavior.opaque,
@@ -583,8 +596,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           await _replaceOriginal(e,value,fallbackFont:fallback,fitText:fit,textSize:textSize,textColor:textColor,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
         }
       },
-      onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):(){if(widget.selectTextV671||widget.objectModeV599||widget.textOnlyV668){setState(()=>_activeRegionV671=e);}else{_editOcr(e);}},
-      child:patch?DecoratedBox(decoration:BoxDecoration(
+      onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):(){setState(()=>_activeRegionV671=e);_editOcr(e);},
+      child:patch&&e['paragraphWidthV673']!=null?DecoratedBox(decoration:BoxDecoration(border:Border.all(color:active?Colors.teal:Colors.blueAccent,width:active?2:1))):patch?DecoratedBox(decoration:BoxDecoration(
         color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:const Color(0xff12695e),width:2):null),
         child:ClipRect(child:Align(alignment:Alignment.centerLeft,
           child:Text(e['text'] as String,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
@@ -835,12 +848,13 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Widget build(BuildContext context){
     final theme=Theme.of(context), selected=_selected;
     final pageEntries=_entries.where((e)=>e['page']==_page).toList();
-    final replacement=pageEntries.where((e)=>e['kind']=='replace'||e['kind']=='moveImageV598').toList();
+    final replacement=pageEntries.where((e)=>e['kind']=='replace'||e['kind']=='moveImageV598'||e['kind']=='ocrReplace'&&e['paragraphWidthV673']!=null).toList();
     final previewKey=jsonEncode([widget.path,_page,replacement]);
     _scheduleNativePreviewV598(previewKey,replacement);
     final displayedBytes=replacement.isNotEmpty&&_previewKeyV598==previewKey?_nativePreviewV598??_bytes:_bytes;
     return Column(children:[
-      ListTile(dense:true,visualDensity:VisualDensity.compact,leading:SceneV597(asset:toolVisualV597(widget.operation=='sign'?'PDF İmzala':"PDF'yi Düzenle",operation:true),height:42,width:48),
+      if(MediaQuery.viewInsetsOf(context).bottom==0&&MediaQuery.sizeOf(context).height>520)ToolBannerV672(tool:widget.operation=='sign'?'PDF İmzala':widget.textOnlyV668?'Metin Düzenle':"PDF'yi Düzenle",height:64),
+      ListTile(dense:true,visualDensity:VisualDensity.compact,
         title:Tooltip(message:widget.name,child:Text(compactFileNameV57(widget.name,limit:30),maxLines:1,overflow:TextOverflow.ellipsis)),
         trailing:Row(mainAxisSize:MainAxisSize.min,children:[_action(Icons.search,'PDF içinde ara',_blocked?null:_searchV57),if(widget.allowChangeFileV665)_action(Icons.swap_horiz,'Dosyayı değiştir',_blocked?null:()async{
           if(_entries.isNotEmpty){
@@ -980,8 +994,6 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         ])),
         TextButton(onPressed:()=>setState((){_drawMode=null;_draft=[];}),child:const _UiText('Kapat')),
       ])),
-      if(_ocrMode&&_activeRegionV671!=null&&_ocrRegions.contains(_activeRegionV671)) Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:FilledButton.tonalIcon(
-        onPressed:_blocked?null:()=>_editOcr(_activeRegionV671!),icon:const Icon(Icons.edit),label:Text(_v670('Seçili metni düzenle','Edit selected text','Ausgewählten Text bearbeiten')))),
       if(_ocrMode) Padding(padding:const EdgeInsets.fromLTRB(12,0,12,4),child:Row(children:[
         Expanded(child:_UiText(_ocrRegions.any((e)=>e.containsKey('imageOp'))?'Görseli sürükle veya işlem için dokun.':(widget.textOnlyV668?'Düzenlemek için metne dokun.':widget.objectModeV599?'Metne dokun veya sürükle.':'Düzenlemek için metne dokun.'),style:const TextStyle(fontSize:12))),
         TextButton(onPressed:_blocked?null:()=>_recognize(detail:true),child:const _UiText('Ayrıntılı tara')),

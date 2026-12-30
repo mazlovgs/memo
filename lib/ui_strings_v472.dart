@@ -55,6 +55,22 @@ class UiStringsV472 {
     (RegExp(r'^Sayfaya git (.*)$'), (m,i)=>i==1?'Gehe zu Seite ${m[1]}':'Go to page ${m[1]}'),
   ];
   static const releaseCatalog = <String,List<String>>{
+    "Damga": ["Stamp", "Stempel"],
+    "Tarih / saat damgası": ["Date / time stamp", "Datum-/Zeitstempel"],
+    "Tarih, saat veya isteğe bağlı konum": ["Date, time or optional location", "Datum, Zeit oder optionaler Ort"],
+    "QR ve barkod": ["QR and barcode", "QR und Barcode"],
+    "Okunabilir kod bulunamadı.": ["No readable code found.", "Kein lesbarer Code gefunden."],
+    "Beyaz tahta": ["Whiteboard", "Whiteboard"],
+    "Ekran / slayt": ["Screen / slide", "Bildschirm / Folie"],
+    "Akıllı sil": ["Smart erase", "Smart-Radierer"],
+    "Silinecek küçük alanı sürükleyin. Kalıcı sansürleme değildir.": ["Drag over a small area to retouch. Not permanent redaction.", "Kleinen Bereich zur Retusche markieren. Keine permanente Schwärzung."],
+    "Daha küçük bir alan seçin (en fazla 12 alan).": ["Select a smaller area (up to 12 regions).", "Kleineren Bereich wählen (max. 12 Bereiche)."],
+    "Kırpma veya döndürmeden önce silmeleri geri alın.": ["Undo retouching before cropping or rotating.", "Retuschen vor Zuschneiden oder Drehen rückgängig machen."],
+    "Tablo sınırları": ["Table borders", "Tabellenrahmen"],
+    "Tablo çizgilerini ve birleşik hücreleri algıla": ["Detect table lines and merged cells", "Tabellenlinien und verbundene Zellen erkennen"],
+    "Çizgili tabloda ölçüler, dolgu ve birleşimler aktarılır. Emin olunmayan sayfalarda konuma göre tablo oluşturulur; sonucu kontrol edin.": ["Ruled tables retain measured sizes, fills and merges. Uncertain pages use estimated positioning; review the output.", "Tabellen mit Linien übernehmen Maße, Füllungen und Verbindungen. Bei unsicheren Seiten wird die Position geschätzt; Ausgabe prüfen."],
+    "Metin ve algılanan tablolar düzenlenebilir; özgün düzen her zaman korunmayabilir.": ["Text and recognized tables remain editable; original layout may differ.", "Text und erkannte Tabellen bleiben bearbeitbar; das Originallayout kann abweichen."],
+
     "Biçim":["Formatting", "Formatierung"],
     "Boyut ve hizalama":["Size and alignment", "Größe und Ausrichtung"],
     "İmza resmi":["Signature image", "Unterschriftsbild"],

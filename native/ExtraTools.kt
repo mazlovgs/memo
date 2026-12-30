@@ -264,9 +264,40 @@ class ExtraTools(private val context: Context,
         }finally{tmp.deleteRecursively()}
     }
     private fun pdfToExcel(source:File,target:File,args:Map<*,*>) {
-        val sheets=extractPages(source,args,args["table"]!=false)
-        require(sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
-        OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
+        if(args["table"]==false||args["gridLayout"]==false){
+            val sheets=extractPages(source,args,args["table"]!=false)
+            require(sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
+            return
+        }
+        val grids=mutableListOf<TableGridV674.Grid?>()
+        val sheets=mutableListOf<List<List<String>>>()
+        val recognizer=if(args["ocr"]!=false)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)else null
+        try{
+            PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
+                require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
+                val selected=ConversionRulesV46.pages(doc.numberOfPages,args.str("range"))
+                require(selected.size<=300){"1–300 pages."}
+                renderPdf(source,2500,args.str("range")){i,bmp,w,h->
+                    val native=PdfLayoutV669.gridGlyphs(doc,i,bmp.width,bmp.height)
+                    // Unsupported geometry must not silently replace native text with OCR.
+                    val raw=if(native.isEmpty())PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()else ""
+                    val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
+                        PdfLayoutV669.gridOcr(Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS))
+                    }else emptyList()
+                    val grid=PdfLayoutV669.grid(bmp,w,h,words)
+                    grids.add(grid)
+                    sheets.add(when{
+                        grid!=null->emptyList()
+                        raw.isNotBlank()->raw.lines().filter{it.isNotBlank()}.map{listOf(it)}
+                        else->ConversionRulesV46.table(words.map{f->ConversionRulesV46.Fragment(f.text,f.x,f.y+f.h,f.w,f.h)})
+                    })
+                }
+            }
+            require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            if(grids.any{it!=null})OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true)
+            else OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
+        }finally{recognizer?.close()}
     }
     private fun extractPages(source:File,args:Map<*,*>,table:Boolean):List<List<List<String>>> {
         val sheets=mutableListOf<List<List<String>>>()

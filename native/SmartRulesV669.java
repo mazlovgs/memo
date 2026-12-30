@@ -46,6 +46,13 @@ public final class SmartRulesV669 {
                 continue;
             }
             if(finished)continue;
+            Matcher qtyNext=Pattern.compile("(?iu)^(\\d+(?:[.,]\\d{1,3})?)\\s*[x×*]\\s*("+AMOUNT+")\\s*(?:EUR|€)?$").matcher(s);
+            if(qtyNext.matches()&&!out.isEmpty()){
+                Map<String,String> prior=out.get(out.size()-1);
+                BigDecimal unit=amount(qtyNext.group(2)), extended=amount(prior.get("amount"));
+                try{BigDecimal quantity=new BigDecimal(qtyNext.group(1).replace(',','.'));if(unit!=null&&extended!=null&&quantity.multiply(unit).subtract(extended).abs().compareTo(new BigDecimal("0.02"))<=0){prior.put("quantity",quantity.toPlainString());prior.put("unitPrice",unit.toPlainString());}}catch(NumberFormatException ignored){}
+                continue;
+            }
             Matcher m=ITEM.matcher(s);
             if(!m.matches())continue;
             String name=m.group(1).trim();
@@ -99,6 +106,7 @@ public final class SmartRulesV669 {
             result.put("net",netSum.toPlainString());result.put("tax",taxSum.toPlainString());
         }
         result.put("items",rows);
+        result.put("warningsV673",receiptWarningsV673(result));
         result.put("categoryId",cat);
         result.put("suggestedName",cleanName(String.join(" ",Arrays.asList((String)result.get("seller"),base.get("date"))))+".pdf");
         return result;
@@ -141,7 +149,15 @@ public final class SmartRulesV669 {
         merged.put("items",source.getOrDefault("items",Collections.emptyList()));
         StringJoiner raw=new StringJoiner("\n\n—— OCR ——\n\n");
         for(Map<String,Object> pass:passes){String v=Objects.toString(pass.get("rawText"),"");if(!v.trim().isEmpty())raw.add(v);}
-        merged.put("rawText",raw.toString());return merged;
+        merged.put("rawText",raw.toString());
+        List<String> warnings=receiptWarningsV673(merged);
+        Set<BigDecimal> totals=new HashSet<>();
+        for(Map<String,Object> pass:passes){
+            BigDecimal candidate=amount(Objects.toString(pass.get("total"),""));
+            if(candidate!=null)totals.add(candidate.stripTrailingZeros());
+        }
+        if(totals.size()>1)warnings.add("totalConflict");
+        merged.put("warningsV673",warnings);return merged;
     }
 
     private static final Map<String,Pattern> SENSITIVE=new LinkedHashMap<>();
@@ -267,5 +283,101 @@ public final class SmartRulesV669 {
             if(out.size()>=100)break;
         }catch(RuntimeException ignored){}
         return out;
+    }
+
+    /** Straight dark rules in a rendered form: candidates, not assertions. */
+    public static List<Map<String,Object>> ruledFieldsV672(int[] pixels,int w,int h,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        if(w<80||h<80||pixels==null||(long)w*h!=pixels.length)return out;
+        int min=Math.max(25,w/13), max=(int)(w*.75);
+        int lastY=-100,lastX=-100,lastEnd=-100;
+        for(int y=Math.max(12,h/30);y<h-h/30;y++){
+            for(int x=w/30;x<w-w/30;){
+                if(!darkV672(pixels[y*w+x])){x++;continue;}
+                int start=x;
+                while(x<w-w/30&&darkV672(pixels[y*w+x]))x++;
+                int len=x-start;
+                if(len<min||len>max)continue;
+                if(y-lastY<Math.max(4,h/180)&&Math.abs(start-lastX)<w/50&&Math.abs(x-lastEnd)<w/50)continue;
+                int above=Math.max(8,h/40);if(y-above<0)continue;
+                int ink=0,total=0;
+                for(int yy=y-above;yy<y-3;yy+=2)for(int xx=start+3;xx<x-3;xx+=3){
+                    total++;if(darkV672(pixels[yy*w+xx]))ink++;
+                }
+                if(total==0||ink>total*.035)continue;
+                Map<String,Object> f=new LinkedHashMap<>();
+                f.put("name",(page+1)+": field "+(out.size()+1));f.put("kind","text");f.put("value","");f.put("options",Collections.emptyList());f.put("candidate",true);f.put("page",page);
+                f.put("x",(double)start/w);f.put("y",(double)(y-above)/h);f.put("w",(double)len/w);f.put("h",(double)above/h);
+                out.add(f);lastY=y;lastX=start;lastEnd=x;
+                if(out.size()>=60)return out;
+            }
+        }
+        return out;
+    }
+    /** Bounded scan for empty rectangular fields and checkboxes, not filled boxes. */
+    public static List<Map<String,Object>> boxFieldsV673(int[] px,int w,int h,int page){
+        List<Map<String,Object>> out=new ArrayList<>();
+        if(px==null||w<80||h<80||(long)w*h!=px.length)return out;
+        int min=Math.max(8,w/125),max=Math.max(min+1,w*3/4),minH=Math.max(7,h/180),maxH=h/7;
+        for(int y=2;y<h-minH-2;y++){
+            for(int x=2;x<w-2;){
+                if(!darkV672(px[y*w+x])){x++;continue;}
+                int left=x;
+                while(x<w-2&&darkV672(px[y*w+x]))x++;
+                int width=x-left;
+                if(width<min||width>max)continue;
+                int right=x-1, bottom=-1,side=0;
+                for(int yy=y+1;yy<Math.min(h-2,y+maxH);yy++){
+                    boolean sides=darkV672(px[yy*w+left])&&darkV672(px[yy*w+right]);
+                    if(sides)side++;
+                    if(yy-y>=minH&&sides){
+                        int ink=0;
+                        for(int xx=left;xx<=right;xx+=Math.max(1,width/30))if(darkV672(px[yy*w+xx]))ink++;
+                        int expected=(width-1)/Math.max(1,width/30)+1;
+                        if(ink>=expected*.9&&side>=(yy-y)*.85){bottom=yy;break;}
+                    }
+                    if(yy-y-side>Math.max(3,(yy-y)/5))break;
+                }
+                if(bottom<0)continue;
+                int bh=bottom-y,inside=0,ink=0;
+                for(int yy=y+2;yy<bottom-1;yy+=2)for(int xx=left+2;xx<right-1;xx+=2){inside++;if(darkV672(px[yy*w+xx]))ink++;}
+                if(inside<4||ink>inside*.035)continue;
+                boolean check=(double)width/bh>=.7&&(double)width/bh<=1.4&&width<=w*.055&&bh<=h*.055;
+                if(!check&&width<bh*1.6)continue;
+                boolean duplicate=false;
+                for(Map<String,Object> f:out){if(Math.abs((Double)f.get("x")-(double)left/w)<.013&&Math.abs((Double)f.get("y")-(double)y/h)<.013){duplicate=true;break;}}
+                if(duplicate)continue;
+                Map<String,Object> f=new LinkedHashMap<>();
+                f.put("name",(page+1)+": "+(check?"☐ ":"▭ ")+(out.size()+1));
+                f.put("kind",check?"checkCandidate":"text");f.put("options",check?Arrays.asList("Off","On"):Collections.emptyList());f.put("value",check?"Off":"");f.put("candidate",true);f.put("page",page);
+                f.put("x",(double)left/w);f.put("y",(double)y/h);f.put("w",(double)width/w);f.put("h",(double)(bh+1)/h);out.add(f);
+                if(out.size()>=60)return out;
+            }
+        }
+        return out;
+    }
+    /** Check receipt arithmetic independently of merchant and OCR voting. */
+    public static List<String> receiptWarningsV673(Map<String,?> receipt){
+        List<String> warnings=new ArrayList<>();
+        BigDecimal total=amount(Objects.toString(receipt.get("total"),""));
+        BigDecimal net=amount(Objects.toString(receipt.get("net"),""));
+        BigDecimal tax=amount(Objects.toString(receipt.get("tax"),""));
+        if(total==null)warnings.add("totalMissing");
+        if(Objects.toString(receipt.get("seller"),"").trim().isEmpty())warnings.add("sellerMissing");
+        if(Objects.toString(receipt.get("date"),"").trim().isEmpty())warnings.add("dateMissing");
+        if(total!=null&&net!=null&&tax!=null&&net.add(tax).subtract(total).abs().compareTo(new BigDecimal("0.02"))>0)warnings.add("taxMismatch");
+        Object items=receipt.get("items");
+        if(items instanceof List && !((List<?>)items).isEmpty()){
+            BigDecimal sum=BigDecimal.ZERO;int valid=0;
+            for(Object item:(List<?>)items)if(item instanceof Map){
+                BigDecimal value=amount(Objects.toString(((Map<?,?>)item).get("amount"),""));
+                if(value!=null){sum=sum.add(value);valid++;}
+            }
+            if(total!=null&&valid>0&&sum.subtract(total).abs().compareTo(new BigDecimal("0.02"))>0)warnings.add("itemsMismatch");
+        }
+        return warnings;
+    }
+    private static boolean darkV672(int px){
+        return (((px>>16)&255)*299+((px>>8)&255)*587+(px&255)*114)<110000;
     }
 }

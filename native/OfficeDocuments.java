@@ -150,6 +150,35 @@ public final class OfficeDocuments {
             }
             complete();
         }
+        public void table674(TableGridV674.Grid g)throws IOException{
+            requireUnused(true);
+            double scale=Math.min(20,Math.min(10466.0/((g.x[g.cols()]-g.x[0])*g.sx),14500.0/((g.y[g.rows()]-g.y[0])*g.sy)));
+            TableGridV674.Cell[][] matrix=new TableGridV674.Cell[g.rows()][g.cols()];
+            for(TableGridV674.Cell c:g.cells)for(int r=c.row;r<c.row+c.rows;r++)for(int k=c.col;k<c.col+c.cols;k++)matrix[r][k]=c;
+            body.write("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders>");
+            for(String edge:new String[]{"top","left","bottom","right","insideH","insideV"})body.write("<w:"+edge+" w:val=\"single\" w:sz=\"4\" w:color=\"666666\"/>");
+            body.write("</w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
+            for(int c=0;c<g.cols();c++)body.write("<w:gridCol w:w=\""+Math.max(1,Math.round((g.x[c+1]-g.x[c])*g.sx*scale))+"\"/>");
+            body.write("</w:tblGrid>");
+            for(int r=0;r<g.rows();r++){
+                body.write("<w:tr><w:trPr><w:trHeight w:val=\""+Math.max(1,Math.round((g.y[r+1]-g.y[r])*g.sy*scale))+"\" w:hRule=\"atLeast\"/></w:trPr>");
+                for(int c=0;c<g.cols();){
+                    TableGridV674.Cell cell=matrix[r][c];boolean first=cell.row==r;
+                    long width=Math.max(1,Math.round((g.x[c+cell.cols]-g.x[c])*g.sx*scale));
+                    body.write("<w:tc><w:tcPr><w:tcW w:w=\""+width+"\" w:type=\"dxa\"/>");
+                    if(cell.cols>1)body.write("<w:gridSpan w:val=\""+cell.cols+"\"/>");
+                    if(cell.rows>1)body.write(first?"<w:vMerge w:val=\"restart\"/>":"<w:vMerge/>");
+                    body.write("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\""+cell.fill+"\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
+                    String v=first?cell.text:"";
+                    for(String line:v.split("\\n",-1)){
+                        body.write("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/><w:jc w:val=\""+cell.align+"\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\""+esc(cell.family)+"\" w:hAnsi=\""+esc(cell.family)+"\"/>"+(cell.bold?"<w:b/>":"")+(cell.italic?"<w:i/>":"")+"<w:sz w:val=\""+clamp(Math.round(cell.size*scale/10),8,144)+"\"/></w:rPr><w:t xml:space=\"preserve\">"+esc(line)+"</w:t></w:r></w:p>");
+                    }
+                    body.write("</w:tc>");c+=cell.cols;
+                }
+                body.write("</w:tr>");
+            }
+            body.write("</w:tbl>");complete();
+        }
         public void text(List<String> lines) throws IOException {
             requireUnused(true);
             if(lines.isEmpty())body.write("<w:p/>");
@@ -258,6 +287,107 @@ public final class OfficeDocuments {
             put(z,"xl/workbook.xml",wb.append("</sheets></workbook>").toString());
             put(z,"xl/_rels/workbook.xml.rels",rels(rs.toString()));
         }
+    }
+    /** Native spreadsheet cells, measured row/column geometry and detected merged ranges.
+     * Each page remains a separate sheet unless explicitly requested otherwise. */
+    public static void xlsxLayout(File file,List<TableGridV674.Grid> grids,
+            List<List<List<String>>> fallback,boolean numeric,boolean singleSheet)throws IOException{
+        if(grids.size()!=fallback.size()||grids.isEmpty())throw new IOException("Invalid worksheet pages");
+        Map<String,Integer> styles=new LinkedHashMap<>();
+        List<TableGridV674.Cell> styleCells=new ArrayList<>();
+        for(TableGridV674.Grid g:grids)if(g!=null)for(TableGridV674.Cell c:g.cells){
+            String key=gridStyleKey(c);
+            if(!styles.containsKey(key)){styles.put(key,styles.size()+1);styleCells.add(c);}
+        }
+        try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
+            StringBuilder types=new StringBuilder(defaults()).append(type("xl/workbook.xml","spreadsheetml.sheet.main+xml")).append(type("xl/styles.xml","spreadsheetml.styles+xml"));
+            StringBuilder rs=new StringBuilder(rel("rIdStyles","styles","styles.xml"));
+            StringBuilder wb=new StringBuilder("<workbook xmlns=\""+S+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"><sheets>");
+            root(z,"xl/workbook.xml");
+            int count=singleSheet?1:grids.size();
+            for(int i=0;i<count;i++){
+                int k=i+1,start=singleSheet?0:i,end=singleSheet?grids.size():i+1,offset=0;
+                String name="xl/worksheets/sheet"+k+".xml";
+                types.append(type(name,"spreadsheetml.worksheet+xml"));
+                rs.append(rel("rId"+k,"worksheet","worksheets/sheet"+k+".xml"));
+                wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
+                double[] widths=new double[0];StringBuilder data=new StringBuilder(),merges=new StringBuilder();int mergeCount=0;
+                for(int n=start;n<end;n++){
+                    TableGridV674.Grid g=grids.get(n);
+                    if(g==null){
+                        for(List<String> row:fallback.get(n)){
+                            if(row.size()>16384)throw new IOException("Too many columns");
+                            if(widths.length<row.size())widths=Arrays.copyOf(widths,row.size());
+                            data.append("<row r=\"").append(++offset).append("\">");
+                            for(int c=0;c<row.size();c++){
+                                String v=row.get(c);widths[c]=Math.max(widths[c],Math.max(10,Math.min(56,v.length()+3)));
+                                appendCell674(data,col(c)+offset,v,0,numeric);
+                            }
+                            data.append("</row>");
+                        }
+                    }else{
+                        if(widths.length<g.cols())widths=Arrays.copyOf(widths,g.cols());
+                        for(int c=0;c<g.cols();c++)widths[c]=Math.max(widths[c],Math.max(.5,Math.min(255,((g.x[c+1]-g.x[c])*g.sx*96/72-5)/7)));
+                        TableGridV674.Cell[][] matrix=new TableGridV674.Cell[g.rows()][g.cols()];
+                        for(TableGridV674.Cell c:g.cells){
+                            for(int a=c.row;a<c.row+c.rows;a++)for(int b=c.col;b<c.col+c.cols;b++)matrix[a][b]=c;
+                            if(c.rows>1||c.cols>1){
+                                merges.append("<mergeCell ref=\"").append(col(c.col)).append(offset+c.row+1).append(":").append(col(c.col+c.cols-1)).append(offset+c.row+c.rows).append("\"/>");mergeCount++;
+                            }
+                        }
+                        for(int r=0;r<g.rows();r++){
+                            int index=offset+r+1;
+                            data.append("<row r=\"").append(index).append("\" ht=\"").append(Math.max(2,Math.min(409,(g.y[r+1]-g.y[r])*g.sy))).append("\" customHeight=\"1\">");
+                            for(int c=0;c<g.cols();c++){
+                                TableGridV674.Cell cell=matrix[r][c];
+                                int style=styles.get(gridStyleKey(cell));
+                                // Only the top-left cell carries value; covered cells retain border/fill.
+                                appendCell674(data,col(c)+index,cell.row==r&&cell.col==c?cell.text:"",style,numeric);
+                            }
+                            data.append("</row>");
+                        }
+                        offset+=g.rows();
+                    }
+                    if(n+1<end)offset++;
+                    if(offset>1048576)throw new IOException("Too many rows");
+                }
+                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\"><sheetViews><sheetView workbookViewId=\"0\" showGridLines=\"0\"/></sheetViews>");
+                if(widths.length>0){
+                    sh.append("<cols>");
+                    for(int c=0;c<widths.length;c++)sh.append("<col min=\"").append(c+1).append("\" max=\"").append(c+1).append("\" width=\"").append(Math.max(.5,widths[c])).append("\" customWidth=\"1\"/>");
+                    sh.append("</cols>");
+                }
+                sh.append("<sheetData>").append(data).append("</sheetData>");
+                if(mergeCount>0)sh.append("<mergeCells count=\"").append(mergeCount).append("\">").append(merges).append("</mergeCells>");
+                put(z,name,sh.append("</worksheet>").toString());
+            }
+            put(z,"xl/styles.xml",gridStyles674(styleCells));
+            put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+types+"</Types>");
+            put(z,"xl/workbook.xml",wb.append("</sheets></workbook>").toString());
+            put(z,"xl/_rels/workbook.xml.rels",rels(rs.toString()));
+        }
+    }
+    private static String gridStyleKey(TableGridV674.Cell c){
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.align;
+    }
+    private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
+        if(value.length()>32767)throw new IOException("Cell too long");
+        b.append("<c r=\"").append(ref).append("\" s=\"").append(style).append("\"");
+        if(numeric&&safeNumericCell(value))b.append(" t=\"n\"><v>").append(value).append("</v></c>");
+        else b.append(" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(esc(value)).append("</t></is></c>");
+    }
+    private static String gridStyles674(List<TableGridV674.Cell> cells){
+        StringBuilder fonts=new StringBuilder("<font><sz val=\"11\"/><name val=\"Arial\"/></font>");
+        StringBuilder fills=new StringBuilder("<fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>");
+        StringBuilder xf=new StringBuilder("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>");
+        int i=0;
+        for(TableGridV674.Cell c:cells){
+            fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/></font>");
+            fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
+            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"1\"/></xf>");
+            i++;
+        }
+        return "<styleSheet xmlns=\""+S+"\"><fonts count=\""+(i+1)+"\">"+fonts+"</fonts><fills count=\""+(i+2)+"\">"+fills+"</fills><borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style=\"thin\"/><right style=\"thin\"/><top style=\"thin\"/><bottom style=\"thin\"/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\""+(i+1)+"\">"+xf+"</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
     }
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
     private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}

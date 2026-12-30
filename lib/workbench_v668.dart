@@ -24,7 +24,7 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
     final colors=Theme.of(context).colorScheme;
     return Column(children:[
       Expanded(child:Container(margin:const EdgeInsets.fromLTRB(10,4,10,6),padding:const EdgeInsets.fromLTRB(12,5,12,5),
-      decoration:BoxDecoration(color:colors.surface,border:Border.all(color:colors.outlineVariant),borderRadius:BorderRadius.circular(18),boxShadow:[BoxShadow(color:colors.shadow.withValues(alpha:.07),blurRadius:10,offset:const Offset(0,3))]),child:
+      decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[colors.surface,colors.surfaceContainerLow]),border:Border.all(color:colors.outlineVariant),borderRadius:BorderRadius.circular(18),boxShadow:[BoxShadow(color:colors.shadow.withValues(alpha:.07),blurRadius:10,offset:const Offset(0,3))]),child:
         // Only the active control group is mounted. On small screens or with
         // the keyboard open, this local panel can scroll for accessibility;
         // the document, tool strip and primary action remain fixed.
@@ -39,11 +39,11 @@ class _WorkbenchDeckV668State extends State<_WorkbenchDeckV668> {
             return Semantics(selected:selected,button:true,child:InkWell(
               key:ValueKey('workbench-${p.label}'),borderRadius:BorderRadius.circular(12),
               onTap:widget.busy?null:(){FocusManager.instance.primaryFocus?.unfocus();setState(()=>_index=i);},
-              child:AnimatedContainer(duration:const Duration(milliseconds:120),constraints:const BoxConstraints(minWidth:76),
+              child:AnimatedContainer(duration:const Duration(milliseconds:120),constraints:const BoxConstraints(minWidth:80),
                 padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
-                decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:selected?[colors.primaryContainer,colors.primary.withValues(alpha:.20)]:[colors.surface,colors.surfaceContainerHighest]),border:Border.all(color:selected?colors.primary:colors.outlineVariant),borderRadius:BorderRadius.circular(14)),
+                decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:selected?[colors.primaryContainer,colors.primary.withValues(alpha:.28)]:[colors.surface,colors.surfaceContainerHighest]),border:Border.all(color:selected?colors.primary:colors.outlineVariant),borderRadius:BorderRadius.circular(14)),
                 child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                  Container(width:34,height:30,decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[colors.primaryContainer,colors.surface]),borderRadius:BorderRadius.circular(9),boxShadow:[BoxShadow(color:colors.shadow.withValues(alpha:.12),blurRadius:3,offset:const Offset(0,2))]),child:Icon(p.icon,size:20,color:selected?colors.primary:colors.onSurfaceVariant)),
+                  Container(width:36,height:31,decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:selected?[colors.primary,colors.primary.withValues(alpha:.70)]:[colors.surface,colors.primaryContainer]),border:Border.all(color:colors.primary.withValues(alpha:.16)),borderRadius:BorderRadius.circular(10),boxShadow:[BoxShadow(color:colors.shadow.withValues(alpha:.20),blurRadius:4,offset:const Offset(0,2))]),child:Icon(p.icon,size:21,color:selected?colors.onPrimary:colors.primary,shadows:[Shadow(color:colors.shadow.withValues(alpha:.16),offset:const Offset(0,1),blurRadius:2)])),
                   const SizedBox(height:3),_UiText(p.label,maxLines:1,style:TextStyle(fontSize:11,fontWeight:selected?FontWeight.w700:FontWeight.w500)),
                 ]))));
           }))),

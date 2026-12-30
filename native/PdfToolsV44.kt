@@ -394,7 +394,13 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     // Visual patch, NOT deletion/redaction of source content.
                     val box=PdfCanvasRulesV49.rectangle(w,h,e["x"],e["y"],e["width"],e["height"])
                     val text=e.str("text").trim()
-                    require(text.length<=500&&!text.contains('\u0000')&&!text.contains('\n')){"Geçersiz OCR metni."}
+                    require(text.length<=1000&&!text.contains('\u0000')){"Geçersiz OCR metni."}
+                    if(e["paragraphWidthV673"]!=null){
+                        visualStream(doc,page){cs->color(cs,e.num("background",0xffffff));cs.addRect(box[0],h-box[1]-box[3],box[2],box[3]);cs.fill()}
+                        if(text.isNotEmpty())paragraphV673(doc,page,e,text,null,box[3]*.78f)
+                        continue
+                    }
+                    require(!text.contains('\n')){"Use paragraph mode for multiline text."}
                     val f=fontCache.getOrPut("regular"){font(doc)}
                     val widthAtOne=if(text.isEmpty())1f else (f.getStringWidth(text)/1000f).coerceAtLeast(.1f)
                     val multiplier=(e["fontFactor"] as? Number)?.toFloat()?.coerceIn(.50f,1.05f)?:.78f
@@ -450,8 +456,34 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
     }
     /** Replace a unique, complete simple text-showing operand. Do not mask old text,
      * substitute unknown encodings, resize other runs, or rewrite form XObjects. */
+    /** Draw a deliberate replacement paragraph in a user-selected box.
+     * Original source removal is performed separately by the validated text operator rewrite. */
+    private fun paragraphV673(doc:PDDocument,page:PDPage,args:Map<*,*>,value:String,preferred:PDFont?,size:Float){
+        require(value.isNotBlank()&&value.length<=1000&&!value.contains('\u0000'))
+        val dimensions=pageSize(page);val w=dimensions[0];val h=dimensions[1]
+        fun n(key:String)=(args[key] as Number).toDouble()
+        val x=n("x");val y=n("y")
+        val bw=minOf(n("paragraphWidthV673"),1-x);val bh=minOf(n("paragraphHeightV673"),1-y)
+        ProRulesV65.maskPixels(x,y,bw,bh,1000,1000)
+        val f=if(preferred!=null&&try{value.lines().forEach{preferred.encode(it)};true}catch(_:Exception){false})preferred else {
+            require(args["fallbackFontV599"]!=false){"Original font does not support this paragraph."}
+            font(doc,styleName=preferred?.name?:"Roboto")
+        }
+        val maxWidth=(w*bw).toFloat();val maxHeight=(h*bh).toFloat()
+        var fs=minOf(size.coerceIn(3f,96f),maxHeight*.85f)
+        var lines=wrapCanvasTextV667(value,f,fs,maxWidth*.98f)
+        while(lines.size*fs*1.25f>maxHeight&&fs>3f){fs=maxOf(3f,fs*.94f);lines=wrapCanvasTextV667(value,f,fs,maxWidth*.98f)}
+        require(lines.size*fs*1.25f<=maxHeight){"Paragraph does not fit; enlarge the text box."}
+        visualStream(doc,page){cs->
+            color(cs,args.num("textColorV600",args.num("inkColor",0x111111)))
+            for((i,line) in lines.withIndex()){
+                cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset((x*w).toFloat(),(h-y*h).toFloat()-fs-i*fs*1.25f);cs.showText(line);cs.endText()
+            }
+        }
+    }
     private fun replaceText(doc:PDDocument,page:PDPage,args:Map<*,*>) {
         val before=args.str("find");val after=args.str("replacement")
+        val paragraph=args["paragraphV673"] as? String
         val moveX=(args["moveXV599"] as? Number)?.toDouble()?:0.0
         val moveY=(args["moveYV599"] as? Number)?.toDouble()?:0.0
         val moving=moveX!=0.0||moveY!=0.0
@@ -497,7 +529,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         }
         var state=TextState();val stack=ArrayDeque<TextState>()
         var inText=false;var match=-1;var newOperand:COSArray?=null;var count=0
-        var fallbackRes:COSName?=null;var originalRes:COSName?=null;var originalSize=0f;var originalHorizontal=100f;var fitHorizontal=100f;var selectedRes:COSName?=null;var selectedSize=0f;var restoreFill=emptyList<Any>()
+        var fallbackRes:COSName?=null;var originalRes:COSName?=null;var originalSize=0f;var originalHorizontal=100f;var fitHorizontal=100f;var selectedRes:COSName?=null;var selectedSize=0f;var effectiveSizeFactor=sizeFactor;var restoreFill=emptyList<Any>();var selectedFontV673:PDFont?=null
         for(i in tokens.indices){
             val op=tokens[i] as? Operator ?: continue
             when(op.name){
@@ -584,10 +616,11 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     }
                     val width=decoded.fold(0f){sum,d->sum+d!!.width}-kern
                     require(state.fontSize>0f&&state.fontName!=null)
-                    selectedRes=state.fontName;selectedSize=state.fontSize
+                    selectedRes=state.fontName;selectedSize=state.fontSize;selectedFontV673=f
                     if(selectedColor!=null)require(state.fill.isNotEmpty()){"Özel renk uzayı değiştirilmez."}
                     restoreFill=state.fill
-                    val fit=PdfEditRules.fitV600(width/sizeFactor,convertedWidth,args["fitTextV600"]==true,state.horizontal)
+                    effectiveSizeFactor=PdfEditRules.autoSizeV672(width,convertedWidth,sizeFactor,state.fontSize,args["fitTextV600"]==true)
+                    val fit=PdfEditRules.fitV600(width/effectiveSizeFactor,convertedWidth,args["fitTextV600"]==true,state.horizontal)
                     originalHorizontal=state.horizontal;fitHorizontal=fit[0]
                     newOperand=COSArray().apply{add(COSString(encoded));if(abs(fit[1])>.001f)add(COSFloat(fit[1]))}
                     match=i
@@ -605,8 +638,8 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         }
         if(before!=after||styling){
             val prefix=mutableListOf<Any>();val suffix=mutableListOf<Any>()
-            if(fallbackRes!=null||abs(sizeFactor-1f)>.001f){
-                prefix.addAll(listOf(fallbackRes?:selectedRes!!,COSFloat(selectedSize*sizeFactor),Operator.getOperator("Tf")))
+            if(fallbackRes!=null||abs(effectiveSizeFactor-1f)>.001f){
+                prefix.addAll(listOf(fallbackRes?:selectedRes!!,COSFloat(selectedSize*effectiveSizeFactor),Operator.getOperator("Tf")))
                 suffix.addAll(listOf(selectedRes!!,COSFloat(selectedSize),Operator.getOperator("Tf")))
             }
             if(selectedColor!=null){
@@ -623,6 +656,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         val stream=PDStream(doc)
         stream.createOutputStream(COSName.FLATE_DECODE).use{ContentStreamWriter(it).writeTokens(tokens)}
         page.setContents(stream)
+        if(paragraph!=null)paragraphV673(doc,page,args,paragraph,selectedFontV673,selectedSize*sizeFactor)
     }
     /** Translate a self-contained text object. Never reposition one operand in
      * a multi-run text block, where later lines depend on its text matrix. */

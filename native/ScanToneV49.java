@@ -9,7 +9,7 @@ public final class ScanToneV49 {
     static int clip(double v){return (int)Math.round(Math.max(0,Math.min(255,v)));}
     public static void enhance(int w,int h,String mode,double contrast,double brightness,Rows rows){
         if(w<1||h<1||w>10000||h>10000)throw new IllegalArgumentException("Invalid image dimensions");
-        if(!java.util.Arrays.asList("paper","paper_gray","document","bw","mono").contains(mode))throw new IllegalArgumentException("Invalid filter");
+        if(!java.util.Arrays.asList("paper","paper_gray","document","bw","mono","whiteboard").contains(mode))throw new IllegalArgumentException("Invalid filter");
         contrast=Math.max(.6,Math.min(2,contrast)); brightness=Math.max(-.25,Math.min(.25,brightness));
         int radius=Math.max(6,Math.min(36,Math.max(w,h)/90));
         int cap=Math.min(h,2*radius+1);
@@ -39,18 +39,18 @@ public final class ScanToneV49 {
                     double threshold=19+(1-contrast)*20+brightness*90;
                     target=(v<100||((gap>Math.max(7,threshold))&&v<237))?0:255;
                 }else {
-                    double strength="paper".equals(mode)?3.0:"paper_gray".equals(mode)?2.65:"mono".equals(mode)?6.2:4.7;
+                    double strength="whiteboard".equals(mode)?4.2:"paper".equals(mode)?3.0:"paper_gray".equals(mode)?2.65:"mono".equals(mode)?6.2:4.7;
                     target=255-strength*ink;
                     // Preserve true dark content, even inside solid glyphs or graphics.
                     if(v<125)target=Math.min(target,v*.88);
-                    if("paper".equals(mode)){
+                    if("paper".equals(mode)||"whiteboard".equals(mode)){
                         double protect=Math.min(1,Math.max(0,(chroma-20)/45.0));
                         target=target*(1-protect)+v*protect;
                     }
                     target=(target-128)*contrast+128+brightness*255;
                 }
                 int t=clip(target);
-                if("paper".equals(mode)){
+                if("paper".equals(mode)||"whiteboard".equals(mode)){
                     int d=t-v;out[x]=(p&0xff000000)|(clip(red+d)<<16)|(clip(green+d)<<8)|clip(blue+d);
                 }else out[x]=(p&0xff000000)|(t<<16)|(t<<8)|t;
             }

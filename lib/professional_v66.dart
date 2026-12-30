@@ -107,13 +107,13 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
   @override Widget build(BuildContext context){
     final formats=reverse?reverseOptions:options;
     return Scaffold(appBar:AppBar(title:const _UiText('Dosya Dönüştürücü')),body:SafeArea(top:false,child:Column(children:[
+      if(MediaQuery.viewInsetsOf(context).bottom==0)const ToolBannerV672(tool:'Diğer Çeviriler',height:80),
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’ye dönüştür')),selected:!reverse,onSelected:busy?null:(_)=>direction(false))),
         const SizedBox(width:8),
         Expanded(child:ChoiceChip(label:const Center(child:_UiText('PDF’den dönüştür')),selected:reverse,onSelected:busy?null:(_)=>direction(true))),
       ])),
-      if(files.isEmpty)Padding(padding:const EdgeInsets.all(10),child:SceneV597(asset:toolVisualV597('Diğer Çeviriler'),height:100))
-      else if(MediaQuery.viewInsetsOf(context).bottom==0)Expanded(flex:4,child:
+      if(files.isNotEmpty&&MediaQuery.viewInsetsOf(context).bottom==0)Expanded(flex:4,child:
         reverse||kind=='image'?_WorkspacePreviewV48(key:ValueKey(files.first.path),channel:const MethodChannel('tospik/saf_picker'),path:files.first.path,pdf:reverse,image:kind=='image',expand:true):
         Center(child:Column(mainAxisSize:MainAxisSize.min,children:[_FormatPairV666(format:inputFormat.toUpperCase(),reverse:reverse),Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis)]))),
       Expanded(flex:5,child:_WorkbenchDeckV668(busy:busy,panels:[
