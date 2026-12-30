@@ -1615,16 +1615,17 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       return false;
     }
     final defaultName = profile!=null?(profile=='Akıllı Sil'?_scanModeLabelV677(profile):_ui(profile))+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
-    final saveCfg = await showDialog<_ScanSaveConfig>(
+    final officeFormat=profile=='Word'?'DOCX':profile=='Excel'?'XLSX':null;
+    final saveCfg = officeFormat!=null?_ScanSaveConfig(defaultName,officeFormat,_scanQuality=='small'?'small':'balanced','separate'):await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:(_cardProfileV677(profile)||['Pasaport','Vesikalık','Excel','Word','Fiş ve Fatura Tara'].contains(profile))?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced',portraitPath:drafts.length==1?drafts.first.processedPreviewPath:null),
     );
     if (saveCfg == null || !mounted) return false;
 
-    setState(() => isBusy = true);
+    setState((){isBusy=true;if(officeFormat!=null){_proCancelEnabledV66=true;_proCancelRequestedV66=false;}});
     _operationSummary = null; _sizeAnalysisV668=null;
     _startProgressSimulation(
-      saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
+      officeFormat!=null?(officeFormat=='DOCX'?'PDF -> Word':'PDF -> Excel'):saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
     );
 
     try {
@@ -1648,6 +1649,29 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               .toList(),
         }
       ];
+
+      if(officeFormat!=null){
+        final output=await _channel.invokeMethod<String>('exportScannedOfficeV688',{'pages':payload,'docName':saveCfg.docName,'format':officeFormat,'scanQuality':saveCfg.quality});
+        if(output==null||output.isEmpty)throw StateError('Office çıktısı oluşturulamadı.');
+        if(_proCancelRequestedV66){try{await File(output).delete();}catch(_){}throw StateError('İşlem iptal edildi.');}
+        if(!mounted)return false;
+        // A temporary editable Office document is not registered before the user saves it.
+        _progressTimer?.cancel();setState((){showProcessing=false;isBusy=false;_proCancelEnabledV66=false;_proCancelRequestedV66=false;});
+        final tool=officeFormat=='DOCX'?'PDF -> Word':'PDF -> Excel';
+        final name='${saveCfg.docName}.${officeFormat.toLowerCase()}';
+        final draft=ProcessedItem(path:output,name:name,tool:tool,mimeType:_mimeForPath(output),createdAt:DateTime.now());
+        final saved=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_OfficeEditorV679(item:draft,onExternal:()=>openItem(draft),draftModeV688:true)));
+        if(!mounted)return false;
+        if(saved==null){try{await File(output).delete();}catch(_){}return false;}
+        var archivedV688=false;
+        try{
+          await _registerOutputs([saved],tool,customName:name,strictIndex:true);
+          archivedV688=true;
+          if(!mounted)return false;
+          setState((){currentTab=3;filesFilter=officeFormat;statusMessage=_v670('Belge kaydedildi.','Document saved.','Dokument gespeichert.');});
+          _finishProgress(success:true);return true;
+        }finally{if(archivedV688){try{await File(output).delete();}catch(_){}if(saved!=output){try{await File(saved).delete();}catch(_){}}}}
+      }
 
       final rawOut = await _channel.invokeMethod<dynamic>(
         'exportScannedPdf',
@@ -1713,7 +1737,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       setState(() => statusMessage = _errorV664(e));
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText(statusMessage)));
       return false;
-    }
+    } finally {if(officeFormat!=null&&mounted)setState((){_proCancelEnabledV66=false;_proCancelRequestedV66=false;});}
   }
 
   Future<void> _openScanDocumentDetail(ProcessedItem item) async {
@@ -2886,6 +2910,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                 ],
               ),
             ),
+            if(['PDF -> Word','PDF -> Excel','PDF -> PowerPoint'].contains(_completedToolV665))
+              Padding(padding:const EdgeInsets.only(top:12),child:SizedBox(width:120,height:82,child:_OfficeProgressArtV688(progress:progress))),
             const SizedBox(height: 12),
             if(progress==0)const _UiText('İşlem hazırlanıyor…'),
             const SizedBox(height: 12),
@@ -3263,7 +3289,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.7',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.8',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3574,6 +3600,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
             RadioListTile<String>(value:'editable',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
               title:const _UiText('Düzenlenebilir metin'),subtitle:Text(_v670('Metin, tablolar ve algılanan form çizgileri düzenlenebilir; özgün görünüm değişebilir.','Editable text, tables and detected form lines; appearance may differ.','Bearbeitbarer Text, Tabellen und erkannte Formularlinien; Darstellung kann abweichen.')),
+              onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
+            RadioListTile<String>(value:'smart688',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
+              title:Text(_v670('Akıllı düzenlenebilir belge','Smart editable document','Intelligentes bearbeitbares Dokument')),subtitle:Text(_v670('Metin kutuları ve algılanan görseller ayrı nesneler; görünüm yaklaşık korunur.','Text boxes and detected images are separate; layout is approximate.','Textfelder und erkannte Bilder als Objekte; Layout annähernd.')),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
           ]))),
         if(selectedTool=='PDF -> JPG')_ControlGroupsV668(busy:isBusy,groups:[
@@ -6053,7 +6082,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             }), icon: const Icon(Icons.photo_library), label: const _UiText('Galeri'))),
           ]),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: _UiText('${_pages.length} sayfayı kaydet'))),
+          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: widget.initialActionV677=='Word'?Text(_v670('Word düzenleyiciyi aç','Open Word editor','Word-Editor öffnen')):widget.initialActionV677=='Excel'?Text(_v670('Excel düzenleyiciyi aç','Open Excel editor','Excel-Editor öffnen')):_UiText('${_pages.length} sayfayı kaydet'))),
         ]))),
       ]),
     ));
@@ -7960,4 +7989,27 @@ class _CertificateDialogV682State extends State<CertificateDialogV682> {
     ])),
     actions:[TextButton(onPressed:_picking?null:()=>Navigator.pop(context),child:const _UiText('İptal')),
       FilledButton(onPressed:_uri==null||_picking?null:()=>Navigator.pop(context,(_uri!,_password.text)),child:Text(_v670('Dijital olarak imzala','Sign digitally','Digital signieren')))]);
+}
+
+class _OfficeProgressArtV688 extends StatefulWidget {
+  const _OfficeProgressArtV688({required this.progress});final double progress;
+  @override State<_OfficeProgressArtV688> createState()=>_OfficeProgressArtV688State();
+}
+class _OfficeProgressArtV688State extends State<_OfficeProgressArtV688> with SingleTickerProviderStateMixin {
+  late final AnimationController controller=AnimationController(vsync:this,duration:const Duration(milliseconds:1700));
+  @override void didChangeDependencies(){super.didChangeDependencies();if(MediaQuery.disableAnimationsOf(context)){controller.stop();}else if(!controller.isAnimating){controller.repeat(reverse:true);}}
+  @override void dispose(){controller.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:controller,builder:(_,__)=>CustomPaint(painter:_OfficeProgressPainterV688(controller.value,widget.progress)));
+}
+class _OfficeProgressPainterV688 extends CustomPainter {
+  const _OfficeProgressPainterV688(this.phase,this.progress);final double phase,progress;
+  @override void paint(Canvas canvas,Size size){
+    final rect=RRect.fromRectAndRadius(Rect.fromLTWH(size.width*.18,3,size.width*.64,size.height-6),const Radius.circular(9));
+    canvas.drawRRect(rect.shift(const Offset(2,3)),Paint()..color=const Color(0x30214C43));
+    canvas.drawRRect(rect,Paint()..color=const Color(0xFFF9FBF2));
+    canvas.drawRRect(rect,Paint()..color=const Color(0xFF087D66)..style=PaintingStyle.stroke..strokeWidth=1.6);
+    for(int i=0;i<5;i++){final y=15.0+i*10;canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(size.width*.25,y,size.width*(i==0 ? .33 : .45),3),const Radius.circular(2)),Paint()..color=const Color(0x55397A61));}
+    final scan=Rect.fromLTWH(size.width*.20,6+phase*(size.height-15),size.width*.60,5);canvas.drawRRect(RRect.fromRectAndRadius(scan,const Radius.circular(3)),Paint()..shader=const LinearGradient(colors:[Color(0x0000A878),Color(0xFF00A878),Color(0xFFF0CB68),Color(0x0000A878)]).createShader(scan));
+  }
+  @override bool shouldRepaint(_OfficeProgressPainterV688 old)=>old.phase!=phase||old.progress!=progress;
 }

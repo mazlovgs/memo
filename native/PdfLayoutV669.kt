@@ -59,7 +59,7 @@ object PdfLayoutV669 {
         bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
         val pw=pageWidth.toDouble();val ph=pageHeight.toDouble()
         val exact=TableGridV674.detect(pixels,bitmap.width,bitmap.height,pw,ph,words)
-        if(exact!=null&&DocumentEngineV685.preserves(exact,words))return exact // never replace a complete exact ruled table
+        if(exact!=null&&DocumentEngineV685.preserves(exact,words)&&(engine!="auto"||EngineManagerV688.acceptClosed(exact,words)))return exact // closed ruled tables retain their geometry
         fun old()=FormGridV679.compact(TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pw,ph,words))
             ?:FormGridV679.compact(TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pw,ph,words))
         fun learned()=context?.let{TableModelV681.grid(it,bitmap,pixels,pw,ph,words)}
@@ -71,14 +71,17 @@ object PdfLayoutV669 {
             "ppt","word"->learned()?.takeIf{DocumentEngineV685.preserves(it,words)}
             "classic"->old()?.takeIf{DocumentEngineV685.preserves(it,words)}
             else->{
+                val detail=detailed()
                 val base=old()
-                val candidate=compact(null)
-                val chosen=TospikEngineManagerV686.chooseOpenForm(base,candidate,words)
-                chosen ?: detailed()?.takeIf{DocumentEngineV685.preserves(it,words)}
+                val page=TospikDocumentV688.page("table",bitmap.width.toDouble(),bitmap.height.toDouble(),words,TospikDocumentV688.Source.LAYOUT_INPUT,"layout-input")
+                // Prefer a compact grid with measured lines rather than a borderless candidate.
+                // Origin is geometry only here; the OCR/native route retains its original words.
+                val choice=EngineManagerV688.choose(page,exact,base,detail,compact(detail),compact(null))
+                choice.grid?.takeIf{DocumentEngineV685.preserves(it,words)}
             }
         }
     }
-    fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{
+    fun page(doc:PDDocument,index:Int,preserveFamilyV688:Boolean=false):OfficeDocuments.LayoutPage{
         val p=doc.getPage(index);val b=p.cropBox
         val rows=mutableListOf<OfficeDocuments.PositionedText>()
         val rotated=p.rotation%360!=0||abs(b.lowerLeftX)>.01f||abs(b.lowerLeftY)>.01f
@@ -99,7 +102,8 @@ object PdfLayoutV669 {
                         else->"Arial"
                     }
                     val fontSize=first.fontSizeInPt.toDouble().coerceIn(2.0,144.0)
-                    rows.add(OfficeDocuments.PositionedText(text,left.toDouble(),top.toDouble(),(right-left).toDouble(),(bottom-top).toDouble(),fontSize,family,
+                    val originalFamily=if(preserveFamilyV688&&name.isNotBlank())name.substringBefore('-').take(100)else family
+                    rows.add(OfficeDocuments.PositionedText(text,left.toDouble(),top.toDouble(),(right-left).toDouble(),(bottom-top).toDouble(),fontSize,originalFamily,
                         listOf("bold","heavy","black","demi").any{lower.contains(it)},lower.contains("italic")||lower.contains("oblique")))
                 }
             }.apply{setSortByPosition(true);startPage=index+1;endPage=index+1}

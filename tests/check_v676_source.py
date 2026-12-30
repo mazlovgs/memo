@@ -9,5 +9,5 @@ assert 'TOSPIK_ALL_FILES_APPROVED' in w and 'TOSPIK_RELEASE_BUILD' in w
 assert 'width:36,height:36,fit:BoxFit.contain' in read('lib/showcase_v592.dart')
 for p in ('main','professional_v65','professional_v66','logo_studio_v599','studio_v57','workspace_v48'):
     assert 'ToolBannerV672(' not in read('lib/'+p+'.dart')
-assert 'version: 1.4.71+74' in read('pubspec.yaml')
+assert 'version: 1.4.72+75' in read('pubspec.yaml')
 print('V676 source integration PASS')

@@ -23,10 +23,27 @@ object OfficeOcrV679 {
         }
         return root
     }
+    private class SessionV688(var api:TessBaseAPI?=null,var slotHeld:Boolean=false)
+    private val sessionV688=ThreadLocal<SessionV688>()
+    // One session per Office conversion, lazily opened only when alternate OCR
+    // is required. Never shared across threads or retained after conversion.
+    fun <T> withSessionV688(action:()->T):T {
+        if(sessionV688.get()!=null)return action()
+        val session=SessionV688();sessionV688.set(session)
+        try{return action()}finally{sessionV688.remove();try{session.api?.recycle()}finally{if(session.slotHeld)TospikEngineManagerV686.releaseSecondary()}}
+    }
     private fun secondary(context:Context,bitmap:Bitmap):List<OcrFusionV679.Word>{
-        val api=TessBaseAPI()
+        val session=sessionV688.get()
+        val old=session?.api
+        val api=old?:TessBaseAPI()
+        var retained=old!=null
         try{
-            if(!api.init(data(context).absolutePath,languages.joinToString("+")))return emptyList()
+            if(old==null){
+                val start=android.os.SystemClock.elapsedRealtime()
+                if(!api.init(data(context).absolutePath,languages.joinToString("+")))return emptyList()
+                android.util.Log.d("OfficeOcrV688","Secondary init ms="+(android.os.SystemClock.elapsedRealtime()-start))
+                if(session!=null){session.api=api;retained=true}
+            }
             fun recognize(mode:Int):List<OcrFusionV679.Word>{
                 api.setPageSegMode(mode)
                 api.setImage(bitmap)
@@ -52,7 +69,7 @@ object OfficeOcrV679 {
             if(auto.size>=8&&avg>=85)return auto
             val sparse=recognize(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
             return if(OcrFusionV679.preferAlternateV685(auto,sparse))sparse else auto
-        }finally{api.recycle()}
+        }catch(e:Exception){if(retained){session?.api=null;retained=false};throw e}catch(e:LinkageError){if(retained){session?.api=null;retained=false};throw e}finally{if(!retained)api.recycle()}
     }
     fun layout(bitmap:Bitmap,vision:Text,words:List<OfficeDocuments.PositionedText>):OfficeDocuments.LayoutPage{
         val primary=PdfLayoutV669.gridOcr(vision)
@@ -68,8 +85,15 @@ object OfficeOcrV679 {
         }
         val confidence=primary.map{it.confidence}.average()/100.0
         if(fastIfReliable&&OcrQualityV684.reliable(vision.text,confidence,primary.size))return primary.map{it.region}
-        if(!TospikEngineManagerV686.acquireSecondary())return primary.map{it.region}
-        val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable",e);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable",e);emptyList()}finally{TospikEngineManagerV686.releaseSecondary()}
+        val session=sessionV688.get()
+        if(session?.slotHeld!=true){
+            if(!TospikEngineManagerV686.acquireSecondary())return primary.map{it.region}
+            if(session!=null)session.slotHeld=true
+        }
+        // Keep the memory slot reserved for the lifetime of a retained native API.
+        val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable: "+e.javaClass.simpleName);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable: "+e.javaClass.simpleName);emptyList()}finally{
+            if(session==null||session.api==null){if(session!=null)session.slotHeld=false;TospikEngineManagerV686.releaseSecondary()}
+        }
         return TospikEngineManagerV686.chooseWords(primary,fallback)
     }
 }

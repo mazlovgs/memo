@@ -1514,6 +1514,24 @@ class MainActivity : FlutterFragmentActivity() {
                             } else if (!automatic) takeFocusedPicture()
                         }
                     }
+                    "exportScannedOfficeV688" -> {
+                        val pages=call.argument<List<*>>("pages")?:emptyList<Any>()
+                        val name=call.argument<String>("docName")?:"Tospik"
+                        val format=call.argument<String>("format")?:"DOCX"
+                        val quality=PreferencesV47.quality(call.argument<String>("scanQuality"))
+                        executeProgressV64 {
+                            var previews:List<String> = emptyList()
+                            try{
+                                require(format in setOf("DOCX","XLSX")&&pages.size in 1..100)
+                                val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false)
+                                previews=(data["previewPaths"] as List<*>).map{it as String}
+                                val out=OfficeConversionV688.fromImages(this,previews,format)
+                                OperationProgressV64.finish();runOnUiThread{result.success(out)}
+                            }catch(e:Exception){runOnUiThread{result.error("SCAN_OFFICE688",e.message,null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("SCAN_OFFICE688_MEMORY","Dosya cihaz belleği için çok büyük.",null)}}
+                            finally{previews.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()}}
+                        }
+                    }
                     "exportScannedPdf" -> {
                         val rawPages = call.argument<List<*>>("pages") ?: emptyList<Any>()
                         val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
@@ -2517,7 +2535,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF", idLayout: String = "separate"): Map<String, Any> {
+    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF", idLayout: String = "separate", reportProgress:Boolean=true): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
@@ -2591,7 +2609,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 }
             } finally { processed.recycle() }
-            OperationProgressV64.units(idx+1,pages.size)
+            if(reportProgress)OperationProgressV64.units(idx+1,pages.size) else OperationProgressV64.stage(idx+1,pages.size*4,0,1)
         }
         if (!saveAsPdf) return mapOf("pdfPath" to "", "previewPaths" to previewPaths)
         val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }
@@ -2855,8 +2873,9 @@ class MainActivity : FlutterFragmentActivity() {
         return outPaths
     }
 
-    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String {
+    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String = OfficeOcrV679.withSessionV688 {
         val src=File(cachedPath);require(src.isFile){"Dosya bulunamadı."}
+        if(mode=="smart688"){val out=File(File(cacheDir,"exports_docx").apply{mkdirs()},"tospik_${System.nanoTime()}.docx");return@withSessionV688 OfficeConversionV688.pdfToRich(this,src,out)}
         val editable=mode=="editable"
         val recognizer=if(editable)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
         val outFile=File(File(cacheDir,"exports_docx").apply{mkdirs()},"tospik_${System.nanoTime()}.docx")
@@ -2900,7 +2919,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
             }
-            return outFile.absolutePath
+            outFile.absolutePath
         }finally{nativeText?.close();recognizer?.close()}
     }
 

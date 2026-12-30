@@ -15,5 +15,5 @@ assert 'TOSPIK_FACEBOOK_APP_SECRET' not in w
 cloud=m[m.index('Future<void> _openCloudProvider'):m.index('Widget _archiveThumb')]
 assert 'if(!_commerce.cloudAccessV602)' in cloud and "_pickInputs('*/*',true)" in cloud and '_CloudAccessV64' in cloud and '"cloudV64" ->' in n
 assert (r/'native/tospik_launcher_v60.png').is_file()
-assert 'version: 1.4.71+74' in read('pubspec.yaml')
+assert 'version: 1.4.72+75' in read('pubspec.yaml')
 print('V6.0 source contracts PASS; not Flutter/Android runtime.')

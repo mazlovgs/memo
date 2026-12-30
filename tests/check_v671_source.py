@@ -8,5 +8,5 @@ assert "templateV671:args" in m and 'initial:{...item.templateV671!' in m
 assert '_activeRegionV671' in c and "signatureV671" in c and 'opacityV671' in c
 assert 'AndroidKeyStore' in read('native/SignatureVaultV671.kt') and 'AES/GCM/NoPadding' in read('native/SignatureVaultV671.kt')
 assert "bottomRatio" in read('native/ProfessionalV65.kt') and "idGlareV671" in read('lib/release_v670.dart')
-assert '1.4.71+74' in read('pubspec.yaml')
+assert '1.4.72+75' in read('pubspec.yaml')
 print('V6.7.1 source integration PASS (not device execution)')

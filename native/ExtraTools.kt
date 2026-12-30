@@ -67,8 +67,8 @@ class ExtraTools(private val context: Context,
         val source = File(path)
         return when(tool) {
             "JPG'e Dönüştür", "JPG'den Dönüştür", "Resmi Boyutlandır", "Resim Sıkıştır" -> images(tool,args)
-            "PDF -> PowerPoint" -> listOf(writeChecked(out(name,"pptx")) { pdfToPpt(source,it,args) })
-            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { TableModelV681.withConversionV684{pdfToExcel(source,it,args)} })
+            "PDF -> PowerPoint" -> listOf(writeChecked(out(name,"pptx")) { OfficeOcrV679.withSessionV688{pdfToPpt(source,it,args)} })
+            "PDF -> Excel" -> listOf(writeChecked(out(name,"xlsx")) { TableModelV681.withConversionV684{OfficeOcrV679.withSessionV688{pdfToExcel(source,it,args)}} })
             "PowerPoint -> PDF" -> listOf(writeChecked(out(name,"pdf")) { pptToPdf(source,it,args) })
             "Excel -> PDF" -> listOf(writeChecked(out(name,"pdf")) { excelToPdf(source,it,args) })
             "PDF -> PDF/A" -> listOf(writeChecked(out(name,"pdf")) { archive(source,it) })

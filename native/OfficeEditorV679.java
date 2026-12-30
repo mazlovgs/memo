@@ -92,20 +92,37 @@ public final class OfficeEditorV679 {
                     }catch(NumberFormatException ignored){}
                 }
                 total+=items.size();if(total>16000||parts.size()>=50)throw new IOException("Office editor limit");
-                parts.add(map("part",name,"sheet",sheet,"items",items,"merges",merges,"widths",widths,"heights",heights));
+                Map<String,Object> info=map("part",name,"sheet",sheet,"items",items,"merges",merges,"widths",widths,"heights",heights);
+                if(!sheet&&zip.getEntry(RichDocxV688.MODEL)!=null){
+                    var rich=RichDocxV688.preview(doc);RichDocxV688.attachMedia(rich,zip);if(!rich.isEmpty())info.put("richPages",rich);
+                }
+                if(sheet){List<String> locked=new ArrayList<>();for(Element cell:elements(doc,S,"c"))if(!editable.containsKey(cell.getAttribute("r")))locked.add(cell.getAttribute("r"));info.put("locked",locked);}
+                parts.add(info);
             }
         }
-        if(parts.isEmpty()||parts.stream().allMatch(p->((List<?>)p.get("items")).isEmpty()))throw new IOException("No editable text");
+        if(parts.isEmpty()||parts.stream().allMatch(p->((List<?>)p.get("items")).isEmpty()))throw new IOException("Düzenlenebilir metin bulunamadı.");
         return parts;
+    }
+    private static int[] coordinate(String ref){if(ref==null||!ref.matches("[A-Z]{1,3}[1-9][0-9]{0,6}"))return null;int c=0,i=0;while(i<ref.length()&&Character.isLetter(ref.charAt(i)))c=c*26+ref.charAt(i++)-'A'+1;return new int[]{Integer.parseInt(ref.substring(i)),c};}
+    private static Element blankCell(Document doc,String ref)throws IOException{
+        int[] rc=coordinate(ref);if(rc==null||rc[0]>3000||rc[1]>200)return null;
+        int maxRow=0,maxCol=0;for(Element c:elements(doc,S,"c")){String old=c.getAttribute("r");if(old.equals(ref))return null;int[] p=coordinate(old);if(p!=null){maxRow=Math.max(maxRow,p[0]);maxCol=Math.max(maxCol,p[1]);}}
+        if(rc[0]>maxRow||rc[1]>maxCol)return null;
+        for(Element m:elements(doc,S,"mergeCell")){String[] r=m.getAttribute("ref").split(":");if(r.length!=2)continue;int[] a=coordinate(r[0]),b=coordinate(r[1]);if(a!=null&&b!=null&&rc[0]>=a[0]&&rc[0]<=b[0]&&rc[1]>=a[1]&&rc[1]<=b[1]&&!(rc[0]==a[0]&&rc[1]==a[1]))return null;}
+        var lists=elements(doc,S,"sheetData");if(lists.isEmpty())return null;Element data=lists.get(0),row=null;
+        for(Element r:elements(data,S,"row")){int n;try{n=Integer.parseInt(r.getAttribute("r"));}catch(Exception e){continue;}if(n==rc[0]){row=r;break;}if(n>rc[0]){row=doc.createElementNS(S,"row");row.setAttribute("r",Integer.toString(rc[0]));data.insertBefore(row,r);break;}}
+        if(row==null){row=doc.createElementNS(S,"row");row.setAttribute("r",Integer.toString(rc[0]));data.appendChild(row);}
+        Element cell=doc.createElementNS(S,"c");cell.setAttribute("r",ref);for(Element c:elements(row,S,"c")){int[] p=coordinate(c.getAttribute("r"));if(p!=null&&p[1]>rc[1]){row.insertBefore(cell,c);return cell;}}row.appendChild(cell);return cell;
     }
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Output must be a copy");
         if(changes.size()>50)throw new IOException("Too many parts");
         Set<Object> remaining=new HashSet<>(changes.keySet());long bytes=0;
         try(ZipFile zip=new ZipFile(src);ZipOutputStream out=new ZipOutputStream(new FileOutputStream(target))){
+            String richModel=null;boolean regenerate=zip.getEntry(RichDocxV688.MODEL)!=null&&changes.containsKey("word/document.xml");
             Enumeration<? extends ZipEntry> list=zip.entries();
             while(list.hasMoreElements()){
-                ZipEntry old=list.nextElement();String name=old.getName();
+                ZipEntry old=list.nextElement();String name=old.getName();if(regenerate&&name.equals(RichDocxV688.MODEL))continue;
                 if(old.getSize()<0||old.getSize()>200L*1024*1024)throw new IOException("Office archive entry too large");
                 bytes+=old.getSize();if(bytes>300L*1024*1024)throw new IOException("Office archive too large");
                 out.putNextEntry(new ZipEntry(name));
@@ -115,6 +132,7 @@ public final class OfficeEditorV679 {
                     Map<?,?> edits=(Map<?,?>)changes.get(name);if(edits.size()>16000)throw new IOException("Too many edits");
                     for(Map.Entry<?,?> edit:edits.entrySet()){
                         Element el=editable.get(edit.getKey());
+                        if(el==null&&name.startsWith("xl/")&&edit.getKey() instanceof String)el=blankCell(doc,(String)edit.getKey());
                         if(el==null||!(edit.getValue() instanceof String))throw new IOException("Invalid edit");
                         String value=(String)edit.getValue();
                         if(value.length()>8000||value.codePoints().anyMatch(c->c<32&&c!=9&&c!=10&&c!=13))throw new IOException("Invalid text");
@@ -136,6 +154,7 @@ public final class OfficeEditorV679 {
                             el.setTextContent(value);
                         }
                     }
+                    if(regenerate&&name.equals("word/document.xml"))richModel=RichDocxV688.modelXml(doc);
                     TransformerFactory.newInstance().newTransformer().transform(new DOMSource(doc),new StreamResult(out));
                     remaining.remove(name);
                 }else if(!old.isDirectory())try(InputStream in=zip.getInputStream(old)){
@@ -145,6 +164,7 @@ public final class OfficeEditorV679 {
                 out.closeEntry();
             }
             if(!remaining.isEmpty())throw new IOException("Unknown part");
+            if(regenerate&&richModel!=null){out.putNextEntry(new ZipEntry(RichDocxV688.MODEL));out.write(richModel.getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();}
         }catch(Exception e){target.delete();throw e;}
     }
 }
