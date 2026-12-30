@@ -167,6 +167,40 @@ public final class TableGridV674 {
             if(rules.size()>160)return null;
         }
         rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
+        return buildForm677(p,w,h,pw,ph,words,rules);
+    }
+    /** Second-pass horizontal rule discovery for lightly printed forms.
+     * A line needs contrast against both adjacent bands, so broad header
+     * shading and page borders do not qualify. Original pixels are still
+     * used for cell fills. Call only when the original detectors fail. */
+    public static Grid detectForm678(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){
+        if(w<40||h<40||p.length!=(long)w*h||pw<=0||ph<=0||words.size()<4||words.size()>8000)return null;
+        int offset=Math.max(3,Math.min(10,h/180));
+        int minRun=Math.max(24,w/12);
+        List<int[]> rules=new ArrayList<>();
+        byte[] luma=new byte[p.length];
+        for(int i=0;i<p.length;i++){
+            int c=p[i];luma[i]=(byte)((((c>>16)&255)*30+((c>>8)&255)*59+(c&255)*11)/100);
+        }
+        for(int y=offset;y<h-offset;y++){
+            int start=-1,last=-1,miss=0;
+            for(int x=2;x<w-2;x++){
+                int v=luma[y*w+x]&255,above=luma[(y-offset)*w+x]&255,below=luma[(y+offset)*w+x]&255;
+                if(v<=235&&Math.min(above,below)-v>=16){
+                    if(start<0)start=x;
+                    last=x;miss=0;
+                }else if(start>=0&&++miss>2){
+                    if(last-start>=minRun)addRule677(rules,start,last,y,w,h);
+                    start=-1;miss=0;
+                }
+            }
+            if(start>=0&&last-start>=minRun)addRule677(rules,start,last,y,w,h);
+            if(rules.size()>160)return null;
+        }
+        rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
+        return buildForm677(p,w,h,pw,ph,words,rules);
+    }
+    private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){
         if(rules.size()<3)return null;
         List<OfficeDocuments.PositionedText> sorted=new ArrayList<>();
         for(OfficeDocuments.PositionedText t:words){

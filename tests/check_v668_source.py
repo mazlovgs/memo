@@ -15,5 +15,5 @@ assert 'onPanStart:(redact&&!maskZoom||form&&manualFormV672)&&!busy?' in p and '
 assert 'textOnlyV668' in e and 'textOnlyV668:selectedTool==' in m
 assert 'comparisonPreview()' in p
 assert "'daily':" in read('lib/studio_v57.dart') and "'letter':" in read('lib/studio_v57.dart')
-assert 'version: 1.4.61+64' in read('pubspec.yaml')
+assert 'version: 1.4.62+65' in read('pubspec.yaml')
 print('V6.6.8 source integration PASS (not runtime).')

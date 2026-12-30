@@ -244,7 +244,7 @@ class ExtraTools(private val context: Context,
                 val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 try{
                     renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
-                        val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
+                        val vision=OcrRetryV678.read(recognizer,bmp,60)
                         pages[selected.indexOf(i)]=PdfLayoutV669.ocr(vision,bmp.width,bmp.height)
                     }
                 }finally{recognizer.close()}
@@ -283,7 +283,7 @@ class ExtraTools(private val context: Context,
                     // Unsupported geometry must not silently replace native text with OCR.
                     val raw=if(native.isEmpty())PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()else ""
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
-                        PdfLayoutV669.gridOcr(Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS))
+                        PdfLayoutV669.gridOcr(OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
                     val grid=PdfLayoutV669.grid(bmp,w,h,words)
                     grids.add(grid)
@@ -322,7 +322,7 @@ class ExtraTools(private val context: Context,
             val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try{
                 renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
-                    val result=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
+                    val result=OcrRetryV678.read(recognizer,bmp,60)
                     val lines=result.textBlocks.flatMap{it.lines}
                     sheets[selected.indexOf(i)]=if(table){
                         val fragments=lines.flatMap{it.elements}.mapNotNull{word->
@@ -354,7 +354,7 @@ class ExtraTools(private val context: Context,
                 val font=unicodeFont(doc)
                 var wordCount=0
                 renderPdf(source,2500){_,bmp,w,h->
-                    val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bmp,0)),60,TimeUnit.SECONDS)
+                    val vision=OcrRetryV678.read(recognizer,bmp,60)
                     val page=PDPage(PDRectangle(w.toFloat(),h.toFloat()));doc.addPage(page)
                     val image=jpegImage(doc,bmp)
                     val sx=w.toFloat()/bmp.width;val sy=h.toFloat()/bmp.height

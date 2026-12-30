@@ -335,10 +335,11 @@ private class CameraXPreviewView(
             if(pos<src.limit())data[y*w+x]=src.get(pos)
         }
         val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
-        return try{
+        val primary=try{
             val input=InputImage.fromByteArray(data,w,h,proxy.imageInfo.rotationDegrees,InputImage.IMAGE_FORMAT_NV21)
             Tasks.await(reader.process(input),3,TimeUnit.SECONDS).mapNotNull{it.rawValue?.take(8192)}.distinct().take(30)
         }catch(_:Exception){emptyList()}finally{reader.close()}
+        return primary.ifEmpty{BarcodeFallbackV678.frame(data,w,h,proxy.imageInfo.rotationDegrees)}
     }
 
     override fun dispose() {
@@ -876,7 +877,28 @@ class MainActivity : FlutterFragmentActivity() {
                                 val reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                 try{
                                     reader.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener{task->
-                                        try{
+                                        if(task.isSuccessful&&task.result.text.isBlank()){
+                                            // Only retry an empty result, and keep image work off the UI thread.
+                                            ioExecutor.execute{
+                                                var enhanced:Bitmap?=null
+                                                try{
+                                                    enhanced=OcrRetryV678.contrast(bitmap)
+                                                    if(enhanced==null){
+                                                        runOnUiThread{result.success("")}
+                                                        reader.close();bitmap.recycle()
+                                                    }else{
+                                                        val retry=checkNotNull(enhanced)
+                                                        reader.process(InputImage.fromBitmap(retry,0)).addOnCompleteListener{second->
+                                                            try{result.success(if(second.isSuccessful)second.result.text else "")}
+                                                            finally{retry.recycle();reader.close();bitmap.recycle()}
+                                                        }
+                                                    }
+                                                }catch(_:Exception){
+                                                    enhanced?.recycle();reader.close();bitmap.recycle()
+                                                    runOnUiThread{result.success("")}
+                                                }
+                                            }
+                                        }else try{
                                             if(task.isSuccessful)result.success(task.result.text)
                                             else result.error("SCAN_OCR",task.exception?.message,null)
                                         }finally{reader.close();bitmap.recycle()}
@@ -913,8 +935,15 @@ class MainActivity : FlutterFragmentActivity() {
                                 try{
                                     val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
                                     try{
-                                        val codes=Tasks.await(reader.process(InputImage.fromBitmap(bitmap,0)),25,TimeUnit.SECONDS)
-                                        val values=codes.mapNotNull{code->code.rawValue?.take(8192)}.distinct().take(30)
+                                        val primary=try{
+                                            Tasks.await(reader.process(InputImage.fromBitmap(bitmap,0)),25,TimeUnit.SECONDS)
+                                                .mapNotNull{code->code.rawValue?.take(8192)}.distinct().take(30)
+                                        }catch(e:Exception){
+                                            val fallback=BarcodeFallbackV678.bitmap(bitmap)
+                                            if(fallback.isEmpty())throw e
+                                            fallback
+                                        }
+                                        val values=primary.ifEmpty{BarcodeFallbackV678.bitmap(bitmap)}
                                         runOnUiThread{result.success(values)}
                                     }finally{reader.close()}
                                 }finally{bitmap.recycle()}
@@ -2665,6 +2694,14 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
             if(receiptEnhanced&&regions.isEmpty()&&pendingInput==null)read(bmp,0,0,15)
+            if(regions.isEmpty()&&pendingInput==null){
+                val retry=OcrRetryV678.contrast(bmp)
+                if(retry!=null){
+                    try{read(retry,0,0,15)}
+                    catch(_:java.util.concurrent.TimeoutException){}
+                    finally{if(retry!==pendingInput)retry.recycle()}
+                }
+            }
             return regions
         } finally { if(pendingInput==null)recognizer.close(); if(bmp!==pendingInput)bmp.recycle() }
     }
@@ -2733,7 +2770,7 @@ class MainActivity : FlutterFragmentActivity() {
                                         if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
                                     }
                                 }else{
-                                    val vision=Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),60,java.util.concurrent.TimeUnit.SECONDS)
+                                    val vision=OcrRetryV678.read(recognizer,bitmap,60)
                                     val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,PdfLayoutV669.gridOcr(vision))
                                     if(grid!=null)sink.table674(grid)else sink.positioned(PdfLayoutV669.ocr(vision,width,height))
                                 }

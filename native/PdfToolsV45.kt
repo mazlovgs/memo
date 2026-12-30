@@ -155,7 +155,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                                             val pic=jpeg(outputDoc,bmp,if(maxSide==1800)88 else 94)
                                             PDPageContentStream(outputDoc,page).use{it.drawImage(pic,0f,0f,w.toFloat(),h.toFloat())}
                                             if(archiveText){
-                                                val vision=Tasks.await(model!!.process(InputImage.fromBitmap(bmp,0)),90,TimeUnit.SECONDS)
+                                                val vision=OcrRetryV678.read(model!!,bmp,90)
                                                 val result=layer(outputDoc,page,f!!,bmp,vision)
                                                 skipped+=result.skipped;if(result.lines>0)recognizedPages++ else emptyPages++
                                             }
@@ -165,7 +165,7 @@ class PdfToolsV45(private val context:Context,private val decode:(String,Int)->B
                                     var text=if(mode=="force"&&txt)"" else existing(src,index)
                                     if(text.isNotBlank())nativePages++ else if(model!=null){
                                         render(renderer,index,maxSide){bmp,_,_->
-                                            val vision=Tasks.await(model.process(InputImage.fromBitmap(bmp,0)),90,TimeUnit.SECONDS)
+                                            val vision=OcrRetryV678.read(model,bmp,90)
                                             text=vision.text.trim()
                                             if(pdf){
                                                 val result=layer(src,src.getPage(index),f!!,bmp,vision)

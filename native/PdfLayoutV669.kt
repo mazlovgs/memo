@@ -59,6 +59,7 @@ object PdfLayoutV669 {
         bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
         return TableGridV674.detect(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words)
             ?:TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words)
+            ?:TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words)
     }
     fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{
         val p=doc.getPage(index);val b=p.cropBox

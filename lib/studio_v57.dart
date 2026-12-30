@@ -472,6 +472,35 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     textField.text=command['text'] as String;
     setState((){editingV672=true;selected=index;});
   }
+  void finishTextV678(){
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(()=>selected=null);
+  }
+  // Existing vector object is updated in place, not appended as a second label.
+  void updateTextV678(Map<String,dynamic> command,String value,double aspect){
+    final i=selected;if(i==null)return;
+    checkpointV673();
+    setState((){
+      final edit=edits.putIfAbsent(editKey(i),()=>{});
+      edit['text']=value;
+      final measure=TextPainter(text:TextSpan(text:value,style:TextStyle(
+        fontSize:(command['size'] as num).toDouble()*1000,
+        fontFamily:_canvasFontV669(command['font']),
+        fontWeight:command['bold']==true?FontWeight.bold:FontWeight.normal,
+        fontStyle:command['italic']==true?FontStyle.italic:FontStyle.normal,
+      )),textDirection:TextDirection.ltr,maxLines:1)..layout();
+      final tooWide=measure.width>1000*(1-(command['x'] as num).toDouble()-.013)*1.15;
+      measure.dispose();
+      if(command['wrapWidth']==null&&(value.length>150||value.contains('\n')||tooWide)){
+        final x=(command['x'] as num).toDouble();
+        final y=(command['y'] as num).toDouble();
+        // Single-line coordinates use the baseline; paragraph coordinates use the top.
+        edit['y']=math.max(0.0,y-(command['size'] as num).toDouble()*aspect);
+        edit['wrapWidth']=math.min(.72,1-x);
+        edit['boxHeight']=.22;
+      }
+    });
+  }
   void changeSelected(String field,dynamic value){
     final i=selected;if(i==null)return;
     if(field!='x'&&field!='y')checkpointV673();
@@ -498,13 +527,14 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
     final base=[...(restored??templateCommandsV57(kind,accent,lang,variant:variant)),...extra];
     final commands=[for(var i=0;i<base.length;i++) <String,dynamic>{...base[i],...?edits[editKey(i)]}];
     final availableTemplates=_templateNamesV57.entries.where((e)=>tr(e.value).toLowerCase().contains(templateQueryV673.toLowerCase())).toList();
-    return Column(children:[
+    return PopScope(canPop:selected==null,onPopInvokedWithResult:(didPop,_) {if(!didPop&&selected!=null&&!widget.busy)finishTextV678();},child:Column(children:[
 
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+        if(selected!=null)IconButton(key:const ValueKey('template-text-back-v678'),tooltip:_v670('Düzenleyiciye dön','Back to editor','Zum Editor zurück'),onPressed:widget.busy?null:finishTextV678,icon:const Icon(Icons.arrow_back)),
         if(editingV672)IconButton(tooltip:_ui('Geri al'),onPressed:widget.busy||undoV672.isEmpty?null:()=>setState((){redoV673.add(snapshotV673());restoreV673(undoV672.removeLast());}),icon:const Icon(Icons.undo)),
         if(editingV672)IconButton(tooltip:tr(['Yinele','Redo','Wiederholen']),onPressed:widget.busy||redoV673.isEmpty?null:()=>setState((){undoV672.add(snapshotV673());restoreV673(redoV673.removeLast());}),icon:const Icon(Icons.redo)),
-        Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium)),
-        TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(widget.initial!=null?_ui('Geri'):tr(['Klasik oluştur','Classic creation','Klassisch erstellen']))),
+        Expanded(child:Text(tr(['Belge tasarla','Design document','Dokument gestalten']),style:Theme.of(context).textTheme.titleMedium,maxLines:1,overflow:TextOverflow.ellipsis)),
+        if(selected==null)TextButton(onPressed:widget.busy?null:widget.onClassic,child:Text(widget.initial!=null?_ui('Geri'):tr(['Klasik oluştur','Classic creation','Klassisch erstellen']))),
       ])),
       Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(child:Padding(padding:const EdgeInsets.all(14),child:AspectRatio(aspectRatio:aspect,child:DecoratedBox(decoration:const BoxDecoration(boxShadow:[BoxShadow(color:Colors.black26,blurRadius:6)]),child:LayoutBuilder(builder:(_,box)=>GestureDetector(onTapUp:widget.busy?null:(d)=>hitText(d.localPosition,box.biggest,commands),onPanStart:widget.busy||selected==null?null:(_)=>checkpointV673(),onPanUpdate:widget.busy||selected==null||selected!>=commands.length?null:(d){
         final cmd=commands[selected!];
@@ -513,8 +543,8 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
       },child:CustomPaint(painter:_TemplatePainterV57(commands,background,selected:selected,showRegions:editingV672)))))))))),
       if(selected!=null&&selected!<commands.length) ...[
         Padding(padding:const EdgeInsets.fromLTRB(12,5,12,0),child:Row(children:[
-          Expanded(child:TextField(controller:textField,maxLines:commands[selected!]['wrapWidth']!=null?3:1,maxLength:commands[selected!]['wrapWidth']!=null?1000:150,decoration:InputDecoration(labelText:_v670('Metin','Text','Text'),counterText:''),onChanged:(v)=>changeSelected('text',v))),
-          IconButton(tooltip:_ui('Tamam'),onPressed:(){FocusManager.instance.primaryFocus?.unfocus();setState(()=>selected=null);},icon:const Icon(Icons.check_circle,color:Color(0xff12695e))),
+          Expanded(child:TextField(controller:textField,maxLines:commands[selected!]['wrapWidth']!=null?3:1,maxLength:1000,decoration:InputDecoration(labelText:_v670('Metin','Text','Text'),counterText:''),onChanged:(v)=>updateTextV678(commands[selected!],v,aspect))),
+          IconButton(tooltip:_ui('Tamam'),onPressed:widget.busy?null:finishTextV678,icon:const Icon(Icons.check_circle,color:Color(0xff12695e))),
         ])),
         if(!keyboard)SizedBox(height:50,child:_horizontalV668([
           SizedBox(width:145,child:DropdownButton<String>(isExpanded:true,value:_canvasFontV669(commands[selected!]['font']),items:[for(final f in fontFamiliesV669)DropdownMenuItem(value:f,child:Text(f,overflow:TextOverflow.ellipsis,style:TextStyle(fontFamily:f)))],onChanged:(v)=>changeSelected('font',v))),
@@ -575,6 +605,6 @@ class _TemplateStudioV57State extends State<TemplateStudioV57>{
       },icon:const Icon(Icons.drive_file_rename_outline),label:Text(name.text.trim().isEmpty?tr(['Dosya adı (isteğe bağlı)','File name (optional)','Dateiname (optional)']):compactFileNameV57(name.text,limit:28))),
       ],
       SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:widget.busy?null:()async{if(!editingV672){setState(()=>editingV672=true);return;}await widget.onCreate({'commands':commands,'paper':paper,'landscape':landscape,'count':count,'background':background,'name':name.text.trim().isEmpty?tr(_templateNamesV57[kind]!):name.text.trim()});},icon:const Icon(Icons.note_add_outlined),label:Text(editingV672?tr(['PDF olarak kaydet','Save as PDF','Als PDF speichern']):tr(['Oluştur ve düzenle','Create and edit','Erstellen und bearbeiten'])))))) ,
-    ]);
+    ]));
   }
 }

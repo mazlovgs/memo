@@ -3180,7 +3180,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.7.7',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.7.8',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5707,10 +5707,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
           icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
-        if(!widget.idMode)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_readCodes674(page)),
-          icon:const Icon(Icons.qr_code_scanner),label:const _UiText('QR ve barkod')),
       ]),
-      if(!widget.idMode)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_scanTextV675(page)),icon:const Icon(Icons.translate),label:Text(_v670('Metin çıkar / çevir','Extract / translate text','Text extrahieren / übersetzen'))),
       if(widget.idMode)_IdQualityV675(key:ValueKey(page.processedPreviewPath??page.sourcePath),path:page.processedPreviewPath??page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(widget.idMode&&widget.retake!=null)TextButton.icon(
