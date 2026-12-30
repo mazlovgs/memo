@@ -72,12 +72,24 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Map<String,dynamic>? _styleBrushV684;
   static const _styleKeysV684=['fontFamilyV666','boldV666','italicV666','underlineV666','strikeV667','alignV667','color','scale'];
   void _copyStyleV684(Map<String,dynamic> e){
-    setState(()=>_styleBrushV684={for(final key in _styleKeysV684)if(e.containsKey(key))key:e[key]});
+    final isAdded=e['kind']=='text';
+    final style=<String,dynamic>{for(final key in _styleKeysV684)if(e.containsKey(key))key:e[key]};
+    if(!isAdded){
+      final ratio=(_pagePointsV667?.height??_size?.height??1)/(_pagePointsV667?.width??_size?.width??1);
+      style['scale']=_n(e,'scale',_n(e,'height',.03)*ratio*_n(e,'fontFactor',.78)).clamp(.001,1.0).toDouble();
+      if(e['inkColor'] is int && !style.containsKey('color'))style['color']=e['inkColor'];
+    }
+    setState(()=>_styleBrushV684=style);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Biçim kopyalandı. Hedef metni seç.','Style copied. Select target text.','Stil kopiert. Zieltext wählen.'))));
   }
   void _applyStyleV684(Map<String,dynamic> e){
-    if(_styleBrushV684==null||e['kind']!='text')return;
-    _checkpoint();setState((){for(final key in _styleKeysV684)e.remove(key);e.addAll(_styleBrushV684!);});
+    if(_styleBrushV684==null||!['text','ocrReplace'].contains(e['kind']))return;
+    final style=Map<String,dynamic>.of(_styleBrushV684!);
+    if(e['kind']=='ocrReplace'){
+      final ratio=(_pagePointsV667?.height??_size?.height??1)/(_pagePointsV667?.width??_size?.width??1);
+      if(style['scale'] is num)style['fontFactor']=(_n(style,'scale',.035)/(_n(e,'height',.03)*ratio)).clamp(.50,1.05).toDouble();
+    }
+    _checkpoint();setState((){for(final key in _styleKeysV684)e.remove(key);e.addAll(style);});
   }
 
   final List<List<Map<String,dynamic>>> _undo=[],_redo=[];
@@ -326,7 +338,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
   Future<void> _recognize({bool detail=false,bool? words}) async {
     if(_blocked||_bytes==null)return;
     if(_ocrMode&&!detail&&words==null){setState(()=>_ocrMode=false);return;}
-    setState((){_working=true;_error=null;_selected=null;_drawMode=null;_draft=[];_wordMode=words??_wordMode;});widget.onBusy(true);
+    setState((){_working=true;_error=null;_selected=null;_activeRegionV671=null;_drawMode=null;_draft=[];_wordMode=words??_wordMode;});widget.onBusy(true);
     try{
       List<dynamic>? regions;
       if(!detail&&!_wordMode){
@@ -628,6 +640,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           await _replaceOriginal(e,value,fallbackFont:fallback,fitText:fit,textSize:textSize,textColor:textColor,moveX:_n(e,'moveXV599',0)+nx-x/w,moveY:_n(e,'moveYV599',0)+ny-y/h);
         }
       },
+      onLongPress:_blocked||_zoomMode||image||_signOnly?null:(){setState(()=>_activeRegionV671=e);_copyStyleV684(e);},
       onTap:_blocked||_zoomMode?null:patch?()=>setState(()=>_selected=e):image?()=>_imageActionsV599(e):(){setState(()=>_activeRegionV671=e);_editOcr(e);},
       child:patch&&(e['paragraphWidthV673']!=null||(_previewKeyV598==jsonEncode([widget.path,_page,_entries.where((e)=>e['page']==_page&&(e['kind']=='replace'||e['kind']=='moveImageV598'||e['kind']=='ocrReplace')).toList()])&&_nativePreviewV598!=null))?DecoratedBox(decoration:BoxDecoration(border:Border.all(color:active?Colors.teal:Colors.transparent,width:active?2:1))):patch?DecoratedBox(decoration:BoxDecoration(
         color:Color(0xff000000|(e['background'] as int? ?? 0xffffff)),border:active?Border.all(color:const Color(0xff12695e),width:2):null),
@@ -1078,11 +1091,12 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
           label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] is String ? e['find'] as String : e['text'] is String ? e['text'] as String : _ui('Seçili OCR satırını düzenle'),maxLines:1,overflow:TextOverflow.ellipsis)),
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
       ])),
-      if(!_signOnly&&_drawMode==null&&!_ocrMode&&(selected==null||selected['kind']!='text'))SizedBox(height:36,child:Center(child:TextButton.icon(key:const ValueKey('style-brush-v685'),onPressed:_blocked?null:(){
-          if(selected!=null&&selected['kind']=='text'){_copyStyleV684(selected);return;}
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Stil fırçası: eklenmiş bir metni seç. Özgün PDF / OCR biçimi kopyalanmaz.','Style brush: select an added text object. Native PDF / OCR styles are not copied.','Stilpinsel: hinzugefügten Text auswählen. PDF-/OCR-Originalstile werden nicht kopiert.'))));
+      if(!_signOnly&&_drawMode==null&&(selected==null||!['text','ocrReplace'].contains(selected['kind'])))SizedBox(height:36,child:Center(child:TextButton.icon(key:const ValueKey('style-brush-v685'),onPressed:_blocked?null:(){
+          final source=selected?['kind']=='ocrReplace'?selected:_activeRegionV671;
+          if(source!=null&&source['text'] is String&&!source.containsKey('imageOp')){_copyStyleV684(source);return;}
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Metin seç veya ekle. Metin üzerinde uzun basarak biçimi kopyalayabilirsin.','Select or add text. Long press a text region to copy its style.','Text wählen oder hinzufügen. Lang drücken, um den Stil zu kopieren.'))));
         },icon:const Icon(Icons.format_paint_outlined),label:Text(_v670('Stil fırçası','Style brush','Stilpinsel'))))),
-      if(selected!=null&&selected['kind']=='text')SizedBox(height:42,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      if(selected!=null&&['text','ocrReplace'].contains(selected['kind']))SizedBox(height:42,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         TextButton.icon(key:const ValueKey('style-copy-v684'),onPressed:_blocked?null:()=>_copyStyleV684(selected),icon:const Icon(Icons.format_paint_outlined),label:Text(_v670('Stili kopyala','Copy style','Stil kopieren'))),
         TextButton.icon(key:const ValueKey('style-apply-v684'),onPressed:_blocked||_styleBrushV684==null?null:()=>_applyStyleV684(selected),icon:const Icon(Icons.check),label:Text(_v670('Stili uygula','Apply style','Stil anwenden'))),
       ]))),

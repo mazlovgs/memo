@@ -12,6 +12,6 @@ review=m.split('Widget _pageReview() {',1)[1].split('bool _confirmingClose',1)[0
 assert '_readCodes674(page)' not in review and '_scanTextV675(page)' not in review
 assert "widget.initialActionV677=='Metin OCR'" in m and 'setLiveCodeModeV677' in m
 assert 'template-text-back-v678' in s and 'updateTextV678' in s and 'canPop:widget.initial==null' in s
-assert 'version: 1.4.69+72' in read('pubspec.yaml')
+assert 'version: 1.4.70+73' in read('pubspec.yaml')
 assert '--split-per-abi' not in w
 print('V678 integration and package preservation PASS')

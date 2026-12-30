@@ -10,7 +10,7 @@ assert "reverse?'application/pdf'" in ui
 assert 'pdfImages(files,out' in native and 'pdfDocuments(files,out' in native
 assert 'OperationProgressV64.units(++done,total)' in native
 assert 'ReverseFormatsV661.document' in native and 'HeifWriter.Builder' in native
-assert '1.4.69+72' in r('pubspec.yaml')
+assert '1.4.70+73' in r('pubspec.yaml')
 assert 'heifwriter:1.0.0' in r('.github/workflows/build-apk.yml')
 assert 'application/epub+zip' in r('lib/main.dart')
 print('V6.6.1 PASS: reverse format source contracts, not Android runtime.')

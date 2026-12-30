@@ -73,13 +73,9 @@ object PdfLayoutV669 {
             else->{
                 val base=detailed()
                 val candidate=compact(base)
-                val chosen=DocumentEngineV685.choose(base,candidate,words)
-                // Fragmented open forms must not win merely because the old
-                // detector returned non-null. Try the trained model if the
-                // semantic candidate cannot reduce excessive fragmentation.
-                if(chosen==null||chosen===base&&base!=null&&base.cols()>20){
-                    val ai=learned()?.takeIf{DocumentEngineV685.preserves(it,words)}
-                    if(ai!=null&&(chosen==null||ai.cols()<chosen.cols()))ai else chosen
+                val chosen=TospikEngineManagerV686.chooseGrid(base,candidate,words)
+                if(TospikEngineManagerV686.needsAlternative(chosen)){
+                    TospikEngineManagerV686.chooseGrid(chosen,learned(),words)
                 }else chosen
             }
         }

@@ -136,7 +136,13 @@ public final class DocumentEngineV685 {
         for(int r=0;r<nr;r++)for(int c=0;c<nc;c++)if(!occupied[r][c]){
             var cell=new TableGridV674.Cell(r,c,1,1);cell.borders=0;
             var old=sourceCell(source,r,(x[c]+x[c+1])/2.0);
-            if(old!=null){cell.fill=old.fill;if(old.text.isEmpty()&&(old.borders&8)!=0)cell.borders=8;}
+            if(old!=null){cell.fill=old.fill;}
+            if(source!=null){
+                double covered=0;
+                for(var original:source.cells)if(original.row==r&&original.rows==1&&original.text.isEmpty()&&(original.borders&8)!=0)
+                    covered+=Math.max(0,Math.min(x[c+1],source.x[original.col+original.cols])-Math.max(x[c],source.x[original.col]));
+                if(covered>=.75*(x[c+1]-x[c]))cell.borders|=8;
+            }
             cells.add(cell);
         }
         var grid=new TableGridV674.Grid(x,y,pw/w,ph/h,cells);

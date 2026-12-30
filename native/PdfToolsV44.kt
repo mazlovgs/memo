@@ -168,7 +168,17 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     val top=positions.minOf{it.yDirAdj-it.heightDir}.coerceIn(0f,b.height)
                     val bottom=positions.maxOf{it.yDirAdj+it.heightDir*.25f}.coerceIn(top,b.height)
                     if(right-left<=.1f||bottom-top<=.1f)return
+                    val first=positions.first()
+                    val name=first.font?.name.orEmpty().substringAfter('+').lowercase(java.util.Locale.ROOT)
+                    val family=when {
+                        name.contains("times")||name.contains("serif")&&!name.contains("sans")->"LiberationSerif"
+                        name.contains("calibri")->"Carlito"
+                        else->"Roboto"
+                    }
                     out.add(mapOf("text" to text,"native" to true,
+                        "fontFamilyV666" to family,"scale" to (first.fontSizeInPt/b.width).toDouble(),
+                        "boldV666" to listOf("bold","heavy","black","demi").any{name.contains(it)},
+                        "italicV666" to (name.contains("italic")||name.contains("oblique")),
                         "x" to (left/b.width).toDouble(),"y" to (top/b.height).toDouble(),
                         "width" to ((right-left)/b.width).toDouble(),"height" to ((bottom-top)/b.height).toDouble()))
                 }
@@ -401,7 +411,8 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         continue
                     }
                     require(!text.contains('\n')){"Use paragraph mode for multiline text."}
-                    val f=fontCache.getOrPut("regular"){font(doc)}
+                    val style=e.str("fontFamilyV666","Roboto")+(if(e["boldV666"]==true)" Bold" else "")+(if(e["italicV666"]==true)" Italic" else "")
+                    val f=fontCache.getOrPut(style){font(doc,styleName=style)}
                     val widthAtOne=if(text.isEmpty())1f else (f.getStringWidth(text)/1000f).coerceAtLeast(.1f)
                     val multiplier=(e["fontFactor"] as? Number)?.toFloat()?.coerceIn(.50f,1.05f)?:.78f
                     val preferred=(box[3]*multiplier).coerceAtLeast(.1f)
@@ -413,8 +424,20 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                         if(text.isNotEmpty()){
                             color(cs,e.num("color",0x111111))
                             cs.beginText();cs.setFont(f,fs)
-                            cs.newLineAtOffset(box[0]+box[2]*.02f,h-box[1]-box[3]*.82f)
+                            val baseline=h-box[1]-box[3]*.82f
+                            val left=when(e.str("alignV667")){
+                                "center"->box[0]+(box[2]-widthAtOne*fs)/2
+                                "right"->box[0]+box[2]*.98f-widthAtOne*fs
+                                else->box[0]+box[2]*.02f
+                            }
+                            cs.newLineAtOffset(left,baseline)
                             cs.showText(text);cs.endText()
+                            if(e["underlineV666"]==true||e["strikeV667"]==true){
+                                cs.setStrokingColor(((e.num("color",0x111111) shr 16) and 255)/255f,((e.num("color",0x111111) shr 8) and 255)/255f,(e.num("color",0x111111) and 255)/255f)
+                                cs.setLineWidth(maxOf(.3f,fs*.06f))
+                                if(e["underlineV666"]==true){cs.moveTo(left,baseline-fs*.13f);cs.lineTo(left+widthAtOne*fs,baseline-fs*.13f);cs.stroke()}
+                                if(e["strikeV667"]==true){cs.moveTo(left,baseline+fs*.30f);cs.lineTo(left+widthAtOne*fs,baseline+fs*.30f);cs.stroke()}
+                            }
                         }
                     }
                 }
