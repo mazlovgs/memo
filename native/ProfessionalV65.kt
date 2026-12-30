@@ -145,8 +145,11 @@ class ProfessionalV65(private val context: Context) {
                 try{
                     val out=File(dir,"kitap-"+(i+1)+".png")
                     val flattened=if(dewarp)ScanStudioV675.dewarp(half)else null
-                    try{out.outputStream().use{check((flattened?:half).compress(Bitmap.CompressFormat.PNG,100,it))}}
-                    finally{flattened?.recycle()}
+                    try{
+                        val cleaned=ScanStudioV675.trimBookMarginsV677(flattened?:half)
+                        try{out.outputStream().use{check((cleaned?:flattened?:half).compress(Bitmap.CompressFormat.PNG,100,it))}}
+                        finally{cleaned?.recycle()}
+                    }finally{flattened?.recycle()}
                     out.absolutePath
                 }finally{if(half!==bmp)half.recycle()}
             }

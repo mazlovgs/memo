@@ -522,7 +522,28 @@ class ToolTitleV676 extends StatelessWidget {
   const ToolTitleV676({super.key,required this.tool,required this.label});
   final String tool,label;
   @override Widget build(BuildContext context)=>Row(children:[
-    SceneV597(asset:toolVisualV597(tool,operation:true),width:36,height:36,fit:BoxFit.contain,animate:false),
+    Container(width:44,height:44,padding:const EdgeInsets.all(3),decoration:BoxDecoration(
+      gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Theme.of(context).colorScheme.surface,Theme.of(context).colorScheme.primaryContainer]),
+      borderRadius:BorderRadius.circular(13),border:Border.all(color:Theme.of(context).colorScheme.outlineVariant),
+      boxShadow:[BoxShadow(color:Theme.of(context).colorScheme.shadow.withValues(alpha:.15),blurRadius:5,offset:const Offset(0,3))]),
+      child:SceneV597(asset:toolVisualV597(tool,operation:true),width:36,height:36,fit:BoxFit.contain,animate:false)),
     const SizedBox(width:8),Expanded(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis)),
   ]);
+}
+
+
+/// Artwork is only shown before a document is selected; the real document owns the preview afterwards.
+class ToolEmptySceneV677 extends StatelessWidget{
+  const ToolEmptySceneV677({super.key,required this.tool});
+  final String tool;
+  @override Widget build(BuildContext context){
+    final c=Theme.of(context).colorScheme;
+    return LayoutBuilder(builder:(_,box){
+      final h=math.min(190.0,math.max(64.0,box.maxHeight.isFinite?box.maxHeight*.55:140.0));
+      return Center(child:Container(width:math.min(280.0,box.maxWidth),margin:const EdgeInsets.all(8),padding:const EdgeInsets.all(6),
+        decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[c.surface,c.primaryContainer,c.surfaceContainerLow]),
+        border:Border.all(color:c.outlineVariant),borderRadius:BorderRadius.circular(22),boxShadow:[BoxShadow(color:c.shadow.withValues(alpha:.16),blurRadius:14,offset:const Offset(0,6))]),
+        child:SceneV597(asset:toolVisualV597(tool,operation:true),height:h,fit:BoxFit.contain)));
+    });
+  }
 }

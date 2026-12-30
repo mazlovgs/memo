@@ -116,6 +116,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
       if(files.isNotEmpty&&MediaQuery.viewInsetsOf(context).bottom==0)Expanded(flex:4,child:
         reverse||kind=='image'?_WorkspacePreviewV48(key:ValueKey(files.first.path),channel:const MethodChannel('tospik/saf_picker'),path:files.first.path,pdf:reverse,image:kind=='image',expand:true):
         Center(child:Column(mainAxisSize:MainAxisSize.min,children:[_FormatPairV666(format:inputFormat.toUpperCase(),reverse:reverse),Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis)]))),
+      if(files.isEmpty&&MediaQuery.viewInsetsOf(context).bottom==0)Expanded(flex:3,child:const ToolEmptySceneV677(tool:'Diğer Çeviriler')),
       Expanded(flex:5,child:_WorkbenchDeckV668(busy:busy,panels:[
         _WorkbenchPanelV668('Dönüşüm biçimi',Icons.swap_horiz,_controlGroupV668([
           _horizontalV668([for(final e in formats.entries)ChoiceChip(

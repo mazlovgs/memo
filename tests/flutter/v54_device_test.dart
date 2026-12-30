@@ -81,11 +81,9 @@ void main(){
     addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
     await tester.pumpWidget(const TospikPdfApp());
     await tester.pumpAndSettle();
-    expect(find.text('Dosya erişimi'),findsOneWidget);
-    await tester.tap(find.text('Şimdi değil'));
-    await tester.pumpAndSettle();
+    expect(find.text('Dosya erişimi'),findsNothing);
     expect(discoveries,0);
-    expect(requests,0);
+    expect(requests,1);
     expect(tester.takeException(),isNull);
   });
 }

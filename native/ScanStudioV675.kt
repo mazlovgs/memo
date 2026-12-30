@@ -31,6 +31,35 @@ object ScanStudioV675 {
         }
     }
 
+    /** Remove only a narrow, almost uniformly black outside strip. Never
+     * whiten or stretch content and never trim beyond 4% of either edge. */
+    fun trimBookMarginsV677(bitmap:Bitmap):Bitmap?{
+        val w=bitmap.width;val h=bitmap.height
+        if(w<100||h<100)return null
+        fun dark(c:Int)=android.graphics.Color.red(c)<52&&android.graphics.Color.green(c)<52&&android.graphics.Color.blue(c)<52
+        fun band(horizontal:Boolean,at:Int):Boolean{
+            val len=if(horizontal)w else h
+            var count=0;var total=0
+            val stride=maxOf(1,len/200)
+            for(i in len/10 until len-len/10 step stride){
+                val pixel=if(horizontal)bitmap.getPixel(i,at)else bitmap.getPixel(at,i)
+                if(dark(pixel))count++
+                total++
+            }
+            return total>0&&count.toDouble()/total>=.97
+        }
+        fun edge(horizontal:Boolean,end:Boolean):Int{
+            val size=if(horizontal)h else w
+            val cap=(size*.04).toInt()
+            var n=0
+            while(n<cap&&band(horizontal,if(end)size-1-n else n))n++
+            // If all inspected pixels were dark, the boundary is uncertain.
+            return if(n>=cap||n<2)0 else n
+        }
+        val l=edge(false,false);val r=edge(false,true);val t=edge(true,false);val b=edge(true,true)
+        return if(l+r+t+b==0)null else Bitmap.createBitmap(bitmap,l,t,w-l-r,h-t-b)
+    }
+
     fun sharpen(bitmap:Bitmap){
         check(org.opencv.android.OpenCVLoader.initLocal()){"Image enhancement unavailable."}
         val rgba=org.opencv.core.Mat();val rgb=org.opencv.core.Mat();val blur=org.opencv.core.Mat();val out=org.opencv.core.Mat()

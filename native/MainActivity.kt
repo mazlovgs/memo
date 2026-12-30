@@ -94,6 +94,8 @@ private object CameraXBridge {
     var tapX: Float = .5f
     var tapY: Float = .5f
     @Volatile var scanState = LiveDocumentState()
+    @Volatile var codeModeV677=false
+    @Volatile var codesV677:List<String> = emptyList()
 }
 
 private fun cornersDelta(a: List<List<Double>>, b: List<List<Double>>): Double {
@@ -187,6 +189,7 @@ private class CameraXPreviewView(
             var meteredEpochV599 = -1L
             var meteredCornersV600=emptyList<List<Double>>()
             var meteredAtV600=0L
+            var lastCodeV677=0L
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
@@ -195,6 +198,15 @@ private class CameraXPreviewView(
                         tracker.reset()
                         previousVerified = emptyArray()
                         analysisEpochV598 = epoch
+                    }
+                    if(CameraXBridge.codeModeV677){
+                        if(!disposed&&!CameraXBridge.scanPausedV598&&now-lastCodeV677>=350L){
+                            lastCodeV677=now
+                            val codes=readLiveCodesV677(proxy)
+                            if(!disposed&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView)
+                                CameraXBridge.codesV677=codes
+                        }
+                        return@setAnalyzer
                     }
                     if (!disposed && !CameraXBridge.scanPausedV598 && now - lastAnalysisMs >= 60L) {
                         lastAnalysisMs = now
@@ -310,10 +322,31 @@ private class CameraXPreviewView(
     }
 
     override fun getView(): View = previewView
+    private fun readLiveCodesV677(proxy:androidx.camera.core.ImageProxy):List<String>{
+        val plane=proxy.planes.firstOrNull()?:return emptyList()
+        val src=plane.buffer
+        val step=maxOf(1,(maxOf(proxy.width,proxy.height)+1599)/1600)
+        val w=(proxy.width/step/2)*2;val h=(proxy.height/step/2)*2
+        if(w<32||h<32)return emptyList()
+        val data=ByteArray(w*h*3/2){128.toByte()}
+        val base=src.position()
+        for(y in 0 until h)for(x in 0 until w){
+            val pos=base+y*step*plane.rowStride+x*step*plane.pixelStride
+            if(pos<src.limit())data[y*w+x]=src.get(pos)
+        }
+        val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
+        return try{
+            val input=InputImage.fromByteArray(data,w,h,proxy.imageInfo.rotationDegrees,InputImage.IMAGE_FORMAT_NV21)
+            Tasks.await(reader.process(input),3,TimeUnit.SECONDS).mapNotNull{it.rawValue?.take(8192)}.distinct().take(30)
+        }catch(_:Exception){emptyList()}finally{reader.close()}
+    }
+
     override fun dispose() {
         disposed = true
         if (CameraXBridge.activePreviewView === previewView) {
             CameraXBridge.activePreviewView = null
+            CameraXBridge.codeModeV677=false
+            CameraXBridge.codesV677=emptyList()
             CameraXBridge.activeImageCapture = null
             CameraXBridge.activeCamera = null
             CameraXBridge.scanState = LiveDocumentState()
@@ -800,6 +833,13 @@ class MainActivity : FlutterFragmentActivity() {
                         CameraXBridge.scanState = LiveDocumentState()
                         result.success(null)
                     }
+                    "setLiveCodeModeV677" -> {
+                        CameraXBridge.codeModeV677=call.argument<Boolean>("enabled")==true
+                        CameraXBridge.codesV677=emptyList()
+                        CameraXBridge.scanEpochV598++
+                        CameraXBridge.scanState=LiveDocumentState()
+                        result.success(null)
+                    }
                     "getLiveScanState" -> {
                         val state = CameraXBridge.scanState
                         val now = SystemClock.elapsedRealtime()
@@ -818,6 +858,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         result.success(mapOf(
                             "ready" to ready, "error" to CameraXBridge.lastError,
+                            "codesV677" to CameraXBridge.codesV677,
                             "detected" to detected, "stable" to stable,
                             "freshDetection" to (detected && state.fresh), "frameTimestamp" to state.observedAt,
                             "stabilityCount" to state.stabilityCount, "imageAspectV669" to state.imageAspectV669,

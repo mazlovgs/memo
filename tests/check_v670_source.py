@@ -8,5 +8,5 @@ assert "deviceThumbnailV55" in r and "getFileMeta" in r and "Icons.radio_button_
 assert "source=='all_archive'" not in m
 assert "const Text('Smart Workflow')" not in m
 assert "bookGutterV670" in read('native/MainActivity.kt') and "'ratio':split" in r
-assert "1.4.60+63" in read('pubspec.yaml')
+assert "1.4.61+64" in read('pubspec.yaml')
 print('V6.7.0 integration contracts PASS')

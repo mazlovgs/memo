@@ -156,8 +156,8 @@ public final class OfficeDocuments {
             TableGridV674.Cell[][] matrix=new TableGridV674.Cell[g.rows()][g.cols()];
             for(TableGridV674.Cell c:g.cells)for(int r=c.row;r<c.row+c.rows;r++)for(int k=c.col;k<c.col+c.cols;k++)matrix[r][k]=c;
             body.write("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders>");
-            for(String edge:new String[]{"top","left","bottom","right","insideH","insideV"})body.write("<w:"+edge+" w:val=\"single\" w:sz=\"4\" w:color=\"666666\"/>");
-            body.write("</w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
+            for(String edge:new String[]{"top","left","bottom","right","insideH","insideV"})body.write("<w:"+edge+" w:val=\"nil\"/>");
+            body.write("</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"0\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"0\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>");
             for(int c=0;c<g.cols();c++)body.write("<w:gridCol w:w=\""+Math.max(1,Math.round((g.x[c+1]-g.x[c])*g.sx*scale))+"\"/>");
             body.write("</w:tblGrid>");
             for(int r=0;r<g.rows();r++){
@@ -168,6 +168,10 @@ public final class OfficeDocuments {
                     body.write("<w:tc><w:tcPr><w:tcW w:w=\""+width+"\" w:type=\"dxa\"/>");
                     if(cell.cols>1)body.write("<w:gridSpan w:val=\""+cell.cols+"\"/>");
                     if(cell.rows>1)body.write(first?"<w:vMerge w:val=\"restart\"/>":"<w:vMerge/>");
+                    body.write("<w:tcBorders>");
+                    String[] edges={"left","right","top","bottom"};
+                    for(int e=0;e<4;e++)body.write("<w:"+edges[e]+" w:val=\""+((cell.borders&(1<<e))!=0?"single\" w:sz=\"4\" w:color=\"666666":"nil")+"\"/>");
+                    body.write("</w:tcBorders>");
                     body.write("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\""+cell.fill+"\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
                     String v=first?cell.text:"";
                     for(String line:v.split("\\n",-1)){
@@ -368,7 +372,7 @@ public final class OfficeDocuments {
         }
     }
     private static String gridStyleKey(TableGridV674.Cell c){
-        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.align;
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.align+"|"+c.borders;
     }
     private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
         if(value.length()>32767)throw new IOException("Cell too long");
@@ -384,10 +388,17 @@ public final class OfficeDocuments {
         for(TableGridV674.Cell c:cells){
             fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/></font>");
             fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
-            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"1\"/></xf>");
+            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"1\"/></xf>");
             i++;
         }
-        return "<styleSheet xmlns=\""+S+"\"><fonts count=\""+(i+1)+"\">"+fonts+"</fonts><fills count=\""+(i+2)+"\">"+fills+"</fills><borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style=\"thin\"/><right style=\"thin\"/><top style=\"thin\"/><bottom style=\"thin\"/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\""+(i+1)+"\">"+xf+"</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
+        StringBuilder borders=new StringBuilder("<borders count=\"16\">");
+        for(int mask=0;mask<16;mask++){
+            borders.append("<border>");String[] edges={"left","right","top","bottom"};
+            for(int e=0;e<4;e++)borders.append("<").append(edges[e]).append((mask&(1<<e))!=0?" style=\"thin\"":"").append("/>");
+            borders.append("<diagonal/></border>");
+        }
+        borders.append("</borders>");
+        return "<styleSheet xmlns=\""+S+"\"><fonts count=\""+(i+1)+"\">"+fonts+"</fonts><fills count=\""+(i+2)+"\">"+fills+"</fills>"+borders+"<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\""+(i+1)+"\">"+xf+"</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
     }
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
     private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}

@@ -397,7 +397,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                     require(text.length<=1000&&!text.contains('\u0000')){"Geçersiz OCR metni."}
                     if(e["paragraphWidthV673"]!=null){
                         visualStream(doc,page){cs->color(cs,e.num("background",0xffffff));cs.addRect(box[0],h-box[1]-box[3],box[2],box[3]);cs.fill()}
-                        if(text.isNotEmpty())paragraphV673(doc,page,e,text,null,box[3]*.78f)
+                        if(text.isNotEmpty())paragraphV673(doc,page,e,text,null,box[3]*((e["fontFactor"] as? Number)?.toFloat()?.coerceIn(.50f,1.05f)?:.78f))
                         continue
                     }
                     require(!text.contains('\n')){"Use paragraph mode for multiline text."}
@@ -475,7 +475,7 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
         while(lines.size*fs*1.25f>maxHeight&&fs>3f){fs=maxOf(3f,fs*.94f);lines=wrapCanvasTextV667(value,f,fs,maxWidth*.98f)}
         require(lines.size*fs*1.25f<=maxHeight){"Paragraph does not fit; enlarge the text box."}
         visualStream(doc,page){cs->
-            color(cs,args.num("textColorV600",args.num("inkColor",0x111111)))
+            color(cs,args.num("textColorV600",args.num("color",args.num("inkColor",0x111111))))
             for((i,line) in lines.withIndex()){
                 cs.beginText();cs.setFont(f,fs);cs.newLineAtOffset((x*w).toFloat(),(h-y*h).toFloat()-fs-i*fs*1.25f);cs.showText(line);cs.endText()
             }

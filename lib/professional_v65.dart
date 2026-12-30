@@ -421,9 +421,11 @@ class _ProV65State extends State<_ProV65Page>{
       return Column(children:[
 
         if(busy)const LinearProgressIndicator(),
-        if(files.isEmpty)Expanded(child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(files.isEmpty)Expanded(child:Column(children:[
+          Expanded(child:ToolEmptySceneV677(tool:widget.mode)),
           FilledButton.icon(onPressed:busy?null:()=>work(select),icon:const Icon(Icons.folder_open),label:_UiText(compare?'PDF ekle':receipt?_v670('Tara veya dosya seç','Scan or choose file','Scannen oder Datei wählen'):'PDF seç')),
-        ])))else...[
+          const SizedBox(height:20),
+        ]))else...[
           if(receipt&&!hasPreview&&!keyboard)_receiptHeaderV667() else if(!keyboard)ListTile(dense:true,visualDensity:VisualDensity.compact,
             title:Text(files.first.name,maxLines:1,overflow:TextOverflow.ellipsis),
             subtitle:Text(files.first.size==null?'PDF':'${(files.first.size!/1024).toStringAsFixed(1)} KB • PDF'),

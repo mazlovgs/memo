@@ -62,6 +62,28 @@ class DeviceFilesV55(private val context: Context) {
     fun recent():List<Map<String,Any>> {
         if(!granted())return emptyList()
         val rows=mutableListOf<Map<String,Any>>()
+        val root=try{Environment.getExternalStorageDirectory().canonicalFile}catch(_:Exception){return emptyList()}
+        val queue=java.util.ArrayDeque<Pair<File,Int>>()
+        for(name in listOf("Download","Documents"))queue.add(File(root,name) to 0)
+        var inspected=0
+        val visited=hashSetOf<String>()
+        while(queue.isNotEmpty()&&inspected<1500&&rows.size<180){
+            val (dir,depth)=queue.removeFirst()
+            val safe=try{dir.canonicalFile}catch(_:Exception){continue}
+            if(!safe.path.startsWith(root.path+File.separator)||safe.path!=dir.absolutePath||!visited.add(safe.path))continue
+            val children=try{safe.listFiles()}catch(_:Exception){null}?:continue
+            for(file in children){
+                if(inspected++>=1500||rows.size>=180)break
+                if(file.name.startsWith("."))continue
+                if(file.isDirectory){if(depth<2)queue.add(file to depth+1);continue}
+                if(file.extension.lowercase() !in extensions||!file.isFile||!file.canRead())continue
+                val canonical=try{file.canonicalFile}catch(_:Exception){continue}
+                if(canonical.parentFile!=safe)continue
+                rows.add(mapOf("uri" to Uri.fromFile(canonical).toString(),"name" to canonical.name,"size" to canonical.length(),"modified" to canonical.lastModified(),"source" to "device"))
+            }
+        }
+        // Return this fast first paint immediately; full discovery runs separately.
+        if(rows.isNotEmpty())return rows.sortedByDescending{it["modified"] as Long}
         val resolver=context.contentResolver
         try {
             for(volume in android.provider.MediaStore.getExternalVolumeNames(context)){

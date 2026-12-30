@@ -10,6 +10,7 @@ public final class TableGridV674 {
         public String text="", fill="FFFFFF", family="Arial";
         public double size=11;
         public boolean bold,italic;
+        public int borders=15; // left=1, right=2, top=4, bottom=8
         public String align="left";
         Cell(int r,int c,int rs,int cs){row=r;col=c;rows=rs;cols=cs;}
     }
@@ -145,4 +146,122 @@ public final class TableGridV674 {
         }
         return new Grid(x,y,sx,sy,new ArrayList<>(map.values()));
     }
+    /** Sparse form reconstruction: unlike a closed table, labelled fields have
+     * only underlines. Preserve their empty cells and original page spacing.
+     * Reject ambiguous overlapping cells instead of dropping words. */
+    public static Grid detectForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){
+        if(w<40||h<40||p.length!=(long)w*h||pw<=0||ph<=0||words.size()<4||words.size()>8000)return null;
+        List<int[]> rules=new ArrayList<>();
+        int minRun=Math.max(24,w/12);
+        for(int y=2;y<h-2;y++){
+            int start=-1,miss=0,last=-1;
+            for(int x=2;x<w-1;x++){
+                int c=p[y*w+x],lum=(((c>>16)&255)*30+((c>>8)&255)*59+(c&255)*11)/100;
+                if(lum<195){if(start<0)start=x;last=x;miss=0;}
+                else if(start>=0&&++miss>2){
+                    if(last-start>=minRun)addRule677(rules,start,last,y,w,h);
+                    start=-1;miss=0;
+                }
+            }
+            if(start>=0&&last-start>=minRun)addRule677(rules,start,last,y,w,h);
+            if(rules.size()>160)return null;
+        }
+        rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
+        if(rules.size()<3)return null;
+        List<OfficeDocuments.PositionedText> sorted=new ArrayList<>();
+        for(OfficeDocuments.PositionedText t:words){
+            if(t.text==null||t.text.trim().isEmpty())continue;
+            if(!Double.isFinite(t.x+t.y+t.w+t.h)||t.x<0||t.y<0||t.w<=0||t.h<=0||t.x+t.w>w+2||t.y+t.h>h+2)return null;
+            sorted.add(t);
+        }
+        sorted.sort(Comparator.comparingDouble(t->t.y+t.h/2));
+        List<List<OfficeDocuments.PositionedText>> lines=new ArrayList<>();
+        for(OfficeDocuments.PositionedText t:sorted){
+            if(lines.isEmpty()||Math.abs(center677(lines.get(lines.size()-1).get(0))-center677(t))>Math.max(3,t.h*.6))
+                lines.add(new ArrayList<>());
+            lines.get(lines.size()-1).add(t);
+        }
+        if(lines.size()<4||lines.size()>140)return null;
+        List<List<OfficeDocuments.PositionedText>> groups=new ArrayList<>();
+        List<Integer> xx=new ArrayList<>(Arrays.asList(0,w)),yy=new ArrayList<>(Arrays.asList(0,h));
+        for(List<OfficeDocuments.PositionedText> row:lines){
+            row.sort(Comparator.comparingDouble(t->t.x));
+            List<OfficeDocuments.PositionedText> group=new ArrayList<>();
+            for(OfficeDocuments.PositionedText t:row){
+                if(!group.isEmpty()){
+                    OfficeDocuments.PositionedText prev=group.get(group.size()-1);
+                    if(t.x-prev.x-prev.w>Math.max(4,Math.min(t.h,prev.h)*.85)){groups.add(group);group=new ArrayList<>();}
+                }
+                group.add(t);
+            }
+            if(!group.isEmpty())groups.add(group);
+            double top=row.stream().mapToDouble(t->t.y).min().orElse(0);
+            double bottom=row.stream().mapToDouble(t->t.y+t.h).max().orElse(h);
+            yy.add((int)Math.floor(Math.max(0,top-2)));
+            // include nearby field underlines in the same row
+            double edge=bottom+2;
+            for(int[] rule:rules)if(rule[2]>=bottom-2&&rule[2]<=bottom+Math.max(5,(bottom-top)*.7))edge=Math.max(edge,rule[2]+1);
+            yy.add((int)Math.ceil(Math.min(h,edge)));
+        }
+        for(List<OfficeDocuments.PositionedText> group:groups){
+            xx.add((int)Math.floor(group.get(0).x));
+            xx.add((int)Math.ceil(group.stream().mapToDouble(t->t.x+t.w).max().orElse(0)+2));
+        }
+        for(int[] rule:rules){xx.add(rule[0]);xx.add(rule[1]+1);yy.add(rule[2]+1);}
+        int[] x=axis677(xx,w,Math.max(3,w/160)),y=axis677(yy,h,Math.max(3,h/280));
+        int nr=y.length-1,nc=x.length-1;
+        if(nr<1||nc<1||nr>300||nc>100||nr*nc>16000)return null;
+        Cell[][] matrix=new Cell[nr][nc];List<Cell> cells=new ArrayList<>();
+        for(List<OfficeDocuments.PositionedText> group:groups){
+            OfficeDocuments.PositionedText first=group.get(0);
+            double right=group.stream().mapToDouble(t->t.x+t.w).max().orElse(first.x+first.w);
+            int c0=Math.min(nc-1,nearest677(x,first.x)),c1=Math.max(c0+1,nearest677(x,right));
+            int r=bin(y,center677(first));if(r<0||c1>nc)return null;
+            for(int c=c0;c<c1;c++)if(matrix[r][c]!=null)return null;
+            Cell cell=new Cell(r,c0,1,c1-c0);cell.borders=0;
+            cell.family=first.family;cell.bold=first.bold;cell.italic=first.italic;cell.size=Math.max(4,Math.min(72,first.size*ph/h));
+            cell.fill=fill(p,w,x[c0],y[r],x[c1],y[r+1]);
+            StringBuilder v=new StringBuilder();OfficeDocuments.PositionedText prev=null;
+            for(OfficeDocuments.PositionedText t:group){
+                if(prev!=null&&t.x-prev.x-prev.w>Math.max(1,t.h*.19))v.append(' ');
+                v.append(t.text);prev=t;
+            }
+            cell.text=v.toString();cells.add(cell);
+            for(int c=c0;c<c1;c++)matrix[r][c]=cell;
+        }
+        for(int r=0;r<nr;r++)for(int c=0;c<nc;c++)if(matrix[r][c]==null){
+            Cell cell=new Cell(r,c,1,1);cell.size=4;cell.borders=0;
+            cell.fill=fill(p,w,x[c],y[r],x[c+1],y[r+1]);
+            cells.add(cell);matrix[r][c]=cell;
+        }
+        for(Cell cell:cells){
+            int left=x[cell.col],right=x[cell.col+cell.cols],bottom=y[cell.row+1];
+            for(int[] rule:rules)if(Math.abs(rule[2]+1-bottom)<=Math.max(3,h/280)&&rule[0]<=left+Math.max(3,w/160)&&rule[1]+1>=right-Math.max(3,w/160)){
+                cell.borders|=8;break;
+            }
+        }
+        return new Grid(x,y,pw/w,ph/h,cells);
+    }
+    private static double center677(OfficeDocuments.PositionedText t){return t.y+t.h/2;}
+    private static void addRule677(List<int[]> rules,int left,int right,int y,int w,int h){
+        // collapse thickness; ignore broad filled regions masquerading as rules
+        for(int i=rules.size()-1;i>=0;i--){
+            int[] prior=rules.get(i);
+            if(y-prior[3]>2)break;
+            if(Math.abs(prior[0]-left)<Math.max(3,w/200)&&Math.abs(prior[1]-right)<Math.max(3,w/200)){
+                prior[3]=y;prior[2]=(prior[4]+y)/2;return;
+            }
+        }
+        rules.add(new int[]{left,right,y,y,y});
+    }
+    private static int[] axis677(List<Integer> vals,int max,int tolerance){
+        Collections.sort(vals);List<Integer> a=new ArrayList<>();a.add(0);
+        for(int v:vals)if(v>0&&v<max&&v-a.get(a.size()-1)>=tolerance&&max-v>=tolerance)a.add(v);
+        a.add(max);return a.stream().mapToInt(Integer::intValue).toArray();
+    }
+    private static int nearest677(int[] a,double v){
+        int best=0;for(int i=1;i<a.length;i++)if(Math.abs(a[i]-v)<Math.abs(a[best]-v))best=i;
+        return best;
+    }
+
 }
