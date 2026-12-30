@@ -460,7 +460,8 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(!mounted||accepted!=true)return;
       color=textColor??color;factor=(factor*textSize).clamp(.50,1.05).toDouble();
     }
-    final item=<String,dynamic>{...region,'native':false,'kind':'ocrReplace','page':_page,'text':value.trim(),'color':color,'fontFactor':factor,'paragraphWidthV673':paragraph?paragraphWidth:null,'paragraphHeightV673':paragraph?paragraphHeight:null};
+    final originalLabel=existing?['find'];
+    final item=<String,dynamic>{...region,'native':false,'kind':'ocrReplace','page':_page,'find':originalLabel is String ? originalLabel : sourceText,'text':value.trim(),'color':color,'fontFactor':factor,'paragraphWidthV673':paragraph?paragraphWidth:null,'paragraphHeightV673':paragraph?paragraphHeight:null};
     // Validate the actual PDF output before committing, including text width.
     setState((){_working=true;_error=null;});widget.onBusy(true);
     try{
@@ -1057,7 +1058,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
       if(_zoomMode) const _UiText('Tek parmakla kaydır. Düzenlemeye dönünce yakınlaştırma korunur.',style:TextStyle(fontSize:11)),
       if(replacement.isNotEmpty) SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[
         for(final e in replacement) Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:InputChip(
-          label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] as String,maxLines:1,overflow:TextOverflow.ellipsis)),
+          label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:200),child:Text(e['find'] is String ? e['find'] as String : e['text'] is String ? e['text'] as String : _ui('Seçili OCR satırını düzenle'),maxLines:1,overflow:TextOverflow.ellipsis)),
           onDeleted:_blocked?null:(){_checkpoint();setState((){_entries.removeWhere((v)=>identical(v,e));_selected=null;});})),
       ])),
       if(selected!=null&&selected['kind']!='replace'&&selected['kind']!='moveImageV598') Column(mainAxisSize:MainAxisSize.min,children:[

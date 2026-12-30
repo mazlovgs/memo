@@ -42,6 +42,8 @@ void main(){
     expect(trial,isNotNull);
     final row=(values['canvas'] as List).single as Map;
     expect(row['text'],long);expect(row['paragraphWidthV673'],isNotNull);
+    expect(row['find'],'ZIP CODE');
+    expect(find.widgetWithText(InputChip,'ZIP CODE'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
 }
