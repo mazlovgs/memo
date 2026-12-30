@@ -548,7 +548,16 @@ class MainActivity : FlutterFragmentActivity() {
                                                 fun n(k:String)=(r[k] as? Number)?.toDouble()?:0.0
                                                 OfficeDocuments.PositionedText(value,n("x")*bitmap.width,n("y")*bitmap.height,n("width")*bitmap.width,n("height")*bitmap.height,n("height")*bitmap.height,"Arial",false,false)
                                             }
+                                            val geometry=SmartRulesV669.boxFieldsV673(pixels,bitmap.width,bitmap.height,page)
+                                            val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page).filter{r->geometry.none{g->
+                                                val rx=(r["x"] as Number).toDouble();val ry=(r["y"] as Number).toDouble()
+                                                val gx=(g["x"] as Number).toDouble();val gy=(g["y"] as Number).toDouble()
+                                                rx>=gx-.02&&rx<=gx+(g["w"] as Number).toDouble()&&ry>=gy-.02&&ry<=gy+(g["h"] as Number).toDouble()
+                                            }}
                                             val grid=TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
+                                                ?:if(ocr.isEmpty()&&geometry.isEmpty()&&rules.isEmpty())
+                                                    TableModelV681.grid(this,bitmap,pixels,bitmap.width.toDouble(),bitmap.height.toDouble(),wordRegions)
+                                                else null
                                             val gridFields=grid?.let{g->g.cells.mapNotNull{c->
                                                 if(c.text.isNotBlank())return@mapNotNull null
                                                 val x=g.x[c.col].toDouble()/bitmap.width;val y=g.y[c.row].toDouble()/bitmap.height
@@ -558,12 +567,6 @@ class MainActivity : FlutterFragmentActivity() {
                                                 if(wordRegions.any{t->t.x/bitmap.width in x..(x+w)&&t.y/bitmap.height in y..(y+h)})return@mapNotNull null
                                                 mapOf<String,Any>("name" to "grid/$page/${c.row}/${c.col}","kind" to "text","value" to "","options" to emptyList<String>(),"candidate" to true,"page" to page,"x" to x+.003,"y" to y+.002,"w" to w-.006,"h" to h-.004)
                                             }}?:emptyList()
-                                            val geometry=SmartRulesV669.boxFieldsV673(pixels,bitmap.width,bitmap.height,page)
-                                            val rules=SmartRulesV669.ruledFieldsV672(pixels,bitmap.width,bitmap.height,page).filter{r->geometry.none{g->
-                                                val rx=(r["x"] as Number).toDouble();val ry=(r["y"] as Number).toDouble()
-                                                val gx=(g["x"] as Number).toDouble();val gy=(g["y"] as Number).toDouble()
-                                                rx>=gx-.02&&rx<=gx+(g["w"] as Number).toDouble()&&ry>=gy-.02&&ry<=gy+(g["h"] as Number).toDouble()
-                                            }}
                                             (ocr+(geometry+rules+gridFields).filter{g->ocr.none{o->
                                                 fun coordinate(m:Map<String,*>,k:String)=(m[k] as Number).toDouble()
                                                 kotlin.math.abs(coordinate(g,"y")-coordinate(o,"y"))<.025 &&
@@ -2035,6 +2038,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun decodeOrientedBitmap(path: String, maxSide: Int): Bitmap {
+        val file=File(path)
+        if(TiffEngineV681.isTiff(file))return TiffEngineV681.decode(file,0,maxSide)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Görsel okunamadı." }
@@ -2798,7 +2803,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
                                 }else if(native.isNotBlank()&&nativeText!=null){
                                     val glyphs=PdfLayoutV669.gridGlyphs(nativeText,i,width,height)
-                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs,this)
                                     if(grid!=null)sink.table674(grid)else{
                                         val layout=PdfLayoutV669.page(nativeText,i)
                                         if(layout.text.isNotEmpty())sink.positioned(layout)else sink.text(native.lines())
@@ -2806,7 +2811,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 }else{
                                     val vision=OcrRetryV678.read(recognizer,bitmap,60)
                                     val words=OfficeOcrV679.words(this,bitmap,vision)
-                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words)
+                                    val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words,this)
                                     if(grid!=null)sink.table674(grid)else sink.positioned(OfficeOcrV679.layout(bitmap,vision,words))
                                 }
                             }finally{bitmap.recycle()}

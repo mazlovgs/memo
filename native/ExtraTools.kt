@@ -248,6 +248,39 @@ class ExtraTools(private val context: Context,
         if(args["editable"]==true){
             val selected=mutableListOf<Int>()
             val pages=mutableListOf<OfficeDocuments.LayoutPage>()
+            val tableMode=args["editableTables"]==true
+            if(tableMode){
+                val recognizer=if(args["ocr"]!=false)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)else null
+                try{
+                    PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
+                        selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
+                        require(selected.size<=300){"1–300 pages."}
+                        require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
+                        for(i in selected)pages.add(PdfLayoutV669.page(doc,i))
+                        renderPdf(source,2500,range){i,bmp,w,h->
+                            val index=selected.indexOf(i)
+                            if(index>=0){
+                                val nativeWords=PdfLayoutV669.gridGlyphs(doc,i,bmp.width,bmp.height)
+                                var words=nativeWords
+                                if(pages[index].text.isEmpty()&&nativeWords.isEmpty()&&recognizer!=null){
+                                    val vision=OcrRetryV678.read(recognizer,bmp,60)
+                                    words=OfficeOcrV679.words(context,bmp,vision)
+                                    val layout=OfficeOcrV679.layout(bmp,vision,words)
+                                    pages[index]=layout
+                                }
+                                val grid=PdfLayoutV669.grid(bmp,w,h,words,context,"ppt")
+                                if(grid!=null&&grid.rows()<=100&&grid.cols()<=40&&grid.rows()*grid.cols()<=2500){
+                                    val layout=pages[index]
+                                    // OCR fallback LayoutPage may be in pixel space; grid uses PDF points.
+                                    val fallback=if(layout.width==w.toDouble()&&layout.height==h.toDouble())layout.text else
+                                        layout.text.map{f->OfficeDocuments.PositionedText(f.text,f.x*w/layout.width,f.y*h/layout.height,f.w*w/layout.width,f.h*h/layout.height,f.size*h/layout.height,f.family,f.bold,f.italic)}
+                                    pages[index]=OfficeDocuments.LayoutPage(w.toDouble(),h.toDouble(),fallback,grid)
+                                }
+                            }
+                        }
+                    }
+                }finally{recognizer?.close()}
+            }else{
             PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
                 selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
                 require(selected.size<=300){"1–300 pages."}
@@ -263,7 +296,8 @@ class ExtraTools(private val context: Context,
                     }
                 }finally{recognizer.close()}
             }
-            require(pages.any{it.text.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            }
+            require(pages.any{it.text.isNotEmpty()||it.editableTable!=null}){"PDF içinde okunabilir metin bulunamadı."}
             OfficeDocuments.pptxPositioned(target,pages,wide)
             return
         }
@@ -299,7 +333,7 @@ class ExtraTools(private val context: Context,
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
                         OfficeOcrV679.words(context,bmp,OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
-                    val grid=PdfLayoutV669.grid(bmp,w,h,words)
+                    val grid=PdfLayoutV669.grid(bmp,w,h,words,context,args["tableEngine"] as? String?:"auto")
                     grids.add(grid)
                     sheets.add(when{
                         grid!=null->emptyList()

@@ -66,8 +66,14 @@ class ConversionsV66(private val context:Context,private val decode:(String,Int)
     private fun imagePdf(files:List<File>,paper:String,vector:Boolean,out:File):String{
         PDFBoxResourceLoader.init(context.applicationContext)
         PDDocument(MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
+            val counts=files.map{if(!vector&&TiffEngineV681.isTiff(it))TiffEngineV681.count(it)else 1}
+            val total=counts.sum()
+            require(total<=300){"TIFF/PDF: 1–300 sayfa."}
+            var completed=0
             for((i,file) in files.withIndex()){
-                val bmp=if(vector)svg(file)else bitmap(file)
+                val tiff=!vector&&TiffEngineV681.isTiff(file)
+                for(index in 0 until counts[i]){
+                val bmp=if(vector)svg(file)else if(tiff)TiffEngineV681.decode(file,index,2400)else bitmap(file)
                 try{
                     val ratio=bmp.width.toFloat()/bmp.height
                     val box=if(paper=="a4")PDRectangle.A4 else if(ratio>=1)PDRectangle(842f,842f/ratio)else PDRectangle(842f*ratio,842f)
@@ -77,7 +83,8 @@ class ConversionsV66(private val context:Context,private val decode:(String,Int)
                     val embedded=LosslessFactory.createFromImage(doc,bmp)
                     PDPageContentStream(doc,page).use{it.drawImage(embedded,(box.width-w)/2,(box.height-h)/2,w,h)}
                 }finally{bmp.recycle()}
-                OperationProgressV64.units(i+1,files.size)
+                OperationProgressV64.units(++completed,total)
+                }
             }
             doc.save(out)
         }
@@ -148,6 +155,35 @@ class ConversionsV66(private val context:Context,private val decode:(String,Int)
         }
         return paths
     }
+    private fun pdfTiff(files:List<File>,out:File,maxSide:Int):List<String>{
+        val total=files.sumOf{pageCount(it)}
+        require(total in 1..300){"TIFF: 1–300 sayfa."}
+        var done=0;var completedBytes=0L
+        return files.mapIndexed{index,file->
+            val dst=File(out,"${index+1}_${name(file)}.tiff")
+            ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
+                PdfRenderer(fd).use{renderer->
+                    for(i in 0 until renderer.pageCount){
+                        renderer.openPage(i).use{p->
+                            val scale=maxSide.toDouble()/maxOf(p.width,p.height)
+                            val w=(p.width*scale).roundToInt().coerceAtLeast(1);val h=(p.height*scale).roundToInt().coerceAtLeast(1)
+                            val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                            try{
+                                bmp.eraseColor(Color.WHITE)
+                                p.render(bmp,null,Matrix().apply{setScale(w.toFloat()/p.width,h.toFloat()/p.height)},PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                TiffEngineV681.writePage(dst,i>0,bmp,w*72f/p.width,h*72f/p.height)
+                                require(dst.length()+completedBytes<=512L*1024*1024){"TIFF çıktısı 512 MB sınırını aşıyor."}
+                            }finally{bmp.recycle()}
+                        }
+                        OperationProgressV64.units(++done,total)
+                    }
+                }
+            }
+            check(dst.isFile&&dst.length()>0)
+            completedBytes+=dst.length()
+            dst.absolutePath
+        }
+    }
     private fun pdfDocuments(files:List<File>,out:File,format:String):List<String>{
         PDFBoxResourceLoader.init(context.applicationContext)
         val total=files.sumOf{pageCount(it)}
@@ -184,6 +220,7 @@ class ConversionsV66(private val context:Context,private val decode:(String,Int)
             if(kind=="image"||kind=="svg")return listOf(imagePdf(files,args["paper"] as? String ?: "auto",kind=="svg",File(out,"Gorseller.pdf")))
             if(kind=="png"||kind.startsWith("out_")){
                 val format=if(kind=="png")"png" else kind.removePrefix("out_")
+                if(format=="tiff")return pdfTiff(files,out,(args["maxSide"] as? Number)?.toInt()?.coerceIn(800,2400)?:2200)
                 if(format in setOf("jpg","jpeg","png","webp","bmp","gif","heic","svg")){
                     val side=(args["maxSide"] as? Number)?.toInt()?.coerceIn(800,2400)?:2200
                     val quality=(args["quality"] as? Number)?.toInt()?.coerceIn(50,100)?:90

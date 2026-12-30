@@ -7,11 +7,11 @@ assert 'primary.ifEmpty{BarcodeFallbackV678.frame' in n and 'primary.ifEmpty{Bar
 assert 'BarcodeScanning.getClient()' in n
 assert 'if(primary.text.isNotBlank())return primary' in read('native/OcrRetryV678.kt')
 assert 'OcrRetryV678.read' in read('native/PdfToolsV45.kt') and 'OcrRetryV678.read' in read('native/ExtraTools.kt')
-assert '?:FormGridV679.compact(TableGridV674.detectForm677' in read('native/PdfLayoutV669.kt') and '?:FormGridV679.compact(TableGridV674.detectForm678' in read('native/PdfLayoutV669.kt')
+assert 'FormGridV679.compact(TableGridV674.detectForm677' in read('native/PdfLayoutV669.kt') and '?:FormGridV679.compact(TableGridV674.detectForm678' in read('native/PdfLayoutV669.kt')
 review=m.split('Widget _pageReview() {',1)[1].split('bool _confirmingClose',1)[0]
 assert '_readCodes674(page)' not in review and '_scanTextV675(page)' not in review
 assert "widget.initialActionV677=='Metin OCR'" in m and 'setLiveCodeModeV677' in m
 assert 'template-text-back-v678' in s and 'updateTextV678' in s and 'canPop:widget.initial==null' in s
-assert 'version: 1.4.64+67' in read('pubspec.yaml')
+assert 'version: 1.4.65+68' in read('pubspec.yaml')
 assert '--split-per-abi' not in w
 print('V678 integration and package preservation PASS')

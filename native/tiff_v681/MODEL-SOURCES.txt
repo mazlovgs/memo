@@ -1,0 +1,12 @@
+Microsoft Table Transformer: https://github.com/microsoft/table-transformer
+Original model: https://huggingface.co/microsoft/table-transformer-structure-recognition
+ONNX conversion: https://huggingface.co/Xenova/table-transformer-structure-recognition
+Fixed revision: 33739be22555362a0f36339ffe5899d0c3d53646
+model_quantized.onnx
+SHA256: c11f4033da75e9c4d41c403ef356e89caa0a37a7d111b55461e7d5ba856bb6b6
+The application uses ONNX Runtime Android 1.23.2, MIT.
+https://github.com/microsoft/onnxruntime
+libTIFF 4.7.2: https://libtiff.gitlab.io/libtiff/
+libjpeg-turbo 3.1.3: https://github.com/libjpeg-turbo/libjpeg-turbo
+All user document processing is local. Build-time downloads contain public
+model weights and upstream library sources only.

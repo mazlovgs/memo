@@ -1,0 +1,19 @@
+from pathlib import Path
+r=Path(__file__).resolve().parents[1]
+def read(n):return (r/n).read_text()
+w=read('.github/workflows/build-apk.yml');p=read('native/PdfLayoutV669.kt');s=read('scripts/build_engines_v681.sh')
+assert 'onnxruntime-android:1.23.2' in w and 'Build and verify additional offline engines V681' in w
+assert 'native/LearnedGridV681.java tests/V681RegressionTest.java' in w
+assert 'check_v681_model.py' in s and 'V681RegressionTest' in s and 'sha256sum --check' in s
+assert 'TIFFReadRGBAImageOriented' in read('native/tiff_v681/tiff_core.cpp')
+assert 'TiffEngineV681.writePage(dst,i>0' in read('native/ConversionsV66.kt') and 'out_tiff' in read('lib/professional_v66.dart')
+assert 'TiffEngineV681.count(it)' in read('native/ConversionsV66.kt') and 'TiffEngineV681.decode(file,index,2400)' in read('native/ConversionsV66.kt')
+assert 'session.run(inputs)' in read('native/TableModelV681.kt') and 'env.createSession(file.absolutePath' in read('native/TableModelV681.kt')
+assert 'if(exact!=null)return exact' in p and '"classic"->old()' in p
+assert 'tableEngine' in read('lib/main.dart') and 'tableEngine' in read('native/ExtraTools.kt')
+assert 'editableTables' in read('lib/main.dart') and 'editableTables' in read('native/ExtraTools.kt')
+assert 'pptTableV681' in read('native/OfficeDocuments.java')
+assert 'TableModelV681.grid(this,bitmap,pixels' in read('native/MainActivity.kt')
+assert '--split-per-abi' not in w
+assert 'version: 1.4.65+68' in read('pubspec.yaml')
+print('V681 source wiring PASS (not Android runtime)')

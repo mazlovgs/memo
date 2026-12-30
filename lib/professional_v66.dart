@@ -75,6 +75,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
     'out_bmp':'PDF → BMP',
     'out_gif':'PDF → GIF (tek kare)',
     'out_heic':'PDF → HEIC',
+    'out_tiff':'PDF → TIFF',
     'out_svg':'PDF → SVG (sayfa görseli)',
     'out_txt':'PDF → TXT',
     'out_csv':'PDF → CSV (sayfa / satır / metin)',
@@ -83,7 +84,7 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
     'out_rtf':'PDF → RTF',
     'out_epub':'PDF → EPUB',
   };
-  bool get raster=>['out_jpg','out_jpeg','out_png','out_webp','out_bmp','out_gif','out_heic','out_svg'].contains(kind);
+  bool get raster=>['out_jpg','out_jpeg','out_png','out_webp','out_bmp','out_gif','out_heic','out_svg','out_tiff'].contains(kind);
   bool get lossy=>['out_jpg','out_jpeg','out_webp','out_heic'].contains(kind);
   String get mime=>reverse?'application/pdf':kind=='image'?'image/*':'*/*';
   void direction(bool value){
@@ -145,7 +146,8 @@ class _ConversionsPageV66State extends State<_ConversionsPageV66>{
       if(['html','rtf','epub','text','csv'].contains(kind))const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('Yerel, metin odaklı dönüşüm; karmaşık biçimlendirme ve gömülü görseller aktarılmaz.')),
       if(kind=='image')const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('HEIC cihaz desteğine bağlıdır. Animasyonlu GIF ilk kare olarak alınır.')),
       if(reverse&&raster)...[
-        const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('Her PDF sayfası ayrı görsel olarak arşivlenir. En fazla 300 sayfa.')),
+        if(kind=='out_tiff')Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text(_v670('Her PDF, kayıpsız ve çok sayfalı tek TIFF olarak kaydedilir. En fazla 300 sayfa.','Each PDF becomes one lossless multipage TIFF. Up to 300 pages.','Jede PDF wird als verlustfreie mehrseitige TIFF-Datei gespeichert. Bis zu 300 Seiten.')))
+        else const Padding(padding:EdgeInsets.symmetric(vertical:10),child:_UiText('Her PDF sayfası ayrı görsel olarak arşivlenir. En fazla 300 sayfa.')),
         DropdownButtonFormField<int>(value:maxSide,decoration:const InputDecoration(label:_UiText('Görsel çözünürlüğü (uzun kenar)')),items:const [
           DropdownMenuItem(value:1000,child:_UiText('1000 px • küçük')),
           DropdownMenuItem(value:1600,child:_UiText('1600 px • standart')),

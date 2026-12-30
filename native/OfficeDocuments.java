@@ -48,7 +48,9 @@ public final class OfficeDocuments {
     }
     public static final class LayoutPage {
         public final double width,height;public final List<PositionedText> text;
-        public LayoutPage(double w,double h,List<PositionedText> text){this.width=w;this.height=h;this.text=text;}
+        public final TableGridV674.Grid editableTable;
+        public LayoutPage(double w,double h,List<PositionedText> text){this(w,h,text,null);}
+        public LayoutPage(double w,double h,List<PositionedText> text,TableGridV674.Grid table){this.width=w;this.height=h;this.text=text;this.editableTable=table;}
     }
     private static boolean valid(PositionedText t,LayoutPage p){
         return t.text!=null&&!t.text.isEmpty()&&Double.isFinite(t.x)&&Double.isFinite(t.y)&&Double.isFinite(t.w)&&Double.isFinite(t.h)&&Double.isFinite(t.size)&&t.x>=0&&t.y>=0&&t.w>0&&t.h>0&&t.size>0&&t.x+t.w<=p.width+.1&&t.y+t.h<=p.height+.1;
@@ -56,6 +58,10 @@ public final class OfficeDocuments {
     private static long clamp(long n,long lo,long hi){return Math.max(lo,Math.min(hi,n));}
     private static String pptPositioned(LayoutPage p,long w,long h){
         if(p.width<=0||p.height<=0)return "";
+        if(p.editableTable!=null){
+            String table=pptTableV681(p,w,h);
+            if(table!=null)return table;
+        }
         double scale=Math.min(w/p.width,h/p.height);
         long ox=Math.round((w-p.width*scale)/2),oy=Math.round((h-p.height*scale)/2);
         StringBuilder shapes=new StringBuilder();int id=2;
@@ -67,6 +73,57 @@ public final class OfficeDocuments {
             shapes.append("<p:sp><p:nvSpPr><p:cNvPr id=\"").append(id++).append("\" name=\"Text\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"").append(x).append("\" y=\"").append(y).append("\"/><a:ext cx=\"").append(tw).append("\" cy=\"").append(th).append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap=\"none\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:r><a:rPr sz=\"").append(fs).append("\" b=\"").append(t.bold?1:0).append("\" i=\"").append(t.italic?1:0).append("\"><a:latin typeface=\"").append(esc(t.family)).append("\"/></a:rPr><a:t>").append(esc(t.text)).append("</a:t></a:r></a:p></p:txBody></p:sp>");
         }
         return shapes.toString();
+    }
+    /** Native editable DrawingML table, not a screenshot or group of fake text cells. */
+    private static String pptTableV681(LayoutPage p,long w,long h){
+        TableGridV674.Grid g=p.editableTable;
+        int nr=g.rows(),nc=g.cols();
+        if(nr<2||nc<2||nr>100||nc>40||nr*nc>2500||g.sx<=0||g.sy<=0)return null;
+        TableGridV674.Cell[][] owner=new TableGridV674.Cell[nr][nc];
+        for(TableGridV674.Cell c:g.cells){
+            if(c.row<0||c.col<0||c.rows<1||c.cols<1||c.row+c.rows>nr||c.col+c.cols>nc)return null;
+            for(int r=c.row;r<c.row+c.rows;r++)for(int col=c.col;col<c.col+c.cols;col++){
+                if(owner[r][col]!=null)return null;owner[r][col]=c;
+            }
+        }
+        for(int r=0;r<nr;r++)for(int c=0;c<nc;c++)if(owner[r][c]==null)return null;
+        double scale=Math.min(w/p.width,h/p.height);
+        long ox=Math.round((w-p.width*scale)/2),oy=Math.round((h-p.height*scale)/2);
+        long[] cols=new long[nc+1],rows=new long[nr+1];
+        for(int c=0;c<=nc;c++)cols[c]=Math.round(g.x[c]*g.sx*scale);
+        for(int r=0;r<=nr;r++)rows[r]=Math.round(g.y[r]*g.sy*scale);
+        long x=ox+cols[0],y=oy+rows[0],tw=cols[nc]-cols[0],th=rows[nr]-rows[0];
+        if(x<0||y<0||tw<1||th<1||x+tw>w+1||y+th>h+1)return null;
+        StringBuilder a=new StringBuilder("<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"2\" name=\"Editable table\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"").append(x).append("\" y=\"").append(y).append("\"/><a:ext cx=\"").append(tw).append("\" cy=\"").append(th).append("\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"0\" bandRow=\"0\"/><a:tblGrid>");
+        for(int c=0;c<nc;c++){long cw=cols[c+1]-cols[c];if(cw<1)return null;a.append("<a:gridCol w=\"").append(cw).append("\"/>");}
+        a.append("</a:tblGrid>");
+        String[] edges={"lnL","lnR","lnT","lnB"};
+        for(int r=0;r<nr;r++){
+            long rh=rows[r+1]-rows[r];if(rh<1)return null;
+            a.append("<a:tr h=\"").append(rh).append("\">");
+            for(int c=0;c<nc;c++){
+                TableGridV674.Cell cell=owner[r][c];boolean anchor=r==cell.row&&c==cell.col;
+                a.append("<a:tc");
+                if(c==cell.col&&cell.cols>1)a.append(" gridSpan=\"").append(cell.cols).append("\"");
+                if(r==cell.row&&cell.rows>1)a.append(" rowSpan=\"").append(cell.rows).append("\"");
+                if(c>cell.col)a.append(" hMerge=\"1\"");
+                if(r>cell.row)a.append(" vMerge=\"1\"");
+                a.append("><a:txBody><a:bodyPr/><a:lstStyle/>");
+                String value=anchor?cell.text:"";long font=clamp(Math.round(cell.size*scale/12700.0*100),200,14400);
+                String align="center".equals(cell.align)?"ctr":"right".equals(cell.align)?"r":"l";
+                for(String line:value.split("\\n",-1)){
+                    a.append("<a:p><a:pPr algn=\"").append(align).append("\"/><a:r><a:rPr sz=\"").append(font).append("\" b=\"").append(cell.bold?1:0).append("\" i=\"").append(cell.italic?1:0).append("\"><a:latin typeface=\"").append(esc(cell.family)).append("\"/></a:rPr><a:t>").append(esc(line)).append("</a:t></a:r></a:p>");
+                }
+                a.append("</a:txBody><a:tcPr marL=\"0\" marR=\"0\" marT=\"0\" marB=\"0\" anchor=\"ctr\">");
+                for(int e=0;e<4;e++){
+                    boolean outer=e==0?c==cell.col:e==1?c==cell.col+cell.cols-1:e==2?r==cell.row:r==cell.row+cell.rows-1;
+                    a.append("<a:").append(edges[e]).append(" w=\"6350\">").append(outer&&(cell.borders&(1<<e))!=0?"<a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill>":"<a:noFill/>").append("</a:").append(edges[e]).append(">");
+                }
+                a.append("<a:solidFill><a:srgbClr val=\"").append(cell.fill.matches("[0-9A-Fa-f]{6}")?cell.fill:"FFFFFF").append("\"/></a:solidFill></a:tcPr></a:tc>");
+            }
+            a.append("</a:tr>");
+        }
+        return a.append("</a:tbl></a:graphicData></a:graphic></p:graphicFrame>").toString();
     }
     // Streaming PDF -> Word packaging. Only the current page is produced in memory.
     // Keep the original image bounds and JPEG quality. A4 page geometry and

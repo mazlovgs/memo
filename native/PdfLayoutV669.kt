@@ -53,13 +53,22 @@ object PdfLayoutV669 {
             OfficeDocuments.PositionedText(word.text,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false)
         }
     }
-    fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>):TableGridV674.Grid?{
+    fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>,context:android.content.Context?=null,engine:String="auto"):TableGridV674.Grid?{
         if(words.isEmpty())return null
         val pixels=IntArray(bitmap.width*bitmap.height)
         bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
-        return TableGridV674.detect(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words)
-            ?:FormGridV679.compact(TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words))
-            ?:FormGridV679.compact(TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pageWidth.toDouble(),pageHeight.toDouble(),words))
+        val pw=pageWidth.toDouble();val ph=pageHeight.toDouble()
+        val exact=TableGridV674.detect(pixels,bitmap.width,bitmap.height,pw,ph,words)
+        if(exact!=null)return exact // never replace an exact ruled table
+        fun old()=FormGridV679.compact(TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pw,ph,words))
+            ?:FormGridV679.compact(TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pw,ph,words))
+        fun learned()=context?.let{TableModelV681.grid(it,bitmap,pixels,pw,ph,words)}
+        return when(engine){
+            "learned"->learned()?:old()
+            "ppt"->learned()
+            "classic"->old()
+            else->old()?:learned()
+        }
     }
     fun page(doc:PDDocument,index:Int):OfficeDocuments.LayoutPage{
         val p=doc.getPage(index);val b=p.cropBox

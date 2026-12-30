@@ -1180,6 +1180,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if (lower.endsWith('.bmp')) return 'image/bmp';
     if (lower.endsWith('.heic')) return 'image/heic';
     if (lower.endsWith('.heif')) return 'image/heif';
+    if (lower.endsWith('.tif') || lower.endsWith('.tiff')) return 'image/tiff';
     if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
     if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     if (lower.endsWith('.txt')) return 'text/plain';
@@ -2268,22 +2269,24 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         groups=['Çıktı biçimi','Kalite','Bilgi'];
         children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const _UiText('En büyük kenar 4096 px.')]);break;
       case 'PDF -> PowerPoint':
-        groups=['Sayfalar','Dönüştürme türü','Slayt oranı',_v46Options['editable']==true?'OCR':'Çözünürlük','Bilgi'];
+        groups=['Sayfalar','Dönüştürme türü','Slayt oranı',_v46Options['editable']==true?'OCR':'Çözünürlük',if(_v46Options['editable']==true)_v670('Tablolar','Tables','Tabellen'),'Bilgi'];
         children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],false),
           choices('wide','Slayt oranı',['Standart 4:3','Geniş 16:9'],[false,true],false),
           if(_v46Options['editable']==true) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
+            flag('editableTables',_v670('Gerçek düzenlenebilir tablolar','Native editable tables','Bearbeitbare Tabellen'),false),
             const _UiText('Metin kutuları düzenlenebilir; özgün görseller ve düzen aktarılmaz.')]
           else ...[choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2200,3000],2200),
             const _UiText('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
         break;
       case 'PDF -> Excel':
-        groups=['Sayfalar','Hücre düzeni','Tablo sınırları','Çalışma sayfası','Sayı biçimi','OCR','Bilgi'];
+        groups=['Sayfalar','Hücre düzeni','Tablo sınırları',if(_v46Options['gridLayout']!=false&&_v46Options['table']!=false)_v670('Tablo motoru','Table engine','Tabellenmotor'),'Çalışma sayfası','Sayı biçimi','OCR','Bilgi'];
         children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
           flag('gridLayout','Tablo çizgilerini ve birleşik hücreleri algıla',true),
+          if(_v46Options['gridLayout']!=false&&_v46Options['table']!=false)choices('tableEngine',_v670('Tablo motoru','Table engine','Tabellenmotor'),[_v670('Otomatik','Automatic','Automatisch'),_v670('Yapay zekâ öncelikli','AI first','KI zuerst'),_v670('Klasik','Classic','Klassisch')],['auto','learned','classic'],'auto'),
           flag('singleSheet','Tüm sayfaları tek çalışma sayfasına al',false),
           flag('numericCells','Uygun sayıları sayısal hücreye dönüştür',false),
           flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-          const _UiText('Çizgili tabloda ölçüler, dolgu ve birleşimler aktarılır. Emin olunmayan sayfalarda konuma göre tablo oluşturulur; sonucu kontrol edin.')]);break;
+          Text(_v670('Çizgili tabloların mevcut motoru korunur. Yapay zekâ çizgisiz tablolarda yeni hücre düzeni önerir. Sonucu kontrol edin.','The existing ruled-table engine is retained. AI suggests cell layout for borderless tables. Review the result.','Die bestehende Erkennung für Tabellen mit Linien bleibt erhalten. KI schlägt für rahmenlose Tabellen eine Zellstruktur vor. Ergebnis prüfen.'))]);break;
       case 'PowerPoint -> PDF':
         groups=['Slaytlar','Bilgi'];
         children.addAll([range(),const _UiText('PPTX slaytlarının temel metin, renk ve görselleri PDF’ye aktarılır. Karmaşık grafikler, animasyonlar ve tema düzeni birebir korunmayabilir.')]);break;
@@ -3209,7 +3212,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.0',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.1',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
