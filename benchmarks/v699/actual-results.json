@@ -1,0 +1,689 @@
+{
+  "desktop_only": true,
+  "fixture_kind": "new synthetic full pages; automatic projection region trial, no manual crops",
+  "repeats": 2,
+  "engine": "tesseract 5.5.0",
+  "model_sha256": {
+    "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+    "tur": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+  },
+  "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+  "module_available": {
+    "rapidocr": false,
+    "rapidocr_onnxruntime": false,
+    "paddleocr": false,
+    "onnxruntime": false
+  },
+  "adapter_names": [],
+  "metrics": "CER/WER exact NFC normalized whitespace; pipeline includes projection, PNG preparation and subprocess; RSS per desktop child, not total process/native memory; small sample, not Android or statistically reliable P95",
+  "production_policy_changed": false,
+  "results": [
+    {
+      "fixture": "eng_single",
+      "fixture_sha256": "424f291d2f61ca0a3fc6a2e3f1bddf257a28c0bf7adfaeec5f12969bdf446f19",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. ‘Small print: no change to the original. Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 917.39,
+          "pipeline_ms": 922.9,
+          "peak_subprocess_rss_kib": 54740,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. ‘Small print: no change to the original. Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 548.63,
+          "pipeline_ms": 558.73,
+          "peak_subprocess_rss_kib": 54692,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "eng_single",
+      "fixture_sha256": "424f291d2f61ca0a3fc6a2e3f1bddf257a28c0bf7adfaeec5f12969bdf446f19",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. ‘Small print: no change to the original. Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 328.21,
+          "pipeline_ms": 334.92,
+          "peak_subprocess_rss_kib": 28656,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. ‘Small print: no change to the original. Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 242.78,
+          "pipeline_ms": 248.91,
+          "peak_subprocess_rss_kib": 28660,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "eng_single",
+      "fixture_sha256": "424f291d2f61ca0a3fc6a2e3f1bddf257a28c0bf7adfaeec5f12969bdf446f19",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 482.36,
+          "pipeline_ms": 488.51,
+          "peak_subprocess_rss_kib": 27240,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original Signature and confirmation",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004273504273504274,
+          "WER": 0.02857142857142857,
+          "inference_subprocess_ms": 306.88,
+          "pipeline_ms": 316.49,
+          "peak_subprocess_rss_kib": 27368,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "eng_two_columns",
+      "fixture_sha256": "da12414827a672040da78c51232da061ef9f32bb65d9f5d1b7d3433f95ce67cb",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Payment due: 14 February 2027 Reference ID 418072 Check the address before sending. Quantity: 27 boxes Small print: no change to the original. The original invoice is retained. Signature and confirmation",
+          "char_errors": 136,
+          "word_errors": 22,
+          "CER": 0.5811965811965812,
+          "WER": 0.6285714285714286,
+          "inference_subprocess_ms": 758.31,
+          "pipeline_ms": 763.29,
+          "peak_subprocess_rss_kib": 54232,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Payment due: 14 February 2027 Reference ID 418072 Check the address before sending. Quantity: 27 boxes Small print: no change to the original. The original invoice is retained. Signature and confirmation",
+          "char_errors": 136,
+          "word_errors": 22,
+          "CER": 0.5811965811965812,
+          "WER": 0.6285714285714286,
+          "inference_subprocess_ms": 1151.77,
+          "pipeline_ms": 1157.45,
+          "peak_subprocess_rss_kib": 54100,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "eng_two_columns",
+      "fixture_sha256": "da12414827a672040da78c51232da061ef9f32bb65d9f5d1b7d3433f95ce67cb",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Payment due: 14 February 2027 Reference ID 418072 Check the address before sending. Quantity: 27 boxes Small print: no change to the original. The original invoice is retained. Signature and confirmation",
+          "char_errors": 136,
+          "word_errors": 22,
+          "CER": 0.5811965811965812,
+          "WER": 0.6285714285714286,
+          "inference_subprocess_ms": 861.07,
+          "pipeline_ms": 872.55,
+          "peak_subprocess_rss_kib": 28660,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Payment due: 14 February 2027 Reference ID 418072 Check the address before sending. Quantity: 27 boxes Small print: no change to the original. The original invoice is retained. Signature and confirmation",
+          "char_errors": 136,
+          "word_errors": 22,
+          "CER": 0.5811965811965812,
+          "WER": 0.6285714285714286,
+          "inference_subprocess_ms": 387.73,
+          "pipeline_ms": 402.52,
+          "peak_subprocess_rss_kib": 28912,
+          "regions": 1,
+          "model": "eng",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "eng_two_columns",
+      "fixture_sha256": "da12414827a672040da78c51232da061ef9f32bb65d9f5d1b7d3433f95ce67cb",
+      "truth": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+      "characters": 234,
+      "words": 35,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 777.99,
+          "pipeline_ms": 790.47,
+          "peak_subprocess_rss_kib": 27360,
+          "regions": 2,
+          "model": "eng",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Delivery and inspection record Reference ID 418072 Quantity: 27 boxes The original invoice is retained. Payment due: 14 February 2027 Check the address before sending. Small print: no change to the original. Signature and confirmation",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 687.77,
+          "pipeline_ms": 701.37,
+          "peak_subprocess_rss_kib": 27368,
+          "regions": 2,
+          "model": "eng",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_single",
+      "fixture_sha256": "c6dd8f736ee3f5d9da1a9d8abed843f3aafdd6114fd43af3c0167d6a9ac45220",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 712.04,
+          "pipeline_ms": 722.06,
+          "peak_subprocess_rss_kib": 55620,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 734.34,
+          "pipeline_ms": 741.48,
+          "peak_subprocess_rss_kib": 55508,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_single",
+      "fixture_sha256": "c6dd8f736ee3f5d9da1a9d8abed843f3aafdd6114fd43af3c0167d6a9ac45220",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kieindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 2,
+          "word_errors": 2,
+          "CER": 0.00819672131147541,
+          "WER": 0.06666666666666667,
+          "inference_subprocess_ms": 366.45,
+          "pipeline_ms": 373.59,
+          "peak_subprocess_rss_kib": 26292,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kieindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 2,
+          "word_errors": 2,
+          "CER": 0.00819672131147541,
+          "WER": 0.06666666666666667,
+          "inference_subprocess_ms": 388.88,
+          "pipeline_ms": 396.67,
+          "peak_subprocess_rss_kib": 26288,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_single",
+      "fixture_sha256": "c6dd8f736ee3f5d9da1a9d8abed843f3aafdd6114fd43af3c0167d6a9ac45220",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 365.2,
+          "pipeline_ms": 370.07,
+          "peak_subprocess_rss_kib": 24884,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 380.27,
+          "pipeline_ms": 386.34,
+          "peak_subprocess_rss_kib": 24884,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_two_columns",
+      "fixture_sha256": "0a824be50bd205add833e86502afdd420e7898b1ec91d95dfdeaf8a008f7e447",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Zahlungsfrist: 14. Februar 2027 Referenznummer 418072 Adresse vor dem Versand prüfen. Menge: 27 Kartons Kleindruck: keine Änderung am Original. Die ursprüngliche Rechnung bleibt erhalten. Unterschrift und Bestätigung",
+          "char_errors": 155,
+          "word_errors": 20,
+          "CER": 0.6352459016393442,
+          "WER": 0.6666666666666666,
+          "inference_subprocess_ms": 569.83,
+          "pipeline_ms": 576.76,
+          "peak_subprocess_rss_kib": 55636,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Zahlungsfrist: 14. Februar 2027 Referenznummer 418072 Adresse vor dem Versand prüfen. Menge: 27 Kartons Kleindruck: keine Änderung am Original. Die ursprüngliche Rechnung bleibt erhalten. Unterschrift und Bestätigung",
+          "char_errors": 155,
+          "word_errors": 20,
+          "CER": 0.6352459016393442,
+          "WER": 0.6666666666666666,
+          "inference_subprocess_ms": 504.94,
+          "pipeline_ms": 513.16,
+          "peak_subprocess_rss_kib": 55636,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_two_columns",
+      "fixture_sha256": "0a824be50bd205add833e86502afdd420e7898b1ec91d95dfdeaf8a008f7e447",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Zahlungsfrist: 14. Februar 2027 Referenznummer 418072 Adresse vor dem Versand prüfen. Menge: 27 Kartons Kleindruck: keine Änderung am Original. Die ursprüngliche Rechnung bleibt erhalten. Unterschrift und Bestätigung",
+          "char_errors": 155,
+          "word_errors": 20,
+          "CER": 0.6352459016393442,
+          "WER": 0.6666666666666666,
+          "inference_subprocess_ms": 399.57,
+          "pipeline_ms": 408.44,
+          "peak_subprocess_rss_kib": 27064,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Zahlungsfrist: 14. Februar 2027 Referenznummer 418072 Adresse vor dem Versand prüfen. Menge: 27 Kartons Kleindruck: keine Änderung am Original. Die ursprüngliche Rechnung bleibt erhalten. Unterschrift und Bestätigung",
+          "char_errors": 155,
+          "word_errors": 20,
+          "CER": 0.6352459016393442,
+          "WER": 0.6666666666666666,
+          "inference_subprocess_ms": 626.08,
+          "pipeline_ms": 635.3,
+          "peak_subprocess_rss_kib": 26932,
+          "regions": 1,
+          "model": "deu",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "deu_two_columns",
+      "fixture_sha256": "0a824be50bd205add833e86502afdd420e7898b1ec91d95dfdeaf8a008f7e447",
+      "truth": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+      "characters": 244,
+      "words": 30,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 ‚Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 610.93,
+          "pipeline_ms": 624.91,
+          "peak_subprocess_rss_kib": 24248,
+          "regions": 2,
+          "model": "deu",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Lieferung und Prüfprotokoll Referenznummer 418072 Menge: 27 Kartons Die ursprüngliche Rechnung bleibt erhalten. Zahlungsfrist: 14. Februar 2027 ‚Adresse vor dem Versand prüfen. Kleindruck: keine Änderung am Original. Unterschrift und Bestätigung",
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.004098360655737705,
+          "WER": 0.03333333333333333,
+          "inference_subprocess_ms": 513.57,
+          "pipeline_ms": 527.71,
+          "peak_subprocess_rss_kib": 24248,
+          "regions": 2,
+          "model": "deu",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_single",
+      "fixture_sha256": "90538a613d9d122e03d0a6c33cfc315f5b143b924df22960883f010f3b642159",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydi Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Géndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 2,
+          "word_errors": 2,
+          "CER": 0.009259259259259259,
+          "WER": 0.06451612903225806,
+          "inference_subprocess_ms": 728.67,
+          "pipeline_ms": 734.91,
+          "peak_subprocess_rss_kib": 54744,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydi Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Géndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 2,
+          "word_errors": 2,
+          "CER": 0.009259259259259259,
+          "WER": 0.06451612903225806,
+          "inference_subprocess_ms": 719.93,
+          "pipeline_ms": 731.74,
+          "peak_subprocess_rss_kib": 54868,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_single",
+      "fixture_sha256": "90538a613d9d122e03d0a6c33cfc315f5b143b924df22960883f010f3b642159",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 267.37,
+          "pipeline_ms": 273.89,
+          "peak_subprocess_rss_kib": 27940,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 393.42,
+          "pipeline_ms": 402.12,
+          "peak_subprocess_rss_kib": 27936,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_single",
+      "fixture_sha256": "90538a613d9d122e03d0a6c33cfc315f5b143b924df22960883f010f3b642159",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 190.86,
+          "pipeline_ms": 197.71,
+          "peak_subprocess_rss_kib": 27024,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 503.95,
+          "pipeline_ms": 518.58,
+          "peak_subprocess_rss_kib": 27020,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_two_columns",
+      "fixture_sha256": "08588f3cca22cc58488734c9b4b4b7c5edddbb1a3bb09ca9f7c2f6a9f6b7c94a",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "multilang_psm3",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydi Odeme tarihi: 14 Subat 2027 Başvuru numarası 418072 Göndermeden önce adresi doğrulayın. Miktar: 27 kutu Küçük yazı: özgün belge değiştirilmez. Özgün fatura değişmeden saklanır. İmza ve onay",
+          "char_errors": 131,
+          "word_errors": 23,
+          "CER": 0.6064814814814815,
+          "WER": 0.7419354838709677,
+          "inference_subprocess_ms": 733.74,
+          "pipeline_ms": 751.14,
+          "peak_subprocess_rss_kib": 56660,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydi Odeme tarihi: 14 Subat 2027 Başvuru numarası 418072 Göndermeden önce adresi doğrulayın. Miktar: 27 kutu Küçük yazı: özgün belge değiştirilmez. Özgün fatura değişmeden saklanır. İmza ve onay",
+          "char_errors": 131,
+          "word_errors": 23,
+          "CER": 0.6064814814814815,
+          "WER": 0.7419354838709677,
+          "inference_subprocess_ms": 757.43,
+          "pipeline_ms": 766.12,
+          "peak_subprocess_rss_kib": 56660,
+          "regions": 1,
+          "model": "eng+deu+tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_two_columns",
+      "fixture_sha256": "08588f3cca22cc58488734c9b4b4b7c5edddbb1a3bb09ca9f7c2f6a9f6b7c94a",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "single_lang_psm3",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydı Ödeme tarihi: 14 Şubat 2027 Başvuru numarası 418072 Göndermeden önce adresi doğrulayın. Miktar: 27 kutu Küçük yazı: özgün belge değiştirilmez. Özgün fatura değişmeden saklanır. İmza ve onay",
+          "char_errors": 130,
+          "word_errors": 20,
+          "CER": 0.6018518518518519,
+          "WER": 0.6451612903225806,
+          "inference_subprocess_ms": 372.2,
+          "pipeline_ms": 378.32,
+          "peak_subprocess_rss_kib": 27944,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydı Ödeme tarihi: 14 Şubat 2027 Başvuru numarası 418072 Göndermeden önce adresi doğrulayın. Miktar: 27 kutu Küçük yazı: özgün belge değiştirilmez. Özgün fatura değişmeden saklanır. İmza ve onay",
+          "char_errors": 130,
+          "word_errors": 20,
+          "CER": 0.6018518518518519,
+          "WER": 0.6451612903225806,
+          "inference_subprocess_ms": 317.0,
+          "pipeline_ms": 325.26,
+          "peak_subprocess_rss_kib": 28064,
+          "regions": 1,
+          "model": "tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    },
+    {
+      "fixture": "tur_two_columns",
+      "fixture_sha256": "08588f3cca22cc58488734c9b4b4b7c5edddbb1a3bb09ca9f7c2f6a9f6b7c94a",
+      "truth": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+      "characters": 216,
+      "words": 31,
+      "candidate": "auto_columns_single_lang",
+      "trials": [
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 353.37,
+          "pipeline_ms": 364.11,
+          "peak_subprocess_rss_kib": 27020,
+          "regions": 2,
+          "model": "tur",
+          "adapter_model_sha256": null
+        },
+        {
+          "text": "Teslimat ve inceleme kaydı Başvuru numarası 418072 Miktar: 27 kutu Özgün fatura değişmeden saklanır. Ödeme tarihi: 14 Şubat 2027 Göndermeden önce adresi doğrulayın. Küçük yazı: özgün belge değiştirilmez. İmza ve onay",
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "inference_subprocess_ms": 392.65,
+          "pipeline_ms": 400.6,
+          "peak_subprocess_rss_kib": 27020,
+          "regions": 2,
+          "model": "tur",
+          "adapter_model_sha256": null
+        }
+      ],
+      "failure": null
+    }
+  ]
+}

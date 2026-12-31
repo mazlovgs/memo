@@ -532,6 +532,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
                             try{
+                                OperationProgressV64.check()
                                 val source=File(args["sourcePath"] as? String ?: error("Missing document"))
                                 require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx","pptx") )
                                 val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source,false)else if(call.method=="officeMediaPageV689")OfficeMediaV689.page(source,(args["page"] as? Number)?.toInt()?:0,(args["part"] as? Number)?.toInt()?:0)else{
@@ -547,6 +548,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
                             try{
+                                OperationProgressV64.check()
                                 val paths=ConversionsV66(this,::decodeOrientedBitmap).run(args)
                                 OperationProgressV64.finish()
                                 runOnUiThread{result.success(paths)}
@@ -596,6 +598,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=args["path"] as? String ?: ""
                         executeProgressV64 {
                             try{
+                                OperationProgressV64.check()
                                 val smart=SmartDocumentsV669(this,::decodeOrientedBitmap)
                                 val value:Any=when(action){
                                     "analyze"->smart.analyze(path){ProRulesV65.receiptRows(canvasOcrV49(path,0))}
@@ -624,6 +627,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val path=args["path"] as? String ?: ""
                         executeProgressV64 {
                             try{
+                                OperationProgressV64.check()
                                 val engine=ProfessionalV65(this)
                                 val value:Any=when(action){
                                     "fields"->engine.fields(path)
@@ -816,6 +820,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
                     "progressV64" -> result.success(OperationProgressV64.get())
                     "progressDetailV689" -> result.success(OperationProgressV64.detail())
+                    "engineMetricsV699" -> result.success(EngineRuntimeV699.snapshot())
                     "cancelProgressV66" -> result.success(OperationProgressV64.cancel(call.argument<Number>("taskId")?.toLong()))
                     "cloudV64" -> {
                         val provider=call.argument<String>("provider").orEmpty()
@@ -932,6 +937,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val tool = args["tool"] as? String ?: ""
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val outputs = ExtraTools(this, { path, size -> decodeOrientedBitmap(path, size) },
                                     { uri -> readMetaAndCache(Uri.parse(uri))["cachedPath"] as String }).run(tool,args)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(outputs) }
@@ -1709,6 +1715,7 @@ class MainActivity : FlutterFragmentActivity() {
                             var previews:List<String> = emptyList()
                             var visualSources:List<String> = emptyList()
                             try{
+                                OperationProgressV64.check()
                                 require(format in setOf("DOCX","XLSX")&&pages.size in 1..100)
                                 OperationProgressV64.phase("source")
                                 val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false,0,pages.size*5)
@@ -1735,6 +1742,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val docName = call.argument<String>("docName") ?: "Tospik_Tarama"
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = buildPerspectiveScannedPdf(rawPages, docName, call.argument<Boolean>("saveAsPdf") ?: true,
                                     PreferencesV47.quality(call.argument<String>("scanQuality")), PreferencesV47.format(call.argument<String>("imageFormat")), call.argument<String>("idLayout") ?: "separate")
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
@@ -2044,6 +2052,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val path=TemplateStudioV57(this).create(args)
                                 runOnUiThread { result.success(path) }
                             } catch(e:Exception){runOnUiThread { result.error("TEMPLATE_V57",e.message,null) }}
@@ -2053,6 +2062,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = PdfToolsV45(this, ::decodeOrientedBitmap).run(args)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch(e: Exception) {
@@ -2066,6 +2076,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = PdfToolsV42(this).compress(cachedPath, sourceName, level, call.argument<Int>("quality")?:80, call.argument<Int>("maxSide")?:1800)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2081,6 +2092,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = buildPdfFromImages(uris)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2096,6 +2108,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = renderPdfToJpgs(cachedPath)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2111,6 +2124,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = mergePdfUris(uris)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2129,6 +2143,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val cap = call.argument<Number>("capBytes")?.toLong() ?: 0L
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val paths = PdfToolsV42(this).split(cachedPath, name, mode, range, chunk, combine, selected, cap)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(paths) }
                             } catch (e: Exception) {
@@ -2141,6 +2156,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val entries = call.argument<List<*>>("entries") ?: emptyList<Any>()
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val path = PdfToolsV42(this).organize(name, entries)
                                 runOnUiThread { result.success(path) }
                             } catch (e: Exception) {
@@ -2174,6 +2190,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val quality = (call.argument<Int>("quality") ?: 75).coerceIn(20, 95)
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = compressImageUris(uris, quality)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2187,6 +2204,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val mode = call.argument<String>("mode") ?: "page_layout"
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = extractPdfTextToDocx(cachedPath, sourceName, mode)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {
@@ -2199,6 +2217,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val sourceName = call.argument<String>("sourceName") ?: "belge.docx"
                         executeProgressV64 {
                             try {
+                                OperationProgressV64.check()
                                 val out = convertDocxToPdf(cachedPath, sourceName)
                                 OperationProgressV64.finish(); runOnUiThread { result.success(out) }
                             } catch (e: Exception) {

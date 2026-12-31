@@ -102,6 +102,12 @@ bool codePreviewAllowedV698(ScannerCodeV693 code){
   final target=webCodeTargetV698(code.value);if(target.isEmpty)return false;
   final u=Uri.parse(target);return !u.hasQuery&&!u.hasFragment&&u.userInfo.isEmpty;
 }
+// Shared high-contrast primary action for both camera and details.
+ButtonStyle qrPrimaryStyleV699()=>FilledButton.styleFrom(
+  backgroundColor:const Color(0xFF08735D),foregroundColor:Colors.white,
+  minimumSize:const Size(0,52),padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
+  textStyle:const TextStyle(fontWeight:FontWeight.w700,fontSize:15),
+  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)));
 String codePrimaryActionV698(ScannerCodeV693 code){
   if(code.sensitive){
     if(codePairingProviderV697(code.value).isNotEmpty)return 'provider';
@@ -185,7 +191,7 @@ class _ScannerCodeDetailsV693State extends State<_ScannerCodeDetailsV693>{
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:6,children:[
         if(codePrimaryActionV698(code).isNotEmpty)
-          FilledButton.tonalIcon(onPressed:()=>_act(code,codePrimaryActionV698(code)),icon:Icon(code.kind=='product'?Icons.search:Icons.open_in_new),label:Text(codeActionLabelV698(code,codePrimaryActionV698(code)))),
+          FilledButton.icon(style:qrPrimaryStyleV699(),onPressed:()=>_act(code,codePrimaryActionV698(code)),icon:Icon(code.kind=='product'?Icons.search:Icons.open_in_new),label:Text(codeActionLabelV698(code,codePrimaryActionV698(code)))),
         if(!widget.history&&codePreviewAllowedV698(code))
           OutlinedButton.icon(onPressed:()=>_previewV698(code),icon:const Icon(Icons.image_search),label:Text(_v670('Kod görüntüsü','Code image','Codebild'))),
         if(!code.sensitive)OutlinedButton.icon(onPressed:()async{await Clipboard.setData(ClipboardData(text:code.value));if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Kopyalandı','Copied','Kopiert'))));},icon:const Icon(Icons.copy),label:const _UiText('Kopyala')),

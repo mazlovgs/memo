@@ -1,0 +1,14 @@
+TOSPIKPDF V6.9.9 | 1.4.83+86 | TELEFON TESTİ
+V6.9.8 + HOTFIX1 üzerine uygula. GitHub APK başarılı olmadan kurulum yapma. V698'i yedekle.
+1. Ayarlarda/uygulama ekranında V6.9.9 görünmeli; 43 araç ve Premium/test butonu korunmalı.
+2. Normal güvenli HTTPS QR (https://example.com) okut. Canlı ekranda tam genişlik koyu yeşil, beyaz, yüksek kontrastlı Bağlantıyı aç düğmesi; Bilgiler ekranında da belirgin düğme. Kullanıcı basınca doğru web handler; otomatik açılmamalı.
+3. Normal Netflix bağlantısı, düz metin QR ve gerçek ürün barkodu: uygun aç/kopyala/paylaş/ara seçenekleri. MobileApp gibi düz metne sahte URL yok.
+4. Telegram ve WhatsApp cihaz eşleme QR: ayrı adlar, belirgin uygulamayı aç düğmesi; yalnız ilgili uygulama açılmalı, giriş tokenı aktarılmamalı. Hassas kod geçmişe kaydedilmemeli. Giriş QR görsellerini paylaşmadan önce maskele.
+5. İki farklı QR'ı art arda okut; eski sonuç takılmasın, Yeniden tara ve Geçmiş ayrı çalışsın. Güvenli QR Bilgiler -> Kod görüntüsü; ML Kit crop varsa büyüt, değilse açık yeniden okut uyarısı.
+6. Aynı 27.4KB Registration Form PDF'yi Araçlar -> PDF to Excel dönüştür. V698 görünümü/çizgi/kutu/başlık korunmuş mu? Alanlar listesinden boş alan doldur, kutuya X ekle/kaldır, kaydet, yeniden aç. Orijinal PDF değişmemeli.
+7. Aynı Alkmene ve EARTH kamera Excel/Word referansları: görsel, metin, önceki 10 alan referansı, düzenleme ve gerçek XLSX/DOCX kaydet-yeniden aç. Yeni OCR kalitesi iyileşti iddiası yok; regresyon olmasın.
+8. Normal OCR'lı uzun PDF veya Word/Excel dönüşümünü başlat, işlem sırasında iptal et; ana ekran yanıt versin. İptal sonrası yeni iş başlat. Önceki asenkron OCR kaynak tutuyorsa net hata görülebilir; birkaç yeni iş arka arkaya birikerek uygulamayı çökertmemeli. Gerçek zorunlu Tesseract worker iptal testi debug/instrumentation gerektirir; normal akışta %35 görünmemesi ispat değildir.
+9. Aynı 3-5 sayfalı belgeyi 5 kere art arda dönüştür. Her süreyi not et, ısı/çökme/donma veya bellek uyarısı var mı? Büyük belgeyi kontrollü test et.
+10. Word/Excel kopya kaydet: biçimleri, görselleri ve metni düzenle, yeni dosyayı aç; orijinal dosyanın içeriği değişmemeli. Gerçek dosyaları sakla.
+11. Kitap, sayfa çoğalt/sil/geri al, QR, normal kamera, iki parmak zoom ve manuel/otomatik belge algılama regresyonu. Akıllı Sil/Akıllı Form da çalışmalı.
+12. Uygulama çevrimdışı temel işlevlerini korumalı. İsteğe bağlı internet linki/ürün araması ayrı. Çalışan özellikleri raporla; test edilmeyene PASS verme. Ekran görüntülerini ve mümkünse orijinal PDF/gerçek XLSX/DOCX dosyalarını gönder. Bitti demeden yeni sürüm başlanmaz.

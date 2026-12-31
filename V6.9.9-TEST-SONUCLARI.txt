@@ -1,0 +1,153 @@
+TOSPIKPDF V6.9.9 | 1.4.83+86 | GERÇEK TEST SONUÇLARI
+Temel V698 + HOTFIX1: ZIP CRC ve tüm 23+1 girdi byte eşleşmesi PASS.
+CI javac: 116 Java dosyası derleme PASS.
+İlk toplu test ortam zaman sınırına takıldı: logda 15 Java PASS. Sonraki ayrı paralel çalıştırmada aşağıdaki 126 kontrol PASS (55 Java, 71 Python); Firebase mevcut yerel config yolu, config değiştirilmedi.
+Kotlin JVM: kotlinc 1.9.0, JDK21, gerçek OperationProgressV64.kt + OcrRetryV678.kt; sahte Android API ve MLKit Task/Bitmap, 2 test grubu PASS. Gerçek MLKit engine/Android ABI veya APK kanıtı değildir.
+Bash sözdizimi runtime ve eski v682 script PASS. V699 Python kaynak testi ve benchmark py_compile PASS.
+V698 gerçek XLSX fixture tekrar: PSM3 65->59 sütun, 16 kutu, 30 çizgi, 45 alan, placement 0.9739130434782609; PSM11 66->53 sütun, 16 kutu, 30 çizgi, 45 alan, placement 0.9906542056074766. İki edit/reopen PASS, kaynak değişmedi. V698 önceki dört XLSX ile yeni dört XLSX tüm ZIP üyeleri aynı içerik (ZIP timestamp hariç). Yeni bağımsız render veya gerçek Android Registration PDF testi değil.
+OCR: 6 yeni sentetik tam sayfa, 3 aday, 2 tekrar, 36 trial / 42 subprocess OCR çağrısı, tamamı gerçek Tesseract 5.5.0. JSON benchmarks/v699/actual-results.json. Sütun okuma sırası iyileşmesi sadece bu set için. 3 dil model ağırlıkları hash kaydı. Aşağıdaki CER/WER micro toplam, medyan pipeline; peak RSS masaüstü alt süreç KiB.
+Tek sütun:
+- multi-lang PSM3: CER 0.576%, WER 4.167%, 733.33ms, 55620 KiB max
+- tek dil PSM3: CER 0.432%, WER 3.125%, 354.25ms, 28660 KiB max
+- otomatik projeksiyon + tek dil PSM6: CER 0.288%, WER 2.083%, 378.20ms, 27368 KiB max
+Çift sütun:
+- multi-lang PSM3: CER 60.807%, WER 67.708%, 757.21ms, 56660 KiB max
+- tek dil PSM3: CER 60.663%, WER 64.583%, 405.48ms, 28912 KiB max
+- otomatik projeksiyon + tek dil PSM6: CER 0.144%, WER 1.042%, 576.31ms, 27368 KiB max
+Çift sütundaki yüksek baseline hatası ağırlıklı okuma sırasıdır. Otomatik bölge tek dil biliniyor. Android, gerçek karmaşık belgeler, P95 veya OCR motoru kalibrasyonu ispatı değil. Üretim OCR policy değişmedi.
+RapidOCR/PaddleOCR/ONNX Runtime modülleri yok; pip index no matching distribution, pypi.org DNS resolution başarısız. Yeni model çıkarımı yapılmadı; harici lokal adapter harness hazır.
+DOĞRULANMADI: Dart/Flutter widget (SDK yok); tüm Kotlin Android SDK derleme; Gradle/APK; fiziksel telefon, Android OCR CER/WER/RAM/iptal; QR görsel önizlemesi cihaz; bağımsız v682 POI/veraPDF/crypto shell testi bu tur; yeni Office bağımsız render. Önceki testler yeni sonuç olarak sayılmadı.
+
+KOTLIN JVM TESTİ:
+V699 Kotlin JVM task / engine lease checks PASS (Android API stubs)
+V699 Kotlin JVM OCR ownership, actual-completion release, timeout, cancellation, retry PASS (fake ML Kit/Bitmap)
+
+JAVA/PYTHON KOMUTLARI:
+TOTAL 126
+PASS java -cp /tmp/tospik-detector-test V672RegressionTest
+PASS java -cp /tmp/tospik-detector-test V675RegressionTest
+PASS java -cp /tmp/tospik-detector-test V673RegressionTest
+PASS java -cp /tmp/tospik-detector-test V671RegressionTest
+PASS java -cp /tmp/tospik-detector-test V678RegressionTest
+PASS java -cp /tmp/tospik-detector-test V680RegressionTest
+PASS java -cp /tmp/tospik-detector-test V677RegressionTest
+PASS java -cp /tmp/tospik-detector-test V686RegressionTest
+PASS java -cp /tmp/tospik-detector-test V687RegressionTest
+PASS java -cp /tmp/tospik-detector-test V683RegressionTest
+PASS java -cp /tmp/tospik-detector-test V679RegressionTest
+PASS java -cp /tmp/tospik-detector-test V685RegressionTest
+PASS java -cp /tmp/tospik-detector-test V688RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V697RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V695RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V694RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V696RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V691RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V692RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V684RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V698RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V681RegressionTest
+PASS java -cp /tmp/tospik-detector-test V674RegressionTest
+PASS java -cp /tmp/tospik-detector-test SmartRulesV669Test
+PASS java -cp /tmp/tospik-detector-test V689RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test ConversionRulesV66Test
+PASS java -cp /tmp/tospik-detector-test DocumentPriorityV602Test
+PASS java -cp /tmp/tospik-detector-test ReverseFormatsV661Test
+PASS java -cp /tmp/tospik-detector-test ProRulesV65Test
+PASS java -cp /tmp/tospik-detector-test V690RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test ScanRankV603Test
+PASS java -cp /tmp/tospik-detector-test PdfPagePlanTest
+PASS java -cp /tmp/tospik-detector-test CaptureGeometryTest
+PASS java -cp /tmp/tospik-detector-test PdfDisplayGeometryTest
+PASS java -cp /tmp/tospik-detector-test DocxContentV64Test
+PASS java -cp /tmp/tospik-detector-test PdfEditRulesTest
+PASS java -cp /tmp/tospik-detector-test TextDocumentV45Test
+PASS java -cp /tmp/tospik-detector-test ConversionRulesV46Test
+PASS java -cp /tmp/tospik-detector-test PreferencesV47Test
+PASS java -cp /tmp/tospik-detector-test LiveScanRulesV472Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV594Test
+PASS java -cp /tmp/tospik-detector-test DocumentDetectorTest
+PASS java -cp /tmp/tospik-detector-test LiveScanV595Test
+PASS java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test LivePageGateV593Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV598Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV599Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV596Test
+PASS java -cp /tmp/tospik-detector-test LiveQuadTrackerV475Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV597Test
+PASS java -cp /tmp/tospik-detector-test PdfCanvasRulesV48Test
+PASS java -cp /tmp/tospik-detector-test V49RegressionTest
+PASS java -cp /tmp/tospik-detector-test V50RegressionTest
+PASS java -cp /tmp/tospik-detector-test PageOutlineV477Test
+PASS python3 tests/check_v51_source.py
+PASS java -cp /tmp/tospik-detector-test PageOutlineV476Test
+PASS python3 tests/check_v50_source.py
+PASS python3 tests/check_v52_source.py
+PASS python3 tests/check_v53_source.py
+PASS python3 tests/check_v55_source.py
+PASS python3 tests/check_v54_source.py
+PASS python3 tests/check_v56_source.py
+PASS python3 tests/check_v57_source.py
+PASS python3 tests/check_v59_source.py
+PASS python3 tests/check_v58_source.py
+PASS python3 tests/check_v591_source.py
+PASS python3 tests/check_v593_source.py
+PASS python3 tests/check_v592_source.py
+PASS python3 tests/check_v595_source.py
+PASS python3 tests/check_v594_source.py
+PASS python3 tests/check_v596_source.py
+PASS python3 tests/check_v597_source.py
+PASS python3 tests/check_v598_source.py
+PASS python3 tests/check_v599_source.py
+PASS python3 tests/check_v601_source.py
+PASS python3 tests/check_v600_source.py
+PASS python3 tests/check_v602_source.py
+PASS python3 tests/check_v603_source.py
+PASS python3 tests/check_v64_source.py
+PASS python3 tests/check_v65_source.py
+PASS python3 tests/check_v66_source.py
+PASS python3 tests/check_v661_source.py
+PASS python3 tests/check_v662_source.py
+PASS python3 tests/check_v663_source.py
+PASS python3 tests/check_v664_source.py
+PASS python3 tests/check_v665_source.py
+PASS python3 tests/check_v666_source.py
+PASS python3 tests/check_v667_source.py
+PASS python3 tests/check_v668_source.py
+PASS python3 tests/check_v669_source.py
+PASS python3 tests/check_v670_source.py
+PASS python3 tests/check_v672_source.py
+PASS python3 tests/check_v671_source.py
+PASS python3 tests/check_v674_source.py
+PASS python3 tests/check_v673_source.py
+PASS python3 tests/check_v675_source.py
+PASS python3 tests/check_v676_source.py
+PASS python3 tests/check_v678_source.py
+PASS python3 tests/check_v679_source.py
+PASS python3 tests/check_v680_source.py
+PASS python3 tests/check_v681_source.py
+PASS python3 tests/check_v682_source.py
+PASS python3 tests/check_v685_source.py
+PASS python3 tests/check_v688_source.py
+PASS python3 tests/check_v689_source.py
+PASS python3 tests/check_v690_source.py
+PASS python3 tests/check_v692_source.py
+PASS python3 tests/check_v693_source.py
+PASS python3 tests/check_v695_source.py
+PASS python3 tests/check_v696_source.py
+PASS python3 tests/check_v697_source.py
+PASS python3 tests/check_v699_source.py
+PASS python3 tests/check_v698_source.py
+PASS python3 tests/check_v694_source.py
+PASS python3 tests/check_v684_source.py
+PASS python3 tests/check_v43_source.py
+PASS python3 tests/check_v42_source.py
+PASS python3 tests/check_v41_source.py
+PASS python3 tests/check_v44_source.py
+PASS python3 tests/check_v472_source.py
+PASS python3 tests/check_v476_source.py
+PASS python3 tests/check_v45_source.py
+PASS python3 tests/check_v477_source.py
+PASS python3 tests/check_v48_source.py
+PASS python3 tests/check_v47_source.py
+PASS python3 tests/check_v49_source.py
+DONE

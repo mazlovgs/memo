@@ -5,7 +5,10 @@ import com.google.mlkit.vision.text.Text
 /** Bundled Tesseract/Leptonica, shared with document OCR, without touching live detection.
  * Native PDF text and the existing live scanner are not modified. */
 object OfficeOcrV679 {
-    fun <T> withSessionV688(action:()->T):T = action()
+    fun <T> withSessionV688(action:()->T):T {
+        val lease=EngineRuntimeV699.begin("office_session",0L)
+        try{return action()}finally{lease.close()}
+    }
     fun layout(bitmap:Bitmap,vision:Text,words:List<OfficeDocuments.PositionedText>):OfficeDocuments.LayoutPage{
         val primary=PdfLayoutV669.gridOcr(vision)
         if(primary.size==words.size&&primary.zip(words).all{(a,b)->a.text==b.text&&a.x==b.x&&a.y==b.y})

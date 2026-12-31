@@ -177,9 +177,18 @@ jobs:
           python3 tests/check_v696_source.py
           python3 tests/check_v697_source.py
           python3 tests/check_v698_source.py
+          python3 tests/check_v699_source.py
           python3 tests/check_v694_source.py
           python3 tests/check_v684_source.py
           for source_test in tests/check_v4*_source.py; do python3 "$source_test"; done
+
+      - name: Test task and engine runtime V699 (JVM)
+        run: |
+          if command -v kotlinc >/dev/null 2>&1; then
+            bash scripts/test_runtime_v699.sh
+          else
+            echo "::notice::Kotlin JVM compiler unavailable; V699 JVM runtime test not run."
+          fi
 
       - name: Test V6.8.2 cryptography and independent archive verification
         run: bash scripts/test_engines_v682.sh

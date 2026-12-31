@@ -343,7 +343,7 @@ public final class OfficeEditorV679 {
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
         File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
-        try{saveInternal(src,tmp,changes);try(ZipFile a=new ZipFile(src);ZipFile b=new ZipFile(tmp)){for(var e:Collections.list(a.entries()))if(b.getEntry(e.getName())==null)throw new IOException("Missing archive part");}if(!tmp.renameTo(target))throw new IOException("Cannot publish edited copy");}finally{tmp.delete();}
+        try{saveInternal(src,tmp,changes);try(ZipFile a=new ZipFile(src);ZipFile b=new ZipFile(tmp)){for(var e:Collections.list(a.entries()))if(b.getEntry(e.getName())==null)throw new IOException("Missing archive part");}try(RandomAccessFile synced=new RandomAccessFile(tmp,"rw")){synced.getFD().sync();}if(!tmp.renameTo(target))throw new IOException("Cannot publish edited copy");}finally{tmp.delete();}
     }
     private static void saveInternal(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Output must be a copy");

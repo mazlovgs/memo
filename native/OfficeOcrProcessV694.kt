@@ -119,7 +119,11 @@ class OfficeOcrServiceV694 : Service() {
 object OfficeOcrProcessV694 {
     private val reserved=AtomicBoolean(false)
     fun run(context:Context,bitmap:Bitmap,regions:List<OcrRegionsV694.Region>):List<OcrFusionV679.Word>{
-        if(regions.isEmpty()||bitmap.width.toLong()*bitmap.height>7000000L||Looper.myLooper()==Looper.getMainLooper()||!reserved.compareAndSet(false,true))return emptyList()
+        if(regions.isEmpty()||bitmap.width.toLong()*bitmap.height>7000000L||Looper.myLooper()==Looper.getMainLooper())return emptyList()
+        if(!reserved.compareAndSet(false,true))return emptyList()
+        // Bounded alternate OCR is already process-isolated. Record admission and
+        // actual resource cost without retaining document content or paths.
+        val lease=EngineRuntimeV699.begin("tesseract_isolated",bitmap.width.toLong()*bitmap.height*4L)
         val ctx=context.applicationContext
         val id=UUID.randomUUID().toString()
         val dir=File(ctx.cacheDir,"office_ocr694/$id")
@@ -178,7 +182,7 @@ object OfficeOcrProcessV694 {
             closed.set(true)
             if(!success.get())try{remote.get()?.send(Message.obtain(null,2).apply{data=Bundle().apply{putString("id",id)}})}catch(_:Exception){}
             if(bound)try{ctx.unbindService(connection)}catch(_:Exception){}
-            dir.deleteRecursively();reserved.set(false)
+            try{dir.deleteRecursively()}finally{lease.close();reserved.set(false)}
             android.util.Log.d("OfficeOcrV694","client_ms="+(SystemClock.elapsedRealtime()-start)+" connected="+ready.get()+" success="+success.get())
         }
     }
