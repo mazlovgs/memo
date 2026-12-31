@@ -398,7 +398,13 @@ public final class OfficeDocuments {
                         }
                         for(int r=0;r<g.rows();r++){
                             int index=offset+r+1;
-                            data.append("<row r=\"").append(index).append("\" ht=\"").append(Math.max(2,Math.min(409,(g.y[r+1]-g.y[r])*g.sy))).append("\" customHeight=\"1\">");
+                            double rowHeight=(g.y[r+1]-g.y[r])*g.sy;
+                            for(int c=0;c<g.cols();c++){var cell=matrix[r][c];if(cell.row!=r||cell.col!=c||cell.text.isEmpty())continue;
+                                double usable=(g.x[c+cell.cols]-g.x[c])*g.sx-4;
+                                int lines=0;for(String line:cell.text.split("\\R",-1))lines+=Math.max(1,(int)Math.ceil(line.codePointCount(0,line.length())*cell.size*.52/Math.max(1,usable)));
+                                rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
+                            }
+                            data.append("<row r=\"").append(index).append("\" ht=\"").append(Math.max(2,Math.min(409,rowHeight))).append("\" customHeight=\"1\">");
                             for(int c=0;c<g.cols();c++){
                                 TableGridV674.Cell cell=matrix[r][c];
                                 int style=styles.get(gridStyleKey(cell));

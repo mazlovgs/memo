@@ -1159,8 +1159,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     unawaited(_channel.invokeMethod<void>('resetProgressV64').catchError((_){}));
     _progressTimer=Timer.periodic(const Duration(milliseconds:260), (_) async {
       try {
-        final raw=await _channel.invokeMethod<num>('progressV64');
+        final detail=await _channel.invokeMapMethod<String,dynamic>('progressDetailV689').catchError((_)=>null);
+        final raw=(detail?['value'] as num?)??await _channel.invokeMethod<num>('progressV64');
         if(!mounted||!showProcessing||epoch!=_progressEpochV64||raw==null)return;
+        final phase=switch(detail?['phase']){'source'=>_v670('Görsel kaynak hazırlanıyor','Preparing visual source','Bildquelle wird vorbereitet'),'ocr'=>_v670('Metin tanınıyor','Recognizing text','Texterkennung'),'ocr_alternate'=>_v670('Alternatif OCR','Alternative OCR','Alternative Texterkennung'),'regions'=>_v670('Görseller ve metinler ayrılıyor','Separating images and text','Bilder und Text werden getrennt'),'layout'=>_v670('Belge düzeni oluşturuluyor','Building layout','Layout wird erstellt'),'export'=>_v670('Dosya oluşturuluyor','Writing document','Datei wird erstellt'),_=>''};
+        if(phase.isNotEmpty&&phase!=processingStage)setState(()=>processingStage=phase);
         final next=(_progressBaseV64+_progressSpanV64*raw.toDouble()).clamp(0.0,0.99).toDouble();
         if(raw.toDouble()>0&&next>progress)setState(()=>progress=next);
       }catch(_){}
@@ -2243,7 +2246,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       _rememberOpened(item.path);
       Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
         _FullScreenPageViewer(path: item.path, pdfPath: item.path)));
-    } else if (['XLSX','DOCX'].contains(item.ext)) {
+    } else if (['XLSX','DOCX','PPTX'].contains(item.ext)) {
       _editOfficeV679(item);
     } else if (['TXT','CSV','MD'].contains(item.ext)) {
       _viewTextV666(item);
@@ -2267,11 +2270,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _viewTextV666(ProcessedItem item) async {
     try {
       final file=File(item.path);
-      if(await file.length()>2097152){if(mounted)openItem(item);return;}
-      final content=utf8.decode(await file.readAsBytes(),allowMalformed:true);
+      if(await file.length()>2097152){if(mounted)_notify(_v670('Metin düzenleme sınırı 2 MB','Text editing limit is 2 MB','Textbearbeitung: maximal 2 MB'));return;}
+      final content=utf8.decode(await file.readAsBytes());
       if(!mounted)return;
       _rememberOpened(item.path);
-      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(item.name),actions:[IconButton(onPressed:()=>sharePaths([item.path]),icon:const Icon(Icons.share))]),body:SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(20),child:SelectableText(content))))));
+      final edited=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_PlainTextEditorV689(name:item.name,original:content)));
+      if(!mounted||edited==null||edited==content)return;
+      final output=File('${Directory.systemTemp.path}/tospik_${DateTime.now().microsecondsSinceEpoch}.${item.ext.toLowerCase()}');
+      final temp=File('${output.path}.tmp');
+      try{await temp.writeAsString(edited,flush:true);await temp.rename(output.path);await _registerOutputs([output.path],item.tool,customName:'${item.name.split('.').first} - ${_v670('Düzenlendi','Edited','Bearbeitet')}.${item.ext.toLowerCase()}');}finally{if(await temp.exists())await temp.delete();}
     }catch(e){if(mounted)_notify(_errorV664(e));}
   }
 
@@ -3289,7 +3296,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.8.8',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.8.9',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);

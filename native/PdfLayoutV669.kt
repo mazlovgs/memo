@@ -60,6 +60,10 @@ object PdfLayoutV669 {
         val pw=pageWidth.toDouble();val ph=pageHeight.toDouble()
         val exact=TableGridV674.detect(pixels,bitmap.width,bitmap.height,pw,ph,words)
         if(exact!=null&&DocumentEngineV685.preserves(exact,words)&&(engine!="auto"||EngineManagerV688.acceptClosed(exact,words)))return exact // closed ruled tables retain their geometry
+        if(engine=="auto"&&DocumentLayoutV689.classify(pixels,bitmap.width,bitmap.height,words,exact)==DocumentLayoutV689.Kind.PHOTO_LAYOUT){
+            val compact=DocumentLayoutV689.photoTextGrid(bitmap.width,bitmap.height,pw,ph,words)
+            if(compact!=null&&DocumentEngineV685.preserves(compact,words))return compact
+        }
         fun old()=FormGridV679.compact(TableGridV674.detectForm677(pixels,bitmap.width,bitmap.height,pw,ph,words))
             ?:FormGridV679.compact(TableGridV674.detectForm678(pixels,bitmap.width,bitmap.height,pw,ph,words))
         fun learned()=context?.let{TableModelV681.grid(it,bitmap,pixels,pw,ph,words)}

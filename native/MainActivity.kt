@@ -447,13 +447,13 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("COMPARISON",e.message,null)}}
                         }
                     }
-                    "officePreviewV679", "officeSaveV679" -> {
+                    "officePreviewV679", "officeSaveV679", "officeMediaPageV689" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
                             try{
                                 val source=File(args["sourcePath"] as? String ?: error("Missing document"))
-                                require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx") )
-                                val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source)else{
+                                require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx","pptx") )
+                                val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source,false)else if(call.method=="officeMediaPageV689")OfficeMediaV689.page(source,(args["page"] as? Number)?.toInt()?:0)else{
                                     val target=File(File(cacheDir,"exports").apply{mkdirs()},"office_"+java.util.UUID.randomUUID()+"."+source.extension)
                                     OfficeEditorV679.save(source,target,args["changes"] as? Map<*,*> ?: error("Missing edits"))
                                     target.absolutePath
@@ -725,6 +725,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
                     "progressV64" -> result.success(OperationProgressV64.get())
+                    "progressDetailV689" -> result.success(OperationProgressV64.detail())
                     "cancelProgressV66" -> {OperationProgressV64.cancel();result.success(null)}
                     "cloudV64" -> {
                         val provider=call.argument<String>("provider").orEmpty()
@@ -1521,15 +1522,26 @@ class MainActivity : FlutterFragmentActivity() {
                         val quality=PreferencesV47.quality(call.argument<String>("scanQuality"))
                         executeProgressV64 {
                             var previews:List<String> = emptyList()
+                            var visualSources:List<String> = emptyList()
                             try{
                                 require(format in setOf("DOCX","XLSX")&&pages.size in 1..100)
-                                val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false)
+                                OperationProgressV64.phase("source")
+                                val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false,0,pages.size*5)
                                 previews=(data["previewPaths"] as List<*>).map{it as String}
-                                val out=OfficeConversionV688.fromImages(this,previews,format)
+                                // Preserve crop, rotation and intentional erase/stamp/signature edits.
+                                // Only tonal filters differ from the OCR input.
+                                val visualPages=pages.map{raw->
+                                    val p=raw as? Map<*,*> ?: error("Invalid page")
+                                    mutableMapOf<Any?,Any?>().apply{putAll(p);put("filter","original");put("contrast",1.0);put("brightness",0.0);put("sharpenV675",false)}
+                                }
+                                OperationProgressV64.phase("source")
+                                val visual=buildPerspectiveScannedPdf(visualPages,name,false,quality,"PNG","separate",false,pages.size,pages.size*5)
+                                visualSources=(visual["previewPaths"] as List<*>).map{it as String}
+                                val out=OfficeConversionV688.fromImages(this,previews,format,visualSources)
                                 OperationProgressV64.finish();runOnUiThread{result.success(out)}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OFFICE688",e.message,null)}}
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("SCAN_OFFICE688_MEMORY","Dosya cihaz belleği için çok büyük.",null)}}
-                            finally{previews.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()}}
+                            finally{previews.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()};visualSources.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()}}
                         }
                     }
                     "exportScannedPdf" -> {
@@ -2535,7 +2547,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF", idLayout: String = "separate", reportProgress:Boolean=true): Map<String, Any> {
+    private fun buildPerspectiveScannedPdf(pages: List<*>, docName: String, saveAsPdf: Boolean = true, scanQuality: String = "high", imageFormat: String = "PDF", idLayout: String = "separate", reportProgress:Boolean=true,progressOffset:Int=0,progressTotal:Int=pages.size*4): Map<String, Any> {
         require(pages.isNotEmpty()) { "Taranacak sayfa yok." }
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         val doc = com.tom_roush.pdfbox.pdmodel.PDDocument(com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir))
@@ -2609,7 +2621,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 }
             } finally { processed.recycle() }
-            if(reportProgress)OperationProgressV64.units(idx+1,pages.size) else OperationProgressV64.stage(idx+1,pages.size*4,0,1)
+            if(reportProgress)OperationProgressV64.units(idx+1,pages.size) else OperationProgressV64.stage(progressOffset+idx+1,progressTotal,0,1)
         }
         if (!saveAsPdf) return mapOf("pdfPath" to "", "previewPaths" to previewPaths)
         val safeName = docName.filter { it.isLetterOrDigit() || it in setOf('.', '_', '-', ' ') }.trim().ifBlank { "Tospik_Tarama" }

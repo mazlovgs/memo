@@ -13,6 +13,7 @@ import org.xml.sax.InputSource;
  * entries are preserved. No formula evaluation or Office macro execution. */
 public final class OfficeEditorV679 {
     private static final String S="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private static final String A="http://schemas.openxmlformats.org/drawingml/2006/main";
     private static final String W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static final long MAX=24L*1024*1024;
     private OfficeEditorV679(){}
@@ -42,43 +43,67 @@ public final class OfficeEditorV679 {
     private static String text(Element e,String ns,String tag){
         StringBuilder b=new StringBuilder();for(Element t:elements(e,ns,tag))b.append(t.getTextContent());return b.toString();
     }
-    private static boolean part(String name){return name.equals("word/document.xml")||name.matches("xl/worksheets/sheet[0-9]+\\.xml");}
+    private static boolean part(String name){return name.equals("word/document.xml")||name.matches("xl/worksheets/sheet[0-9]+\\.xml")||name.matches("ppt/slides/slide[0-9]+\\.xml");}
     private static Map<String,Object> map(Object... args){
         Map<String,Object> m=new LinkedHashMap<>();for(int i=0;i<args.length;i+=2)m.put((String)args[i],args[i+1]);return m;
     }
-    private static Map<String,Element> editable(Document doc,String name)throws IOException{
+    private static Element first(Element e,String tag){if(e==null)return null;var a=elements(e,S,tag);return a.isEmpty()?null:a.get(0);}
+    private static Element at(List<Element> a,String i){try{return a.get(Integer.parseInt(i));}catch(Exception ignored){return null;}}
+    private static String attr(Element e,String key,String fallback){if(e==null||e.getAttribute(key).isEmpty())return fallback;return e.getAttribute(key);}
+    private static List<Map<String,Object>> styles(ZipFile zip)throws Exception{
+        ZipEntry entry=zip.getEntry("xl/styles.xml");if(entry==null)return Collections.emptyList();
+        Document d=parse(zip,entry);Element root=d.getDocumentElement();
+        Element ff=first(root,"fonts"),fl=first(root,"fills"),bb=first(root,"borders"),xx=first(root,"cellXfs");
+        List<Element> fonts=ff==null?Collections.emptyList():elements(ff,S,"font"),fills=fl==null?Collections.emptyList():elements(fl,S,"fill"),borders=bb==null?Collections.emptyList():elements(bb,S,"border");
+        List<Map<String,Object>> out=new ArrayList<>();if(xx==null)return out;
+        for(Element xf:elements(xx,S,"xf")){
+            Element font=at(fonts,xf.getAttribute("fontId")),fill=at(fills,xf.getAttribute("fillId")),border=at(borders,xf.getAttribute("borderId")),alignment=first(xf,"alignment");
+            int mask=0;String[] edges={"left","right","top","bottom"};for(int i=0;i<4;i++)if(!attr(first(border,edges[i]),"style","").isEmpty())mask|=1<<i;
+            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left")));
+        }return out;
+    }
+    private static Set<String> richShared(ZipFile zip)throws Exception{
+        Set<String> out=new HashSet<>();var entry=zip.getEntry("xl/sharedStrings.xml");if(entry!=null){int i=0;for(Element si:elements(parse(zip,entry),S,"si")){if(!elements(si,S,"r").isEmpty()||!elements(si,S,"rPh").isEmpty())out.add(Integer.toString(i));i++;}}return out;
+    }
+    private static Map<String,Element> editable(Document doc,String name,Set<String> richShared)throws IOException{
         Map<String,Element> entries=new LinkedHashMap<>();
         if(name.startsWith("xl/")){
             for(Element cell:elements(doc,S,"c")){
                 String ref=cell.getAttribute("r");
                 if(!ref.matches("[A-Z]{1,3}[1-9][0-9]{0,6}"))continue;
-                if(!elements(cell,S,"f").isEmpty()||"s".equals(cell.getAttribute("t")))continue;
+                if(!elements(cell,S,"f").isEmpty()||("s".equals(cell.getAttribute("t"))&&richShared.contains(text(cell,S,"v")))||!elements(cell,S,"r").isEmpty()||Arrays.asList("b","e","d").contains(cell.getAttribute("t")))continue;
                 entries.put(ref,cell);
             }
         }else{
-            int i=0;for(Element t:elements(doc,W,"t"))entries.put("T"+(++i),t);
+            int i=0;for(Element t:elements(doc,name.startsWith("ppt/")?A:W,"t"))entries.put("T"+(++i),t);
         }
         if(entries.size()>16000)throw new IOException("Office editor limit");
         return entries;
     }
-    public static List<Map<String,Object>> preview(File src)throws Exception{
+    public static List<Map<String,Object>> preview(File src)throws Exception{return preview(src,true);}
+    public static List<Map<String,Object>> preview(File src,boolean eager)throws Exception{
         List<Map<String,Object>> parts=new ArrayList<>();int total=0;
         try(ZipFile zip=new ZipFile(src)){
             List<? extends ZipEntry> files=Collections.list(zip.entries());
-            files.sort(Comparator.comparing(ZipEntry::getName));
+            files.sort(Comparator.comparing((ZipEntry e)->e.getName().replaceAll("[0-9]+(?=\\.xml$)","")).thenComparingInt(e->{String n=e.getName().replaceAll("^.*?([0-9]+)\\.xml$","$1");try{return Integer.parseInt(n);}catch(Exception ignored){return 0;}}));
+            List<Map<String,Object>> sheetStyles=styles(zip);
+            List<String> shared=new ArrayList<>();ZipEntry sharedPart=zip.getEntry("xl/sharedStrings.xml");if(sharedPart!=null)for(Element si:elements(parse(zip,sharedPart),S,"si"))shared.add(text(si,S,"t"));
             for(ZipEntry e:files){
                 String name=e.getName();if(!part(name))continue;
                 Document doc=parse(zip,e);
-                Map<String,Element> editable=editable(doc,name);
+                Map<String,Element> editable=editable(doc,name,richShared(zip));
                 List<Map<String,Object>> items=new ArrayList<>();
                 List<String> merges=new ArrayList<>();
                 Map<String,Double> widths=new LinkedHashMap<>(),heights=new LinkedHashMap<>();
                 boolean sheet=name.startsWith("xl/");
-                for(Map.Entry<String,Element> entry:editable.entrySet()){
+                Map<String,Element> visible=new LinkedHashMap<>(editable);if(sheet)for(Element c:elements(doc,S,"c"))if(coordinate(c.getAttribute("r"))!=null)visible.putIfAbsent(c.getAttribute("r"),c);
+                for(Map.Entry<String,Element> entry:visible.entrySet()){
                     Element el=entry.getValue();
                     String value=sheet?text(el,S,"t"):el.getTextContent();
                     if(sheet&&value.isEmpty())value=text(el,S,"v");
-                    items.add(map("id",entry.getKey(),"text",value));
+                    if(sheet&&"s".equals(el.getAttribute("t")))try{value=shared.get(Integer.parseInt(value));}catch(Exception ignored){value="";}
+                    if(sheet&&!elements(el,S,"f").isEmpty()&&value.isEmpty())value="="+text(el,S,"f");
+                    Map<String,Object> item=map("id",entry.getKey(),"text",value);if(sheet)try{item.put("style",Integer.parseInt(el.getAttribute("s")));}catch(NumberFormatException ignored){}items.add(item);
                 }
                 if(sheet){
                     for(Element merge:elements(doc,S,"mergeCell"))merges.add(merge.getAttribute("ref"));
@@ -94,9 +119,9 @@ public final class OfficeEditorV679 {
                 total+=items.size();if(total>16000||parts.size()>=50)throw new IOException("Office editor limit");
                 Map<String,Object> info=map("part",name,"sheet",sheet,"items",items,"merges",merges,"widths",widths,"heights",heights);
                 if(!sheet&&zip.getEntry(RichDocxV688.MODEL)!=null){
-                    var rich=RichDocxV688.preview(doc);RichDocxV688.attachMedia(rich,zip);if(!rich.isEmpty())info.put("richPages",rich);
+                    var rich=RichDocxV688.preview(doc);if(eager)RichDocxV688.attachMedia(rich,zip);else RichDocxV688.attachMediaRefs(rich,zip);if(!rich.isEmpty())info.put("richPages",rich);
                 }
-                if(sheet){List<String> locked=new ArrayList<>();for(Element cell:elements(doc,S,"c"))if(!editable.containsKey(cell.getAttribute("r")))locked.add(cell.getAttribute("r"));info.put("locked",locked);}
+                if(sheet){info.put("styles",sheetStyles);List<String> locked=new ArrayList<>();for(Element cell:elements(doc,S,"c"))if(!editable.containsKey(cell.getAttribute("r")))locked.add(cell.getAttribute("r"));info.put("locked",locked);}
                 parts.add(info);
             }
         }
@@ -115,6 +140,11 @@ public final class OfficeEditorV679 {
         Element cell=doc.createElementNS(S,"c");cell.setAttribute("r",ref);for(Element c:elements(row,S,"c")){int[] p=coordinate(c.getAttribute("r"));if(p!=null&&p[1]>rc[1]){row.insertBefore(cell,c);return cell;}}row.appendChild(cell);return cell;
     }
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
+        if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
+        File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
+        try{saveInternal(src,tmp,changes);try(ZipFile a=new ZipFile(src);ZipFile b=new ZipFile(tmp)){for(var e:Collections.list(a.entries()))if(b.getEntry(e.getName())==null)throw new IOException("Missing archive part");}if(!tmp.renameTo(target))throw new IOException("Cannot publish edited copy");}finally{tmp.delete();}
+    }
+    private static void saveInternal(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Output must be a copy");
         if(changes.size()>50)throw new IOException("Too many parts");
         Set<Object> remaining=new HashSet<>(changes.keySet());long bytes=0;
@@ -128,7 +158,7 @@ public final class OfficeEditorV679 {
                 out.putNextEntry(new ZipEntry(name));
                 if(changes.containsKey(name)){
                     if(!part(name)||!(changes.get(name) instanceof Map))throw new IOException("Invalid edit part");
-                    Document doc=parse(zip,old);Map<String,Element> editable=editable(doc,name);
+                    Document doc=parse(zip,old);Map<String,Element> editable=editable(doc,name,richShared(zip));
                     Map<?,?> edits=(Map<?,?>)changes.get(name);if(edits.size()>16000)throw new IOException("Too many edits");
                     for(Map.Entry<?,?> edit:edits.entrySet()){
                         Element el=editable.get(edit.getKey());

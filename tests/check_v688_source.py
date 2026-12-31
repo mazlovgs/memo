@@ -2,7 +2,7 @@ from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(p):return (r/p).read_text()
 m=read('lib/main.dart');n=read('native/MainActivity.kt');e=read('lib/office_editor_v679.dart');g=read('native/PdfLayoutV669.kt');w=read('.github/workflows/build-apk.yml')
-assert 'version: 1.4.72+75' in read('pubspec.yaml') and 'TospikPDF V6.8.8' in m
+assert 'version: 1.4.73+76' in read('pubspec.yaml') and 'TospikPDF V6.8.9' in m
 assert 'exportScannedOfficeV688' in m and 'exportScannedOfficeV688' in n
 assert m.index("'exportScannedOfficeV688'")<m.index("'exportScannedPdf'",m.index('Future<bool> _saveScanDraftWithDialog'))
 assert 'draftModeV688:true' in m and 'await _registerOutputs([saved]' in m and 'widget.draftModeV688' in e

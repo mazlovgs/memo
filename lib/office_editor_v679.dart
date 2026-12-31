@@ -15,6 +15,9 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   final field=TextEditingController();
   int page=0,visualPage=0;
   bool fitSheet=true;
+  final Map<String,Uint8List> pageMedia=<String,Uint8List>{};
+  int mediaRequest=0;
+  bool mediaLoading=false;
   final Set<String> selectedCells=<String>{};
   String? selected,error;
   bool loading=true,saving=false,asking=false;
@@ -30,7 +33,18 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       final result=await _channel.invokeListMethod<Map>('officePreviewV679',{'sourcePath':widget.item.path});
       if(!mounted)return;
       setState((){parts.addAll((result??[]).map((e)=>Map<String,dynamic>.from(e)));loading=false;if(parts.isEmpty)error=tr('Düzenlenebilir içerik yok','No editable content','Kein bearbeitbarer Inhalt');});
+      await loadMedia();
     }catch(e){if(mounted)setState((){loading=false;error=_errorV664(e);});}
+  }
+  Future<void> loadMedia()async{
+    final token=++mediaRequest;
+    if(!mounted||parts.isEmpty)return;
+    setState((){pageMedia.clear();mediaLoading=richPagesV688.isNotEmpty;});
+    if(!mediaLoading)return;
+    try{
+      final result=await _channel.invokeMapMethod<String,Uint8List>('officeMediaPageV689',{'sourcePath':widget.item.path,'page':visualPage});
+      if(mounted&&token==mediaRequest)setState((){pageMedia.addAll(result??{});mediaLoading=false;});
+    }catch(_){if(mounted&&token==mediaRequest)setState(()=>mediaLoading=false);}
   }
   void pick(String id){setState((){selected=id;field.text=values[id]??'';});}
   void apply(){
@@ -85,29 +99,55 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       mergeMap[ends[0]]=(b.$1,b.$2);
     }
     final theme=Theme.of(context).colorScheme;
-    Widget tile(String text,double w,double h,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(width:w,height:h,padding:const EdgeInsets.symmetric(horizontal:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
-      color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:theme.surface,
-      border:Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5)),child:Text(text,overflow:TextOverflow.ellipsis,maxLines:1,style:TextStyle(fontSize:11,color:theme.onSurface,fontWeight:header?FontWeight.w700:FontWeight.normal))));
     final locked=(part['locked'] as List? ?? const []).whereType<String>().toSet();
-    final total=36+List.generate(cols,(i)=>width(i+1)).fold<double>(0,(a,b)=>a+b);
+    final styles=(part['styles'] as List? ?? const []).whereType<Map>().toList();
+    final cellStyles=<String,Map>{};
+    for(final item in (part['items'] as List).whereType<Map>()){final i=item['style'] as int?;if(i!=null&&i>=0&&i<styles.length)cellStyles[item['id'] as String]=styles[i];}
+    Color rgb(Object? raw,Color fallback){final v=int.tryParse(raw?.toString()??'',radix:16);return v==null?fallback:Color(v|0xff000000);}
+    TextStyle styleFor(Map? style)=>TextStyle(fontSize:((double.tryParse(style?['size']?.toString()??'')??8.25)*1.333).clamp(6,80).toDouble(),color:rgb(style?['color'],theme.onSurface),fontWeight:style?['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:style?['italic']==true?FontStyle.italic:FontStyle.normal,decoration:style?['underline']==true?TextDecoration.underline:TextDecoration.none);
+    final x=<double>[36],y=<double>[28];
+    for(var c=1;c<=cols;c++){x.add(x.last+width(c));}
+    final calculated=List<double>.filled(rows,25);
+    for(final e in cells.entries){
+      final rc=coordinate(e.key);if(rc==null||covered.contains(e.key))continue;
+      final end=mergeMap[e.key]??rc;
+      final w=x[end.$2]-x[rc.$2-1];
+      final painter=TextPainter(text:TextSpan(text:e.value,style:styleFor(cellStyles[e.key])),textDirection:TextDirection.ltr)..layout(maxWidth:math.max(1,w-8));
+      calculated[rc.$1-1]=math.max(calculated[rc.$1-1],(painter.height+10)/(end.$1-rc.$1+1));
+      painter.dispose();
+    }
+    for(var r=1;r<=rows;r++){y.add(y.last+math.max(((heights['$r'] as num? ?? 17)*1.333).toDouble(),calculated[r-1]));}
+    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:const EdgeInsets.symmetric(horizontal:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
+      color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:rgb(style?['fill'],theme.surface),
+      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:theme.outlineVariant,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:theme.outlineVariant,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:theme.outlineVariant,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:theme.outlineVariant,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:true,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
-      final ratio=fitSheet?math.min(1.0,math.max(.15,box.maxWidth/total)):1.0;
-      double cw(int c)=>width(c)*ratio;
-      return SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(width:total*ratio,height:box.maxHeight,child:Column(children:[
-      Row(children:[tile('',36*ratio,28,header:true),for(var c=1;c<=cols;c++)tile(column(c),cw(c),28,header:true)]),
-      Expanded(child:ListView.builder(itemCount:rows,itemBuilder:(_,index){
-        final r=index+1,h=((heights['$r'] as num? ?? 17)*1.333).clamp(25,72).toDouble();
-        final row=<Widget>[tile('$r',36*ratio,h,header:true,onLongPress:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});})];
-        for(var c=1;c<=cols;c++){
-          final id='${column(c)}$r';
-          final end=mergeMap[id]?.$2??c;
-          var w=0.0;for(var j=c;j<=end;j++)w+=cw(j);
-          row.add(tile(covered.contains(id)?'':cells[id]??'',w,h,active:selected==id||selectedCells.contains(id),onTap:!covered.contains(id)&&!locked.contains(id)?(){if(selectedCells.isNotEmpty){setState((){if(!selectedCells.add(id))selectedCells.remove(id);});}else{pick(id);}}:null,onLongPress:!covered.contains(id)&&!locked.contains(id)?()=>setState(()=>selectedCells.add(id)):null));
-          c=end;
+      final ratio=fitSheet?math.min(1.0,math.max(.15,box.maxWidth/x.last)):1.0;
+      return InteractiveViewer.builder(key:ValueKey('sheet-$page-$fitSheet'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
+        final vx=[viewport.point0.x,viewport.point1.x,viewport.point2.x,viewport.point3.x];
+        final vy=[viewport.point0.y,viewport.point1.y,viewport.point2.y,viewport.point3.y];
+        final left=vx.reduce(math.min)/ratio,right=vx.reduce(math.max)/ratio,top=vy.reduce(math.min)/ratio,bottom=vy.reduce(math.max)/ratio;
+        final children=<Widget>[];
+        void add(double l,double t,double w,double h,Widget child){
+          if(l+w<left||l>right||t+h<top||t>bottom)return;
+          children.add(Positioned(left:l*ratio,top:t*ratio,width:w*ratio,height:h*ratio,child:FittedBox(fit:BoxFit.fill,child:SizedBox(width:w,height:h,child:child))));
         }
-        return Row(children:row);
-      })),
-    ])));});
+        add(0,0,36,28,tile('',header:true));
+        for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;add(x[c-1],0,x[c]-x[c-1],28,tile(column(c),header:true));}
+        void cell(int r,int c){
+          final id='${column(c)}$r';if(covered.contains(id))return;
+          final end=mergeMap[id]??(r,c);
+          add(x[c-1],y[r-1],x[end.$2]-x[c-1],y[end.$1]-y[r-1],tile(cells[id]??'',style:cellStyles[id],active:selected==id||selectedCells.contains(id),onTap:locked.contains(id)?null:(){if(selectedCells.isNotEmpty){setState((){if(!selectedCells.add(id))selectedCells.remove(id);});}else{pick(id);}},onLongPress:locked.contains(id)?null:()=>setState(()=>selectedCells.add(id))));
+        }
+        final rendered=<String>{};
+        for(var r=1;r<=rows;r++){
+          if(y[r]<top||y[r-1]>bottom)continue;
+          add(0,y[r-1],36,y[r]-y[r-1],tile('$r',header:true,onLongPress:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
+          for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final id='${column(c)}$r';rendered.add(id);cell(r,c);}
+        }
+        for(final id in mergeMap.keys){if(rendered.contains(id))continue;final rc=coordinate(id)!;cell(rc.$1,rc.$2);}
+        return SizedBox(width:x.last*ratio,height:y.last*ratio,child:Stack(children:children));
+      });
+    });
   }
   Widget document()=>ListView.builder(padding:const EdgeInsets.all(14),itemCount:values.length,itemBuilder:(_,i){
     final e=values.entries.elementAt(i);
@@ -119,11 +159,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final width=(data['width'] as num).toDouble(),height=(data['height'] as num).toDouble();
     final objects=(data['objects'] as List).whereType<Map>().toList();
     return Column(children:[
-      if(pages.length>1)Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:visualPage==0?null:()=>setState(()=>visualPage--),icon:const Icon(Icons.chevron_left)),Text('${visualPage+1} / ${pages.length}'),IconButton(onPressed:visualPage+1>=pages.length?null:()=>setState(()=>visualPage++),icon:const Icon(Icons.chevron_right))]),
+      if(mediaLoading)const LinearProgressIndicator(minHeight:2),
+      if(pages.length>1)Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:visualPage==0?null:(){setState(()=>visualPage--);loadMedia();},icon:const Icon(Icons.chevron_left)),Text('${visualPage+1} / ${pages.length}'),IconButton(onPressed:visualPage+1>=pages.length?null:(){setState(()=>visualPage++);loadMedia();},icon:const Icon(Icons.chevron_right))]),
       Expanded(child:LayoutBuilder(builder:(context,constraints){
         final scale=math.min(constraints.maxWidth/width,constraints.maxHeight/height)*.96;
         return InteractiveViewer(key:ValueKey('office-visual-$visualPage'),minScale:1,maxScale:6,child:Center(child:Material(elevation:3,color:Colors.white,child:SizedBox(width:width*scale,height:height*scale,child:Stack(clipBehavior:Clip.hardEdge,children:[
-          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(obj['bytes'] is Uint8List?Image.memory(obj['bytes'] as Uint8List,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):const Center(child:Icon(Icons.image_not_supported_outlined))):InkWell(onTap:()=>pick(obj['id'] as String),child:Container(decoration:BoxDecoration(border:Border.all(color:selected==obj['id']?Colors.blue:Colors.transparent)),child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topLeft,child:Text(values[obj['id']]??obj['text']?.toString()??'',style:TextStyle(fontFamily:obj['font'] as String?,fontSize:math.max(1.0,(obj['size'] as num)*scale),color:Color(0xff000000|(int.tryParse(obj['color'].toString(),radix:16)??0)),fontWeight:obj['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:obj['italic']==true?FontStyle.italic:FontStyle.normal,decoration:obj['underline']==true?TextDecoration.underline:TextDecoration.none))))))
+          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))):InkWell(onTap:()=>pick(obj['id'] as String),child:Container(decoration:BoxDecoration(border:Border.all(color:selected==obj['id']?Colors.blue:Colors.transparent)),child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topLeft,child:Text(values[obj['id']]??obj['text']?.toString()??'',style:TextStyle(fontFamily:obj['font'] as String?,fontSize:math.max(1.0,(obj['size'] as num)*scale),color:Color(0xff000000|(int.tryParse(obj['color'].toString(),radix:16)??0)),fontWeight:obj['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:obj['italic']==true?FontStyle.italic:FontStyle.normal,decoration:obj['underline']==true?TextDecoration.underline:TextDecoration.none))))))
         ])))));
       })),
     ]);
@@ -136,8 +177,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       appBar:AppBar(leading:IconButton(onPressed:back,icon:const Icon(Icons.arrow_back)),title:Text(widget.item.name,maxLines:1,overflow:TextOverflow.ellipsis),
         actions:[IconButton(tooltip:tr('Harici uygulamada aç','Open externally','Extern öffnen'),onPressed:saving?null:widget.onExternal,icon:const Icon(Icons.open_in_new))]),
       body:SafeArea(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),FilledButton(onPressed:widget.onExternal,child:Text(tr('Harici uygulamada aç','Open externally','Extern öffnen')))]))):Column(children:[
-        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
-        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text('${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;selectedCells.clear();});}))])),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(part['sheet']==true?tr('Hücre düzenleyici','Cell editor','Zelleneditor'):path.startsWith('ppt/')?tr('Slayt metin düzenleyici · görsel önizleme değil','Slide text editor · not a visual preview','Folientexteditor · keine visuelle Vorschau'):tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
+        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text('${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;selectedCells.clear();});loadMedia();}))])),
         Expanded(child:part['sheet']==true?worksheet():richPagesV688.isNotEmpty?richDocumentV688():document()),
         if(part['sheet']==true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState(()=>fitSheet=!fitSheet),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
@@ -149,4 +190,23 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       ])),
     ));
   }
+}
+
+class _PlainTextEditorV689 extends StatefulWidget {
+  const _PlainTextEditorV689({required this.name,required this.original});
+  final String name,original;
+  @override State<_PlainTextEditorV689> createState()=>_PlainTextEditorV689State();
+}
+class _PlainTextEditorV689State extends State<_PlainTextEditorV689>{
+  late final TextEditingController input=TextEditingController(text:widget.original);
+  bool exiting=false;
+  Future<void> leave()async{
+    if(exiting)return;
+    if(input.text==widget.original){Navigator.pop(context);return;}
+    exiting=true;
+    final discard=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(_v670('Değişiklikler silinsin mi?','Discard changes?','Änderungen verwerfen?')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_v670('Vazgeç','Discard','Verwerfen')))]));
+    exiting=false;if(mounted&&discard==true)Navigator.pop(context);
+  }
+  @override void dispose(){input.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>PopScope(canPop:false,onPopInvokedWithResult:(didPop,_) {if(!didPop)leave();},child:Scaffold(appBar:AppBar(leading:IconButton(onPressed:leave,icon:const Icon(Icons.arrow_back)),title:Text(widget.name),actions:[IconButton(tooltip:_v670('Kopya kaydet','Save copy','Kopie speichern'),onPressed:()=>Navigator.pop(context,input.text),icon:const Icon(Icons.save_outlined))]),body:SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:TextField(controller:input,expands:true,minLines:null,maxLines:null,textAlignVertical:TextAlignVertical.top,decoration:const InputDecoration(border:OutlineInputBorder()))))));
 }

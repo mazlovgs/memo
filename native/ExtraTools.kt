@@ -334,9 +334,11 @@ class ExtraTools(private val context: Context,
                     val raw=if(native.isEmpty())PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()else ""
                     OperationProgressV64.stage(completed,selected.size,2,5)
                     val words=if(native.isNotEmpty())native else if(raw.isBlank()&&recognizer!=null){
+                        OperationProgressV64.phase("ocr")
                         OfficeOcrV679.words(context,bmp,OcrRetryV678.read(recognizer,bmp,60))
                     }else emptyList()
                     OperationProgressV64.stage(completed,selected.size,3,5)
+                    OperationProgressV64.phase("layout")
                     val grid=PdfLayoutV669.grid(bmp,w,h,words,context,args["tableEngine"] as? String?:"auto")
                     OperationProgressV64.stage(completed,selected.size,4,5)
                     grids.add(grid)
@@ -350,6 +352,7 @@ class ExtraTools(private val context: Context,
                 }
             }
             require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
+            OperationProgressV64.phase("export")
             if(grids.any{it!=null})OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true)
             else OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
         }finally{recognizer?.close()}

@@ -91,9 +91,11 @@ object OfficeOcrV679 {
             if(session!=null)session.slotHeld=true
         }
         // Keep the memory slot reserved for the lifetime of a retained native API.
-        val fallback=try{secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable: "+e.javaClass.simpleName);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable: "+e.javaClass.simpleName);emptyList()}finally{
+        OperationProgressV64.phase("ocr_alternate")
+        val fallback=try{OperationProgressV64.check();secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable: "+e.javaClass.simpleName);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable: "+e.javaClass.simpleName);emptyList()}finally{
             if(session==null||session.api==null){if(session!=null)session.slotHeld=false;TospikEngineManagerV686.releaseSecondary()}
         }
+        OperationProgressV64.check()
         return TospikEngineManagerV686.chooseWords(primary,fallback)
     }
 }
