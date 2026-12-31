@@ -1,0 +1,40 @@
+TOSPIKPDF V6.9.3 — PROFESSIONAL SCANNER STUDIO (AŞAMA 1)
+Paket 1.4.77+80 | Temel V6.9.2 (1.4.76+79)
+Kurulum: V6.9.2 uygulanmış mevcut memo deposunun köküne ZIP'i çıkar, değişenleri üzerine yaz, commit/push et. .github gizli klasörü dahil. Silinecek dosya yok. Universal APK yapılandırmasına, Premium/Premium test'e ve 43 araç kimliğine dokunulmadı. Google Play aşaması başlatılmadı. V6.9.2 PATCH arşivindeki tüm 62 dosya temel kaynakta birebir doğrulandı.
+
+1 — GERÇEK KOD DEĞİŞİKLİKLERİ
+lib/scanner_v693.dart ve lib/main.dart:
+- 5 kategori (Tara, Kartlar, Office, Düzenle, Akıllı) ve Tümü menüsü. 18 çekim profili; önceki 13 kimlik korunur. Banka Kartı, Genel Kart, Sertifika, Beyaz Tahta, Fotoğraf İyileştirme yeni profil/rehber/filtre seçenekleri. Özel kart yerleşim çıktıları ve dewarp henüz yok.
+- Manuel ilk çekim; canlı belge kenar takibi ve mevcut otomatik çekim yolu ayrı. Belirgin otomatik/man. seçici. KameraX pozlama, zoom sürgüsü, ızgara, üç durumlu flaş ve galeri bağlantısı. Cihazın desteklediği ayarlar gösterilir. Çekim motoru yeniden yazılmadı.
+- QR: gerçek ML Kit/ZXing biçim etiketi, tarih, sonuç detay ekranı, adlandırma, silme, kopyalama, açık kullanıcı aksiyonu ile paylaşım, telefon/e-posta/SMS/harita/web/ürün açma. Oturuma özgü geçmiş (en fazla 100 kayıt); kalıcı tarihçe ve görüntü önizlemesi yok. Hassas ve bilinmeyen şemalar geçmişe eklenmez, otomatik açılmaz/aranmaz/paylaşılmaz. Hassas içerik kullanıcı açıkça kopyalayabilir; Wi-Fi bağlantısı ve kişi ekleme tamamlanmadı.
+- Tarama grubu: sayfa çoğaltma, mevcut sayfanın filtre/ton ayarını diğer sayfalara uygulama. Geometri, silme, imza, kaynak ve diğer sayfaya özgü düzenlemeler korunur; eski sayfa yönetimi daha önceki kodda kalır. Crash Recovery henüz yok.
+native/MainActivity.kt, BarcodeFallbackV678.kt:
+- Kamera kontrolleri gerçek CameraX kanalına bağlanır. QR formatı ve içeriği aynı haritadan alınır; eski fallback API korunur. Mevcut normal kadraj analizi değiştirilmedi.
+native/OfficeOcrV679.kt:
+- Alternatif OCR görevinde iptal/zaman aşımından sonra yeni geçişleri engelleyen AtomicBoolean; JNI çağrısı bitmeden bitmap/API recycle edilmez. Model init ve tanıma turu süreleri içerik loglamadan ölçülür. V6.9.2'nin 18 saniyelik bekleme sınırı korunur. Çalışan JNI çağrısı zorla kesilmez, ayrı süreç izolasyonu yok. Telefon donmasının giderildiği söylenemez.
+pubspec.yaml, tests/release_version.py, .github/workflows/build-apk.yml:
+- Sürüm ve CI kaynak kontrolü. Eski QR sayfası değiştiği için V684 testindeki eski alt panel biçimi kontrolü yeni sonuç ekranına taşındı; diğer koşullar korunur.
+tests/flutter/v693_scanner_test.dart ve tests/check_v693_source.py:
+- Kategori, kart modu ve filtre varsayılanı; hassas QR ile normal ürün ayrımı; bağımsız sayfa kopyası; kamera/OCR bağlantıları.
+
+2 — GERÇEK TEST DURUMU
+- Flutter: 58/58 tam test paketi başarılı; son küçük kamera kontrol yerleşimi değişikliğinden sonra 3 yeni test ayrıca başarılı.
+- Python: 65/65 kaynak kontrolü başarılı (Firebase config yolu doğru verilerek). Son küçük değişiklikten sonra V684/V693 kontrolü yeniden başarılı.
+- Dart analiz: ilk analizde derleme hatası yok; eski lint/deprecation uyarıları var. Son Dart analiz: 0 hata, 25 uyarı, 76 bilgi.
+- Gerçek Android/Kotlin/Java derleme ve fiziksel cihaz yok. Bu ortamda javac ve Android SDK/Gradle derleme ortamı yok, APK oluşturulmadı. V6.9.2'nin önceki 50 Java testini V6.9.3 sonucu sayma.
+- Masaüstü gerçek Tesseract 5.5.0 eng modeli: Alkmene kullanıcı ekran görüntüsü kırpımı, 8 Almanca büyük harf başlığı. Aynı görüntü tam sayfa PSM3 CER %64.71 / WER %75 / 0.824s; PSM11 CER %0 / WER %0 / 2.210s; elle belirlenmiş bölge PSM6 CER %0 / WER %0 / 2.291s. Referans normalizasyonu noktalama yok sayıyor; sadece sekiz kelime, tek görüntü, Android yok. V6.9.2 Registration Form'da otomatik aday bölge denemesi kalite artırmamıştı; üretime alınmadı. Bu sonuç yeni model/otomatik bölgesel OCR iddiası değil; mevcut PSM seçiminin önemine kanıt. benchmarks/v693/actual-results.json ve yeniden çalıştırma betiği içeride.
+- ML Kit/Tesseract Android karşılaştırması, RapidOCR/PaddleOCR/ONNX/NCNN/MNN/LiteRT testleri bu ortamda yapılmadı; yeni motor veya ağırlık eklenmedi, mevcut motor çıkarılmadı. APK boyutuna etki ölçülmedi.
+
+3 — KALAN BİRİKİMLİ İŞLER (V6.9.1 ve V6.9.2 DEVİR BELGELERİ GEÇERLİ)
+Öncelik A: Android CI + telefon gerçek ölçümü, düşük OCR güvenli bölge otomatik seçim ve güvenli sonuç birleştirme; üç dil CER/WER, küçük yazılar, gerçek cihaz soğuk/sıcak P50/P95, bellek ve JNI izolasyonu; ortak Engine Adapter/Task Manager/Memory Manager, gerçek iptal, kalite profilleri. Mevcut alternatif motorları sırf sayıyı artırmak için çoğaltma. Rapid/Paddle model aileleri, MNN/NCNN/LiteRT aynı model/cihaz ölçümünden sonra; SLANet, Table Transformer, Apache POI ve JBIG2 somut farklı fayda ve lisans/ABI/16KB uyumundan sonra; veraPDF CI bağımsız doğrulaması. Hiçbirini ölçülmüş gereksiz ilan etme.
+Öncelik B: gerçek DOCX/XLSX/PPTX round-trip, Alkmene fotoğraflar ve 8 başlık, EARTH serif başlık ve üç sütun, Registration Form doğru OCR/alan/çizgi/kutu/okunabilir tek sayfa; Excel tüm belge türlerinde genel yerleşim, gerçek görseller, formüller, birleşik hücreler, biçim, tekli/toplu tutarlılık. Word üç raster ayrımı, metin maskeleme/kalıntı, doğal renk, font tahmini, akış, stil, bağımsız nesne düzenleme. Döndürme süresi, ağır işlem donması. Dahili okuyucu ve Universal Editor formatlara özgü; desteklenmeyen OOXML öğelerini koru. Önce/sonra senkron ve gerçek çıktı kalite kontrolü.
+Öncelik C: Scan Session Manager kalıcı oturum, Crash Recovery/Atomic Save, filtre yoğunluğu ve üç raster yönetimi, seri çekim/yeniden çekme, kapsamlı ortak düzenleme paneli, kart ön/arka A4 ve ayrı sayfa yerleşimleri, gerçek pasaport geometrisi, banka kartı hassas veri, sertifika yatay/dikey, kitap çift sayfa ve orta çizgi/eğrilik, fiş/fatura CSV ve finansal değer, beyaz tahta/ekran moire, PowerPoint kamera, fotoğraf iyileştirme/vesikalık, erişilebilir QR görsel geçmişi/Wi-Fi/kişiler (hassas veri güvenliği), imza stüdyosu ve filigran, Akıllı Sayım örnek tabanlı model ve ölçüm; Akıllı Sil fırça/nesne ve güvenli PDF redaksiyonu ayrı. 48 bölümlük kullanıcı planı ve önceki 34/44 maddelik kapsam silinmedi. Bu işlerin hiçbirini tamamlandı olarak işaretleme. Google Play sonradan.
+V6.9.3 kapsamında Office dönüşüm algoritması değişmedi. Yeni kamera profilleri mevcut görüntü işleme ve çıktı yolunu kullanır; bunların özel belge stüdyosu olarak tamamlandığı söylenemez. Normal kamera, Akıllı Form/Sil, Office iyileştirmeleri, Premium ve 43 aracın cihaz regresyonu yapılmalı.
+
+4 — TELEFON TESTİ
+1) Tarayıcıyı tamamen kapatıp aç: ilk manuel, yeşil çerçeve var ama otomatik fotoğraf yok. Sonra otomatik açıp çekim ve tekrar kapat. Dikey/yatay test.
+2) Kategori ve Tümü: eski 13'e erişim; Kartlar/Kimlik/Ehliyet/Pasaport/Yeni banka/genel kart/Sertifika; doğru rehber, tek/toplu, dönüş/kayıt. Yeni profillerde özel şablon bekleme.
+3) Kamera ayarları: zoom, pozlama, ızgara, flaş on/off/auto; dokunarak odak, belge algılama, galeriden tek/toplu seçim. Küçük ekran ve TR/EN/DE.
+4) QR: normal web ve ürün barkodu, kod türü, detay, kopya, paylaş, yeniden adlandır/sil. Wi-Fi ve örnek login QR hassas uyarısı, geçmiş yok, otomatik arama yok. Gerçek login tokenı paylaşma.
+5) Toplu taramada iki farklı belge, sayfa çoğalt, tek sayfaya filtre uygula ve tümüne aktar; diğer sayfalardaki kırpma/imza/silme değişmesin. PDF oluştur.
+6) V6.9.2 Office testlerinin tamamı: Alkmene/EARTH/Registration Form; özellikle Alternatif OCR iptal, süre, art arda işlem ve geçiş. Gerçek DOCX/XLSX çıktıları ve logs. Normal kamera/Akıllı Form/Akıllı Sil/Premium testi.

@@ -3,6 +3,7 @@ import android.graphics.Bitmap
 import com.google.mlkit.vision.text.Text
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Bundled Tesseract/Leptonica, shared with document OCR, without touching live detection.
  * Native PDF text and the existing live scanner are not modified. */
@@ -23,28 +24,22 @@ object OfficeOcrV679 {
         }
         return root
     }
-    private class SessionV688(var api:TessBaseAPI?=null,var slotHeld:Boolean=false)
-    private val sessionV688=ThreadLocal<SessionV688>()
-    // One session per Office conversion, lazily opened only when alternate OCR
-    // is required. Never shared across threads or retained after conversion.
-    fun <T> withSessionV688(action:()->T):T {
-        if(sessionV688.get()!=null)return action()
-        val session=SessionV688();sessionV688.set(session)
-        try{return action()}finally{sessionV688.remove();try{session.api?.recycle()}finally{if(session.slotHeld)TospikEngineManagerV686.releaseSecondary()}}
-    }
-    private fun secondary(context:Context,bitmap:Bitmap):List<OcrFusionV679.Word>{
-        val session=sessionV688.get()
-        val old=session?.api
-        val api=old?:TessBaseAPI()
-        var retained=old!=null
+    private val alternateWorker=OfficeTaskV692()
+    // Compatibility entrypoint: JNI ownership now belongs to the bounded worker.
+    fun <T> withSessionV688(action:()->T):T = action()
+    private fun secondary(context:Context,bitmap:Bitmap,deadline:Long,sparseFirst:Boolean,stopped:AtomicBoolean):List<OcrFusionV679.Word>{
+        if(stopped.get()||!TospikEngineManagerV686.acquireSecondary())return emptyList()
         try{
-            if(old==null){
+            if(stopped.get()||android.os.SystemClock.elapsedRealtime()>=deadline)return emptyList()
+            val api=TessBaseAPI()
+            try{
                 val start=android.os.SystemClock.elapsedRealtime()
                 if(!api.init(data(context).absolutePath,languages.joinToString("+")))return emptyList()
                 android.util.Log.d("OfficeOcrV688","Secondary init ms="+(android.os.SystemClock.elapsedRealtime()-start))
-                if(session!=null){session.api=api;retained=true}
-            }
             fun recognize(mode:Int):List<OcrFusionV679.Word>{
+                if(stopped.get()||android.os.SystemClock.elapsedRealtime()>=deadline)return emptyList()
+                val recognitionStart=android.os.SystemClock.elapsedRealtime()
+                try{
                 api.setPageSegMode(mode)
                 api.setImage(bitmap)
                 if(api.getUTF8Text().isNullOrBlank())return emptyList()
@@ -63,13 +58,15 @@ object OfficeOcrV679 {
                     }while(words.size<5000&&iterator.next(level))
                 }finally{iterator.delete()}
                 return words
+                }finally{android.util.Log.d("OfficeOcrV693","recognition mode="+mode+" ms="+(android.os.SystemClock.elapsedRealtime()-recognitionStart))}
             }
-            val auto=recognize(TessBaseAPI.PageSegMode.PSM_AUTO)
-            val avg=auto.map{it.confidence}.average()
-            if(auto.size>=8&&avg>=85)return auto
-            val sparse=recognize(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
-            return if(OcrFusionV679.preferAlternateV685(auto,sparse))sparse else auto
-        }catch(e:Exception){if(retained){session?.api=null;retained=false};throw e}catch(e:LinkageError){if(retained){session?.api=null;retained=false};throw e}finally{if(!retained)api.recycle()}
+            val first=recognize(if(sparseFirst)TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT else TessBaseAPI.PageSegMode.PSM_AUTO)
+            val avg=first.map{it.confidence}.average()
+            if(stopped.get()||first.size>=8&&avg>=85||android.os.SystemClock.elapsedRealtime()>=deadline)return first
+            val second=recognize(if(sparseFirst)TessBaseAPI.PageSegMode.PSM_AUTO else TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+            return if(OcrFusionV679.preferAlternateV685(first,second))second else first
+            }finally{api.recycle()}
+        }finally{TospikEngineManagerV686.releaseSecondary()}
     }
     fun layout(bitmap:Bitmap,vision:Text,words:List<OfficeDocuments.PositionedText>):OfficeDocuments.LayoutPage{
         val primary=PdfLayoutV669.gridOcr(vision)
@@ -85,17 +82,18 @@ object OfficeOcrV679 {
         }
         val confidence=primary.map{it.confidence}.average()/100.0
         if(fastIfReliable&&OcrQualityV684.reliable(vision.text,confidence,primary.size))return primary.map{it.region}
-        val session=sessionV688.get()
-        if(session?.slotHeld!=true){
-            if(!TospikEngineManagerV686.acquireSecondary())return primary.map{it.region}
-            if(session!=null)session.slotHeld=true
-        }
-        // Keep the memory slot reserved for the lifetime of a retained native API.
-        OperationProgressV64.phase("ocr_alternate")
-        val fallback=try{OperationProgressV64.check();secondary(context,bitmap)}catch(e:Exception){android.util.Log.w("OfficeOcrV679","Secondary OCR unavailable: "+e.javaClass.simpleName);emptyList()}catch(e:LinkageError){android.util.Log.w("OfficeOcrV679","Secondary OCR library unavailable: "+e.javaClass.simpleName);emptyList()}finally{
-            if(session==null||session.api==null){if(session!=null)session.slotHeld=false;TospikEngineManagerV686.releaseSecondary()}
-        }
         OperationProgressV64.check()
-        return TospikEngineManagerV686.chooseWords(primary,fallback)
+        if(alternateWorker.busy()||bitmap.width.toLong()*bitmap.height>7000000L)return primary.map{it.region}
+        OperationProgressV64.phase("ocr_alternate")
+        // Never allow an expired native task to access the caller's recycled page.
+        val owned=try{bitmap.copy(Bitmap.Config.ARGB_8888,false)}catch(_:OutOfMemoryError){null}
+            ?:return primary.map{it.region}
+        val start=android.os.SystemClock.elapsedRealtime()
+        val sparse=OcrRoutingV692.sparseFirst(primary.map{it.region},bitmap.width,bitmap.height)
+        val stopped=AtomicBoolean(false)
+        val result=try{alternateWorker.run({secondary(context.applicationContext,owned,start+18000L,sparse,stopped)},{owned.recycle()},18000L){OperationProgressV64.check()}}finally{stopped.set(true)}
+        android.util.Log.d("OfficeOcrV692","alternate="+result.state+" ms="+(android.os.SystemClock.elapsedRealtime()-start))
+        OperationProgressV64.check()
+        return TospikEngineManagerV686.chooseWords(primary,result.value?:emptyList())
     }
 }

@@ -1,0 +1,25 @@
+{
+  "engine": "tesseract 5.5.0",
+  "language": "eng",
+  "source": "user Alkmene screenshot crop; manually scored eight German uppercase header words",
+  "reference": "MEINER MUND HYGIENE KANN NIEMAND DAS WASSER REICHEN",
+  "full_psm3": {
+    "CER": 0.6471,
+    "WER": 0.75,
+    "seconds": 0.824,
+    "recognized": "MEINER DAS WASSER SEAH IOE"
+  },
+  "full_psm11": {
+    "CER": 0.0,
+    "WER": 0.0,
+    "seconds": 2.21,
+    "recognized": "MEINER MUND HYGIENE KANN NIEMAND DAS WASSER REICHEN"
+  },
+  "manual_crop_psm6": {
+    "CER": 0.0,
+    "WER": 0.0,
+    "seconds": 2.291,
+    "recognized": "MEINER MUND HYGIENE KANN NIEMAND DAS WASSER REICHEN"
+  },
+  "production": false
+}

@@ -96,6 +96,7 @@ private object CameraXBridge {
     @Volatile var scanState = LiveDocumentState()
     @Volatile var codeModeV677=false
     @Volatile var codesV677:List<String> = emptyList()
+    @Volatile var codeFormatsV693:Map<String,String> = emptyMap()
 }
 
 private fun cornersDelta(a: List<List<Double>>, b: List<List<Double>>): Double {
@@ -204,7 +205,7 @@ private class CameraXPreviewView(
                             lastCodeV677=now
                             val codes=readLiveCodesV677(proxy)
                             if(!disposed&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView)
-                                CameraXBridge.codesV677=codes
+                                {CameraXBridge.codeFormatsV693=codes;CameraXBridge.codesV677=codes.keys.toList()}
                         }
                         return@setAnalyzer
                     }
@@ -322,12 +323,12 @@ private class CameraXPreviewView(
     }
 
     override fun getView(): View = previewView
-    private fun readLiveCodesV677(proxy:androidx.camera.core.ImageProxy):List<String>{
-        val plane=proxy.planes.firstOrNull()?:return emptyList()
+    private fun readLiveCodesV677(proxy:androidx.camera.core.ImageProxy):Map<String,String>{
+        val plane=proxy.planes.firstOrNull()?:return emptyMap()
         val src=plane.buffer
         val step=maxOf(1,(maxOf(proxy.width,proxy.height)+1599)/1600)
         val w=(proxy.width/step/2)*2;val h=(proxy.height/step/2)*2
-        if(w<32||h<32)return emptyList()
+        if(w<32||h<32)return emptyMap()
         val data=ByteArray(w*h*3/2){128.toByte()}
         val base=src.position()
         for(y in 0 until h)for(x in 0 until w){
@@ -337,9 +338,14 @@ private class CameraXPreviewView(
         val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
         val primary=try{
             val input=InputImage.fromByteArray(data,w,h,proxy.imageInfo.rotationDegrees,InputImage.IMAGE_FORMAT_NV21)
-            Tasks.await(reader.process(input),3,TimeUnit.SECONDS).mapNotNull{it.rawValue?.take(8192)}.distinct().take(30)
-        }catch(_:Exception){emptyList()}finally{reader.close()}
-        return primary.ifEmpty{BarcodeFallbackV678.frame(data,w,h,proxy.imageInfo.rotationDegrees)}
+            Tasks.await(reader.process(input),3,TimeUnit.SECONDS).mapNotNull{code->code.rawValue?.take(8192)?.let{it to codeFormatV693(code.format)}}.distinctBy{it.first}.take(30).toMap()
+        }catch(_:Exception){emptyMap()}finally{reader.close()}
+        return primary.ifEmpty{BarcodeFallbackV678.frameDetailsV693(data,w,h,proxy.imageInfo.rotationDegrees)}
+    }
+
+    private fun codeFormatV693(format:Int):String=when(format){
+        1->"CODE_128";2->"CODE_39";4->"CODE_93";8->"CODABAR";16->"DATA_MATRIX"
+        32->"EAN_13";64->"EAN_8";128->"ITF";256->"QR_CODE";512->"UPC_A";1024->"UPC_E";2048->"PDF_417";4096->"AZTEC";else->"CODE"
     }
 
     override fun dispose() {
@@ -348,6 +354,7 @@ private class CameraXPreviewView(
             CameraXBridge.activePreviewView = null
             CameraXBridge.codeModeV677=false
             CameraXBridge.codesV677=emptyList()
+            CameraXBridge.codeFormatsV693=emptyMap()
             CameraXBridge.activeImageCapture = null
             CameraXBridge.activeCamera = null
             CameraXBridge.scanState = LiveDocumentState()
@@ -883,6 +890,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "setLiveCodeModeV677" -> {
                         CameraXBridge.codeModeV677=call.argument<Boolean>("enabled")==true
                         CameraXBridge.codesV677=emptyList()
+                        CameraXBridge.codeFormatsV693=emptyMap()
                         CameraXBridge.scanEpochV598++
                         CameraXBridge.scanState=LiveDocumentState()
                         result.success(null)
@@ -903,9 +911,11 @@ class MainActivity : FlutterFragmentActivity() {
                             !stable -> "Belge bulundu. Hazırlanıyor..."
                             else -> "Belge sabitlendi."
                         }
+                        val codes=CameraXBridge.codeFormatsV693
                         result.success(mapOf(
                             "ready" to ready, "error" to CameraXBridge.lastError,
-                            "codesV677" to CameraXBridge.codesV677,
+                            "codesV677" to codes.keys.toList(),
+                            "codeFormatsV693" to codes,
                             "detected" to detected, "stable" to stable,
                             "freshDetection" to (detected && state.fresh), "frameTimestamp" to state.observedAt,
                             "stabilityCount" to state.stabilityCount, "imageAspectV669" to state.imageAspectV669,
@@ -1307,6 +1317,34 @@ class MainActivity : FlutterFragmentActivity() {
                         } catch (e: Exception) {
                             pendingResult = null
                             result.error("PICKER_ERR", e.message ?: "Dosya seçici açılamadı.", null)
+                        }
+                    }
+                    "cameraControlsV693" -> {
+                        val cam=CameraXBridge.activeCamera
+                        val zoom=cam?.cameraInfo?.zoomState?.value
+                        val exp=cam?.cameraInfo?.exposureState
+                        result.success(mapOf("zoom" to (zoom?.zoomRatio?:1f),"minZoom" to (zoom?.minZoomRatio?:1f),"maxZoom" to (zoom?.maxZoomRatio?:1f),
+                            "exposure" to (exp?.exposureCompensationIndex?:0),"minExposure" to (if(exp?.isExposureCompensationSupported==true)exp.exposureCompensationRange.lower else 0),
+                            "maxExposure" to (if(exp?.isExposureCompensationSupported==true)exp.exposureCompensationRange.upper else 0)))
+                    }
+                    "setCameraControlsV693" -> {
+                        val cam=CameraXBridge.activeCamera
+                        if(cam==null){result.error("CAMERA_CONTROL","Camera unavailable",null)}else{
+                            try{
+                                val zoom=call.argument<Number>("zoom")?.toFloat()
+                                val exposure=call.argument<Number>("exposure")?.toInt()
+                                val z=cam.cameraInfo.zoomState.value
+                                val exp=cam.cameraInfo.exposureState
+                                val future=when{
+                                    zoom!=null&&zoom.isFinite()&&z!=null->cam.cameraControl.setZoomRatio(zoom.coerceIn(z.minZoomRatio,z.maxZoomRatio))
+                                    exposure!=null&&exp.isExposureCompensationSupported->cam.cameraControl.setExposureCompensationIndex(exposure.coerceIn(exp.exposureCompensationRange.lower,exp.exposureCompensationRange.upper))
+                                    else->null
+                                }
+                                CameraXBridge.scanEpochV598++;CameraXBridge.scanState=LiveDocumentState()
+                                if(future==null)result.success(null)else future.addListener({
+                                    try{future.get();result.success(null)}catch(_:Exception){result.error("CAMERA_CONTROL","Camera control unavailable",null)}
+                                },ContextCompat.getMainExecutor(this))
+                            }catch(_:Exception){result.error("CAMERA_CONTROL","Camera control unavailable",null)}
                         }
                     }
                     "focusLiveCameraAt" -> {

@@ -13,8 +13,9 @@ import com.google.zxing.multi.GenericMultipleBarcodeReader
 /** Secondary offline barcode engine; ML Kit remains the primary reader.
  * Reads only the supplied frame; never invokes URLs or stores document data. */
 object BarcodeFallbackV678 {
-    fun frame(data:ByteArray,w:Int,h:Int,rotation:Int):List<String>{
-        if(w<32||h<32||w.toLong()*h>data.size)return emptyList()
+    fun frame(data:ByteArray,w:Int,h:Int,rotation:Int):List<String> = frameDetailsV693(data,w,h,rotation).keys.toList()
+    fun frameDetailsV693(data:ByteArray,w:Int,h:Int,rotation:Int):Map<String,String>{
+        if(w<32||h<32||w.toLong()*h>data.size)return emptyMap()
         return try{
             val angle=((rotation%360)+360)%360
             val rw=if(angle==90||angle==270)h else w
@@ -25,19 +26,19 @@ object BarcodeFallbackV678 {
                     out[index]=data[y*w+x]
                 }
             }
-            decode(PlanarYUVLuminanceSource(pixels,rw,rh,0,0,rw,rh,false),false)
-        }catch(_:RuntimeException){emptyList()}
+            decodeDetailsV693(PlanarYUVLuminanceSource(pixels,rw,rh,0,0,rw,rh,false),false)
+        }catch(_:RuntimeException){emptyMap()}
     }
     fun bitmap(image:Bitmap):List<String>{
         return try{
             val pixels=IntArray(image.width*image.height)
             image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
-            decode(RGBLuminanceSource(image.width,image.height,pixels),true)
+            decodeDetailsV693(RGBLuminanceSource(image.width,image.height,pixels),true).keys.toList()
         }catch(_:RuntimeException){emptyList()}
     }
-    private fun decode(source:LuminanceSource,multiple:Boolean):List<String>{
+    private fun decodeDetailsV693(source:LuminanceSource,multiple:Boolean):Map<String,String>{
         val hints=mapOf<DecodeHintType,Any>(DecodeHintType.TRY_HARDER to true)
-        val values=linkedSetOf<String>()
+        val values=linkedMapOf<String,String>()
         for(input in listOf(source,source.invert())){
             for(hybrid in listOf(true,false)){
                 val bitmap=BinaryBitmap(if(hybrid)HybridBinarizer(input)else GlobalHistogramBinarizer(input))
@@ -45,11 +46,11 @@ object BarcodeFallbackV678 {
                 try{
                     val codes=if(multiple)GenericMultipleBarcodeReader(reader).decodeMultiple(bitmap,hints)
                     else arrayOf(reader.decode(bitmap,hints))
-                    for(code in codes)if(!code.text.isNullOrEmpty())values.add(code.text.take(8192))
+                    for(code in codes)if(!code.text.isNullOrEmpty())values[code.text.take(8192)]=code.barcodeFormat.name
                 }catch(_:ReaderException){}catch(_:RuntimeException){}finally{reader.reset()}
-                if(values.isNotEmpty())return values.take(30)
+                if(values.isNotEmpty())return values.entries.take(30).associate{it.key to it.value}
             }
         }
-        return values.take(30)
+        return values.entries.take(30).associate{it.key to it.value}
     }
 }
