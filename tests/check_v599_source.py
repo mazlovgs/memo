@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 import re,zipfile
 r=Path(__file__).resolve().parents[1]
@@ -12,6 +13,6 @@ assert 'moveTextMatrixV599' in p and 'glyphsV599' in p and 'fallbackFontV599' in
 assert 'removals.sortedDescending()' in p and 'turnsV599' in p and 'onPanEnd:!movable' in c
 assert 'CAPTURE_MODE_MAXIMIZE_QUALITY' in n and 'meteredEpochV599' in n
 assert 'interiorCoherenceV599' in (r/'native/LivePageGateV593.java').read_text()
-assert 'version: 1.4.75+78' in (r/'pubspec.yaml').read_text()
+assert f'version: {PACKAGE_VERSION}' in (r/'pubspec.yaml').read_text()
 assert all((r/'assets/visual_v597'/f'{prefix}_{i}.jpg').is_file() for prefix in ('flow','tool') for i in (31,32))
 print('V5.9.9 source PASS (not Android runtime)')

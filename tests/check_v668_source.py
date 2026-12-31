@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 """Integration contracts for the new workbench; not a Flutter/runtime substitute."""
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
@@ -15,5 +16,5 @@ assert 'final drawing=(redact&&!maskZoom||form&&manualFormV672)&&!busy' in p and
 assert 'textOnlyV668' in e and 'textOnlyV668:selectedTool==' in m
 assert 'comparisonPreview()' in p
 assert "'daily':" in read('lib/studio_v57.dart') and "'letter':" in read('lib/studio_v57.dart')
-assert 'version: 1.4.75+78' in read('pubspec.yaml')
+assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
 print('V6.6.8 source integration PASS (not runtime).')

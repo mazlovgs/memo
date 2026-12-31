@@ -146,7 +146,23 @@ public final class OfficeEditorV679 {
                                 if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h));
                             }catch(NumberFormatException ignored){}
                         }
+                        for(Element anchor:elements(parse(zip,drawing),ns,"twoCellAnchor")){
+                            var from=elements(anchor,ns,"from");var to=elements(anchor,ns,"to");var blips=elements(anchor,A,"blip");if(from.isEmpty()||to.isEmpty()||blips.isEmpty())continue;
+                            String id=blips.get(0).getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","embed");
+                            if(!id.matches("rId[1-9][0-9]*"))continue;String media="xl/media/source"+index+"_"+id.substring(3);media=zip.getEntry(media+".png")!=null?media+".png":media+".jpg";if(zip.getEntry(media)==null)continue;
+                            try{
+                                Element origin=from.get(0),end=to.get(0);int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col")),er=Integer.parseInt(text(end,ns,"row")),ec=Integer.parseInt(text(end,ns,"col"));
+                                if(row<0||col<0||er<=row||ec<=col||er>3000||ec>200)continue;
+                                // Use the same cell dimensions in the Flutter canvas, not guessed EMU bounds.
+                                objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"endRow",er,"endCol",ec,"dx",0.0,"dy",0.0));
+                            }catch(NumberFormatException ignored){}
+                        }
                         if(!objects.isEmpty())info.put("inlineObjects",objects);
+                        try{
+                            var meta=parse(zip,zip.getEntry("xl/tospikInline"+index+".xml")).getDocumentElement();
+                            int editableCount=Integer.parseInt(meta.getAttribute("editable")),retainedCount=Integer.parseInt(meta.getAttribute("retained"));
+                            if(editableCount>=0&&retainedCount>=0){info.put("editableWords",editableCount);info.put("retainedWords",retainedCount);}
+                        }catch(NumberFormatException ignored){}
                     }
                     if(!elements(doc,S,"pageSetUpPr").isEmpty()&&"1".equals(elements(doc,S,"pageSetUpPr").get(0).getAttribute("fitToPage")))info.put("fitPage",true);
 
@@ -225,6 +241,47 @@ public final class OfficeEditorV679 {
             default:throw new IOException("Unknown style property");
         }
     }
+    private static Element sheetProp(Document d,Element parent,String key){
+        for(Node n=parent.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof Element&&S.equals(n.getNamespaceURI())&&key.equals(n.getLocalName()))return (Element)n;
+        Element e=d.createElementNS(S,key);parent.appendChild(e);return e;
+    }
+    private static void sheetFlag(Document d,Element font,String tag,String value)throws IOException{
+        if(!"true".equals(value)&&!"false".equals(value))throw new IOException("Invalid style flag");
+        var existing=first(font,tag);if(existing!=null)existing.getParentNode().removeChild(existing);
+        if("true".equals(value))sheetProp(d,font,tag);
+    }
+    private static void sheetColor(Document d,Element parent,String tag,String value)throws IOException{
+        if(!value.matches("[0-9A-Fa-f]{6}"))throw new IOException("Invalid color");
+        Element e=sheetProp(d,parent,tag);
+        while(e.getAttributes().getLength()>0)e.removeAttributeNode((Attr)e.getAttributes().item(0));
+        e.setAttribute("rgb","FF"+value.toUpperCase(Locale.ROOT));
+    }
+    /** Clone styles instead of mutating shared styles used by unrelated cells. */
+    private static void styleSheet(Document styles,Element cell,Map<String,String> edits)throws IOException{
+        Element root=styles.getDocumentElement(),xfs=first(root,"cellXfs"),fonts=first(root,"fonts"),fills=first(root,"fills");
+        if(xfs==null||fonts==null||fills==null)throw new IOException("Unsupported workbook stylesheet");
+        var cells=elements(xfs,S,"xf");Element base=at(cells,attr(cell,"s","0"));
+        if(base==null||cells.size()>30000)throw new IOException("Invalid or excessive workbook styles");
+        Element xf=(Element)base.cloneNode(true);
+        var original=elements(fonts,S,"font");Element old=at(original,attr(base,"fontId","0"));
+        if(old==null)throw new IOException("Invalid workbook font");
+        Element font=(Element)old.cloneNode(true);boolean fontChanged=false;
+        for(var e:edits.entrySet()){
+            String value=e.getValue();switch(e.getKey()){
+                case "font":if(value.length()<1||value.length()>80||!value.matches("[\\p{L}\\p{N} ._-]+"))throw new IOException("Invalid font");sheetProp(styles,font,"name").setAttribute("val",value);fontChanged=true;break;
+                case "size":double size;try{size=Double.parseDouble(value);}catch(NumberFormatException ex){throw new IOException("Invalid size");}if(!Double.isFinite(size)||size<4||size>144)throw new IOException("Invalid size");sheetProp(styles,font,"sz").setAttribute("val",Double.toString(size));fontChanged=true;break;
+                case "bold":case "italic":case "underline":sheetFlag(styles,font,e.getKey().equals("bold")?"b":e.getKey().equals("italic")?"i":"u",value);fontChanged=true;break;
+                case "color":sheetColor(styles,font,"color",value);fontChanged=true;break;
+                case "alignment":if(!List.of("left","center","right","both").contains(value))throw new IOException("Invalid alignment");sheetProp(styles,xf,"alignment").setAttribute("horizontal",value.equals("both")?"justify":value);xf.setAttribute("applyAlignment","1");break;
+                case "fill":
+                    Element fill=styles.createElementNS(S,"fill");Element pattern=sheetProp(styles,fill,"patternFill");pattern.setAttribute("patternType","solid");sheetColor(styles,pattern,"fgColor",value);sheetProp(styles,pattern,"bgColor").setAttribute("indexed","64");
+                    int fi=elements(fills,S,"fill").size();fills.appendChild(fill);fills.setAttribute("count",Integer.toString(fi+1));xf.setAttribute("fillId",Integer.toString(fi));xf.setAttribute("applyFill","1");break;
+                default:throw new IOException("Unknown cell style property");
+            }
+        }
+        if(fontChanged){int i=original.size();fonts.appendChild(font);fonts.setAttribute("count",Integer.toString(i+1));xf.setAttribute("fontId",Integer.toString(i));xf.setAttribute("applyFont","1");}
+        xfs.appendChild(xf);xfs.setAttribute("count",Integer.toString(cells.size()+1));cell.setAttribute("s",Integer.toString(cells.size()));
+    }
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
         File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
@@ -236,20 +293,26 @@ public final class OfficeEditorV679 {
         Set<Object> remaining=new HashSet<>(changes.keySet());long bytes=0;
         try(ZipFile zip=new ZipFile(src);ZipOutputStream out=new ZipOutputStream(new FileOutputStream(target))){
             String richModel=null;boolean regenerate=zip.getEntry(RichDocxV688.MODEL)!=null&&changes.containsKey("word/document.xml");
+            boolean sheetStyleEdits=changes.entrySet().stream().anyMatch(e->e.getKey() instanceof String&&((String)e.getKey()).startsWith("xl/worksheets/")&&e.getValue() instanceof Map&&((Map<?,?>)e.getValue()).keySet().stream().anyMatch(k->k instanceof String&&((String)k).contains("@")));
+            Document sheetStyles=null;
+            if(sheetStyleEdits){var entry=zip.getEntry("xl/styles.xml");if(entry==null)throw new IOException("Workbook stylesheet missing");sheetStyles=parse(zip,entry);}
+
             Enumeration<? extends ZipEntry> list=zip.entries();
             while(list.hasMoreElements()){
-                ZipEntry old=list.nextElement();String name=old.getName();if(regenerate&&name.equals(RichDocxV688.MODEL))continue;
+                ZipEntry old=list.nextElement();String name=old.getName();if(regenerate&&name.equals(RichDocxV688.MODEL)||sheetStyleEdits&&name.equals("xl/styles.xml"))continue;
                 if(old.getSize()<0||old.getSize()>200L*1024*1024)throw new IOException("Office archive entry too large");
                 bytes+=old.getSize();if(bytes>300L*1024*1024)throw new IOException("Office archive too large");
                 out.putNextEntry(new ZipEntry(name));
                 if(changes.containsKey(name)){
                     if(!part(name)||!(changes.get(name) instanceof Map))throw new IOException("Invalid edit part");
                     Document doc=parse(zip,old);Map<String,Element> editable=editable(doc,name,richShared(zip));
-                    Map<?,?> edits=(Map<?,?>)changes.get(name);if(edits.size()>16000)throw new IOException("Too many edits");
+                    Map<?,?> edits=(Map<?,?>)changes.get(name);Map<String,Map<String,String>> cellFormats=new LinkedHashMap<>();if(edits.size()>16000)throw new IOException("Too many edits");
                     for(Map.Entry<?,?> edit:edits.entrySet()){
                         if(edit.getKey() instanceof String&&((String)edit.getKey()).contains("@")){
                             String[] key=((String)edit.getKey()).split("@",-1);
-                            if(!regenerate||!name.equals("word/document.xml")||key.length!=2||!(edit.getValue() instanceof String))throw new IOException("Unsupported format edit");
+                            if(key.length!=2||!(edit.getValue() instanceof String))throw new IOException("Invalid format edit");
+                            if(name.startsWith("xl/worksheets/")){cellFormats.computeIfAbsent(key[0],k->new LinkedHashMap<>()).put(key[1],(String)edit.getValue());continue;}
+                            if(!regenerate||!name.equals("word/document.xml"))throw new IOException("Unsupported format edit");
                             styleRich(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;
                         }
                         Element el=editable.get(edit.getKey());
@@ -275,6 +338,13 @@ public final class OfficeEditorV679 {
                             el.setTextContent(value);
                         }
                     }
+                    if(!cellFormats.isEmpty()){
+                        if(sheetStyles==null)throw new IOException("Workbook stylesheet missing");
+                        Map<String,Element> safe=editable(doc,name,richShared(zip));for(var format:cellFormats.entrySet()){
+                            Element cell=safe.get(format.getKey());if(cell==null)cell=blankCell(doc,format.getKey());if(cell==null)throw new IOException("Cell is not editable");
+                            styleSheet(sheetStyles,cell,format.getValue());
+                        }
+                    }
                     if(regenerate&&name.equals("word/document.xml"))richModel=RichDocxV688.modelXml(doc);
                     TransformerFactory.newInstance().newTransformer().transform(new DOMSource(doc),new StreamResult(out));
                     remaining.remove(name);
@@ -285,6 +355,7 @@ public final class OfficeEditorV679 {
                 out.closeEntry();
             }
             if(!remaining.isEmpty())throw new IOException("Unknown part");
+            if(sheetStyleEdits){out.putNextEntry(new ZipEntry("xl/styles.xml"));TransformerFactory.newInstance().newTransformer().transform(new DOMSource(sheetStyles),new StreamResult(out));out.closeEntry();}
             if(regenerate&&richModel!=null){out.putNextEntry(new ZipEntry(RichDocxV688.MODEL));out.write(richModel.getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();}
         }catch(Exception e){target.delete();throw e;}
     }

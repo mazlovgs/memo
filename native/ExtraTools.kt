@@ -342,7 +342,7 @@ class ExtraTools(private val context: Context,
                     }else emptyList()
                     OperationProgressV64.stage(completed,selected.size,3,5)
                     OperationProgressV64.phase("layout")
-                    val page=OfficeConversionV688.excelPageV691(context,bmp,w,h,words,args["tableEngine"] as? String?:"auto",visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true)
+                    val page=OfficeConversionV688.excelPageV691(context,bmp,w,h,words,args["tableEngine"] as? String?:"auto",visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
                     val grid=page.grid
                     inlinePictures.add(page.picture)
                     OperationProgressV64.stage(completed,selected.size,4,5)

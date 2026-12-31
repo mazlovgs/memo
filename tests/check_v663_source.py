@@ -1,8 +1,9 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def r(x):return (p/x).read_text()
 m=r('lib/main.dart');u=r('lib/cloud_access_v64.dart');k=r('native/CloudAccessV64.kt');n=r('native/MainActivity.kt');l=r('lib/legal_v663.dart')
-assert '1.4.75+78' in r('pubspec.yaml')
+assert PACKAGE_VERSION in r('pubspec.yaml')
 assert 'switchAccount()' in u and "accountId=chosen" in u and "connect(add:true)" in u
 assert 'index==folders.length-1' in u
 assert 'GetSignInWithGoogleOption' in k and 'AccountPicker.newChooseAccountIntent' in k

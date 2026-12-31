@@ -1,8 +1,9 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 """Static packaging/integration checks, not Android or Flutter execution."""
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def r(f):return (p/f).read_text()
-assert 'version: 1.4.75+78' in r('pubspec.yaml')
+assert f'version: {PACKAGE_VERSION}' in r('pubspec.yaml')
 fonts=list((p/'assets/fonts_v669').iterdir())
 assert len(fonts)==20
 for font in fonts:

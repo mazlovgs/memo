@@ -7,7 +7,7 @@ public final class TableGridV674 {
     private TableGridV674(){}
     public static final class Cell {
         public final int row,col,rows,cols;
-        public String text="", fill="FFFFFF", family="Arial";
+        public String text="", fill="FFFFFF", family="Arial", color="000000";
         public double size=11;
         public boolean bold,italic;
         public int borders=15; // left=1, right=2, top=4, bottom=8

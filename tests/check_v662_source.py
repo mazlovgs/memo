@@ -1,9 +1,10 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 import hashlib
 p=Path(__file__).resolve().parents[1]
 def r(x):return (p/x).read_text()
 m=r('lib/main.dart');u=r('lib/cloud_access_v64.dart');k=r('native/CloudAccessV64.kt');n=r('native/MainActivity.kt');a=r('lib/account_v58.dart');w=r('.github/workflows/build-apk.yml')
-assert '1.4.75+78' in r('pubspec.yaml')
+assert PACKAGE_VERSION in r('pubspec.yaml')
 assert 'AccountPicker.newChooseAccountIntent' in k and 'setAccount(Account(email,"com.google"))' in k and 'fullRead:Boolean=true' in k
 assert 'Scope(googleReadScope)' in k and "'fullRead':true" in u
 assert 'withAccount(provider,accountId)' in n and 'AccountVaultV58(activity,"cloud_v662_' in k

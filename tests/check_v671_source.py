@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 def read(n):return (root/n).read_text()
@@ -8,5 +9,5 @@ assert "templateV671:args" in m and 'initial:{...item.templateV671!' in m
 assert '_activeRegionV671' in c and "signatureV671" in c and 'opacityV671' in c
 assert 'AndroidKeyStore' in read('native/SignatureVaultV671.kt') and 'AES/GCM/NoPadding' in read('native/SignatureVaultV671.kt')
 assert "bottomRatio" in read('native/ProfessionalV65.kt') and "idGlareV671" in read('lib/release_v670.dart')
-assert '1.4.75+78' in read('pubspec.yaml')
+assert PACKAGE_VERSION in read('pubspec.yaml')
 print('V6.7.1 source integration PASS (not device execution)')

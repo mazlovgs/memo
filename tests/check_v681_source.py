@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
@@ -15,5 +16,5 @@ assert 'editableTables' in read('lib/main.dart') and 'editableTables' in read('n
 assert 'pptTableV681' in read('native/OfficeDocuments.java')
 assert 'TableModelV681.grid(this,bitmap,pixels' in read('native/MainActivity.kt')
 assert '--split-per-abi' not in w
-assert 'version: 1.4.75+78' in read('pubspec.yaml')
+assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
 print('V681 source wiring PASS (not Android runtime)')

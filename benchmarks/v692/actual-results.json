@@ -1,0 +1,23 @@
+{
+  "engine": "tesseract 5.5.0",
+  "language": "eng",
+  "source": "actual user screenshot crop; three manually transcribed scoring zones",
+  "baseline_psm3": {
+    "CER": 0.0546,
+    "WER": 0.2188,
+    "seconds": 11.079
+  },
+  "baseline_psm11": {
+    "CER": 0.0437,
+    "WER": 0.1875,
+    "seconds": 1.405
+  },
+  "regional_line_trial": {
+    "CER": 0.0546,
+    "WER": 0.2188,
+    "seconds": 23.406
+  },
+  "attempts": 12,
+  "accepted": 2,
+  "production": false
+}

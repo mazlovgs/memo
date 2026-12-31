@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
@@ -13,5 +14,5 @@ assert 'extractedTextPageV685' in s and 'exportExtractedTextV685' in n and 'tran
 assert 'com.google.mlkit:translate:' not in w
 assert 'flutter build appbundle --release' in w and 'jarsigner -verify' in w and 'Bundle signing certificate mismatch' in w
 assert 'TOSPIK_RELEASE_BUILD' in w and 'workflow_dispatch' in w
-assert '1.4.75+78' in read('pubspec.yaml')
+assert PACKAGE_VERSION in read('pubspec.yaml')
 print('V6.7.5 integration checks PASS (not Android execution)')

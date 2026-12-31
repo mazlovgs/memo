@@ -64,7 +64,7 @@ object OfficeConversionV688 {
     /** Excel-specific routing. Preserve the existing ruled table path when
      * the visual candidate is uncertain or the user selected a table engine. */
     data class ExcelPageV691(val grid:TableGridV674.Grid?,val picture:OfficeVisualXlsxV690.InlinePicture?)
-    fun excelPageV691(context:Context,bitmap:Bitmap,pw:Int,ph:Int,words:List<OfficeDocuments.PositionedText>,engine:String,mediaDir:File,id:String,allowVisual:Boolean):ExcelPageV691{
+    fun excelPageV691(context:Context,bitmap:Bitmap,pw:Int,ph:Int,words:List<OfficeDocuments.PositionedText>,engine:String,mediaDir:File,id:String,allowVisual:Boolean,allowPartial:Boolean=true):ExcelPageV691{
         if(words.isEmpty()||engine!="auto")return ExcelPageV691(PdfLayoutV669.grid(bitmap,pw,ph,words,context,engine),null)
         var raster=bitmap
         var items=words
@@ -83,7 +83,8 @@ object OfficeConversionV688 {
                 val w=raster.width;val h=raster.height
                 val layoutPixels=if(raster===bitmap)pixels else IntArray(w*h).also{raster.getPixels(it,0,w,0,0,w,h)}
                 val plan=VisualLayoutV691.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items)
-                if(plan!=null&&!EngineManagerV688.acceptClosed(TableGridV674.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items),items)){
+                val closed=EngineManagerV688.acceptClosed(TableGridV674.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items),items)
+                if(plan!=null&&!closed){
                     val b=plan.picture;val crop=Bitmap.createBitmap(raster,b.x.toInt(),b.y.toInt(),b.width.toInt(),b.height.toInt())
                     var name="${id}_inline.png"
                     var f=File(mediaDir,name)
@@ -96,6 +97,36 @@ object OfficeConversionV688 {
                         }
                     }finally{if(crop!==raster)crop.recycle()}
                     f.delete()
+                }
+                // Shared document region proposals also support pictures beside
+                // text and independent pictures on several rows. Closed tables
+                // keep their original, validated table path.
+                if(!closed){
+                    val general=VisualLayoutV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items)
+                    val guarded=if(general==null&&allowPartial)GuardedSheetV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items) else null
+                    val candidate=general?:guarded?.plan
+                    if(candidate!=null){
+                        val pictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture>()
+                        val created=mutableListOf<File>()
+                        var complete=false
+                        try{
+                            for((index,placement) in candidate.pictures.withIndex()){
+                                OperationProgressV64.check()
+                                val b=placement.box
+                                val crop=Bitmap.createBitmap(raster,b.x.toInt(),b.y.toInt(),b.width.toInt(),b.height.toInt())
+                                val name="${id}_region_${index+1}.png"
+                                val f=File(mediaDir,name);created.add(f)
+                                try{FileOutputStream(f).use{check(crop.compress(Bitmap.CompressFormat.PNG,100,it))}}finally{if(crop!==raster)crop.recycle()}
+                                if(f.length() !in 1..(12L*1024*1024)||mediaDir.listFiles().orEmpty().sumOf{it.length()}>80L*1024*1024)break
+                                pictures.add(OfficeVisualXlsxV690.InlinePicture(TospikDocumentV688.Media("${id}-region-${index+1}",b,name),placement.row,placement.endRow,b.x/w,b.width/w,emptyList()))
+                            }
+                            if(pictures.size==candidate.pictures.size&&pictures.isNotEmpty()){
+                                val first=pictures.first()
+                                complete=true
+                                return ExcelPageV691(candidate.grid,OfficeVisualXlsxV690.InlinePicture(first.media,first.row,first.endRow,first.leftFraction,first.widthFraction,pictures.drop(1),guarded?.editable?:-1,guarded?.retained?:-1))
+                            }
+                        }finally{if(!complete)created.forEach{it.delete()}}
+                    }
                 }
             }
             OperationProgressV64.check()

@@ -1,10 +1,11 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 def read(p): return Path(p).read_text()
 m=read('lib/main.dart')
 canvas=read('lib/workspace_v48.dart')
 android=read('native/MainActivity.kt')
 workflow=read('.github/workflows/build-apk.yml')
-assert '1.4.75+78' in read('pubspec.yaml')
+assert PACKAGE_VERSION in read('pubspec.yaml')
 for method in ['pickCertificateV682','signCertificateV682','verifySignatureV682']:
     assert method in m and method in android
 assert 'certificateSignV682' in canvas and 'CertificateSignV682.sign' in android

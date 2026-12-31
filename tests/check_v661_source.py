@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def r(x):return (p/x).read_text()
@@ -10,7 +11,7 @@ assert "reverse?'application/pdf'" in ui
 assert 'pdfImages(files,out' in native and 'pdfDocuments(files,out' in native
 assert 'OperationProgressV64.units(++done,total)' in native
 assert 'ReverseFormatsV661.document' in native and 'HeifWriter.Builder' in native
-assert '1.4.75+78' in r('pubspec.yaml')
+assert PACKAGE_VERSION in r('pubspec.yaml')
 assert 'heifwriter:1.0.0' in r('.github/workflows/build-apk.yml')
 assert 'application/epub+zip' in r('lib/main.dart')
 print('V6.6.1 PASS: reverse format source contracts, not Android runtime.')

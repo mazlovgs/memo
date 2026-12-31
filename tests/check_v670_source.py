@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def read(n):return (p/n).read_text()
@@ -8,5 +9,5 @@ assert "deviceThumbnailV55" in r and "getFileMeta" in r and "Icons.radio_button_
 assert "source=='all_archive'" not in m
 assert "const Text('Smart Workflow')" not in m
 assert "bookGutterV670" in read('native/MainActivity.kt') and "'ratio':split" in r
-assert "1.4.75+78" in read('pubspec.yaml')
+assert PACKAGE_VERSION in read('pubspec.yaml')
 print('V6.7.0 integration contracts PASS')

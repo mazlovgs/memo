@@ -328,15 +328,16 @@ class _IdQualityV675State extends State<_IdQualityV675>{
 /// rendering; unsupported formats display metadata and can be opened externally.
 Widget fileComparisonV685(MethodChannel channel,String original,String output)=>_FileComparisonV685(channel:channel,original:original,output:output,formatSize:(n)=>n==null?'—':'$n B');
 class _FileComparisonV685 extends StatefulWidget {
-  const _FileComparisonV685({required this.channel,required this.original,required this.output,required this.formatSize});
+  const _FileComparisonV685({required this.channel,required this.original,required this.output,required this.formatSize,this.onOpenInternal});
   final MethodChannel channel;
   final String original,output;
   final String Function(int?) formatSize;
+  final void Function(String)? onOpenInternal;
   @override State<_FileComparisonV685> createState()=>_FileComparisonV685State();
 }
 class _FileComparisonV685State extends State<_FileComparisonV685>{
   int _display=1;
-  Widget panel(String path,String title)=>_ComparisonPanelV685(key:ValueKey(path),channel:widget.channel,path:path,title:title,formatSize:widget.formatSize);
+  Widget panel(String path,String title)=>_ComparisonPanelV685(key:ValueKey(path),channel:widget.channel,path:path,title:title,formatSize:widget.formatSize,onOpenInternal:widget.onOpenInternal);
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Önce / sonra','Before / after','Vorher / nachher'))),body:SafeArea(child:Column(children:[
     Padding(padding:const EdgeInsets.all(6),child:SegmentedButton<int>(segments:[
       ButtonSegment(value:0,label:Text(_v670('Önce','Before','Vorher'))),
@@ -347,8 +348,9 @@ class _FileComparisonV685State extends State<_FileComparisonV685>{
   ])));
 }
 class _ComparisonPanelV685 extends StatefulWidget{
-  const _ComparisonPanelV685({super.key,required this.channel,required this.path,required this.title,required this.formatSize});
+  const _ComparisonPanelV685({super.key,required this.channel,required this.path,required this.title,required this.formatSize,this.onOpenInternal});
   final MethodChannel channel;final String path,title;final String Function(int?) formatSize;
+  final void Function(String)? onOpenInternal;
   @override State<_ComparisonPanelV685> createState()=>_ComparisonPanelV685State();
 }
 class _ComparisonPanelV685State extends State<_ComparisonPanelV685>{
@@ -384,6 +386,6 @@ class _ComparisonPanelV685State extends State<_ComparisonPanelV685>{
       Text('${ext.toUpperCase()} • ${widget.formatSize(File(widget.path).existsSync()?File(widget.path).lengthSync():null)}',maxLines:1,overflow:TextOverflow.ellipsis),
     ])),
     Expanded(child:preview()),
-    TextButton.icon(onPressed:()async{try{await widget.channel.invokeMethod<void>('openFile',{'sourcePath':widget.path,'mimeType':pdf?'application/pdf':image?'image/*':ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':ext=='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':ext=='pptx'?'application/vnd.openxmlformats-officedocument.presentationml.presentation':const ['txt','csv','md'].contains(ext)?'text/plain':'application/octet-stream'});}catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}},icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç')),
+    TextButton.icon(onPressed:()async{if(widget.onOpenInternal!=null&&(pdf||image||content)){widget.onOpenInternal!(widget.path);return;}try{await widget.channel.invokeMethod<void>('openFile',{'sourcePath':widget.path,'mimeType':pdf?'application/pdf':image?'image/*':ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':ext=='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':ext=='pptx'?'application/vnd.openxmlformats-officedocument.presentationml.presentation':const ['txt','csv','md'].contains(ext)?'text/plain':'application/octet-stream'});}catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}},icon:Icon(widget.onOpenInternal!=null&&(pdf||image||content)?Icons.description_outlined:Icons.open_in_new),label:const _UiText('Dosyayı aç')),
   ]);
 }

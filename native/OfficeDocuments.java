@@ -380,7 +380,7 @@ public final class OfficeDocuments {
                 wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
                 double[] widths=new double[0];StringBuilder data=new StringBuilder(),merges=new StringBuilder();int mergeCount=0;
                 OfficeVisualXlsxV690.InlinePicture picture=!singleSheet&&!inline.isEmpty()?inline.get(i):null;
-                boolean pageFit=!singleSheet&&grids.get(i)!=null&&grids.get(i).pageLayout;double pictureRowHeight=0;
+                boolean pageFit=!singleSheet&&grids.get(i)!=null&&grids.get(i).pageLayout;List<Double> pictureRowHeights=new ArrayList<>();
                 for(int n=start;n<end;n++){
                     TableGridV674.Grid g=grids.get(n);
                     if(g==null){
@@ -410,10 +410,17 @@ public final class OfficeDocuments {
                             for(int c=0;c<g.cols();c++){var cell=matrix[r][c];if(cell.row!=r||cell.col!=c||cell.text.isEmpty())continue;
                                 double usable=(g.x[c+cell.cols]-g.x[c])*g.sx-4;
                                 int lines=0;for(String line:cell.text.split("\\R",-1))lines+=Math.max(1,(int)Math.ceil(line.codePointCount(0,line.length())*cell.size*.52/Math.max(1,usable)));
-                                rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
+                                if(picture==null||picture.editableWords<0)rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
                             }
                             rowHeight=Math.max(2,Math.min(409,rowHeight));
-                            if(picture!=null&&picture.row==r){for(int c=0;c<g.cols();c++)if(!matrix[r][c].text.isEmpty())throw new IOException("Picture overlaps text row");pictureRowHeight=rowHeight;}
+                            if(picture!=null){
+                                pictureRowHeights.add(rowHeight);
+                                List<OfficeVisualXlsxV690.InlinePicture> allPictures=new ArrayList<>(picture.additional);allPictures.add(picture);
+                                for(var pic:allPictures)if(r>=pic.row&&r<pic.endRow)for(int c=0;c<g.cols();c++){
+                                    double left=(double)g.x[c]/g.x[g.cols()],right=(double)g.x[c+1]/g.x[g.cols()];
+                                    if(!matrix[r][c].text.isEmpty()&&left<pic.leftFraction+pic.widthFraction-1e-6&&right>pic.leftFraction+1e-6)throw new IOException("Picture overlaps text cell");
+                                }
+                            }
                             data.append("<row r=\"").append(index).append("\" ht=\"").append(rowHeight).append("\" customHeight=\"1\">");
                             for(int c=0;c<g.cols();c++){
                                 TableGridV674.Cell cell=matrix[r][c];
@@ -442,7 +449,7 @@ public final class OfficeDocuments {
                     sh.append("<pageMargins left=\"0.2\" right=\"0.2\" top=\"0.2\" bottom=\"0.2\" header=\"0\" footer=\"0\"/><pageSetup paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"1\"/>");
                     if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'Sayfa ").append(k).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
                 }
-                if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeight,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
+                if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeights,grids.get(i).x,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
                 put(z,name,sh.append("</worksheet>").toString());
             }
             OfficeVisualXlsxV690.append(z,count,views,mediaDir,types,wb,rs);
@@ -454,7 +461,7 @@ public final class OfficeDocuments {
         }
     }
     private static String gridStyleKey(TableGridV674.Cell c){
-        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.align+"|"+c.borders;
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders;
     }
     private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
         if(value.length()>32767)throw new IOException("Cell too long");
@@ -468,7 +475,7 @@ public final class OfficeDocuments {
         StringBuilder xf=new StringBuilder("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>");
         int i=0;
         for(TableGridV674.Cell c:cells){
-            fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/></font>");
+            fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/><color rgb=\"FF").append(c.color.matches("[0-9A-Fa-f]{6}")?c.color:"000000").append("\"/></font>");
             fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
             xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"1\"/></xf>");
             i++;

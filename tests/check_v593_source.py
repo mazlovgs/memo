@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 m=(r/'lib/main.dart').read_text();a=(r/'lib/account_v58.dart').read_text()
@@ -14,5 +15,5 @@ assert '_signOutV593' in m and '_advancedSettingsV593' in m and 'reader-rail-' i
 assert '_GoldRibbonV593' in s and 'disableAnimationsOf' in s
 assert 'OpenCvScanV603.analyzeOriented' in n and 'LivePageGateV593.accepts' in j
 assert 'else emptyArray<DoubleArray>()' in n and 'OpenCvScanV603.analyzeOriented(image.luma,image.blue,image.red' in n
-assert 'version: 1.4.75+78' in (r/'pubspec.yaml').read_text()
+assert f'version: {PACKAGE_VERSION}' in (r/'pubspec.yaml').read_text()
 print('V5.9.3 source checks PASS: visual preview only, price separation, settings, reader rail and conservative live gate. Not device execution.')

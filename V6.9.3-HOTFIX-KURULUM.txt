@@ -1,0 +1,9 @@
+TOSPIKPDF V6.9.3 BIRLESIK KURULUM ONARIMI
+Temel: V6.9.1 + HOTFIX 1/2 veya daha yeni V6.9.2 / V6.9.3 kismi kurulum.
+Bu ZIP, V6.9.2 ve V6.9.3 patch dosyalarinin en guncel surumlerini birlestirir.
+Sadece yeni/degisen dosyalar vardir. Silinecek dosya yoktur. Surum 1.4.77+80 kalir.
+Mevcut memo deposunun KOK dizinine cikartin, ayni isimli dosyalari degistirin.
+.github dahil tum yeni dosyalari git add -A ile ekleyin, commit/push edin.
+OfficeTaskV692.java ve diger V6.9.2 bagimliliklari dahildir.
+Testler silinmedi, atlanmadi; uygulama islevi degistirilmedi. Bu onarim eksik dosya hatasini hedefler.
+CI Android derlemesi yeniden calistirilmali; bu paket APK degildir.

@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 import re,hashlib
 r=Path(__file__).resolve().parents[1]
@@ -12,6 +13,6 @@ assert len({hashlib.sha256((p/f).read_bytes()).digest() for f in names})==68
 assert 'toolVisualIdsV597' in a and 'Timer.periodic' in a and 'pulse?.cancel()' in a
 assert 'nestedSeamsV597' in g and 'foregroundEvidenceV597' in g
 assert '_prefetchReaderV597' in m and 'readerThumbV597' in n and 'readerFullV597' in n
-assert 'version: 1.4.75+78' in (r/'pubspec.yaml').read_text()
+assert f'version: {PACKAGE_VERSION}' in (r/'pubspec.yaml').read_text()
 assert 'LiveScanV597Test' in (r/'.github/workflows/build-apk.yml').read_text()
 print('V5.9.7 source PASS: 64 unique assets, 30+1 tools, animation lifecycle, nested scan and reader cache. Not device execution.')

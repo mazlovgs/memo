@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 import re
 r=Path(__file__).resolve().parents[1]
@@ -15,5 +16,5 @@ assert 'TOSPIK_FACEBOOK_APP_SECRET' not in w
 cloud=m[m.index('Future<void> _openCloudProvider'):m.index('Widget _archiveThumb')]
 assert 'if(!_commerce.cloudAccessV602)' in cloud and "_pickInputs('*/*',true)" in cloud and '_CloudAccessV64' in cloud and '"cloudV64" ->' in n
 assert (r/'native/tospik_launcher_v60.png').is_file()
-assert 'version: 1.4.75+78' in read('pubspec.yaml')
+assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
 print('V6.0 source contracts PASS; not Flutter/Android runtime.')

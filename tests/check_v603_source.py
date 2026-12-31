@@ -3,7 +3,7 @@ import struct
 r=Path(__file__).resolve().parents[1]
 def read(p):return (r/p).read_text()
 m=read('lib/main.dart');w=read('.github/workflows/build-apk.yml');s=read('lib/logo_studio_v599.dart');a=read('lib/logo_art_v602.dart');n=read('native/OpenCvScanV603.java')
-assert 'late bool _autoScan = true;' in m
+assert 'late bool _autoScan = false;' in m
 assert "label:_UiText(_objectModeV602?" not in m
 assert 'OpenCvScanV603.analyzeOriented' in read('native/MainActivity.kt')
 assert 'OpenCVLoader.initLocal()' in n and 'Imgproc.Canny' in n and 'Imgproc.findContours' in n

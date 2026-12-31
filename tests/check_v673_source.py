@@ -1,3 +1,4 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 import re
 s=Path('lib/studio_v57.dart').read_text()
@@ -14,5 +15,5 @@ assert 'boxFieldsV673' in Path('native/MainActivity.kt').read_text()
 assert 'checkCandidate' in Path('native/SmartDocumentsV669.kt').read_text()
 assert 'receiptWarningsV673' in Path('native/SmartRulesV669.java').read_text()
 assert 'archivePreflightV673' in Path('native/PdfToolsV45.kt').read_text()
-assert '1.4.75+78' in Path('pubspec.yaml').read_text()
+assert PACKAGE_VERSION in Path('pubspec.yaml').read_text()
 print('V6.7.3 source checks PASS (not Android execution)')

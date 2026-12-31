@@ -1,9 +1,10 @@
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
 from pathlib import Path
 p=Path(__file__).resolve().parents[1]
 def r(x): return (p/x).read_text()
 m=r('lib/main.dart'); pro=r('lib/professional_v65.dart'); c=r('lib/professional_v66.dart')
 n=r('native/MainActivity.kt'); cloud=r('native/CloudAccessV64.kt'); w=r('.github/workflows/build-apk.yml')
-assert '1.4.75+78' in r('pubspec.yaml')
+assert PACKAGE_VERSION in r('pubspec.yaml')
 assert '_runProJobV66' in m and 'strictIndex:true' in m
 assert '_PremiumCrownV66' in m and 'currentTab <= 3' in m
 assert '_ProJobV66' in pro and 'convertV66' in m and '"convertV66"' in n
