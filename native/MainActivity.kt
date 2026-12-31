@@ -197,19 +197,21 @@ private class CameraXPreviewView(
             var meteredCornersV600=emptyList<List<Double>>()
             var meteredAtV600=0L
             var lastCodeV677=0L
+            val codeConfirmationV696=BarcodeRulesV695.Confirmation()
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
                     val epoch = CameraXBridge.scanEpochV598
                     if (analysisEpochV598 != epoch) {
                         tracker.reset()
+                        codeConfirmationV696.reset()
                         previousVerified = emptyArray()
                         analysisEpochV598 = epoch
                     }
                     if(CameraXBridge.codeModeV677){
                         if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeFormatsV693.isEmpty()&&now-lastCodeV677>=250L){
                             lastCodeV677=now
-                            val codes=readLiveCodesV677(proxy)
+                            val codes=codeConfirmationV696.accept(readLiveCodesV677(proxy))
                             if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView){
                                 CameraXBridge.codeFramesV695++
                                 CameraXBridge.codeLastMsV695=SystemClock.elapsedRealtime()-now
@@ -361,7 +363,11 @@ private class CameraXPreviewView(
                 result
             }
         }catch(_:Exception){emptyMap<String,String>()}
-        return primary.ifEmpty{BarcodeFallbackV678.frameDetailsV693(data,w,h,rotation).filter{BarcodeRulesV695.valid(it.key,it.value)}}
+        val matrixFormats=setOf("QR_CODE","DATA_MATRIX","AZTEC","PDF_417")
+        if(primary.values.any{it in matrixFormats})return primary
+        // A spurious linear detection must not prevent a QR-only fallback attempt.
+        return BarcodeFallbackV678.frameDetailsV693(data,w,h,rotation,matrixOnly=primary.isNotEmpty())
+            .filter{BarcodeRulesV695.valid(it.key,it.value)}.ifEmpty{primary}
     }
 
     private fun codeFormatV693(format:Int):String=when(format){
@@ -712,6 +718,15 @@ class MainActivity : FlutterFragmentActivity() {
                                 }else ProfessionalV65(this).bookGutterLineV671(path)
                                 runOnUiThread{result.success(value)}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_QUALITY",e.message,null)}}
+                        }
+                    }
+                    "rotateBookV696", "bookSidewaysV696" -> {
+                        val path=call.argument<String>("path").orEmpty()
+                        val quarter=call.argument<Int>("quarter")?:0
+                        ioExecutor.execute{
+                            try{val pro=ProfessionalV65(this);val value:Any=if(call.method=="rotateBookV696")pro.rotateBookV696(path,quarter)else pro.bookSidewaysV696(path)
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("BOOK_ORIENTATION",e.message,null)}}
                         }
                     }
                     "bookGutterV670" -> {

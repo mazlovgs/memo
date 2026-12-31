@@ -208,6 +208,70 @@ public final class TableGridV674 {
         rules.removeIf(r->r[3]-r[4]>Math.max(4,h/180));
         return buildForm677(p,w,h,pw,ph,words,rules,compactRows,compactColumns);
     }
+    /** Pale, filled rectangular form controls, not text or a large header.
+     * Bounded low-resolution component scan; only controls beside a text label. */
+    public static List<int[]> paleControlsV696(int[] pixels,int w,int h,List<OfficeDocuments.PositionedText> words){
+        List<int[]> out=new ArrayList<>();
+        if(w<100||h<100||pixels.length!=(long)w*h)return out;
+        int step=Math.max(1,(Math.max(w,h)+1199)/1200),sw=w/step,sh=h/step;
+        byte[] mask=new byte[sw*sh];int[] queue=new int[mask.length];
+        for(int y=0;y<sh;y++)for(int x=0;x<sw;x++){
+            int p=pixels[(y*step)*w+x*step],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+            int l=(r*30+g*59+b*11)/100;
+            if(l>=155&&l<=235&&Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<=22)mask[y*sw+x]=1;
+        }
+        for(int z=0;z<mask.length;z++){
+            if(mask[z]!=1)continue;
+            int head=0,tail=1,l=z%sw,r=l,t=z/sw,b=t;queue[0]=z;mask[z]=2;
+            while(head<tail){
+                int k=queue[head++],x=k%sw,y=k/sw;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+                if(x>0&&mask[k-1]==1){mask[k-1]=2;queue[tail++]=k-1;}
+                if(x+1<sw&&mask[k+1]==1){mask[k+1]=2;queue[tail++]=k+1;}
+                if(y>0&&mask[k-sw]==1){mask[k-sw]=2;queue[tail++]=k-sw;}
+                if(y+1<sh&&mask[k+sw]==1){mask[k+sw]=2;queue[tail++]=k+sw;}
+            }
+            int rw=r-l+1,rh=b-t+1;
+            if(rh<Math.max(4,sh*.006)||rh>sh*.028||rw<rh*.72||rw>rh*4.8||rw>sw*.12||tail<rw*rh*.82)continue;
+            int left=l*step,top=t*step,right=Math.min(w,(r+1)*step),bottom=Math.min(h,(b+1)*step);
+            boolean neighbor=false,overlap=false;
+            for(var word:words){
+                if(word.text==null||word.text.isBlank())continue;
+                double iw=Math.min(right,word.x+word.w)-Math.max(left,word.x),ih=Math.min(bottom,word.y+word.h)-Math.max(top,word.y);
+                if(iw>0&&ih>0&&iw*ih>Math.min((right-left)*(bottom-top),word.w*word.h)*.12){overlap=true;break;}
+                double gap=Math.max(left-word.x-word.w,word.x-right);
+                if(gap>=-step&&gap<Math.max(w*.04,(bottom-top)*2.5)&&Math.abs((top+bottom)/2.0-word.y-word.h/2)<=Math.max(bottom-top,word.h)*.7)neighbor=true;
+            }
+            if(neighbor&&!overlap){out.add(new int[]{left,top,right,bottom});if(out.size()>=80)break;}
+        }
+        return out;
+    }
+    /** Refine only blank, already-selected cells; unaffected cells become merges
+     * so stored text and original border positions do not move. A component
+     * crossing an occupied/uncertain cell boundary is intentionally skipped. */
+    public static Grid refinePaleControlsV696(Grid grid,int[] pixels,int w,int h,List<OfficeDocuments.PositionedText> words){
+        if(grid==null||grid.x[0]<0||grid.y[0]<0||grid.x[grid.cols()]>w||grid.y[grid.rows()]>h||grid.rows()>80||grid.cols()>30)return grid;
+        Map<Cell,List<int[]>> accepted=new IdentityHashMap<>();
+        TreeSet<Integer> xs=new TreeSet<>(),ys=new TreeSet<>();for(int x:grid.x)xs.add(x);for(int y:grid.y)ys.add(y);
+        for(int[] rect:paleControlsV696(pixels,w,h,words))for(Cell cell:grid.cells){
+            if(!cell.text.isBlank()||rect[0]<grid.x[cell.col]||rect[2]>grid.x[cell.col+cell.cols]||rect[1]<grid.y[cell.row]||rect[3]>grid.y[cell.row+cell.rows])continue;
+            accepted.computeIfAbsent(cell,k->new ArrayList<>()).add(rect);
+            xs.add(rect[0]);xs.add(rect[2]);ys.add(rect[1]);ys.add(rect[3]);break;
+        }
+        if(accepted.isEmpty()||xs.size()>81||ys.size()>151||(xs.size()-1)*(ys.size()-1)>16000)return grid;
+        int[] x=xs.stream().mapToInt(Integer::intValue).toArray(),y=ys.stream().mapToInt(Integer::intValue).toArray();
+        List<Cell> cells=new ArrayList<>();
+        for(Cell old:grid.cells){
+            int l=Arrays.binarySearch(x,grid.x[old.col]),r=Arrays.binarySearch(x,grid.x[old.col+old.cols]),t=Arrays.binarySearch(y,grid.y[old.row]),b=Arrays.binarySearch(y,grid.y[old.row+old.rows]);
+            if(!accepted.containsKey(old)){Cell c=new Cell(t,l,b-t,r-l);c.text=old.text;c.fill=old.fill;c.family=old.family;c.color=old.color;c.size=old.size;c.bold=old.bold;c.italic=old.italic;c.align=old.align;c.borders=old.borders;cells.add(c);continue;}
+            for(int j=t;j<b;j++)for(int k=l;k<r;k++){
+                Cell c=new Cell(j,k,1,1);c.fill=old.fill;c.size=old.size;c.borders=(k==l?old.borders&1:0)|(k==r-1?old.borders&2:0)|(j==t?old.borders&4:0)|(j==b-1?old.borders&8:0);
+                for(int[] rect:accepted.get(old))if(x[k]>=rect[0]&&x[k+1]<=rect[2]&&y[j]>=rect[1]&&y[j+1]<=rect[3]){c.fill=fill(pixels,w,rect[0],rect[1],rect[2],rect[3]);break;}
+                cells.add(c);
+            }
+        }
+        Grid refined=new Grid(x,y,grid.sx,grid.sy,cells,grid.pageLayout);
+        return refined;
+    }
     private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules){return buildForm677(p,w,h,pw,ph,words,rules,false,false);}
     private static Grid buildForm677(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> rules,boolean compactRows,boolean compactColumns){
         if(rules.size()<3)return null;

@@ -6,7 +6,7 @@ public final class CodeHistoryV694 {
     private static final Pattern SECRET=Pattern.compile("token|password|passwd|secret|auth|session|access[_-]?key|login|otp",Pattern.CASE_INSENSITIVE);
     public static boolean sensitive(String raw){
         if(raw==null||raw.length()>8192||SECRET.matcher(raw).find()||raw.regionMatches(true,0,"WIFI:",0,5))return true;
-        try{URI u=URI.create(raw.trim());String s=u.getScheme();return s!=null&&!Set.of("http","https","tel","mailto","sms","smsto","geo").contains(s.toLowerCase(java.util.Locale.ROOT));}
+        try{URI u=URI.create(raw.trim());String s=u.getScheme();if(u.getRawFragment()!=null||u.getRawUserInfo()!=null||SECRET.matcher(u.getPath()==null?"":u.getPath()).find()||SECRET.matcher(u.getQuery()==null?"":u.getQuery()).find()||Pattern.compile("linked[_/-]?devices|device[_/-]?link|pairing",Pattern.CASE_INSENSITIVE).matcher(u.getPath()==null?"":u.getPath()).find())return true;return s!=null&&!Set.of("http","https","tel","mailto","sms","smsto","geo").contains(s.toLowerCase(java.util.Locale.ROOT));}
         catch(IllegalArgumentException e){return raw.contains(":");}
     }
     public static boolean persistable(String raw,String format){

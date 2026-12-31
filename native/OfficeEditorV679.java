@@ -143,7 +143,7 @@ public final class OfficeEditorV679 {
                             Element origin=from.get(0);try{
                                 int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col"));
                                 double dx=Long.parseLong(text(origin,ns,"colOff"))/9525.0,dy=Long.parseLong(text(origin,ns,"rowOff"))/9525.0,w=Long.parseLong(ext.get(0).getAttribute("cx"))/9525.0,h=Long.parseLong(ext.get(0).getAttribute("cy"))/9525.0;
-                                if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h));
+                                if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor)));
                             }catch(NumberFormatException ignored){}
                         }
                         for(Element anchor:elements(parse(zip,drawing),ns,"twoCellAnchor")){
@@ -154,7 +154,7 @@ public final class OfficeEditorV679 {
                                 Element origin=from.get(0),end=to.get(0);int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col")),er=Integer.parseInt(text(end,ns,"row")),ec=Integer.parseInt(text(end,ns,"col"));
                                 if(row<0||col<0||er<=row||ec<=col||er>3000||ec>200)continue;
                                 // Use the same cell dimensions in the Flutter canvas, not guessed EMU bounds.
-                                objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"endRow",er,"endCol",ec,"dx",0.0,"dy",0.0));
+                                objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"endRow",er,"endCol",ec,"dx",0.0,"dy",0.0,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor)));
                             }catch(NumberFormatException ignored){}
                         }
                         if(!objects.isEmpty())info.put("inlineObjects",objects);
@@ -164,6 +164,7 @@ public final class OfficeEditorV679 {
                             if(editableCount>=0&&retainedCount>=0){info.put("editableWords",editableCount);info.put("retainedWords",retainedCount);}
                         }catch(NumberFormatException ignored){}
                     }
+                    var sheetViews=elements(doc,S,"sheetView");if(!sheetViews.isEmpty()&&"0".equals(sheetViews.get(0).getAttribute("showGridLines")))info.put("hideGridLines",true);
                     if(!elements(doc,S,"pageSetUpPr").isEmpty()&&"1".equals(elements(doc,S,"pageSetUpPr").get(0).getAttribute("fitToPage")))info.put("fitPage",true);
 
                     if(sourceInfo!=null&&drawing!=null){
@@ -282,6 +283,48 @@ public final class OfficeEditorV679 {
         if(fontChanged){int i=original.size();fonts.appendChild(font);fonts.setAttribute("count",Integer.toString(i+1));xf.setAttribute("fontId",Integer.toString(i));xf.setAttribute("applyFont","1");}
         xfs.appendChild(xf);xfs.setAttribute("count",Integer.toString(cells.size()+1));cell.setAttribute("s",Integer.toString(cells.size()));
     }
+    private static final String D696="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    private static final String R696="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static double drawingRotationV696(Element anchor){
+        var transforms=elements(anchor,A,"xfrm");
+        if(transforms.isEmpty())return 0;
+        try{return Long.parseLong(transforms.get(0).getAttribute("rot"))/60000.0;}catch(NumberFormatException e){return 0;}
+    }
+    private static void childValueV696(Element e,String name,long value)throws IOException{
+        var all=elements(e,D696,name);if(all.size()!=1)throw new IOException("Invalid anchor marker");all.get(0).setTextContent(Long.toString(value));
+    }
+    /** Only our editable inline drawings, by their unique relationship ID.
+     * A modified anchor becomes a native one-cell picture with exact pixel extent. */
+    private static void editDrawingsV696(Document doc,Map<?,?> edits)throws Exception{
+        if(edits.size()>200)throw new IOException("Too many image edits");
+        for(var e:edits.entrySet()){
+            if(!(e.getKey() instanceof String id)||!id.matches("rId[1-9][0-9]*")||!(e.getValue() instanceof String value))throw new IOException("Invalid picture edit");
+            List<Element> matches=new ArrayList<>();
+            for(String type:List.of("oneCellAnchor","twoCellAnchor"))for(var anchor:elements(doc,D696,type)){
+                var blips=elements(anchor,A,"blip");if(blips.size()==1&&id.equals(blips.get(0).getAttributeNS(R696,"embed")))matches.add(anchor);
+            }
+            if(matches.size()!=1)throw new IOException("Picture is missing or ambiguous");
+            Element anchor=matches.get(0);
+            if(value.equals("delete")){anchor.getParentNode().removeChild(anchor);continue;}
+            String[] v=value.split(",",-1);if(v.length!=7)throw new IOException("Invalid drawing geometry");
+            int row=Integer.parseInt(v[0]),col=Integer.parseInt(v[1]),rot=Integer.parseInt(v[6]);
+            double dx=Double.parseDouble(v[2]),dy=Double.parseDouble(v[3]),w=Double.parseDouble(v[4]),h=Double.parseDouble(v[5]);
+            if(row<0||row>=3000||col<0||col>=200||!Double.isFinite(dx+dy+w+h)||dx<0||dy<0||dx>4000||dy>4000||w<1||h<1||w>4000||h>4000||rot<0||rot>=360)throw new IOException("Outside drawing bounds");
+            var from=elements(anchor,D696,"from");var pics=elements(anchor,D696,"pic");var clients=elements(anchor,D696,"clientData");
+            if(from.size()!=1||pics.size()!=1||clients.size()!=1)throw new IOException("Unsupported picture structure");
+            Element marker=from.get(0),pic=pics.get(0);
+            childValueV696(marker,"row",row);childValueV696(marker,"col",col);childValueV696(marker,"colOff",Math.round(dx*9525));childValueV696(marker,"rowOff",Math.round(dy*9525));
+            long cx=Math.round(w*9525),cy=Math.round(h*9525);
+            Element fresh=doc.createElementNS(D696,"xdr:oneCellAnchor"),ext=doc.createElementNS(D696,"xdr:ext");
+            ext.setAttribute("cx",Long.toString(cx));ext.setAttribute("cy",Long.toString(cy));
+            var transforms=elements(pic,A,"xfrm");if(transforms.size()!=1)throw new IOException("Unsupported picture transform");
+            Element xfrm=transforms.get(0);xfrm.setAttribute("rot",Long.toString(rot*60000L));
+            var dimensions=elements(xfrm,A,"ext");if(dimensions.size()!=1)throw new IOException("Missing picture extent");
+            dimensions.get(0).setAttribute("cx",Long.toString(cx));dimensions.get(0).setAttribute("cy",Long.toString(cy));
+            fresh.appendChild(marker);fresh.appendChild(ext);fresh.appendChild(pic);fresh.appendChild(clients.get(0));
+            anchor.getParentNode().replaceChild(fresh,anchor);
+        }
+    }
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
         File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
@@ -303,7 +346,12 @@ public final class OfficeEditorV679 {
                 if(old.getSize()<0||old.getSize()>200L*1024*1024)throw new IOException("Office archive entry too large");
                 bytes+=old.getSize();if(bytes>300L*1024*1024)throw new IOException("Office archive too large");
                 out.putNextEntry(new ZipEntry(name));
-                if(changes.containsKey(name)){
+                if(changes.containsKey(name)&&name.matches("xl/drawings/drawing[1-9][0-9]*[.]xml")){
+                    String index=name.substring("xl/drawings/drawing".length(),name.length()-4);
+                    if(zip.getEntry("xl/tospikInline"+index+".xml")==null||!(changes.get(name) instanceof Map))throw new IOException("Unsupported drawing part");
+                    Document drawing=parse(zip,old);editDrawingsV696(drawing,(Map<?,?>)changes.get(name));
+                    TransformerFactory.newInstance().newTransformer().transform(new DOMSource(drawing),new StreamResult(out));remaining.remove(name);
+                }else if(changes.containsKey(name)){
                     if(!part(name)||!(changes.get(name) instanceof Map))throw new IOException("Invalid edit part");
                     Document doc=parse(zip,old);Map<String,Element> editable=editable(doc,name,richShared(zip));
                     Map<?,?> edits=(Map<?,?>)changes.get(name);Map<String,Map<String,String>> cellFormats=new LinkedHashMap<>();if(edits.size()>16000)throw new IOException("Too many edits");

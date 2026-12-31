@@ -1626,7 +1626,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
     final defaultName = profile!=null?(profile=='Akıllı Sil'?_scanModeLabelV677(profile):_ui(profile))+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
     final officeFormat=profile=='Word'?'DOCX':profile=='Excel'?'XLSX':null;
-    final saveCfg = officeFormat!=null?_ScanSaveConfig(defaultName,officeFormat,_scanQuality=='small'?'small':'balanced','separate'):await showDialog<_ScanSaveConfig>(
+    final saveCfg = officeFormat!=null?_ScanSaveConfig(defaultName,officeFormat,_scanQuality,'separate'):await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:(_cardProfileV677(profile)||['Pasaport','Vesikalık','Excel','Word','Fiş ve Fatura Tara'].contains(profile))?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced',portraitPath:drafts.length==1?drafts.first.processedPreviewPath:null),
     );
@@ -3303,7 +3303,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.9.5',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.9.6',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5502,11 +5502,13 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     final records=history?List<ScannerCodeV693>.of(_codeHistoryV693):List<ScannerCodeV693>.of(_currentCodesV693);
     await _setScanPaused(true);
     if(!mounted)return;
-    try{await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_ScannerCodeDetailsV693(codes:records,channel:widget.channel,onDelete:(code){
+    bool clearedCurrent=false;
+    try{await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_ScannerCodeDetailsV693(codes:records,channel:widget.channel,history:history,onDelete:(code){
+      if(_currentCodesV693.any((c)=>c.value==code.value))clearedCurrent=true;
       _codeHistoryV693.removeWhere((c)=>c.value==code.value);
       _currentCodesV693.removeWhere((c)=>c.value==code.value);
       _codesV677=_currentCodesV693.map((c)=>c.value).toList();
-    })));}finally{await _persistCodesV694();if(mounted){await _setScanPaused(false);if(mounted)setState((){});}}
+    })));}finally{await _persistCodesV694();if(mounted){if(clearedCurrent)await _clearCodesV693();await _setScanPaused(false);if(mounted)setState((){});}}
   }
   Future<void> _clearCodesV693()async{
     await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':true}).catchError((Object _){});
@@ -5667,7 +5669,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
           if(_ready!=(state['ready']==true)||!listEquals(values,_codesV677))setState((){
             _ready=state['ready']==true;_codesV677=values;
             _currentCodesV693=[for(final v in values) _codeHistoryV693.where((c)=>c.value==v).firstOrNull??ScannerCodeV693(v,formats is Map?(formats[v] as String? ?? 'CODE'):'CODE')];
-            for(final c in _currentCodesV693){if(!c.sensitive&&!_codeHistoryV693.any((old)=>old.value==c.value))_codeHistoryV693.insert(0,c);}
+            for(final c in _currentCodesV693){if(!c.sensitive&&codePersistableV694(c.value,c.format)&&!_codeHistoryV693.any((old)=>old.value==c.value))_codeHistoryV693.insert(0,c);}
             if(_codeHistoryV693.length>100)_codeHistoryV693.removeRange(100,_codeHistoryV693.length);
             unawaited(_persistCodesV694());
           });
@@ -5915,12 +5917,16 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               ),
             ),
             const SizedBox(height: 6),
-            if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
-              Expanded(child:Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?_v670('Hassas kod algılandı','Sensitive code detected','Sensibler Code erkannt'):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white))),
-              TextButton(onPressed:_codesV677.isEmpty?null:()=>_showCodesV683(),child:Text(_v670('Bilgiler','Details','Details'),style:const TextStyle(color:Colors.white))),
-              IconButton(tooltip:_ui('Kopyala'),onPressed:_codesV677.isEmpty||_codesV677.any(codeSensitiveV693)?null:()=>Clipboard.setData(ClipboardData(text:_codesV677.join('\n'))),icon:const Icon(Icons.copy,color:Colors.white)),
-              IconButton(tooltip:_ui('Temizle'),onPressed:_clearCodesV693,icon:const Icon(Icons.refresh,color:Colors.white)),
-              IconButton(tooltip:_v670('Tarama geçmişi','Scan history','Scanverlauf'),onPressed:()=>_showCodesV683(history:true),icon:const Icon(Icons.history,color:Colors.white)),
+            if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
+              Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?_v670('Hassas kod algılandı','Sensitive code detected','Sensibler Code erkannt'):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
+              Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+                for(final a in <(IconData,String,VoidCallback?)>[
+                  (Icons.info_outline,_v670('Bilgiler','Details','Details'),_codesV677.isEmpty?null:()=>_showCodesV683()),
+                  (Icons.copy,_ui('Kopyala'),_codesV677.isEmpty||_codesV677.any(codeSensitiveV693)?null:()=>Clipboard.setData(ClipboardData(text:_codesV677.join('\n')))),
+                  (Icons.refresh,_v670('Yeniden tara','Rescan','Neu scannen'),_clearCodesV693),
+                  (Icons.history,_v670('Geçmiş','History','Verlauf'),()=>_showCodesV683(history:true)),
+                ]) Expanded(child:TextButton(onPressed:a.$3,style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:6)),child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(a.$1),Text(a.$2,textAlign:TextAlign.center,style:const TextStyle(fontSize:11))]))),
+              ]),
             ]))else
             _UiText(
               _idScanV666?((widget.retakeIdSide??_sessionPages.length)==0?'Kimliğin ön yüzünü çerçeveye hizala.':'Kimliğin arka yüzünü çerçeveye hizala.'):_hintText,
@@ -6157,7 +6163,11 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
         TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
           icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
         if(_pages.length>1&&widget.renderPreviewV693!=null)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_applyFilterToAllV693(index)),icon:const Icon(Icons.playlist_add_check),label:Text(_v670('Toplu uygula','Batch','Stapel'))),
-        if(!widget.idMode)IconButton(tooltip:_v670('Sayfayı çoğalt','Duplicate page','Seite duplizieren'),onPressed:_busy?null:()=>setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;}),icon:const Icon(Icons.control_point_duplicate)),
+        if(!widget.idMode)TextButton.icon(label:Text(_v670('Çoğalt','Duplicate','Duplizieren')),onPressed:_busy?null:()=>setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;}),icon:const Icon(Icons.control_point_duplicate)),
+        if(!widget.idMode)TextButton.icon(label:Text(_v670('Sil','Delete','Löschen')),onPressed:_busy||_pages.length<=1?null:(){
+          final removed=_pages[index];setState((){_pages.removeAt(index);_selected=math.min(index,_pages.length-1);});
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Sayfa silindi','Page removed','Seite entfernt')),action:SnackBarAction(label:_v670('Geri al','Undo','Rückgängig'),onPressed:(){if(mounted&&!_busy&&!_pages.any((p)=>p.id==removed.id))setState((){final at=math.min(index,_pages.length);_pages.insert(at,removed);_selected=at;});})));
+        },icon:const Icon(Icons.delete_outline)),
       ]),
       if(widget.idMode)_IdQualityV675(key:ValueKey(page.processedPreviewPath??page.sourcePath),path:page.processedPreviewPath??page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),

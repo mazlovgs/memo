@@ -14,7 +14,7 @@ import com.google.zxing.multi.GenericMultipleBarcodeReader
  * Reads only the supplied frame; never invokes URLs or stores document data. */
 object BarcodeFallbackV678 {
     fun frame(data:ByteArray,w:Int,h:Int,rotation:Int):List<String> = frameDetailsV693(data,w,h,rotation).keys.toList()
-    fun frameDetailsV693(data:ByteArray,w:Int,h:Int,rotation:Int):Map<String,String>{
+    fun frameDetailsV693(data:ByteArray,w:Int,h:Int,rotation:Int,matrixOnly:Boolean=false):Map<String,String>{
         if(w<32||h<32||w.toLong()*h>data.size)return emptyMap()
         return try{
             val angle=((rotation%360)+360)%360
@@ -26,7 +26,7 @@ object BarcodeFallbackV678 {
                     out[index]=data[y*w+x]
                 }
             }
-            decodeDetailsV693(PlanarYUVLuminanceSource(pixels,rw,rh,0,0,rw,rh,false),false)
+            decodeDetailsV693(PlanarYUVLuminanceSource(pixels,rw,rh,0,0,rw,rh,false),false,matrixOnly)
         }catch(_:RuntimeException){emptyMap()}
     }
     fun bitmap(image:Bitmap):List<String>{
@@ -36,8 +36,9 @@ object BarcodeFallbackV678 {
             decodeDetailsV693(RGBLuminanceSource(image.width,image.height,pixels),true).keys.toList()
         }catch(_:RuntimeException){emptyList()}
     }
-    private fun decodeDetailsV693(source:LuminanceSource,multiple:Boolean):Map<String,String>{
-        val hints=mapOf<DecodeHintType,Any>(DecodeHintType.TRY_HARDER to true)
+    private fun decodeDetailsV693(source:LuminanceSource,multiple:Boolean,matrixOnly:Boolean=false):Map<String,String>{
+        val hints=mutableMapOf<DecodeHintType,Any>(DecodeHintType.TRY_HARDER to true)
+        if(matrixOnly)hints[DecodeHintType.POSSIBLE_FORMATS]=listOf(com.google.zxing.BarcodeFormat.QR_CODE,com.google.zxing.BarcodeFormat.DATA_MATRIX,com.google.zxing.BarcodeFormat.AZTEC,com.google.zxing.BarcodeFormat.PDF_417)
         val values=linkedMapOf<String,String>()
         for(input in listOf(source,source.invert())){
             for(hybrid in listOf(true,false)){

@@ -9,5 +9,6 @@ assert 'regionalTrial:Boolean=false' in o and 'primary.isNotEmpty()&&!regionalTr
 assert 'taskId' in a and 'job.id!=id' in read('native/OperationProgressV64.kt')
 assert 'items,true)' in read('native/OfficeConversionV688.kt') and 'regional-' in g
 assert 'creaseV695' in read('native/SmartRulesV669.java')
-assert '1.4.79+82' in read('pubspec.yaml')
+from release_version import PACKAGE_VERSION
+assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
 print('V695 source integration checks PASS (not Android runtime validation)')

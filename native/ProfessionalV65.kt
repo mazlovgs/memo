@@ -120,6 +120,26 @@ class ProfessionalV65(private val context: Context) {
         out.writeText("Belge: "+File(path).name+"\nSayfa: "+(page+1)+"\n\n"+text,Charsets.UTF_8)
         return out.absolutePath
     }
+    fun rotateBookV696(path:String,quarter:Int):String {
+        require(quarter==1||quarter==-1)
+        val bmp=android.graphics.BitmapFactory.decodeFile(path)?:error("Kitap görüntüsü açılamadı.")
+        val dir=directory()
+        try{
+            val matrix=android.graphics.Matrix().apply{postRotate(quarter*90f)}
+            val rotated=Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,matrix,true)
+            try{val output=File(dir,"book-oriented.png");output.outputStream().use{check(rotated.compress(Bitmap.CompressFormat.PNG,100,it))};return output.absolutePath}
+            finally{if(rotated!==bmp)rotated.recycle()}
+        }catch(e:Exception){dir.deleteRecursively();throw e}finally{bmp.recycle()}
+    }
+    fun bookSidewaysV696(path:String):Boolean {
+        val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        android.graphics.BitmapFactory.decodeFile(path,options)
+        if(options.outWidth<40||options.outHeight<=options.outWidth)return false
+        var sample=1
+        while(maxOf(options.outWidth,options.outHeight)/sample>720)sample*=2
+        val bmp=android.graphics.BitmapFactory.decodeFile(path,android.graphics.BitmapFactory.Options().apply{inSampleSize=sample})?:return false
+        try{val pixels=IntArray(bmp.width*bmp.height);bmp.getPixels(pixels,0,bmp.width,0,0,bmp.width,bmp.height);return SmartRulesV669.sidewaysBookV696(pixels,bmp.width,bmp.height)}finally{bmp.recycle()}
+    }
     fun bookGutterLineV671(path:String):List<Double> {
         val bmp=android.graphics.BitmapFactory.decodeFile(path) ?: error("Kitap görüntüsü açılamadı.")
         try {

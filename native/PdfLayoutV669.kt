@@ -81,7 +81,12 @@ object PdfLayoutV669 {
                 // Prefer a compact grid with measured lines rather than a borderless candidate.
                 // Origin is geometry only here; the OCR/native route retains its original words.
                 val choice=EngineManagerV688.choose(page,exact,base,detail,compact(detail),compact(null))
-                choice.grid?.takeIf{DocumentEngineV685.preserves(it,words)}?.also{if(choice.kind==EngineManagerV688.Kind.OPEN_FORM)TableGridV674.preserveCheckboxesV695(it,pixels,bitmap.width,bitmap.height)}
+                choice.grid?.takeIf{DocumentEngineV685.preserves(it,words)}?.let{chosen->
+                    if(choice.kind==EngineManagerV688.Kind.OPEN_FORM){
+                        TableGridV674.preserveCheckboxesV695(chosen,pixels,bitmap.width,bitmap.height)
+                        TableGridV674.refinePaleControlsV696(chosen,pixels,bitmap.width,bitmap.height,words).takeIf{DocumentEngineV685.preserves(it,words)}?:chosen
+                    }else chosen
+                }
             }
         }
     }

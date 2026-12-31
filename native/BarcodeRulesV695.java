@@ -19,6 +19,19 @@ public final class BarcodeRulesV695 {
         };
         return checksum(expanded);
     }
+    /** Prefer matrix codes over incidental linear patterns; require two consecutive
+     * sampled frames for linear codes, including checksummed retail formats. */
+    public static final class Confirmation {
+        private java.util.Map<String,String> previous=java.util.Map.of();
+        public void reset(){previous=java.util.Map.of();}
+        public java.util.Map<String,String> accept(java.util.Map<String,String> input){
+            var valid=new java.util.LinkedHashMap<String,String>();
+            for(var e:input.entrySet())if(BarcodeRulesV695.valid(e.getKey(),e.getValue()))valid.put(e.getKey(),e.getValue());
+            for(var e:valid.entrySet())if(java.util.Set.of("QR_CODE","DATA_MATRIX","AZTEC","PDF_417").contains(e.getValue())){reset();return java.util.Map.of(e.getKey(),e.getValue());}
+            for(var e:valid.entrySet())if(e.getValue().equals(previous.get(e.getKey()))){reset();return java.util.Map.of(e.getKey(),e.getValue());}
+            previous=valid;return java.util.Map.of();
+        }
+    }
     private static boolean checksum(String v){
         int sum=0,m=3;for(int i=v.length()-2;i>=0;i--){sum+=(v.charAt(i)-'0')*m;m=4-m;}
         return (10-sum%10)%10==v.charAt(v.length()-1)-'0';

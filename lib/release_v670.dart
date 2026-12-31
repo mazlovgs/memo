@@ -151,14 +151,31 @@ class _BookSplitV670 extends StatefulWidget{
 }
 class _BookSplitV670State extends State<_BookSplitV670>{
   double split=.5,lower=.5;bool busy=true,dewarp=true,rtl=false;String error='';
-  late final Future<Size> size=File(widget.path).readAsBytes().then(_v48ImageSize);
+  late String orientedPath=widget.path;
+  late Future<Size> size=File(orientedPath).readAsBytes().then(_v48ImageSize);
+  bool sideways=false;
+  Future<void> rotate(int direction)async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final p=await widget.channel.invokeMethod<String>('rotateBookV696',{'path':orientedPath,'quarter':direction});
+      if(p==null||p.isEmpty)throw StateError('Rotation failed');
+      if(!mounted)return;
+      setState((){orientedPath=p;size=File(p).readAsBytes().then(_v48ImageSize);split=.5;lower=.5;error='';});
+      await init();
+    }catch(e){if(mounted)setState(()=>error=_errorV664(e));}finally{if(mounted)setState(()=>busy=false);}
+  }
   @override void initState(){super.initState();unawaited(init());}
   Future<void> init()async{
-    try{final r=await widget.channel.invokeListMethod<num>('bookGutterLineV671',{'path':widget.path});if(mounted&&r?.length==2)setState((){split=r![0].clamp(.15,.85).toDouble();lower=r[1].clamp(.15,.85).toDouble();});}catch(_){}finally{if(mounted)setState(()=>busy=false);}
+    try{final side=await widget.channel.invokeMethod<bool>('bookSidewaysV696',{'path':orientedPath})??false;if(mounted)setState(()=>sideways=side);final r=await widget.channel.invokeListMethod<num>('bookGutterLineV671',{'path':orientedPath});if(mounted&&r?.length==2)setState((){split=r![0].clamp(.15,.85).toDouble();lower=r[1].clamp(.15,.85).toDouble();});}catch(_){}finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> accept()async{
+    if(sideways){
+      final proceed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(_v670('Sayfa yönünü kontrol edin','Check page orientation','Seitenausrichtung prüfen')),content:Text(_v670('Birleşim çizgisi yatay olabilir. Yine de dikey çizgiden ayırmak istiyor musunuz?','The gutter may be horizontal. Split along the vertical line anyway?','Der Buchfalz könnte waagerecht sein. Trotzdem senkrecht teilen?')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Devam et'))]));
+      if(!mounted||proceed!=true)return;
+    }
     setState(()=>busy=true);
-    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower,'dewarpV675':dewarp})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,rtl?paths.reversed.toList():paths);}
+    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':orientedPath,'ratio':split,'bottomRatio':lower,'dewarpV675':dewarp})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,rtl?paths.reversed.toList():paths);}
     catch(e){if(mounted)setState(()=>error=_errorV664(e));}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Kitap Tara')),body:SafeArea(child:Column(children:[
@@ -167,14 +184,19 @@ class _BookSplitV670State extends State<_BookSplitV670>{
         if(d.localPosition.dy<box.maxHeight/2){split=(split+d.delta.dx/box.maxWidth).clamp(.15,.85).toDouble();}
         else{lower=(lower+d.delta.dx/box.maxWidth).clamp(.15,.85).toDouble();}
       }),
-      child:Stack(fit:StackFit.expand,children:[Image.file(File(widget.path),fit:BoxFit.fill),CustomPaint(painter:_BookLineV671(split,lower))]),
+      child:Stack(fit:StackFit.expand,children:[Image.file(File(orientedPath),fit:BoxFit.fill),CustomPaint(painter:_BookLineV671(split,lower))]),
     ))))))),
+    if(sideways)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Yatay kitap birleşimi bulundu. Önce sayfaları düz yönde döndürün.','Horizontal gutter detected. Rotate the pages upright first.','Waagerechter Buchfalz erkannt. Seiten zuerst aufrecht drehen.'),textAlign:TextAlign.center)),
+    Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      TextButton.icon(onPressed:busy?null:()=>rotate(-1),icon:const Icon(Icons.rotate_left),label:Text(_v670('Sola döndür','Rotate left','Links drehen'))),
+      TextButton.icon(onPressed:busy?null:()=>rotate(1),icon:const Icon(Icons.rotate_right),label:Text(_v670('Sağa döndür','Rotate right','Rechts drehen'))),
+    ]),
     Text(_v670('Üst ve alt tutamaçları ayrı ayarla','Adjust both ends of the gutter','Beide Endpunkte einstellen')),
     SizedBox(height:44,child:Row(children:[Expanded(child:Slider(value:split,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>split=v))),Expanded(child:Slider(value:lower,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>lower=v)))])),
     SwitchListTile(dense:true,title:Text(_v670('Otomatik eğrilik düzeltme','Automatic curve correction','Automatische Wölbungskorrektur')),value:dewarp,onChanged:busy?null:(v)=>setState(()=>dewarp=v)),
     SwitchListTile(dense:true,title:Text(_v670('Sağdan sola sayfa sırası','Right-to-left page order','Seitenfolge rechts nach links')),value:rtl,onChanged:busy?null:(v)=>setState(()=>rtl=v)),
     if(error.isNotEmpty)Text(error),
-    Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>Navigator.pop(context,[widget.path]),child:const _UiText('Tek sayfalar'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:busy?null:accept,child:const _UiText('Ortadan ayır')))])),
+    Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>Navigator.pop(context,[orientedPath]),child:const _UiText('Tek sayfalar'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:busy?null:accept,child:const _UiText('Ortadan ayır')))])),
   ])));
 }
 

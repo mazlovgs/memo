@@ -38,7 +38,47 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   Map<String,dynamic> get part=>parts[page];
   String get path=>part['part'] as String;
   Map<String,String> get values=>{for(final e in (part['items'] as List).cast<Map>()) e['id'] as String:e['text'] as String,for(final e in (changes[path]??const <String,String>{}).entries)if(!e.key.contains('@'))e.key:e.value};
-  List<Map> get inlineObjectsV691=>(part['inlineObjects'] as List? ?? const []).whereType<Map>().toList();
+  Map<String,dynamic>? imageSelectionV696;
+  Offset _imageDragV696=Offset.zero;
+  List<Map> get inlineObjectsV691{
+    final result=<Map>[];
+    for(final original in (part['inlineObjects'] as List? ?? const []).whereType<Map>()){
+      final obj=Map<String,dynamic>.from(original);
+      final edit=changes[obj['drawingPart']]?[obj['id']];
+      if(edit=='delete')continue;
+      if(edit!=null){
+        final v=edit.split(',');
+        if(v.length==7){
+          obj.remove('endRow');obj.remove('endCol');
+          obj.addAll({'row':int.parse(v[0]),'col':int.parse(v[1]),'dx':double.parse(v[2]),'dy':double.parse(v[3]),'w':double.parse(v[4]),'h':double.parse(v[5]),'rotation':int.parse(v[6])});
+        }
+      }
+      result.add(obj);
+    }
+    return result;
+  }
+  void editImageV696({int dr=0,int dc=0,double scale=1,int turn=0,bool remove=false,(int,int,double,double)? position}){
+    final obj=imageSelectionV696;if(obj==null||saving)return;
+    final row=position?.$1??((obj['row'] as num).toInt()+dr).clamp(0,2999).toInt(),col=position?.$2??((obj['col'] as num).toInt()+dc).clamp(0,199).toInt();
+    final w=((obj['w'] as num)*scale).clamp(1,4000).toDouble(),h=((obj['h'] as num)*scale).clamp(1,4000).toDouble();
+    final rot=(((obj['rotation'] as num?)?.round()??0)+turn)%360;
+    final dx=position?.$3??(dr==0&&dc==0?(obj['dx'] as num).toDouble():0.0),dy=position?.$4??(dr==0&&dc==0?(obj['dy'] as num).toDouble():0.0);
+    setState((){
+      _imageDragV696=Offset.zero;remember();changes.putIfAbsent(obj['drawingPart'] as String,()=>{})[obj['id'] as String]=remove?'delete':'$row,$col,$dx,$dy,$w,$h,$rot';
+      imageSelectionV696=remove?null:{...obj,'row':row,'col':col,'w':w,'h':h,'dx':dx,'dy':dy,'rotation':rot};
+    });
+  }
+  Widget imageToolsV696()=>Wrap(alignment:WrapAlignment.center,children:[
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(dc:-1),icon:const Icon(Icons.arrow_back),label:Text(tr('Sol','Left','Links'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(dc:1),icon:const Icon(Icons.arrow_forward),label:Text(tr('Sağ','Right','Rechts'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(dr:-1),icon:const Icon(Icons.arrow_upward),label:Text(tr('Yukarı','Up','Hoch'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(dr:1),icon:const Icon(Icons.arrow_downward),label:Text(tr('Aşağı','Down','Runter'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(scale:.9),icon:const Icon(Icons.remove),label:Text(tr('Küçült','Shrink','Kleiner'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(scale:1.1),icon:const Icon(Icons.add),label:Text(tr('Büyüt','Enlarge','Größer'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(turn:90),icon:const Icon(Icons.rotate_right),label:Text(tr('Döndür','Rotate','Drehen'))),
+    TextButton.icon(onPressed:saving?null:()=>editImageV696(remove:true),icon:const Icon(Icons.delete_outline),label:Text(tr('Görseli sil','Delete image','Bild löschen'))),
+    TextButton.icon(onPressed:()=>setState(()=>imageSelectionV696=null),icon:const Icon(Icons.check),label:Text(tr('Bitti','Done','Fertig'))),
+  ]);
   static const _styleKeysV691=['font','size','color','bold','italic','underline','alignment'];
   Map? richTextObject(String id){
     if(parts.isEmpty||richPagesV688.isEmpty)return null;
@@ -81,7 +121,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   void pick(String id){
     if(widget.readOnlyPreview)return;
     final obj=formatObject(id);
-    setState((){selected=id;field.text=values[id]??'';pendingStyle.clear();if(obj!=null){for(final key in [..._styleKeysV691,if(part['sheet']==true)'fill']){pendingStyle[key]=storedStyle(obj,key);}}});
+    setState((){imageSelectionV696=null;selected=id;field.text=values[id]??'';pendingStyle.clear();if(obj!=null){for(final key in [..._styleKeysV691,if(part['sheet']==true)'fill']){pendingStyle[key]=storedStyle(obj,key);}}});
   }
   void apply(){
     if(selected==null||widget.readOnlyPreview)return;
@@ -92,7 +132,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     FocusManager.instance.primaryFocus?.unfocus();
     setState((){if(edits.isNotEmpty){remember();changes.putIfAbsent(path,()=>{}).addAll(edits);}selected=null;pendingStyle.clear();});
   }
-  void closeSelection(){FocusManager.instance.primaryFocus?.unfocus();setState((){selected=null;pendingStyle.clear();});}
+  void closeSelection(){FocusManager.instance.primaryFocus?.unfocus();setState((){imageSelectionV696=null;selected=null;pendingStyle.clear();});}
   void formatV691(String key,String value){if(selected!=null&&pendingStyle.isNotEmpty)setState(()=>pendingStyle[key]=value);}
   Widget richFormatPanelV691(){
     if(selected==null||pendingStyle.isEmpty)return const SizedBox.shrink();
@@ -208,14 +248,24 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       final declared=heights['$r'] as num?;
       y.add(y.last+(declared!=null?math.max(2.0,declared.toDouble()*96/72):math.max(23.0,calculated[r-1])));
     }
+    double canvasW=x.last,canvasH=y.last;
+    for(final o in inlineObjectsV691){
+      final r=(o['row'] as num).toInt(),c=(o['col'] as num).toInt();
+      if(r<0||c<0||r>=rows||c>=cols)continue;
+      if(o['w'] is num&&o['h'] is num){
+        canvasW=math.max(canvasW,x[c]+(o['dx'] as num).toDouble()+(o['w'] as num).toDouble());
+        canvasH=math.max(canvasH,y[r]+(o['dy'] as num).toDouble()+(o['h'] as num).toDouble());
+      }
+    }
+    final gridColor=widget.readOnlyPreview&&part['hideGridLines']==true?Colors.transparent:theme.outlineVariant;
     Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:const EdgeInsets.symmetric(horizontal:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
       color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:rgb(style?['fill'],theme.surface),
-      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:theme.outlineVariant,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:theme.outlineVariant,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:theme.outlineVariant,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:theme.outlineVariant,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:true,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
+      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:true,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
       final fullPage=part['fitPage']==true||(rows<=80&&cols<=30);
-      final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/x.last,fullPage?box.maxHeight/y.last:double.infinity))):1.0;
+      final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
       // Selection and keyboard must not continuously shrink the whole page.
-      if(_fitPage!=page||_sheetFitRatio==null||selected==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
+      if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
       final ratio=fitSheet?(_sheetFitRatio??freshRatio):1.0;
       return InteractiveViewer.builder(key:ValueKey('sheet-$page-$fitSheet'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
         final vx=[viewport.point0.x,viewport.point1.x,viewport.point2.x,viewport.point3.x];
@@ -247,9 +297,24 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           final w=ec!=null&&ec<=cols&&ec>col?x[ec]-x[col]:(obj['w'] as num?)?.toDouble()??0;
           final h=er!=null&&er<=rows&&er>row?y[er]-y[row]:(obj['h'] as num?)?.toDouble()??0;
           if(w<=0||h<=0)continue;
-          add(x[col]+(obj['dx'] as num).toDouble(),y[row]+(obj['dy'] as num).toDouble(),w,h,IgnorePointer(child:pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)):Center(child:mediaLoading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))));
+          final active=imageSelectionV696?['id']==obj['id']&&imageSelectionV696?['drawingPart']==obj['drawingPart'];
+          final image=Transform.translate(offset:active?_imageDragV696:Offset.zero,child:Transform.rotate(angle:((obj['rotation'] as num?)?.toDouble()??0)*math.pi/180,child:pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)):Center(child:mediaLoading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))));
+          add(x[col]+(obj['dx'] as num).toDouble(),y[row]+(obj['dy'] as num).toDouble(),w,h,
+            widget.readOnlyPreview||obj['drawingPart']==null?IgnorePointer(child:image):GestureDetector(
+              onTap:(){if(saving)return;FocusManager.instance.primaryFocus?.unfocus();setState((){_imageDragV696=Offset.zero;selected=null;selectedCells.clear();pendingStyle.clear();imageSelectionV696={...Map<String,dynamic>.from(obj),'w':w,'h':h};});},
+              onPanStart:active&&!saving?(_)=>setState(()=>_imageDragV696=Offset.zero):null,
+              onPanUpdate:active&&!saving?(d)=>setState(()=>_imageDragV696+=d.delta):null,
+              onPanCancel:active?()=>setState(()=>_imageDragV696=Offset.zero):null,
+              onPanEnd:active&&!saving?(_){
+                final px=(x[col]+(obj['dx'] as num)+_imageDragV696.dx).clamp(x.first,x.last-1).toDouble();
+                final py=(y[row]+(obj['dy'] as num)+_imageDragV696.dy).clamp(y.first,y.last-1).toDouble();
+                final cc=x.lastIndexWhere((v)=>v<=px).clamp(0,cols-1).toInt(),rr=y.lastIndexWhere((v)=>v<=py).clamp(0,rows-1).toInt();
+                editImageV696(position:(rr,cc,px-x[cc],py-y[rr]));
+              }:null,
+              child:Container(clipBehavior:Clip.none,decoration:BoxDecoration(border:Border.all(color:active?theme.primary:Colors.transparent,width:active?2:0)),child:image)));
+
         }
-        return SizedBox(width:x.last*ratio,height:y.last*ratio,child:Stack(children:children));
+        return SizedBox(width:canvasW*ratio,height:canvasH*ratio,child:Stack(children:children));
       });
     });
   }
@@ -286,7 +351,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       if(pages.length>1)Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:visualPage==0?null:()=>stepVisualPage(-1),icon:const Icon(Icons.chevron_left)),Text('${visualPage+1} / ${pages.length}'),IconButton(onPressed:visualPage+1>=pages.length?null:()=>stepVisualPage(1),icon:const Icon(Icons.chevron_right))]),
       Expanded(child:LayoutBuilder(builder:(context,constraints){
         final freshScale=math.min(constraints.maxWidth/width,constraints.maxHeight/height)*.96;
-        if(_richFitPage!=visualPage||_richFitScale==null||selected==null&&MediaQuery.viewInsetsOf(context).bottom==0){_richFitPage=visualPage;_richFitScale=freshScale;}
+        if(_richFitPage!=visualPage||_richFitScale==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_richFitPage=visualPage;_richFitScale=freshScale;}
         final scale=_richFitScale??freshScale;
         return InteractiveViewer(key:ValueKey('office-visual-$visualPage'),transformationController:_richTransform,minScale:1,maxScale:6,
           onInteractionStart:(details){_swipeStart=details.focalPoint;_swipeEnd=null;_singlePointerSwipe=details.pointerCount==1&&_richTransform.value.getMaxScaleOnAxis()<=1.01&&selected==null;},
@@ -324,11 +389,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
         Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
         if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState((){fitSheet=!fitSheet;_sheetFitRatio=null;}),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
+        if(imageSelectionV696!=null)imageToolsV696(),
         if(selected!=null&&pendingStyle.isNotEmpty)richFormatPanelV691(),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
         if(selected==null)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:()=>setState((){redo.add(copy());changes..clear()..addAll(undo.removeLast());}),icon:const Icon(Icons.undo)),
-          IconButton(tooltip:tr('Yinele','Redo','Wiederholen'),onPressed:redo.isEmpty||saving?null:()=>setState((){undo.add(copy());changes..clear()..addAll(redo.removeLast());}),icon:const Icon(Icons.redo)),
+          IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:()=>setState((){imageSelectionV696=null;redo.add(copy());changes..clear()..addAll(undo.removeLast());}),icon:const Icon(Icons.undo)),
+          IconButton(tooltip:tr('Yinele','Redo','Wiederholen'),onPressed:redo.isEmpty||saving?null:()=>setState((){imageSelectionV696=null;undo.add(copy());changes..clear()..addAll(redo.removeLast());}),icon:const Icon(Icons.redo)),
           Expanded(child:Padding(padding:const EdgeInsets.all(8),child:FilledButton.icon(onPressed:saving||(!widget.draftModeV688&&changes.isEmpty)?null:save,icon:const Icon(Icons.save_outlined),label:Text(widget.draftModeV688?tr('Kaydet','Save','Speichern'):tr('Kopya kaydet','Save copy','Kopie speichern'))))),
         ]),
       ])),

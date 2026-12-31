@@ -15,7 +15,7 @@ void main(){
     expect(scannerFilterV693('Fotoğraf İyileştirme'),'photo');
   });
   test('QR authentication and passwords not in searchable history',(){
-    for(final s in ['tg://login?token=example','https://example.com/?token=example','WIFI:T:WPA;S:X;P:Y;;','intent://abc','javascript:alert(1)']){
+    for(final s in ['tg://login?token=example','https://wa.me/settings/linked_devices#synthetic','https://wa.me/settings/linked%5Fdevices','https://example.test/#hidden','https://example.test/?%74oken=synthetic','https://example.com/?token=example','WIFI:T:WPA;S:X;P:Y;;','intent://abc','javascript:alert(1)']){
       expect(codeSensitiveV693(s),true);
       expect(codeKindV693(s,'QR_CODE'),'sensitive');
     }

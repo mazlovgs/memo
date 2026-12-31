@@ -239,6 +239,14 @@ public final class SmartRulesV669 {
         double slope=(x[1]-x[0])/.49;
         return new double[]{Math.max(.15,Math.min(.85,x[0]-.255*slope)),Math.max(.15,Math.min(.85,x[1]+.255*slope))};
     }
+    /** Orientation hint only: strong horizontal fold, no competing vertical fold.
+     * Text reading direction still needs user confirmation. */
+    public static boolean sidewaysBookV696(int[] pixels,int w,int h){
+        if(w<40||h<=w||pixels.length!=(long)w*h||creaseV695(pixels,w,h)!=null)return false;
+        int[] rotated=new int[pixels.length];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)rotated[(w-1-x)*h+y]=pixels[y*w+x];
+        return creaseV695(rotated,h,w)!=null;
+    }
     private static int grayV695(int p){return (30*((p>>>16)&255)+59*((p>>>8)&255)+11*(p&255))/100;}
     private static double[] creaseV695(int[] p,int w,int h){
         int n=6,side=Math.max(3,w/50);

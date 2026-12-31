@@ -33,10 +33,12 @@ bool codeSensitiveV693(String raw) {
   final value=raw.trim();
   if(value.toUpperCase().startsWith('WIFI:'))return true;
   final u=Uri.tryParse(value);
-  if(u==null)return true;
+  if(u==null||value.length>8192)return true;
+  if(u.hasFragment||u.userInfo.isNotEmpty||RegExp(r'linked[_/-]?devices|device[_/-]?link|pairing',caseSensitive:false).hasMatch(u.pathSegments.join('/')))return true;
   final scheme=u.scheme.toLowerCase();
   if(scheme.isNotEmpty&&!['http','https','tel','mailto','sms','smsto','geo'].contains(scheme))return true;
-  return RegExp(r'(?:token|password|passwd|secret|auth|session|access[_-]?key|login|otp)',caseSensitive:false).hasMatch(value);
+  final secret=RegExp(r'(?:token|password|passwd|secret|auth|session|access[_-]?key|login|otp)',caseSensitive:false);
+  try{return secret.hasMatch(value)||secret.hasMatch(u.pathSegments.join('/'))||secret.hasMatch(Uri.decodeComponent(u.query));}catch(_){return true;}
 }
 // Persistent history intentionally admits only low-risk public origins and
 // recognized retail barcode types. All other payloads remain session-only.
@@ -63,7 +65,8 @@ class ScannerCodeV693 {
 }
 
 class _ScannerCodeDetailsV693 extends StatefulWidget {
-  const _ScannerCodeDetailsV693({required this.codes,required this.channel,required this.onDelete});
+  const _ScannerCodeDetailsV693({required this.codes,required this.channel,required this.onDelete,this.history=false});
+  final bool history;
   final List<ScannerCodeV693> codes;
   final MethodChannel channel;
   final ValueChanged<ScannerCodeV693> onDelete;
@@ -80,7 +83,7 @@ class _ScannerCodeDetailsV693State extends State<_ScannerCodeDetailsV693>{
     final name=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:Text(_v670('Yeniden adlandır','Rename','Umbenennen')),content:TextField(controller:c,maxLength:80,autofocus:true),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text.trim()),child:const _UiText('Kaydet'))]));
     c.dispose();if(mounted&&name!=null)setState(()=>code.name=name);
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Kod bilgileri','Code details','Code-Details'))),body:ListView(padding:const EdgeInsets.all(16),children:[
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.history?_v670('Tarama geçmişi','Scan history','Scanverlauf'):_v670('Kod bilgileri','Code details','Code-Details'))),body:ListView(padding:const EdgeInsets.all(16),children:[
     if(codes.isEmpty)Text(_v670('Henüz kayıt yok.','No scans yet.','Noch keine Scans.')),
     for(final code in codes)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[const Icon(Icons.qr_code_scanner),const SizedBox(width:10),Expanded(child:Text(code.name.isEmpty?code.format:code.name,style:Theme.of(context).textTheme.titleMedium)),
@@ -90,12 +93,12 @@ class _ScannerCodeDetailsV693State extends State<_ScannerCodeDetailsV693>{
       Text(code.time.toLocal().toString().substring(0,19),style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:8),
       if(code.sensitive)Text(_v670('Hassas veya özel bağlantı. Geçmişe kaydedilmez ve otomatik açılmaz.','Sensitive or special link. Not saved in history or opened automatically.','Sensible oder spezielle Verknüpfung. Kein Verlauf oder automatisches Öffnen.'),style:TextStyle(color:Theme.of(context).colorScheme.error)),
-      SelectableText(code.value),
+      if(!code.sensitive)SelectableText(code.value) else Text(_v670('Giriş veya cihaz eşleme kodu gizlendi. İlgili uygulamadan okutun.','Sign-in or device pairing code hidden. Scan using its own app.','Anmelde- oder Kopplungscode verborgen. In der jeweiligen App scannen.')),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:6,children:[
         if(!code.sensitive&&['url','tel','mail','sms','geo','product'].contains(code.kind))
           FilledButton.tonalIcon(onPressed:()=>_act(code,code.kind),icon:Icon(code.kind=='product'?Icons.search:Icons.open_in_new),label:Text(code.kind=='product'?_v670('Ürünü ara','Search product','Produkt suchen'):_v670('Aç','Open','Öffnen'))),
-        OutlinedButton.icon(onPressed:()async{await Clipboard.setData(ClipboardData(text:code.value));if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Kopyalandı','Copied','Kopiert'))));},icon:const Icon(Icons.copy),label:const _UiText('Kopyala')),
+        if(!code.sensitive)OutlinedButton.icon(onPressed:()async{await Clipboard.setData(ClipboardData(text:code.value));if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Kopyalandı','Copied','Kopiert'))));},icon:const Icon(Icons.copy),label:const _UiText('Kopyala')),
         if(!code.sensitive)TextButton.icon(onPressed:()=>_act(code,'share'),icon:const Icon(Icons.share),label:const _UiText('Paylaş')),
       ]),
     ]))),
