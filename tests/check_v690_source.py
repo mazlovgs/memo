@@ -1,7 +1,7 @@
 from pathlib import Path
 def read(p):return Path(p).read_text()
-assert 'version: 1.4.74+77' in read('pubspec.yaml')
-assert 'TospikPDF V6.9.0' in read('lib/main.dart')
+assert 'version: 1.4.75+78' in read('pubspec.yaml')
+assert 'TospikPDF V6.9.1' in read('lib/main.dart')
 o=read('native/OfficeConversionV688.kt');e=read('native/ExtraTools.kt')
 assert 'ContentGuardV690.analyze' in o and 'analysis.counts' in o
 assert 'views.add(sourceView' in o and 'OfficeConversionV688.sourceView' in e

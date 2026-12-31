@@ -7,9 +7,10 @@ import java.util.zip.ZipFile
 /** Only the visible page's media, bounded to a preview pixel budget. DOCX stays untouched. */
 object OfficeMediaV689 {
     fun page(source:File,index:Int,partIndex:Int=0):Map<String,ByteArray>{
-        val pages=OfficeEditorV679.preview(source,false).getOrNull(partIndex)?.get("richPages") as? List<*> ?: return emptyMap()
-        val p=pages.getOrNull(index) as? Map<*,*> ?: return emptyMap()
-        val objects=(p["objects"] as? List<*>)?.filterIsInstance<Map<*,*>>()?:return emptyMap()
+        val part=OfficeEditorV679.preview(source,false).getOrNull(partIndex)?:return emptyMap()
+        val pages=part["richPages"] as? List<*>
+        val p=pages?.getOrNull(index) as? Map<*,*>
+        val objects=((p?.get("objects")?:part["inlineObjects"]) as? List<*>)?.filterIsInstance<Map<*,*>>()?:return emptyMap()
         val response=linkedMapOf<String,ByteArray>()
         var bytes=0
         ZipFile(source).use{zip->

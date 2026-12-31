@@ -4,7 +4,7 @@ import re
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart'); c=read('lib/cloud_access_v64.dart'); p=read('lib/professional_v65.dart'); l=read('lib/locale.dart') if (r/'lib/locale.dart').exists() else read('lib/ui_strings_v472.dart'); n=read('native/MainActivity.kt'); logo=read('lib/logo_studio_v599.dart')
-assert '1.4.74+77' in read('pubspec.yaml')
+assert '1.4.75+78' in read('pubspec.yaml')
 assert len(set(re.findall(r"ToolSpec\(id: (['\"])(.*?)\1,",m)))==42
 assert "favoriteDocsV665" not in m and 'itemCount:favorites.length' in m
 assert "favorite-tools-heart-v667" in m and "favoriteDefaultsAppliedV667" in m

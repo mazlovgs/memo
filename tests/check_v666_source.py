@@ -3,7 +3,7 @@ from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart'); c=read('lib/professional_v66.dart'); w=read('lib/workspace_v48.dart'); n=read('native/MainActivity.kt'); p=read('native/PdfToolsV44.kt')
-assert '1.4.74+77' in read('pubspec.yaml')
+assert '1.4.75+78' in read('pubspec.yaml')
 assert m.index("label:const _UiText('Dosyayı aç')") < m.index("label:_UiText(_tr('go_files')")
 assert m.index("label:const _UiText('Dosyayı aç')") < m.index("label:const _UiText('Aynı aracı tekrar kullan')")
 assert 'pdfMaxSide(scanQuality)' in n and 'pdfJpegQuality(scanQuality)' in n

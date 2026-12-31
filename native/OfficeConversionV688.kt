@@ -61,12 +61,55 @@ object OfficeConversionV688 {
         val original=ContentGuardV689.partition(pixels,w,h,proposals,emptyList(),model.text.size)
         return TospikDocumentV688.Page(id,model.width,model.height,0,emptyList(),writeMedia(original,w,id,mediaDir))
     }
+    /** Excel-specific routing. Preserve the existing ruled table path when
+     * the visual candidate is uncertain or the user selected a table engine. */
+    data class ExcelPageV691(val grid:TableGridV674.Grid?,val picture:OfficeVisualXlsxV690.InlinePicture?)
+    fun excelPageV691(context:Context,bitmap:Bitmap,pw:Int,ph:Int,words:List<OfficeDocuments.PositionedText>,engine:String,mediaDir:File,id:String,allowVisual:Boolean):ExcelPageV691{
+        if(words.isEmpty()||engine!="auto")return ExcelPageV691(PdfLayoutV669.grid(bitmap,pw,ph,words,context,engine),null)
+        var raster=bitmap
+        var items=words
+        var pageW=pw;var pageH=ph
+        val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+        val frame=PageBoundsV691.detect(pixels,bitmap.width,bitmap.height,words)
+        try{
+            if(frame!=null){
+                raster=Bitmap.createBitmap(bitmap,frame.left,frame.top,frame.width(),frame.height())
+                items=frame.translate(words)
+                pageW=(pw*frame.width().toDouble()/bitmap.width).roundToInt().coerceAtLeast(1)
+                pageH=(ph*frame.height().toDouble()/bitmap.height).roundToInt().coerceAtLeast(1)
+            }
+            if(allowVisual&&mediaDir.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024){
+                OperationProgressV64.check()
+                val w=raster.width;val h=raster.height
+                val layoutPixels=if(raster===bitmap)pixels else IntArray(w*h).also{raster.getPixels(it,0,w,0,0,w,h)}
+                val plan=VisualLayoutV691.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items)
+                if(plan!=null&&!EngineManagerV688.acceptClosed(TableGridV674.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items),items)){
+                    val b=plan.picture;val crop=Bitmap.createBitmap(raster,b.x.toInt(),b.y.toInt(),b.width.toInt(),b.height.toInt())
+                    var name="${id}_inline.png"
+                    var f=File(mediaDir,name)
+                    try{
+                        FileOutputStream(f).use{check(crop.compress(Bitmap.CompressFormat.PNG,100,it))}
+                        if(f.length()>12L*1024*1024){f.delete();name="${id}_inline.jpg";f=File(mediaDir,name);FileOutputStream(f).use{check(crop.compress(Bitmap.CompressFormat.JPEG,96,it))}}
+                        if(f.length() in 1..(12L*1024*1024)){
+                            val picture=OfficeVisualXlsxV690.InlinePicture(TospikDocumentV688.Media("${id}-inline",b,name),plan.pictureRow,b.x/w,b.width/w)
+                            return ExcelPageV691(plan.grid,picture)
+                        }
+                    }finally{if(crop!==raster)crop.recycle()}
+                    f.delete()
+                }
+            }
+            OperationProgressV64.check()
+            val grid=PdfLayoutV669.grid(raster,pageW,pageH,items,context,engine)
+            val visualForm=grid!=null&&grid.rows()<=80&&grid.cols()<=30&&!EngineManagerV688.closed(grid)&&TospikEngineManagerV686.ruleLength(grid)>0
+            return ExcelPageV691(if(grid!=null&&(visualForm||frame!=null&&!EngineManagerV688.closed(grid)))TableGridV674.Grid(grid.x,grid.y,grid.sx,grid.sy,grid.cells,true)else grid,null)
+        }finally{if(raster!==bitmap)raster.recycle()}
+    }
     fun fromImages(context:Context, imagePaths:List<String>,format:String,visualPaths:List<String> = imagePaths):String = OfficeOcrV679.withSessionV688 {
         require(visualPaths.size==imagePaths.size&&imagePaths.isNotEmpty()&&imagePaths.size<=100&&format in setOf("DOCX","XLSX"))
         val temp=File(context.cacheDir,"office688_${System.nanoTime()}").apply{check(mkdirs())}
         val target=File(File(context.cacheDir,"exports").apply{mkdirs()},"scan_${System.nanoTime()}.${format.lowercase()}")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val pages=mutableListOf<TospikDocumentV688.Page>();val quality=mutableListOf<IntArray>();val views=mutableListOf<TospikDocumentV688.Page>();val grids=mutableListOf<TableGridV674.Grid?>();val rows=mutableListOf<List<List<String>>>()
+        val pages=mutableListOf<TospikDocumentV688.Page>();val quality=mutableListOf<IntArray>();val views=mutableListOf<TospikDocumentV688.Page>();val grids=mutableListOf<TableGridV674.Grid?>();val inlinePictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture?>();val rows=mutableListOf<List<List<String>>>()
         try{
             imagePaths.forEachIndexed{i,path->
                 OperationProgressV64.stage(imagePaths.size*2+i*3,imagePaths.size*5,0,1)
@@ -84,9 +127,10 @@ object OfficeConversionV688 {
                         if(format=="DOCX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality))
                         else{
                             OperationProgressV64.phase("layout")
-                            val scale=842.0/maxOf(visual.width,visual.height);val grid=PdfLayoutV669.grid(visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,context,"auto")
+                            val scale=842.0/maxOf(visual.width,visual.height)
+                            val page=excelPageV691(context,visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,"auto",temp,"sheet${i+1}",imagePaths.size<=20)
                             if(imagePaths.size<=20&&temp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(sourceView(visual,"source${i+1}",temp,words))
-                            grids.add(grid);rows.add(if(grid==null)DocumentEngineV685.safeRows(words)else emptyList())
+                            grids.add(page.grid);inlinePictures.add(page.picture);rows.add(if(page.grid==null)DocumentEngineV685.safeRows(words)else emptyList())
                         }
                     }finally{if(visual!==bitmap)visual.recycle()}
                 }finally{bitmap.recycle()}
@@ -96,7 +140,7 @@ object OfficeConversionV688 {
             if(format=="DOCX"){
                 require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)
             }else{
-                require(grids.any{it!=null}||rows.any{it.isNotEmpty()}){"Düzenlenebilir hücre bulunamadı."};OfficeDocuments.xlsxLayout(target,grids,rows,false,false,if(views.size==imagePaths.size&&temp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),temp)
+                require(grids.any{it!=null}||rows.any{it.isNotEmpty()}){"Düzenlenebilir hücre bulunamadı."};OfficeDocuments.xlsxLayout(target,grids,rows,false,false,if(views.size==imagePaths.size&&temp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),temp,inlinePictures)
             }
             require(target.isFile&&target.length()>0);target.absolutePath
         }catch(e:Exception){target.delete();throw e}catch(e:OutOfMemoryError){target.delete();throw e}finally{recognizer.close();temp.deleteRecursively()}

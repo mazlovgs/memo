@@ -24,7 +24,7 @@ public final class ContentGuardV690 {
     private static int words(String s){return s.isBlank()?0:s.trim().split("\\s+").length;}
     private static String norm(String s){return s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");}
     private static final class Attempt {Status status;int ink;boolean bold;Attempt(Status s){status=s;}}
-    private static Attempt mask(int[] original,int[] masked,int w,int h,TospikDocumentV688.Box b,boolean photo){
+    private static Attempt mask(int[] original,int[] masked,int w,int h,TospikDocumentV688.Box b,boolean photo,boolean allowHalo){
         int l=(int)Math.floor(b.x),t=(int)Math.floor(b.y),r=(int)Math.ceil(b.x+b.width),d=(int)Math.ceil(b.y+b.height);
         int bw=r-l,bh=d-t,pad=Math.max(2,Math.min(6,bh/7));
         if(l<pad||t<pad||r>w-pad||d>h-pad||bw<4||bh<4)return new Attempt(Status.BOUNDS);
@@ -67,12 +67,35 @@ public final class ContentGuardV690 {
         }
         if(fg<Math.max(3,area*.018)||fg>area*.68||Math.max(min,max)<fg*.80||edge>2*(bw+bh)*.72)return new Attempt(Status.FOREGROUND);
         int polarity=max>min?1:2;
-        for(int y=t;y<d;y++)for(int x=l;x<r;x++){
-            int i=(y-t)*bw+x-l,v=original[y*w+x],bg=backdrop[i],delta=lum(v)-lum(bg);
-            if((polarity==1?delta:-delta)<5||dist(v,bg)<9)continue;
-            boolean seed=marked[i]==polarity;
-            if(!seed)for(int yy=Math.max(t,y-1);yy<=Math.min(d-1,y+1)&&!seed;yy++)for(int xx=Math.max(l,x-1);xx<=Math.min(r-1,x+1);xx++)if(marked[(yy-t)*bw+xx-l]==polarity){seed=true;break;}
-            if(seed){masked[y*w+x]=bg;if(Math.abs(delta)>65){ir+=ch(v,16);ig+=ch(v,8);ib+=ch(v,0);nink++;}}
+        // Connected weak ink (anti-aliasing and faint glyph edges) is removed
+        // only if connected to a strong glyph seed. Limit the extension to a
+        // verified smooth ring, and never extend near another OCR box/photo.
+        int halo=allowHalo&&!photo&&good>=total*.90?Math.max(1,Math.min(3,bh/10)):0;
+        int cl=l-halo,ct=t-halo,cr=r+halo,cd=d+halo,cw=cr-cl,ch=cd-ct;
+        byte[] component=new byte[cw*ch];int[] queue=new int[cw*ch];int head=0,tail=0,seeds=0;
+        for(int y=t;y<d;y++)for(int x=l;x<r;x++)if(marked[(y-t)*bw+x-l]==polarity){int i=(y-ct)*cw+x-cl;component[i]=1;queue[tail++]=i;seeds++;}
+        int budget=Math.min((int)(cw*ch*.78),seeds*3+Math.max(8,area/12));
+        while(head<tail&&tail<=budget){
+            int i=queue[head++],x=cl+i%cw,y=ct+i/cw;
+            for(int yy=Math.max(ct,y-1);yy<=Math.min(cd-1,y+1);yy++)for(int xx=Math.max(cl,x-1);xx<=Math.min(cr-1,x+1);xx++){
+                int next=(yy-ct)*cw+xx-cl;if(component[next]!=0)continue;
+                int bg=background(corners,xx,yy,l,t,bw,bh),v=original[yy*w+xx],delta=lum(v)-lum(bg);
+                if((polarity==1?delta:-delta)<4||dist(v,bg)<7)continue;
+                component[next]=1;queue[tail++]=next;
+            }
+        }
+        boolean safeComponent=tail<=budget;
+        for(int y=ct;y<cd;y++)for(int x=cl;x<cr;x++){
+            int v=original[y*w+x],bg=background(corners,x,y,l,t,bw,bh),delta=lum(v)-lum(bg);
+            boolean clean=safeComponent&&component[(y-ct)*cw+x-cl]==1;
+            if(!safeComponent&&x>=l&&x<r&&y>=t&&y<d){
+                // Revert to the proven V690 one-pixel neighborhood when a
+                // connected weak region would clean too much background.
+                if((polarity==1?delta:-delta)<5||dist(v,bg)<9)continue;
+                clean=marked[(y-t)*bw+x-l]==polarity;
+                if(!clean)for(int yy=Math.max(t,y-1);yy<=Math.min(d-1,y+1)&&!clean;yy++)for(int xx=Math.max(l,x-1);xx<=Math.min(r-1,x+1);xx++)if(marked[(yy-t)*bw+xx-l]==polarity){clean=true;break;}
+            }
+            if(clean){masked[y*w+x]=bg;if(x>=l&&x<r&&y>=t&&y<d&&Math.abs(delta)>65){ir+=ch(v,16);ig+=ch(v,8);ib+=ch(v,0);nink++;}}
         }
         Attempt ok=new Attempt(Status.EDITABLE);ok.ink=nink==0?(polarity==1?0xffffff:0):(int)(ir/nink)<<16|(int)(ig/nink)<<8|(int)(ib/nink);
         ok.bold=runs>0&&fg>area*.20&&(double)runPixels/runs>Math.max(1.7,bh*.13);return ok;
@@ -91,7 +114,12 @@ public final class ContentGuardV690 {
             boolean overlap=false,photo=false;
             for(var q:unique)if(q!=t&&cover(t.box,q.box)>.28&&cover(q.box,t.box)>.15){overlap=true;break;}
             for(var p:proposals)if(p.width*p.height>t.box.width*t.box.height*6&&cover(t.box,p)>.50&&p.height>t.box.height*2.7&&p.width>t.box.width*.8){photo=true;break;}
-            Attempt a=overlap?new Attempt(Status.OVERLAP):mask(original,masked,w,h,t.box,photo);
+            double margin=Math.max(1,Math.min(3,t.box.height/10));
+            var expanded=new TospikDocumentV688.Box(Math.max(0,t.box.x-margin),Math.max(0,t.box.y-margin),Math.min(w,t.box.x+t.box.width+margin)-Math.max(0,t.box.x-margin),Math.min(h,t.box.y+t.box.height+margin)-Math.max(0,t.box.y-margin));
+            boolean halo=!photo;
+            for(var q:unique)if(q!=t&&PhotoRegionsV688.overlaps(expanded,q.box)){halo=false;break;}
+            for(var p:proposals)if(p.width*p.height>t.box.width*t.box.height*6&&PhotoRegionsV688.overlaps(expanded,p)){halo=false;break;}
+            Attempt a=overlap?new Attempt(Status.OVERLAP):mask(original,masked,w,h,t.box,photo,halo);
             status.put(t.id,a.status);
             if(a.status==Status.EDITABLE){e+=words(t.value);String color=String.format(Locale.ROOT,"%06X",a.ink);
                 edited.add(new TospikDocumentV688.Text(t.id,t.value,t.box,t.font,t.size,color,t.bold||a.bold,t.italic,t.underline,t.alignment,t.confidence,t.source,t.engine,t.order));

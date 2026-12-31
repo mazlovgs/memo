@@ -1528,20 +1528,15 @@ class MainActivity : FlutterFragmentActivity() {
                                 OperationProgressV64.phase("source")
                                 val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false,0,pages.size*5)
                                 previews=(data["previewPaths"] as List<*>).map{it as String}
-                                // Preserve crop, rotation and intentional erase/stamp/signature edits.
-                                // Only tonal filters differ from the OCR input.
-                                val visualPages=pages.map{raw->
-                                    val p=raw as? Map<*,*> ?: error("Invalid page")
-                                    mutableMapOf<Any?,Any?>().apply{putAll(p);put("filter","original");put("contrast",1.0);put("brightness",0.0);put("sharpenV675",false)}
-                                }
-                                OperationProgressV64.phase("source")
-                                val visual=buildPerspectiveScannedPdf(visualPages,name,false,quality,"PNG","separate",false,pages.size,pages.size*5)
-                                visualSources=(visual["previewPaths"] as List<*>).map{it as String}
+                                // The selected filter is the document's requested appearance.
+                                // The original capture stays in the scanner session; never replace
+                                // the selected display raster with an unfiltered camera copy.
+                                visualSources=previews
                                 val out=OfficeConversionV688.fromImages(this,previews,format,visualSources)
                                 OperationProgressV64.finish();runOnUiThread{result.success(out)}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OFFICE688",e.message,null)}}
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("SCAN_OFFICE688_MEMORY","Dosya cihaz belleği için çok büyük.",null)}}
-                            finally{previews.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()};visualSources.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()}}
+                            finally{previews.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()};if(visualSources!==previews)visualSources.firstOrNull()?.let{File(it).parentFile?.deleteRecursively()}}
                         }
                     }
                     "exportScannedPdf" -> {

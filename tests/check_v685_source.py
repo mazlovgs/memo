@@ -2,7 +2,7 @@ from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
 m=read('lib/main.dart');n=read('native/MainActivity.kt');s=read('lib/release_v670.dart');w=read('.github/workflows/build-apk.yml')
-assert '1.4.74+77' in read('pubspec.yaml')
+assert '1.4.75+78' in read('pubspec.yaml')
 assert 'exportExtractedTextV685' in n and 'exportExtractedTextV685' in s
 assert 'com.google.mlkit:translate:' not in w and 'translateTextV675' not in n
 assert 'DocumentEngineV685.choose' in read('native/PdfLayoutV669.kt')

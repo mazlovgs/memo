@@ -320,6 +320,7 @@ class ExtraTools(private val context: Context,
         }
         val grids=mutableListOf<TableGridV674.Grid?>()
         val views=mutableListOf<TospikDocumentV688.Page>()
+        val inlinePictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture?>()
         val visualTemp=File(context.cacheDir,"xlsx_source_${System.nanoTime()}").apply{check(mkdirs())}
         val sheets=mutableListOf<List<List<String>>>()
         val recognizer=if(args["ocr"]!=false)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)else null
@@ -341,7 +342,9 @@ class ExtraTools(private val context: Context,
                     }else emptyList()
                     OperationProgressV64.stage(completed,selected.size,3,5)
                     OperationProgressV64.phase("layout")
-                    val grid=PdfLayoutV669.grid(bmp,w,h,words,context,args["tableEngine"] as? String?:"auto")
+                    val page=OfficeConversionV688.excelPageV691(context,bmp,w,h,words,args["tableEngine"] as? String?:"auto",visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true)
+                    val grid=page.grid
+                    inlinePictures.add(page.picture)
                     OperationProgressV64.stage(completed,selected.size,4,5)
                     if(selected.size<=20&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(OfficeConversionV688.sourceView(bmp,"source${completed+1}",visualTemp,words))
                     grids.add(grid)
@@ -356,7 +359,7 @@ class ExtraTools(private val context: Context,
             }
             require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
             OperationProgressV64.phase("export")
-            if(grids.any{it!=null}||views.isNotEmpty())OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true,if(views.size==grids.size&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),visualTemp)
+            if(grids.any{it!=null}||views.isNotEmpty())OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true,if(views.size==grids.size&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),visualTemp,inlinePictures)
             else OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
         }finally{recognizer?.close();visualTemp.deleteRecursively()}
     }

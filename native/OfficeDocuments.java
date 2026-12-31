@@ -356,7 +356,10 @@ public final class OfficeDocuments {
         xlsxLayout(file,grids,fallback,numeric,singleSheet,Collections.emptyList(),null);
     }
     public static void xlsxLayout(File file,List<TableGridV674.Grid> grids,List<List<List<String>>> fallback,boolean numeric,boolean singleSheet,List<TospikDocumentV688.Page> views,File mediaDir)throws IOException{
-        if(grids.size()!=fallback.size()||grids.isEmpty())throw new IOException("Invalid worksheet pages");
+        xlsxLayout(file,grids,fallback,numeric,singleSheet,views,mediaDir,Collections.emptyList());
+    }
+    public static void xlsxLayout(File file,List<TableGridV674.Grid> grids,List<List<List<String>>> fallback,boolean numeric,boolean singleSheet,List<TospikDocumentV688.Page> views,File mediaDir,List<OfficeVisualXlsxV690.InlinePicture> inline)throws IOException{
+        if(grids.size()!=fallback.size()||grids.isEmpty()||(!inline.isEmpty()&&(inline.size()!=grids.size()||singleSheet&&inline.stream().anyMatch(Objects::nonNull))))throw new IOException("Invalid worksheet pages");
         Map<String,Integer> styles=new LinkedHashMap<>();
         List<TableGridV674.Cell> styleCells=new ArrayList<>();
         for(TableGridV674.Grid g:grids)if(g!=null)for(TableGridV674.Cell c:g.cells){
@@ -368,7 +371,7 @@ public final class OfficeDocuments {
             StringBuilder rs=new StringBuilder(rel("rIdStyles","styles","styles.xml"));
             StringBuilder wb=new StringBuilder("<workbook xmlns=\""+S+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"><sheets>");
             root(z,"xl/workbook.xml");
-            int count=singleSheet?1:grids.size();
+            int count=singleSheet?1:grids.size();StringBuilder printAreas=new StringBuilder();
             for(int i=0;i<count;i++){
                 int k=i+1,start=singleSheet?0:i,end=singleSheet?grids.size():i+1,offset=0;
                 String name="xl/worksheets/sheet"+k+".xml";
@@ -376,6 +379,8 @@ public final class OfficeDocuments {
                 rs.append(rel("rId"+k,"worksheet","worksheets/sheet"+k+".xml"));
                 wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
                 double[] widths=new double[0];StringBuilder data=new StringBuilder(),merges=new StringBuilder();int mergeCount=0;
+                OfficeVisualXlsxV690.InlinePicture picture=!singleSheet&&!inline.isEmpty()?inline.get(i):null;
+                boolean pageFit=!singleSheet&&grids.get(i)!=null&&grids.get(i).pageLayout;double pictureRowHeight=0;
                 for(int n=start;n<end;n++){
                     TableGridV674.Grid g=grids.get(n);
                     if(g==null){
@@ -407,7 +412,9 @@ public final class OfficeDocuments {
                                 int lines=0;for(String line:cell.text.split("\\R",-1))lines+=Math.max(1,(int)Math.ceil(line.codePointCount(0,line.length())*cell.size*.52/Math.max(1,usable)));
                                 rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
                             }
-                            data.append("<row r=\"").append(index).append("\" ht=\"").append(Math.max(2,Math.min(409,rowHeight))).append("\" customHeight=\"1\">");
+                            rowHeight=Math.max(2,Math.min(409,rowHeight));
+                            if(picture!=null&&picture.row==r){for(int c=0;c<g.cols();c++)if(!matrix[r][c].text.isEmpty())throw new IOException("Picture overlaps text row");pictureRowHeight=rowHeight;}
+                            data.append("<row r=\"").append(index).append("\" ht=\"").append(rowHeight).append("\" customHeight=\"1\">");
                             for(int c=0;c<g.cols();c++){
                                 TableGridV674.Cell cell=matrix[r][c];
                                 int style=styles.get(gridStyleKey(cell));
@@ -421,7 +428,9 @@ public final class OfficeDocuments {
                     if(n+1<end)offset++;
                     if(offset>1048576)throw new IOException("Too many rows");
                 }
-                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\"><sheetViews><sheetView workbookViewId=\"0\" showGridLines=\"0\"/></sheetViews>");
+                StringBuilder sh=new StringBuilder("<worksheet xmlns=\""+S+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\">");
+                if(pageFit)sh.append("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>");
+                sh.append("<sheetViews><sheetView workbookViewId=\"0\" showGridLines=\"0\"/></sheetViews>");
                 if(widths.length>0){
                     sh.append("<cols>");
                     for(int c=0;c<widths.length;c++)sh.append("<col min=\"").append(c+1).append("\" max=\"").append(c+1).append("\" width=\"").append(Math.max(.5,widths[c])).append("\" customWidth=\"1\"/>");
@@ -429,12 +438,18 @@ public final class OfficeDocuments {
                 }
                 sh.append("<sheetData>").append(data).append("</sheetData>");
                 if(mergeCount>0)sh.append("<mergeCells count=\"").append(mergeCount).append("\">").append(merges).append("</mergeCells>");
+                if(pageFit){
+                    sh.append("<pageMargins left=\"0.2\" right=\"0.2\" top=\"0.2\" bottom=\"0.2\" header=\"0\" footer=\"0\"/><pageSetup paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"1\"/>");
+                    if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'Sayfa ").append(k).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
+                }
+                if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeight,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
                 put(z,name,sh.append("</worksheet>").toString());
             }
             OfficeVisualXlsxV690.append(z,count,views,mediaDir,types,wb,rs);
             put(z,"xl/styles.xml",gridStyles674(styleCells));
             put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+types+"</Types>");
-            put(z,"xl/workbook.xml",wb.append("</sheets></workbook>").toString());
+            wb.append("</sheets>");if(printAreas.length()>0)wb.append("<definedNames>").append(printAreas).append("</definedNames>");
+            put(z,"xl/workbook.xml",wb.append("</workbook>").toString());
             put(z,"xl/_rels/workbook.xml.rels",rels(rs.toString()));
         }
     }

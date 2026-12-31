@@ -3,7 +3,7 @@ def read(p): return Path(p).read_text(encoding="utf-8")
 n=read("native/MainActivity.kt")
 o=read("native/OfficeConversionV688.kt")
 d=read("lib/office_editor_v679.dart")
-assert 'version: 1.4.74+77' in read("pubspec.yaml")
+assert 'version: 1.4.75+78' in read("pubspec.yaml")
 assert 'visualSources' in n and 'OfficeConversionV688.fromImages(this,previews,format,visualSources)' in n
 assert 'ContentGuardV690.analyze' in o and 'OfficeQualityV689.verifyRich' in o
 assert 'officeMediaPageV689' in n and 'officeMediaPageV689' in d

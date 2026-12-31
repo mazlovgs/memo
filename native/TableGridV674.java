@@ -17,7 +17,9 @@ public final class TableGridV674 {
     public static final class Grid {
         public final int[] x,y; public final double sx,sy;
         public final List<Cell> cells;
-        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells){this.x=x;this.y=y;this.sx=sx;this.sy=sy;this.cells=cells;}
+        public final boolean pageLayout;
+        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells){this(x,y,sx,sy,cells,false);}
+        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells,boolean pageLayout){this.x=x;this.y=y;this.sx=sx;this.sy=sy;this.cells=cells;this.pageLayout=pageLayout;}
         public int rows(){return y.length-1;}
         public int cols(){return x.length-1;}
     }

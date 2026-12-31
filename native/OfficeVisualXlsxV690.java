@@ -13,9 +13,45 @@ public final class OfficeVisualXlsxV690 {
     private static String rels(String s){return "<Relationships xmlns=\""+PR+"\">"+s+"</Relationships>";}
     private static String type(String part,String mime){return "<Override PartName=\"/"+part+"\" ContentType=\"application/vnd.openxmlformats-officedocument."+mime+"\"/>";}
     private static long emu(double px){return Math.max(0,Math.round(px*9525));}
+    /** One actual image anchored in a dedicated blank worksheet row. */
+    public static final class InlinePicture {
+        public final TospikDocumentV688.Media media;
+        public final int row;
+        public final double leftFraction,widthFraction;
+        public InlinePicture(TospikDocumentV688.Media media,int row,double leftFraction,double widthFraction){
+            if(media==null||row<0||!Double.isFinite(leftFraction+widthFraction)||leftFraction<0||widthFraction<=0||leftFraction+widthFraction>1.0001)throw new IllegalArgumentException("Invalid worksheet picture");
+            this.media=media;this.row=row;this.leftFraction=leftFraction;this.widthFraction=widthFraction;
+        }
+    }
+    private static void imageTypes(StringBuilder types){
+        if(types.indexOf("Extension=\"png\"")<0)types.append("<Default Extension=\"png\" ContentType=\"image/png\"/>");
+        if(types.indexOf("Extension=\"jpg\"")<0)types.append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>");
+    }
+    static double widthPixels(double width){return Math.max(8,Math.min(1790,width*7+5));}
+    static void appendInline(ZipOutputStream z,int sheet,InlinePicture picture,double[] widths,double rowHeightPt,File dir,StringBuilder types)throws IOException{
+        if(dir==null||widths.length==0||rowHeightPt<=0)throw new IOException("Invalid picture placement");
+        File f=new File(dir,picture.media.localRef);
+        if(!f.getCanonicalFile().toPath().startsWith(dir.getCanonicalFile().toPath())||!f.isFile()||f.length()<=0||f.length()>12L*1024*1024)throw new IOException("Invalid worksheet media");
+        imageTypes(types);types.append(type("xl/drawings/drawing"+sheet+".xml","drawing+xml"));
+        String ext=picture.media.localRef.toLowerCase(Locale.ROOT).endsWith(".png")?"png":"jpg",media="source"+sheet+"_1."+ext;
+        double sheetW=Arrays.stream(widths).map(OfficeVisualXlsxV690::widthPixels).sum(),rowH=rowHeightPt*96/72;
+        double aspect=picture.media.box.width/picture.media.box.height,regionW=sheetW*picture.widthFraction;
+        double imageW=Math.min(regionW,rowH*aspect),imageH=imageW/aspect;
+        double x=sheetW*picture.leftFraction+(regionW-imageW)/2,y=(rowH-imageH)/2;
+        int col=0;while(col<widths.length-1&&x>=widthPixels(widths[col])){x-=widthPixels(widths[col]);col++;}
+        long cx=Math.max(1,emu(imageW)),cy=Math.max(1,emu(imageH));
+        String drawing="<xdr:wsDr xmlns:xdr=\""+D+"\" xmlns:a=\""+A+"\" xmlns:r=\""+R+"\"><xdr:oneCellAnchor><xdr:from><xdr:col>"+col+"</xdr:col><xdr:colOff>"+emu(x)+"</xdr:colOff><xdr:row>"+picture.row+"</xdr:row><xdr:rowOff>"+emu(y)+"</xdr:rowOff></xdr:from><xdr:ext cx=\""+cx+"\" cy=\""+cy+"\"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"1\" name=\"Tospik picture 1\"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed=\"rId1\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+cx+"\" cy=\""+cy+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>";
+        z.putNextEntry(new ZipEntry("xl/media/"+media));try(InputStream in=new FileInputStream(f)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)z.write(b,0,n);}z.closeEntry();
+        put(z,"xl/drawings/drawing"+sheet+".xml",drawing);
+        put(z,"xl/drawings/_rels/drawing"+sheet+".xml.rels",rels(rel("rId1","image","../media/"+media)));
+        put(z,"xl/worksheets/_rels/sheet"+sheet+".xml.rels",rels(rel("rId1","drawing","../drawings/drawing"+sheet+".xml")));
+        // Own-format marker: preview still reads actual OOXML anchors, not a
+        // screenshot. This marker distinguishes editable pictures from references.
+        put(z,"xl/tospikInline"+sheet+".xml","<inline version=\"1\"/>");
+    }
     static void append(ZipOutputStream z,int base,List<TospikDocumentV688.Page> views,File dir,StringBuilder types,StringBuilder wb,StringBuilder rs)throws IOException{
         if(views.isEmpty())return;
-        types.append("<Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>");
+        imageTypes(types);
         long total=0;
         for(int i=0;i<views.size();i++){
             var p=views.get(i);int k=base+i+1;String sheet="xl/worksheets/sheet"+k+".xml",draw="xl/drawings/drawing"+k+".xml";

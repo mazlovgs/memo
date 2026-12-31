@@ -335,7 +335,7 @@ class _FileComparisonV685 extends StatefulWidget {
   @override State<_FileComparisonV685> createState()=>_FileComparisonV685State();
 }
 class _FileComparisonV685State extends State<_FileComparisonV685>{
-  int _display=2;
+  int _display=1;
   Widget panel(String path,String title)=>_ComparisonPanelV685(key:ValueKey(path),channel:widget.channel,path:path,title:title,formatSize:widget.formatSize);
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_v670('Önce / sonra','Before / after','Vorher / nachher'))),body:SafeArea(child:Column(children:[
     Padding(padding:const EdgeInsets.all(6),child:SegmentedButton<int>(segments:[
@@ -358,9 +358,10 @@ class _ComparisonPanelV685State extends State<_ComparisonPanelV685>{
   bool get content=>const ['xlsx','docx','pptx','txt','csv','md'].contains(ext);
   Future<List<Map>>? _data;
   int _part=0;
-  @override void initState(){super.initState();if(content)_data=widget.channel.invokeListMethod<Map>('comparisonContentV685',{'path':widget.path}).then((v)=>v??[]);}
+  @override void initState(){super.initState();if(content&&ext!='xlsx'&&ext!='docx')_data=widget.channel.invokeListMethod<Map>('comparisonContentV685',{'path':widget.path}).then((v)=>v??[]);}
   Widget preview(){
     if(pdf||image)return _WorkspacePreviewV48(channel:widget.channel,path:widget.path,pdf:pdf,image:image,expand:true);
+    if(ext=='xlsx'||ext=='docx')return _OfficeEditorV679(key:ValueKey('comparison-${widget.path}'),item:ProcessedItem(path:widget.path,name:File(widget.path).uri.pathSegments.last,tool:'comparison',mimeType:ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',createdAt:DateTime.now()),onExternal:(){},readOnlyPreview:true);
     if(!content)return Center(child:Text(_v670('Bu biçim için dosya bilgileri gösteriliyor.','Showing file details for this format.','Dateiinformationen für dieses Format.')));
     return FutureBuilder<List<Map>>(future:_data,builder:(ctx,snap){
       if(snap.hasError)return Center(child:Text(_v670('İçerik önizlenemedi. Dosyayı aç.','Content preview unavailable. Open the file.','Inhaltsvorschau nicht verfügbar. Datei öffnen.')));

@@ -130,6 +130,26 @@ public final class OfficeEditorV679 {
                     String index=name.replaceAll("^xl/worksheets/sheet|\\.xml$","");
                     var sourceInfo=zip.getEntry("xl/tospikSource"+index+".xml");
                     var drawing=zip.getEntry("xl/drawings/drawing"+index+".xml");
+                    if(zip.getEntry("xl/tospikInline"+index+".xml")!=null&&drawing!=null){
+                        String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+                        List<Map<String,Object>> objects=new ArrayList<>();
+                        for(Element anchor:elements(parse(zip,drawing),ns,"oneCellAnchor")){
+                            var from=elements(anchor,ns,"from");var ext=elements(anchor,ns,"ext");var blips=elements(anchor,A,"blip");
+                            if(from.isEmpty()||ext.isEmpty()||blips.isEmpty())continue;
+                            String id=blips.get(0).getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","embed");
+                            if(!id.matches("rId[1-9][0-9]*"))continue;
+                            String media="xl/media/source"+index+"_"+id.substring(3);media=zip.getEntry(media+".png")!=null?media+".png":media+".jpg";
+                            if(zip.getEntry(media)==null)continue;
+                            Element origin=from.get(0);try{
+                                int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col"));
+                                double dx=Long.parseLong(text(origin,ns,"colOff"))/9525.0,dy=Long.parseLong(text(origin,ns,"rowOff"))/9525.0,w=Long.parseLong(ext.get(0).getAttribute("cx"))/9525.0,h=Long.parseLong(ext.get(0).getAttribute("cy"))/9525.0;
+                                if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h));
+                            }catch(NumberFormatException ignored){}
+                        }
+                        if(!objects.isEmpty())info.put("inlineObjects",objects);
+                    }
+                    if(!elements(doc,S,"pageSetUpPr").isEmpty()&&"1".equals(elements(doc,S,"pageSetUpPr").get(0).getAttribute("fitToPage")))info.put("fitPage",true);
+
                     if(sourceInfo!=null&&drawing!=null){
                         Element meta=parse(zip,sourceInfo).getDocumentElement();
                         double pw=Double.parseDouble(meta.getAttribute("width")),ph=Double.parseDouble(meta.getAttribute("height"));
@@ -167,6 +187,44 @@ public final class OfficeEditorV679 {
         if(row==null){row=doc.createElementNS(S,"row");row.setAttribute("r",Integer.toString(rc[0]));data.appendChild(row);}
         Element cell=doc.createElementNS(S,"c");cell.setAttribute("r",ref);for(Element c:elements(row,S,"c")){int[] p=coordinate(c.getAttribute("r"));if(p!=null&&p[1]>rc[1]){row.insertBefore(cell,c);return cell;}}row.appendChild(cell);return cell;
     }
+    /** Format editing for our generated text boxes, preserving their media
+     * and anchors. Other document formats still use the existing text editor. */
+    private static Element direct(Element parent,String name){
+        for(Node n=parent.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof Element&&W.equals(n.getNamespaceURI())&&name.equals(n.getLocalName()))return (Element)n;
+        return null;
+    }
+    private static Element wordProperty(Document d,Element parent,String name){
+        Element e=direct(parent,name);if(e==null){e=d.createElementNS(W,"w:"+name);parent.appendChild(e);}return e;
+    }
+    private static void wordVal(Element e,String value){e.setAttributeNS(W,"w:val",value);}
+    private static void styleRich(Document d,Element t,String key,String value)throws IOException{
+        if(t==null||!(t.getParentNode() instanceof Element))throw new IOException("Unknown text object");
+        Element run=(Element)t.getParentNode();if(!W.equals(run.getNamespaceURI())||!"r".equals(run.getLocalName()))throw new IOException("Unsupported text run");
+        if("alignment".equals(key)){
+            if(!Arrays.asList("left","center","right","both").contains(value)||!(run.getParentNode() instanceof Element))throw new IOException("Invalid alignment");
+            Element par=(Element)run.getParentNode();if(!"p".equals(par.getLocalName()))throw new IOException("Unsupported paragraph");
+            Element props=direct(par,"pPr");if(props==null){props=d.createElementNS(W,"w:pPr");par.insertBefore(props,par.getFirstChild());}
+            wordVal(wordProperty(d,props,"jc"),value);return;
+        }
+        Element props=direct(run,"rPr");if(props==null){props=d.createElementNS(W,"w:rPr");run.insertBefore(props,run.getFirstChild());}
+        switch(key){
+            case "font":
+                if(value.length()<1||value.length()>80||!value.matches("[\\p{L}\\p{N} ._-]+"))throw new IOException("Invalid font");
+                Element font=wordProperty(d,props,"rFonts");for(String name:new String[]{"ascii","hAnsi","eastAsia","cs"})font.setAttributeNS(W,"w:"+name,value);break;
+            case "size":
+                double size;try{size=Double.parseDouble(value);}catch(NumberFormatException e){throw new IOException("Invalid size");}
+                if(!Double.isFinite(size)||size<4||size>144)throw new IOException("Invalid size");
+                wordVal(wordProperty(d,props,"sz"),Long.toString(Math.round(size*2)));break;
+            case "color":
+                if(!value.matches("[0-9A-Fa-f]{6}"))throw new IOException("Invalid color");wordVal(wordProperty(d,props,"color"),value.toUpperCase(Locale.ROOT));break;
+            case "bold":case "italic":case "underline":
+                if(!"true".equals(value)&&!"false".equals(value))throw new IOException("Invalid style flag");
+                String tag=key.equals("bold")?"b":key.equals("italic")?"i":"u";
+                Element prior=direct(props,tag);if(prior!=null)props.removeChild(prior);
+                if("true".equals(value)){Element e=wordProperty(d,props,tag);if(tag.equals("u"))wordVal(e,"single");}break;
+            default:throw new IOException("Unknown style property");
+        }
+    }
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
         File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
@@ -189,6 +247,11 @@ public final class OfficeEditorV679 {
                     Document doc=parse(zip,old);Map<String,Element> editable=editable(doc,name,richShared(zip));
                     Map<?,?> edits=(Map<?,?>)changes.get(name);if(edits.size()>16000)throw new IOException("Too many edits");
                     for(Map.Entry<?,?> edit:edits.entrySet()){
+                        if(edit.getKey() instanceof String&&((String)edit.getKey()).contains("@")){
+                            String[] key=((String)edit.getKey()).split("@",-1);
+                            if(!regenerate||!name.equals("word/document.xml")||key.length!=2||!(edit.getValue() instanceof String))throw new IOException("Unsupported format edit");
+                            styleRich(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;
+                        }
                         Element el=editable.get(edit.getKey());
                         if(el==null&&name.startsWith("xl/")&&edit.getKey() instanceof String)el=blankCell(doc,(String)edit.getKey());
                         if(el==null||!(edit.getValue() instanceof String))throw new IOException("Invalid edit");
