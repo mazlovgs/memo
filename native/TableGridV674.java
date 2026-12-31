@@ -10,6 +10,7 @@ public final class TableGridV674 {
         public String text="", fill="FFFFFF", family="Arial", color="000000";
         public double size=11;
         public boolean bold,italic;
+        public boolean wrap=true; // single-line physical form labels opt out
         public int borders=15; // left=1, right=2, top=4, bottom=8
         public String align="left";
         Cell(int r,int c,int rs,int cs){row=r;col=c;rows=rs;cols=cs;}
@@ -17,9 +18,10 @@ public final class TableGridV674 {
     public static final class Grid {
         public final int[] x,y; public final double sx,sy;
         public final List<Cell> cells;
-        public final boolean pageLayout;
+        public final boolean pageLayout,physicalFormV697;
         Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells){this(x,y,sx,sy,cells,false);}
-        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells,boolean pageLayout){this.x=x;this.y=y;this.sx=sx;this.sy=sy;this.cells=cells;this.pageLayout=pageLayout;}
+        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells,boolean pageLayout){this(x,y,sx,sy,cells,pageLayout,false);}
+        Grid(int[] x,int[] y,double sx,double sy,List<Cell> cells,boolean pageLayout,boolean physicalFormV697){this.x=x;this.y=y;this.sx=sx;this.sy=sy;this.cells=cells;this.pageLayout=pageLayout;this.physicalFormV697=physicalFormV697;}
         public int rows(){return y.length-1;}
         public int cols(){return x.length-1;}
     }

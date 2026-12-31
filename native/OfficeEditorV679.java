@@ -59,7 +59,7 @@ public final class OfficeEditorV679 {
         for(Element xf:elements(xx,S,"xf")){
             Element font=at(fonts,xf.getAttribute("fontId")),fill=at(fills,xf.getAttribute("fillId")),border=at(borders,xf.getAttribute("borderId")),alignment=first(xf,"alignment");
             int mask=0;String[] edges={"left","right","top","bottom"};for(int i=0;i<4;i++)if(!attr(first(border,edges[i]),"style","").isEmpty())mask|=1<<i;
-            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left")));
+            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left"),"wrap",!"0".equals(attr(alignment,"wrapText","1"))));
         }return out;
     }
     private static Set<String> richShared(ZipFile zip)throws Exception{
@@ -129,6 +129,7 @@ public final class OfficeEditorV679 {
                 if(sheet){
                     String index=name.replaceAll("^xl/worksheets/sheet|\\.xml$","");
                     var sourceInfo=zip.getEntry("xl/tospikSource"+index+".xml");
+                    if(zip.getEntry("xl/tospikForm"+index+".xml")!=null)info.put("physicalFormV697",true);
                     var drawing=zip.getEntry("xl/drawings/drawing"+index+".xml");
                     if(zip.getEntry("xl/tospikInline"+index+".xml")!=null&&drawing!=null){
                         String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";

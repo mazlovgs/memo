@@ -342,7 +342,12 @@ class ExtraTools(private val context: Context,
                     }else emptyList()
                     OperationProgressV64.stage(completed,selected.size,3,5)
                     OperationProgressV64.phase("layout")
-                    val page=OfficeConversionV688.excelPageV691(context,bmp,w,h,words,args["tableEngine"] as? String?:"auto",visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
+                    val engine=args["tableEngine"] as? String?:"auto"
+                    // PDF tools only. Camera Office, manually selected table engines,
+                    // and explicitly flattened workbooks keep the prior routing.
+                    val form=if(engine=="auto"&&args["singleSheet"]!=true&&selected.size<=20&&words.isNotEmpty())
+                        PdfLayoutV669.openFormV697(doc,i,bmp,w,h,words,native.isNotEmpty()) else null
+                    val page=if(form!=null)OfficeConversionV688.ExcelPageV691(form,null) else OfficeConversionV688.excelPageV691(context,bmp,w,h,words,engine,visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
                     val grid=page.grid
                     inlinePictures.add(page.picture)
                     OperationProgressV64.stage(completed,selected.size,4,5)

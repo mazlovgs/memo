@@ -396,7 +396,7 @@ public final class OfficeDocuments {
                         }
                     }else{
                         if(widths.length<g.cols())widths=Arrays.copyOf(widths,g.cols());
-                        for(int c=0;c<g.cols();c++)widths[c]=Math.max(widths[c],Math.max(.5,Math.min(255,((g.x[c+1]-g.x[c])*g.sx*96/72-5)/7)));
+                        for(int c=0;c<g.cols();c++)widths[c]=Math.max(widths[c],Math.max(g.physicalFormV697?.15:.5,Math.min(255,((g.x[c+1]-g.x[c])*g.sx*96/72-(g.physicalFormV697?0:5))/(g.physicalFormV697?8:7))));
                         TableGridV674.Cell[][] matrix=new TableGridV674.Cell[g.rows()][g.cols()];
                         for(TableGridV674.Cell c:g.cells){
                             for(int a=c.row;a<c.row+c.rows;a++)for(int b=c.col;b<c.col+c.cols;b++)matrix[a][b]=c;
@@ -410,9 +410,9 @@ public final class OfficeDocuments {
                             for(int c=0;c<g.cols();c++){var cell=matrix[r][c];if(cell.row!=r||cell.col!=c||cell.text.isEmpty())continue;
                                 double usable=(g.x[c+cell.cols]-g.x[c])*g.sx-4;
                                 int lines=0;for(String line:cell.text.split("\\R",-1))lines+=Math.max(1,(int)Math.ceil(line.codePointCount(0,line.length())*cell.size*.52/Math.max(1,usable)));
-                                if(picture==null||picture.editableWords<0)rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
+                                if(!g.physicalFormV697&&(picture==null||picture.editableWords<0))rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
                             }
-                            rowHeight=Math.max(2,Math.min(409,rowHeight));
+                            rowHeight=Math.max(g.physicalFormV697?0.75:2,Math.min(409,rowHeight));
                             if(picture!=null){
                                 pictureRowHeights.add(rowHeight);
                                 List<OfficeVisualXlsxV690.InlinePicture> allPictures=new ArrayList<>(picture.additional);allPictures.add(picture);
@@ -424,6 +424,9 @@ public final class OfficeDocuments {
                             data.append("<row r=\"").append(index).append("\" ht=\"").append(rowHeight).append("\" customHeight=\"1\">");
                             for(int c=0;c<g.cols();c++){
                                 TableGridV674.Cell cell=matrix[r][c];
+                                // A physical form keeps its measured widths/heights, but
+                                // white unstyled empty cells need not consume XML/editor limits.
+                                if(g.physicalFormV697&&cell.text.isEmpty()&&cell.rows==1&&cell.cols==1&&cell.borders==0&&"FFFFFF".equals(cell.fill))continue;
                                 int style=styles.get(gridStyleKey(cell));
                                 // Only the top-left cell carries value; covered cells retain border/fill.
                                 appendCell674(data,col(c)+index,cell.row==r&&cell.col==c?cell.text:"",style,numeric);
@@ -440,7 +443,7 @@ public final class OfficeDocuments {
                 sh.append("<sheetViews><sheetView workbookViewId=\"0\" showGridLines=\"0\"/></sheetViews>");
                 if(widths.length>0){
                     sh.append("<cols>");
-                    for(int c=0;c<widths.length;c++)sh.append("<col min=\"").append(c+1).append("\" max=\"").append(c+1).append("\" width=\"").append(Math.max(.5,widths[c])).append("\" customWidth=\"1\"/>");
+                    for(int c=0;c<widths.length;c++)sh.append("<col min=\"").append(c+1).append("\" max=\"").append(c+1).append("\" width=\"").append(Math.max(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697?.15:.5,widths[c])).append("\" customWidth=\"1\"/>");
                     sh.append("</cols>");
                 }
                 sh.append("<sheetData>").append(data).append("</sheetData>");
@@ -450,6 +453,7 @@ public final class OfficeDocuments {
                     if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'Sayfa ").append(k).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
                 }
                 if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeights,grids.get(i).x,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
+                if(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697)put(z,"xl/tospikForm"+k+".xml","<form version=\"1\"/>");
                 put(z,name,sh.append("</worksheet>").toString());
             }
             OfficeVisualXlsxV690.append(z,count,views,mediaDir,types,wb,rs);
@@ -461,7 +465,7 @@ public final class OfficeDocuments {
         }
     }
     private static String gridStyleKey(TableGridV674.Cell c){
-        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders;
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders+"|"+c.wrap;
     }
     private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
         if(value.length()>32767)throw new IOException("Cell too long");
@@ -477,7 +481,7 @@ public final class OfficeDocuments {
         for(TableGridV674.Cell c:cells){
             fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/><color rgb=\"FF").append(c.color.matches("[0-9A-Fa-f]{6}")?c.color:"000000").append("\"/></font>");
             fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
-            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"1\"/></xf>");
+            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"").append(c.wrap?1:0).append("\"/></xf>");
             i++;
         }
         StringBuilder borders=new StringBuilder("<borders count=\"16\">");

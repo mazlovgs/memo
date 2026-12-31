@@ -3303,7 +3303,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.9.6',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.9.7',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5478,6 +5478,8 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   String _flashV693='auto';
   bool _switchingV677=false;
   List<String> _codesV677=[];
+  int _codeRequestV697=0;
+  bool _codeResettingV697=false;
   final _codeHistoryV693=<ScannerCodeV693>[];
   List<ScannerCodeV693> _currentCodesV693=[];
   Future<void> _persistCodesV694()async{
@@ -5511,8 +5513,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     })));}finally{await _persistCodesV694();if(mounted){if(clearedCurrent)await _clearCodesV693();await _setScanPaused(false);if(mounted)setState((){});}}
   }
   Future<void> _clearCodesV693()async{
-    await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':true}).catchError((Object _){});
+    if(_codeResettingV697)return;
+    _codeResettingV697=true;_codeRequestV697++;
+    try{await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':true}).catchError((Object _){});
     if(mounted)setState((){_codesV677=[];_currentCodesV693=[];});
+    }finally{_codeRequestV697++;_codeResettingV697=false;}
   }
   double _zoomV695=1,_minZoomV695=1,_maxZoomV695=1,_zoomStartV695=1;
   bool _pinchV695=false;
@@ -5576,6 +5581,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   }
   Future<void> _changeModeV677(String? selected)async{
     if(_capturing||_switchingV677||_sessionPages.isNotEmpty||selected==_profileV677)return;
+    _codeRequestV697++;
     setState((){_switchingV677=true;_profileV677=selected;_categoryV693=scannerCategoryV693(selected);_codesV677=[];_currentCodesV693=[];_error=null;_batchV677=scannerBatchDefaultV693(selected);if(selected=='Vesikalık'||selected=='QR')_autoScan=false;_awaitingNext=false;_docFound=false;_stable=false;_liveCorners=[];_retryAfter=null;_focusRetries=0;_movedRetries=0;});
     widget.onProfileV677?.call(selected);
     try{await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':_codeV677});}
@@ -5650,13 +5656,14 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   void _startLiveStatePolling() {
     _livePollTimer?.cancel();
     _livePollTimer = Timer.periodic(const Duration(milliseconds: 65), (_) async {
-      if (!mounted || _capturing || _polling || _leaving || _switchingV677 || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted || _capturing || _polling || _leaving || _switchingV677 || _codeResettingV697 || ModalRoute.of(context)?.isCurrent != true) return;
       _polling = true;
       try {
+        final requestV697=_codeRequestV697;
         final state = await widget.channel.invokeMapMethod<String, dynamic>('getLiveScanState');
         if (!mounted || _leaving || _capturing || state == null || ModalRoute.of(context)?.isCurrent != true) return;
 
-        if(_switchingV677)return;
+        if(_switchingV677||_codeResettingV697||requestV697!=_codeRequestV697)return;
         final zr=(state['zoomV695'] as num?)?.toDouble()??1;
         final zl=(state['minZoomV695'] as num?)?.toDouble()??1;
         final zh=(state['maxZoomV695'] as num?)?.toDouble()??1;
@@ -5666,12 +5673,21 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         if(_codeV677){
           final raw=state['codesV677'];final formats=state['codeFormatsV693'];
           final values=raw is List?raw.whereType<String>().toList():<String>[];
-          if(_ready!=(state['ready']==true)||!listEquals(values,_codesV677))setState((){
-            _ready=state['ready']==true;_codesV677=values;
-            _currentCodesV693=[for(final v in values) _codeHistoryV693.where((c)=>c.value==v).firstOrNull??ScannerCodeV693(v,formats is Map?(formats[v] as String? ?? 'CODE'):'CODE')];
-            for(final c in _currentCodesV693){if(!c.sensitive&&codePersistableV694(c.value,c.format)&&!_codeHistoryV693.any((old)=>old.value==c.value))_codeHistoryV693.insert(0,c);}
-            if(_codeHistoryV693.length>100)_codeHistoryV693.removeRange(100,_codeHistoryV693.length);
-            unawaited(_persistCodesV694());
+          String formatOf(String v)=>formats is Map?(formats[v] as String? ?? 'CODE'):'CODE';
+          final changed=!listEquals(values,_codesV677)||_currentCodesV693.any((c)=>formatOf(c.value)!=c.format);
+          if(_ready!=(state['ready']==true)||changed)setState((){
+            _ready=state['ready']==true;
+            if(changed){
+              _codesV677=values;
+              _currentCodesV693=[for(final v in values) ScannerCodeV693(v,formatOf(v))..name=(_codeHistoryV693.where((c)=>c.value==v&&c.format==formatOf(v)).firstOrNull?.name??'')];
+              var historyChanged=false;
+              for(final c in _currentCodesV693){if(!c.sensitive&&codePersistableV694(c.value,c.format)){
+                _codeHistoryV693.removeWhere((old)=>old.value==c.value&&old.format==c.format);
+                _codeHistoryV693.insert(0,c);historyChanged=true;
+              }}
+              if(_codeHistoryV693.length>100)_codeHistoryV693.removeRange(100,_codeHistoryV693.length);
+              if(historyChanged)unawaited(_persistCodesV694());
+            }
           });
           return;
         }
@@ -5918,7 +5934,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             ),
             const SizedBox(height: 6),
             if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
-              Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?_v670('Hassas kod algılandı','Sensitive code detected','Sensibler Code erkannt'):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
+              Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?sensitiveCodeLabelV697(_codesV677.first):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
               Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
                 for(final a in <(IconData,String,VoidCallback?)>[
                   (Icons.info_outline,_v670('Bilgiler','Details','Details'),_codesV677.isEmpty?null:()=>_showCodesV683()),

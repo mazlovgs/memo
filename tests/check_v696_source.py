@@ -1,8 +1,9 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 def read(n):return (r/n).read_text()
-assert 'version: 1.4.80+83' in read('pubspec.yaml')
-assert 'TospikPDF V6.9.6' in read('lib/main.dart')
+from release_version import PACKAGE_VERSION, DISPLAY_VERSION
+assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
+assert f'TospikPDF {DISPLAY_VERSION}' in read('lib/main.dart')
 assert 'codeConfirmationV696.accept(readLiveCodesV677(proxy))' in read('native/MainActivity.kt')
 assert 'codePersistableV694(c.value,c.format)' in read('lib/main.dart')
 assert 'if(!code.sensitive)SelectableText(code.value)' in read('lib/scanner_v693.dart')

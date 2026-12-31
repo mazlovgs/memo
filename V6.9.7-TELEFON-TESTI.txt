@@ -1,0 +1,16 @@
+TOSPIKPDF V6.9.7 (1.4.81+84) — TELEFON KABUL TESTLERİ
+ÖNCE: V696+HOTFIX1 üzerine V697 PATCH; GitHub APK CI sonucu başarılı olmalı. Çalışan eski APK'yı sakla. Test sonucu başına başarılı/başarısız/test edilmedi yaz. Hata olursa ekran görüntüsü, sürüm, süre ve güvenli kaynak dosya gönder. Gerçek giriş QR tokenı paylaşma.
+1. QR: iki farklı güvenli normal QR'yi art arda aynı kamera oturumunda göster; Yeniden tara'ya basmadan ikinci içerik değişsin. Boş görüntüde son sonuç kalsın. Aynı kodda tekrar geçmiş kaydı oluşmasın.
+2. QR Yeniden tara; eski sonuç temizlenmeli. Yeni kodu okut. Bilgiler, Geçmiş, ayarlar aç/kapat, belge moduna geç ve QR'ye dön; önceki yanıt geri gelmemeli.
+3. Güvenli test URL ve ürün barkodları (EAN13/EAN8/UPC) okut. Aç/Kopyala/Paylaş yalnızca kullanıcı eylemi. QR'nin yanlış doğrusal barkod olarak algılanmadığını kontrol et. Sonuç gecikmesi, takılma ve ısınma notu.
+4. Telegram ve WhatsApp için gerçek token yerine sentetik giriş/eşleme bağlantısı kullan; sağlayıcı güvenilir tanınıyorsa isim, aksi durumda genel hassas uyarı. İçerik, kopyalama, açma, paylaşma, arama ve kalıcı kayıt olmamalı. Normal WhatsApp iletişim bağlantısı çalışmalı.
+5. Araçlar > PDF -> Excel > Otomatik > sayfalar ayrı. Orijinal Registration 27.4 KB PDF kullan. Başlık, çizgiler, kutular, boş alan, okunabilirlik, form görünümü, süre kontrol et. Orijinal PDF ve gerçek XLSX dosyası gönder.
+6. Form hücresindeki boş çizgiye yaz, kaydet, yeniden aç; metin ve kenarlık aynı kalmalı, orijinal dosya korunmalı. Başka Excel uygulamasında aç ve yazdırma önizlemesinde tek A4 kontrol et.
+7. Kaynak PDF doğal metinli form, taranmış form, çizgili veri tablosu, fotoğraflı belge ve karma PDF ayrı test. Yanlış form rotasıyla fotoğraf/metin kaybı olmadığını kontrol et. Manuel tablo motoru ve tek sayfada birleştir seçeneği eski gibi çalışmalı.
+8. Önce/sonra yan yana görünüm: üst hizalama, satır/sütun başlığı kaldırılmış gerçek Excel çıktısı, yakınlaştırma ve dosyayı dahili açma. Senkron zoom bu sürümde yok.
+9. Kamera -> Excel aynı Alkmene, aynı filtre ve çekim; önceki 10 düzenlenebilir alan referansı, kadın, iki şişe, logo, renkli şerit. EARTH yatay fotoğraf ve üç sütun. Tekli/çoklu aynı görüntü. Gerçek XLSX gönder.
+10. Excel görsel seçme, taşıma, boyutlandırma, 90 derece döndürme, silme; kaydet/reopen, kalan medya ve metin hücreleri. Mevcut Word biçimlendirme ve font paneli.
+11. Kitap 0/90/180/270, manuel yön ve ayırma, sayfa yönetimi çoğalt/sil/geri al. Kullanıcının yeterli bulduğu kitap akışı korunmalı.
+12. Normal kamera hızlı belge algılama, varsayılan manuel başlangıç, istenirse otomatik, pinch/odak, Akıllı Sil, Akıllı Form. 43 araç, Premium ve Premium test, universal APK ve çevrimdışı çalışma.
+13. OCR iptal, tekrar deneme, art arda 5 belge; alternatif motorun çağrıldığı kontrollü durumda iptal/zaman aşımı/yeniden başlatma. Çağrılmadığı için donma görülmemesi gerçek native stabilite kanıtı değildir.
+14. Hata çıkarsa APK/CI hata logunu veya gerçek çıktı dosyalarını ilet; bütün yeni görevleri telefon testi tamamlanmadan tamamlandı sayma.

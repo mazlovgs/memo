@@ -1183,8 +1183,8 @@ class _WorkspacePreviewV48 extends StatefulWidget {
   final String path;
   final bool pdf,image;
   final double previewHeight;
-  final bool expand;
-  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image,this.previewHeight=250,this.expand=false});
+  final bool expand,comparisonTopV697;
+  const _WorkspacePreviewV48({super.key,required this.channel,required this.path,required this.pdf,required this.image,this.previewHeight=250,this.expand=false,this.comparisonTopV697=false});
   @override
   State<_WorkspacePreviewV48> createState()=>_WorkspacePreviewV48State();
 }
@@ -1205,18 +1205,18 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
   });
   @override
   Widget build(BuildContext context){
-    final preview=ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Center(
+    final preview=ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Align(alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center,
       child:InteractiveViewer(key:ValueKey('preview-page/$_page'),minScale:1,maxScale:5,
-        child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,cacheWidth:1600,
+        child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center,cacheWidth:1600,
           errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined,size:40)):
           !widget.pdf?const Icon(Icons.description_outlined,size:60):
           _count<0?const _UiText('Önizleme kullanılamıyor.'):
           FutureBuilder<Uint8List?>(future:_pageFuture,builder:(ctx,snap){
             if(snap.hasError)return const _UiText('Önizleme kullanılamıyor.');
-            if(snap.hasData)return Image.memory(snap.data!,fit:BoxFit.contain);
+            if(snap.hasData)return Image.memory(snap.data!,fit:BoxFit.contain,alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center);
             return const Center(child:CircularProgressIndicator());
           }))));
-    return Card(clipBehavior:Clip.antiAlias,child:Column(children:[
+    return Card(margin:widget.comparisonTopV697?EdgeInsets.zero:null,clipBehavior:Clip.antiAlias,child:Column(children:[
       if(widget.expand)Expanded(child:preview)else SizedBox(height:widget.previewHeight,child:preview),
       if(widget.pdf&&_count>0)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         IconButton(tooltip:_ui('Önceki sayfa'),onPressed:_page>0?()=>_load(_page-1):null,icon:const Icon(Icons.chevron_left)),

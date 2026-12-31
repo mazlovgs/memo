@@ -53,6 +53,20 @@ object PdfLayoutV669 {
             OfficeDocuments.PositionedText(word.text,b.left.toDouble(),b.top.toDouble(),b.width().toDouble(),b.height().toDouble(),b.height()*.88,"Arial",false,false)
         }
     }
+    /** New form-first candidate, deliberately scoped to PDF tools. Unsupported
+     * native images or populated widget appearances retain the old route. */
+    fun openFormV697(doc:PDDocument,index:Int,bitmap:android.graphics.Bitmap,pw:Int,ph:Int,words:List<OfficeDocuments.PositionedText>,nativeText:Boolean):TableGridV674.Grid?{
+        if(bitmap.width.toLong()*bitmap.height>8_000_000L||words.isEmpty())return null
+        if(nativeText&&PdfFormGeometryV697.hasNativeImages(doc.getPage(index)))return null
+        val evidence=PdfFormGeometryV697.collect(doc,index,bitmap.width,bitmap.height)
+        if(evidence.unsupportedFilledWidget)return null
+        OperationProgressV64.check()
+        val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+        val form=OpenFormLayoutV697.detect(pixels,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words,evidence.strokes,evidence.controls,nativeText)?:return null
+        OperationProgressV64.check()
+        android.util.Log.d("OfficeV697","form_labels=${form.labels} controls=${form.controls} rules=${form.rules} vertical=${form.verticalRules} native_rules=${form.nativeRules}")
+        return form.grid
+    }
     fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>,context:android.content.Context?=null,engine:String="auto"):TableGridV674.Grid?{
         if(words.isEmpty())return null
         val pixels=IntArray(bitmap.width*bitmap.height)

@@ -194,7 +194,9 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   Widget worksheet(){
     final cells=values,coords=cells.keys.map(coordinate).whereType<(int,int)>().toList();
     final widths=(part['widths'] as Map? ?? const {}),heights=(part['heights'] as Map? ?? const {});
+    final physical=part['physicalFormV697']==true;
     var rows=0,cols=0;
+    if(physical)for(final k in widths.keys){cols=math.max(cols,int.tryParse('$k')??0);}
     for(final c in coords){rows=math.max(rows,c.$1);cols=math.max(cols,c.$2);}
     for(final k in heights.keys){rows=math.max(rows,int.tryParse('$k')??0);}
     // Width ranges can describe the entire Excel grid; use actual cells, merges
@@ -208,7 +210,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     }
     if(rows==0||cols==0)return Center(child:Text(tr('Düzenlenebilir hücre yok','No editable cells','Keine bearbeitbaren Zellen')));
     if(rows>3000||cols>200)return Center(child:Text(tr('Bu tablo dahili düzenleyici sınırını aşıyor','This sheet exceeds the internal editor limit','Dieses Blatt überschreitet das interne Editorlimit')));
-    double width(int c)=>(((widths['$c'] as num? ?? 12)*7)+5).clamp(8,1790).toDouble();
+    double width(int c)=>(((widths['$c'] as num? ?? 12)*(physical?8:7))+(physical?0:5)).clamp(physical?1.0:8.0,1790).toDouble();
     final mergeMap=<String,(int,int)>{},covered=<String>{};
     for(final ref in (part['merges'] as List).whereType<String>()){
       final ends=ref.split(':');if(ends.length!=2)continue;
@@ -233,7 +235,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       }
       cellStyles[id]=base;
     }
-    final x=<double>[36],y=<double>[28];
+    final x=<double>[widget.readOnlyPreview?0:36],y=<double>[widget.readOnlyPreview?0:28];
     for(var c=1;c<=cols;c++){x.add(x.last+width(c));}
     final calculated=List<double>.filled(rows,25);
     for(final e in cells.entries){
@@ -246,7 +248,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     }
     for(var r=1;r<=rows;r++){
       final declared=heights['$r'] as num?;
-      y.add(y.last+(declared!=null?math.max(2.0,declared.toDouble()*96/72):math.max(23.0,calculated[r-1])));
+      y.add(y.last+(declared!=null?math.max(physical?1.0:2.0,declared.toDouble()*96/72):math.max(23.0,calculated[r-1])));
     }
     double canvasW=x.last,canvasH=y.last;
     for(final o in inlineObjectsV691){
@@ -257,12 +259,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         canvasH=math.max(canvasH,y[r]+(o['dy'] as num).toDouble()+(o['h'] as num).toDouble());
       }
     }
-    final gridColor=widget.readOnlyPreview&&part['hideGridLines']==true?Colors.transparent:theme.outlineVariant;
-    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:const EdgeInsets.symmetric(horizontal:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
+    final gridColor=(physical||widget.readOnlyPreview&&part['hideGridLines']==true)?Colors.transparent:theme.outlineVariant;
+    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.symmetric(horizontal:physical?0.5:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
       color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:rgb(style?['fill'],theme.surface),
-      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:true,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
+      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:!(physical&&style?['wrap']==false),overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
-      final fullPage=part['fitPage']==true||(rows<=80&&cols<=30);
+      final fullPage=physical||part['fitPage']==true||(rows<=80&&cols<=30);
       final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
       // Selection and keyboard must not continuously shrink the whole page.
       if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
@@ -276,8 +278,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           if(l+w<left||l>right||t+h<top||t>bottom)return;
           children.add(Positioned(left:l*ratio,top:t*ratio,width:w*ratio,height:h*ratio,child:FittedBox(fit:BoxFit.fill,child:SizedBox(width:w,height:h,child:child))));
         }
-        add(0,0,36,28,tile('',header:true));
-        for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;add(x[c-1],0,x[c]-x[c-1],28,tile(column(c),header:true));}
+        if(!widget.readOnlyPreview)add(0,0,36,28,tile('',header:true));
+        if(!widget.readOnlyPreview)for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;add(x[c-1],0,x[c]-x[c-1],28,tile(column(c),header:true));}
         void cell(int r,int c){
           final id='${column(c)}$r';if(covered.contains(id))return;
           final end=mergeMap[id]??(r,c);
@@ -286,7 +288,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         final rendered=<String>{};
         for(var r=1;r<=rows;r++){
           if(y[r]<top||y[r-1]>bottom)continue;
-          add(0,y[r-1],36,y[r]-y[r-1],tile('$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
+          if(!widget.readOnlyPreview)add(0,y[r-1],36,y[r]-y[r-1],tile('$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
           for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final id='${column(c)}$r';rendered.add(id);cell(r,c);}
         }
         for(final id in mergeMap.keys){if(rendered.contains(id))continue;final rc=coordinate(id)!;cell(rc.$1,rc.$2);}
@@ -372,7 +374,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     if(available.isEmpty)return Center(child:Text(tr('Karşılaştırılabilir belge yok','No comparable document','Kein vergleichbares Dokument')));
     final index=available.indexOf(page);
     return Column(children:[
-      Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:3),child:Text(richPagesV688.isNotEmpty||part['sheet']==true?tr('Biçimli belge önizlemesi','Formatted document preview','Formatierte Dokumentvorschau'):tr('Metin önizlemesi','Text preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall,textAlign:TextAlign.center)),
+      SizedBox(height:34,child:Center(child:Text(richPagesV688.isNotEmpty||part['sheet']==true?tr('Biçimli belge önizlemesi','Formatted document preview','Formatierte Dokumentvorschau'):tr('Metin önizlemesi','Text preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis))),
       if(available.length>1)Row(children:[IconButton(onPressed:index<=0?null:(){setState((){page=available[index-1];visualPage=0;});loadMedia();},icon:const Icon(Icons.chevron_left)),Expanded(child:Text('${index+1}/${available.length}',textAlign:TextAlign.center)),IconButton(onPressed:index<0||index>=available.length-1?null:(){setState((){page=available[index+1];visualPage=0;});loadMedia();},icon:const Icon(Icons.chevron_right))]),
       Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
     ]);

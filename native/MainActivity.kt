@@ -198,6 +198,7 @@ private class CameraXPreviewView(
             var meteredAtV600=0L
             var lastCodeV677=0L
             val codeConfirmationV696=BarcodeRulesV695.Confirmation()
+            val codeSelectionV697=BarcodeRulesV695.LiveSelectionV697()
             analysis.setAnalyzer(analysisExecutor) { proxy ->
                 try {
                     val now = SystemClock.elapsedRealtime()
@@ -205,18 +206,22 @@ private class CameraXPreviewView(
                     if (analysisEpochV598 != epoch) {
                         tracker.reset()
                         codeConfirmationV696.reset()
+                        codeSelectionV697.reset(CameraXBridge.codeFormatsV693)
                         previousVerified = emptyArray()
                         analysisEpochV598 = epoch
                     }
                     if(CameraXBridge.codeModeV677){
-                        if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeFormatsV693.isEmpty()&&now-lastCodeV677>=250L){
+                        if(!disposed&&!CameraXBridge.scanPausedV598&&now-lastCodeV677>=250L){
                             lastCodeV677=now
                             val codes=codeConfirmationV696.accept(readLiveCodesV677(proxy))
-                            if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView){
-                                CameraXBridge.codeFramesV695++
-                                CameraXBridge.codeLastMsV695=SystemClock.elapsedRealtime()-now
-                                // Latch successful scans until the explicit rescan action.
-                                if(codes.isNotEmpty()){CameraXBridge.codeFormatsV693=codes;CameraXBridge.codesV677=codes.keys.toList()}
+                            synchronized(CameraXBridge){
+                                if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView){
+                                    CameraXBridge.codeFramesV695++
+                                    CameraXBridge.codeLastMsV695=SystemClock.elapsedRealtime()-now
+                                    val selection=codeSelectionV697.update(codes,SystemClock.elapsedRealtime())
+                                    // Blank frames retain the last result; a different confirmed code replaces it.
+                                    if(selection!=CameraXBridge.codeFormatsV693){CameraXBridge.codeFormatsV693=selection;CameraXBridge.codesV677=selection.keys.toList()}
+                                }
                             }
                         }
                         return@setAnalyzer
@@ -925,18 +930,22 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "setLiveScanPausedV598" -> {
-                        CameraXBridge.scanPausedV598 = call.argument<Boolean>("paused") == true
-                        CameraXBridge.scanEpochV598++
-                        CameraXBridge.scanState = LiveDocumentState()
+                        synchronized(CameraXBridge){
+                            CameraXBridge.scanPausedV598 = call.argument<Boolean>("paused") == true
+                            CameraXBridge.scanEpochV598++
+                            CameraXBridge.scanState = LiveDocumentState()
+                        }
                         result.success(null)
                     }
                     "setLiveCodeModeV677" -> {
-                        CameraXBridge.codeModeV677=call.argument<Boolean>("enabled")==true
-                        CameraXBridge.codeFramesV695=0L;CameraXBridge.codeLastMsV695=0L
-                        CameraXBridge.codesV677=emptyList()
-                        CameraXBridge.codeFormatsV693=emptyMap()
-                        CameraXBridge.scanEpochV598++
-                        CameraXBridge.scanState=LiveDocumentState()
+                        synchronized(CameraXBridge){
+                            CameraXBridge.codeModeV677=call.argument<Boolean>("enabled")==true
+                            CameraXBridge.codeFramesV695=0L;CameraXBridge.codeLastMsV695=0L
+                            CameraXBridge.codesV677=emptyList()
+                            CameraXBridge.codeFormatsV693=emptyMap()
+                            CameraXBridge.scanEpochV598++
+                            CameraXBridge.scanState=LiveDocumentState()
+                        }
                         result.success(null)
                     }
                     "getLiveScanState" -> {
@@ -955,11 +964,12 @@ class MainActivity : FlutterFragmentActivity() {
                             !stable -> "Belge bulundu. Hazırlanıyor..."
                             else -> "Belge sabitlendi."
                         }
-                        val codes=CameraXBridge.codeFormatsV693
+                        val (codes,codeEpoch)=synchronized(CameraXBridge){CameraXBridge.codeFormatsV693 to CameraXBridge.scanEpochV598}
                         result.success(mapOf(
                             "ready" to ready, "error" to CameraXBridge.lastError,
                             "codesV677" to codes.keys.toList(),
                             "codeFormatsV693" to codes,
+                            "codeEpochV697" to codeEpoch,
                             "codeFramesV695" to CameraXBridge.codeFramesV695,
                             "codeLastMsV695" to CameraXBridge.codeLastMsV695,
                             "zoomV695" to (CameraXBridge.activeCamera?.cameraInfo?.zoomState?.value?.zoomRatio?:1f),

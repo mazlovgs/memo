@@ -29,9 +29,24 @@ String scannerFilterV693(String? profile)=>switch(profile){
 
 /// Sensitive
 /// payloads never become history entries and cannot be sent to a search service.
+String codePairingProviderV697(String raw){
+  if(raw.length>8192)return '';
+  try{
+    final u=Uri.tryParse(raw.trim());if(u==null)return '';
+    final scheme=u.scheme.toLowerCase(),host=u.host.toLowerCase(),path='/${u.pathSegments.join('/').toLowerCase()}';
+    final pairing=RegExp(r'login|linked[_/-]?devices|device[_/-]?(?:link|pair)|pairing|link[_/-]?device').hasMatch('$path/$host');
+    if(scheme=='tg'&&(host=='login'||path=='/login'))return 'Telegram';
+    if((scheme=='whatsapp'&&(['linkdevice','pairing'].contains(host)||pairing))||(['http','https'].contains(scheme)&&['web.whatsapp.com','wa.me','whatsapp.com','www.whatsapp.com'].contains(host)&&pairing))return 'WhatsApp';
+  }catch(_){}
+  return '';
+}
+String sensitiveCodeLabelV697(String raw){
+  final provider=codePairingProviderV697(raw);
+  return provider.isEmpty?_v670('Hassas kod algılandı','Sensitive code detected','Sensibler Code erkannt'):_v670('$provider giriş / cihaz eşleme kodu','$provider sign-in / device pairing code','$provider Anmelde- / Kopplungscode');
+}
 bool codeSensitiveV693(String raw) {
   final value=raw.trim();
-  if(value.toUpperCase().startsWith('WIFI:'))return true;
+  if(value.length>8192||value.toUpperCase().startsWith('WIFI:')||codePairingProviderV697(value).isNotEmpty||RegExp(r'^[0-9]{1,3}@[A-Za-z0-9+/_=-]{16,}(?:,[A-Za-z0-9+/_=-]{12,}){2,5}$').hasMatch(value))return true;
   final u=Uri.tryParse(value);
   if(u==null||value.length>8192)return true;
   if(u.hasFragment||u.userInfo.isNotEmpty||RegExp(r'linked[_/-]?devices|device[_/-]?link|pairing',caseSensitive:false).hasMatch(u.pathSegments.join('/')))return true;
@@ -86,11 +101,11 @@ class _ScannerCodeDetailsV693State extends State<_ScannerCodeDetailsV693>{
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.history?_v670('Tarama geçmişi','Scan history','Scanverlauf'):_v670('Kod bilgileri','Code details','Code-Details'))),body:ListView(padding:const EdgeInsets.all(16),children:[
     if(codes.isEmpty)Text(_v670('Henüz kayıt yok.','No scans yet.','Noch keine Scans.')),
     for(final code in codes)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[const Icon(Icons.qr_code_scanner),const SizedBox(width:10),Expanded(child:Text(code.name.isEmpty?code.format:code.name,style:Theme.of(context).textTheme.titleMedium)),
+      Row(children:[const Icon(Icons.qr_code_scanner),const SizedBox(width:10),Expanded(child:Text(code.sensitive?sensitiveCodeLabelV697(code.value):code.name.isEmpty?code.format:code.name,style:Theme.of(context).textTheme.titleMedium)),
         if(!code.sensitive)IconButton(icon:const Icon(Icons.edit_outlined),tooltip:_v670('Yeniden adlandır','Rename','Umbenennen'),onPressed:()=>_rename(code)),
         IconButton(icon:const Icon(Icons.delete_outline),tooltip:_ui('Sil'),onPressed:(){widget.onDelete(code);setState(()=>codes.remove(code));}),
       ]),
-      Text(code.time.toLocal().toString().substring(0,19),style:Theme.of(context).textTheme.bodySmall),
+      Text('${code.format} • ${code.time.toLocal().toString().substring(0,19)}',style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:8),
       if(code.sensitive)Text(_v670('Hassas veya özel bağlantı. Geçmişe kaydedilmez ve otomatik açılmaz.','Sensitive or special link. Not saved in history or opened automatically.','Sensible oder spezielle Verknüpfung. Kein Verlauf oder automatisches Öffnen.'),style:TextStyle(color:Theme.of(context).colorScheme.error)),
       if(!code.sensitive)SelectableText(code.value) else Text(_v670('Giriş veya cihaz eşleme kodu gizlendi. İlgili uygulamadan okutun.','Sign-in or device pairing code hidden. Scan using its own app.','Anmelde- oder Kopplungscode verborgen. In der jeweiligen App scannen.')),

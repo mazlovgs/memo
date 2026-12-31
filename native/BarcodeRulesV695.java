@@ -32,6 +32,21 @@ public final class BarcodeRulesV695 {
             previous=valid;return java.util.Map.of();
         }
     }
+    /** Keep a successful result through empty frames, while allowing a different
+     * confirmed code to replace it. Epoch/reset is owned by the camera bridge.
+     * A recent matrix code cannot be replaced by an incidental linear pattern. */
+    public static final class LiveSelectionV697 {
+        private java.util.Map<String,String> selected=java.util.Map.of();
+        private long lastMatrix=-1;
+        private static boolean matrix(java.util.Map<String,String> codes){return codes.values().stream().anyMatch(f->java.util.Set.of("QR_CODE","DATA_MATRIX","AZTEC","PDF_417").contains(f));}
+        public void reset(java.util.Map<String,String> current){selected=java.util.Map.copyOf(current);lastMatrix=-1;}
+        public java.util.Map<String,String> update(java.util.Map<String,String> confirmed,long now){
+            if(confirmed.isEmpty())return selected;
+            if(matrix(confirmed)){lastMatrix=now;selected=java.util.Map.copyOf(confirmed);return selected;}
+            if(matrix(selected)&&lastMatrix>=0&&now>=lastMatrix&&now-lastMatrix<1000L)return selected;
+            selected=java.util.Map.copyOf(confirmed);return selected;
+        }
+    }
     private static boolean checksum(String v){
         int sum=0,m=3;for(int i=v.length()-2;i>=0;i--){sum+=(v.charAt(i)-'0')*m;m=4-m;}
         return (10-sum%10)%10==v.charAt(v.length()-1)-'0';
