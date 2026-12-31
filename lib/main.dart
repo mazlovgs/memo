@@ -3303,7 +3303,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.9.7',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.9.8',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5935,6 +5935,10 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
             const SizedBox(height: 6),
             if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
               Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?sensitiveCodeLabelV697(_codesV677.first):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
+              if(_currentCodesV693.isNotEmpty&&codePrimaryActionV698(_currentCodesV693.first).isNotEmpty)
+                TextButton.icon(style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:(){
+                  final code=_currentCodesV693.first;performCodeActionV698(context,widget.channel,code,codePrimaryActionV698(code));
+                },icon:Icon(_currentCodesV693.first.kind=='product'?Icons.search:Icons.open_in_new),label:Text(codeActionLabelV698(_currentCodesV693.first,codePrimaryActionV698(_currentCodesV693.first)))),
               Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
                 for(final a in <(IconData,String,VoidCallback?)>[
                   (Icons.info_outline,_v670('Bilgiler','Details','Details'),_codesV677.isEmpty?null:()=>_showCodesV683()),

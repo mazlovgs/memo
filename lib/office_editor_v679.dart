@@ -17,7 +17,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   final field=TextEditingController();
   final pendingStyle=<String,String>{};
   int page=0,visualPage=0;
-  bool fitSheet=true;
+  bool fitSheet=true,showFormHeadersV698=false;
   double? _sheetFitRatio;
   int _fitPage=-1;
   double? _richFitScale;
@@ -191,10 +191,26 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     var c=0;for(final ch in m[1]!.codeUnits)c=c*26+ch-64;return (int.parse(m[2]!),c);
   }
   String column(int c){var result='';while(c>0){c--;result=String.fromCharCode(65+c%26)+result;c~/=26;}return result;}
+  List<Map> get formFieldsV698=>(part['formFieldsV698'] as List? ?? const []).whereType<Map>().where((f)=>f['ref'] is String).toList();
+  Future<void> chooseFormFieldV698()async{
+    if(widget.readOnlyPreview||saving||selected!=null)return;
+    final fields=formFieldsV698;if(fields.isEmpty)return;
+    final ref=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.78,child:Column(children:[
+      Padding(padding:const EdgeInsets.all(12),child:Text(tr('Algılanan form alanları','Detected form fields','Erkannte Formularfelder'),style:Theme.of(ctx).textTheme.titleLarge)),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Text(tr('Listeden gerçek Excel hücresini seçip doldurun. Etiketler OCR sonucuna göre eşleştirildi.','Select a real Excel cell to fill. Labels are matched from OCR.','Wählen Sie eine echte Excel-Zelle. Beschriftungen stammen aus der OCR.'),style:Theme.of(ctx).textTheme.bodySmall)),
+      Expanded(child:ListView.builder(itemCount:fields.length,itemBuilder:(_,i){final f=fields[i],id=f['ref'] as String;final label=values[f['labelRef']]??'',value=values[id]??'';return ListTile(
+        leading:Icon(f['kind']=='check'?Icons.check_box_outline_blank:f['kind']=='box'?Icons.crop_square:Icons.edit_note),
+        title:Text(label.trim().isEmpty?id:label,maxLines:2,overflow:TextOverflow.ellipsis),
+        subtitle:Text(value.isEmpty?id:'$id · $value',maxLines:2,overflow:TextOverflow.ellipsis),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,id));})),
+    ]))));
+    if(mounted&&ref!=null)pick(ref);
+  }
   Widget worksheet(){
     final cells=values,coords=cells.keys.map(coordinate).whereType<(int,int)>().toList();
     final widths=(part['widths'] as Map? ?? const {}),heights=(part['heights'] as Map? ?? const {});
     final physical=part['physicalFormV697']==true;
+    final headers=!widget.readOnlyPreview&&(!physical||showFormHeadersV698);
     var rows=0,cols=0;
     if(physical)for(final k in widths.keys){cols=math.max(cols,int.tryParse('$k')??0);}
     for(final c in coords){rows=math.max(rows,c.$1);cols=math.max(cols,c.$2);}
@@ -235,7 +251,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       }
       cellStyles[id]=base;
     }
-    final x=<double>[widget.readOnlyPreview?0:36],y=<double>[widget.readOnlyPreview?0:28];
+    final x=<double>[headers?36:0],y=<double>[headers?28:0];
     for(var c=1;c<=cols;c++){x.add(x.last+width(c));}
     final calculated=List<double>.filled(rows,25);
     for(final e in cells.entries){
@@ -269,7 +285,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       // Selection and keyboard must not continuously shrink the whole page.
       if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
       final ratio=fitSheet?(_sheetFitRatio??freshRatio):1.0;
-      return InteractiveViewer.builder(key:ValueKey('sheet-$page-$fitSheet'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
+      return InteractiveViewer.builder(key:ValueKey('sheet-$page-$fitSheet-$headers'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
         final vx=[viewport.point0.x,viewport.point1.x,viewport.point2.x,viewport.point3.x];
         final vy=[viewport.point0.y,viewport.point1.y,viewport.point2.y,viewport.point3.y];
         final left=vx.reduce(math.min)/ratio,right=vx.reduce(math.max)/ratio,top=vy.reduce(math.min)/ratio,bottom=vy.reduce(math.max)/ratio;
@@ -278,8 +294,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           if(l+w<left||l>right||t+h<top||t>bottom)return;
           children.add(Positioned(left:l*ratio,top:t*ratio,width:w*ratio,height:h*ratio,child:FittedBox(fit:BoxFit.fill,child:SizedBox(width:w,height:h,child:child))));
         }
-        if(!widget.readOnlyPreview)add(0,0,36,28,tile('',header:true));
-        if(!widget.readOnlyPreview)for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;add(x[c-1],0,x[c]-x[c-1],28,tile(column(c),header:true));}
+        if(headers)add(0,0,36,28,tile('',header:true));
+        if(headers)for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final cw=x[c]-x[c-1];add(x[c-1],0,cw,28,tile(physical&&cw*ratio<15?'':column(c),header:true));}
         void cell(int r,int c){
           final id='${column(c)}$r';if(covered.contains(id))return;
           final end=mergeMap[id]??(r,c);
@@ -288,7 +304,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         final rendered=<String>{};
         for(var r=1;r<=rows;r++){
           if(y[r]<top||y[r-1]>bottom)continue;
-          if(!widget.readOnlyPreview)add(0,y[r-1],36,y[r]-y[r-1],tile('$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
+          if(headers)add(0,y[r-1],36,y[r]-y[r-1],tile(physical&&(y[r]-y[r-1])*ratio<11?'':'$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
           for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final id='${column(c)}$r';rendered.add(id);cell(r,c);}
         }
         for(final id in mergeMap.keys){if(rendered.contains(id))continue;final rc=coordinate(id)!;cell(rc.$1,rc.$2);}
@@ -390,9 +406,15 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         if(part['sheet']==true&&part.containsKey('retainedWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Kısmi düzenlenebilir belge: ${part['editableWords']} metin alanı düzenlenebilir, ${part['retainedWords']} görsel olarak korundu.','Partially editable: ${part['editableWords']} text regions editable, ${part['retainedWords']} retained visually.','Teilweise bearbeitbar: ${part['editableWords']} Textbereiche bearbeitbar, ${part['retainedWords']} visuell erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
         if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
         Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
+        if(part['physicalFormV697']==true&&part['sourceView']!=true&&selected==null)Wrap(alignment:WrapAlignment.center,children:[
+          if(formFieldsV698.isNotEmpty)TextButton.icon(onPressed:saving?null:chooseFormFieldV698,icon:const Icon(Icons.list_alt),label:Text(tr('Form alanları','Form fields','Formularfelder'))),
+          TextButton.icon(onPressed:()=>setState((){showFormHeadersV698=!showFormHeadersV698;_sheetFitRatio=null;}),icon:Icon(showFormHeadersV698?Icons.grid_off:Icons.grid_on),label:Text(showFormHeadersV698?tr('Başlıkları gizle','Hide headings','Kopfzeilen ausblenden'):tr('Hücre başlıkları','Cell headings','Zellüberschriften'))),
+        ]),
         if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState((){fitSheet=!fitSheet;_sheetFitRatio=null;}),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
         if(imageSelectionV696!=null)imageToolsV696(),
         if(selected!=null&&pendingStyle.isNotEmpty)richFormatPanelV691(),
+        if(selected!=null&&part['physicalFormV697']==true&&formFieldsV698.any((f)=>f['ref']==selected&&f['kind']=='check'))
+          TextButton.icon(onPressed:()=>setState(()=>field.text=field.text.trim().isEmpty?'X':''),icon:const Icon(Icons.check_box_outlined),label:Text(tr('Kutu işaretini değiştir','Toggle box mark','Kastenmarkierung ändern'))),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
         if(selected==null)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
           IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:()=>setState((){imageSelectionV696=null;redo.add(copy());changes..clear()..addAll(undo.removeLast());}),icon:const Icon(Icons.undo)),

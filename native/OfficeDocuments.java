@@ -453,7 +453,7 @@ public final class OfficeDocuments {
                     if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'Sayfa ").append(k).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
                 }
                 if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeights,grids.get(i).x,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
-                if(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697)put(z,"xl/tospikForm"+k+".xml","<form version=\"1\"/>");
+                if(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697)put(z,"xl/tospikForm"+k+".xml",FormFieldsV698.marker(grids.get(i)));
                 put(z,name,sh.append("</worksheet>").toString());
             }
             OfficeVisualXlsxV690.append(z,count,views,mediaDir,types,wb,rs);

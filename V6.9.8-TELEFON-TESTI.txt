@@ -1,0 +1,13 @@
+V6.9.8 — 1.4.82+85 TELEFON TESTİ
+1. GitHub CI ve APK sürümü 1.4.82+85. Hata olursa tam log, telefon testi öncesi çöz.
+2. Güvenli QR-TEST.png dosyasını başka ekranda/kağıtta okut: https://example.com; tarama ekranından Bağlantıyı aç. Kullanıcı tıklamadan yönlendirme olmamalı.
+3. Bilgiler ekranından aynı URL aç/kopyala/paylaş; www.example.com QR testi. MobileApp gibi düz metin QR'da sahte URL düğmesi olmamalı.
+4. Normal QR'da Görüntü önizlemesi aç ve yakınlaştır; görüntü aynı kodun kırpılmış bölgesi olmalı. Bazı fallback/gecikmiş/çoklu kodlarda görüntü mevcut olmayabilir, yeniden okut. Gerçek giriş QR'larını paylaşma.
+5. WhatsApp ve Telegram kodunu art arda okut. İlgili uygulamayı aç düğmesi varsa yalnız uygulama açılmalı; otomatik login, token aktarımı, internet araması ve geçmiş kaydı olmamalı. Yüklü değilse uyarı.
+6. Ürün EAN-13/EAN-8/UPC okut, ürün arama açık tıklamayla; sayı içeren düz QR ürün diye gösterilmemeli. Uçak modunda okuma devam etmeli.
+7. Araçlar PDF->Excel aynı Registration Form orijinal 27.4KB PDF; görünüm, çizgiler/kutular, yazı ve kaynak karşılaştırması. Başlıklar varsayılan gizli, göster düğmesini dene.
+8. Form alanları listesi: bir boş giriş alanını seç, sentetik metin yaz, Tamam. Bir kare kutuyu seç, X ekle/kaldır, Tamam, kaydet ve yeniden aç. Diğer alanlar ve orijinal kaynak bozulmamalı. Etiket yanlış eşleşirse ekran görüntüsü gönder.
+9. V697 form görünümü ve öncesi/sonrası üst hizası korunuyor mu? Sütun sayısı azalabilir ama görüntü kaybolmamalı. Orijinal PDF ile gerçek XLSX dosyalarını kişisel bilgi olmadan paylaş.
+10. Kamera Excel Alkmene (10 alan eski telefon referansı), fotoğraf/şişe/logo/şerit, EARTH 3 sütun ve fotoğraf; bağımsız resim düzenleme kaydet/reopen. Kamera Excel algoritması değişmedi.
+11. Word EARTH metin düzenle, kaydet/reopen, dönüşüm süresi; %35 OCR bekleme ve iptal/tekrar. Üretim OCR routing değişmedi.
+12. Kitap, sayfa silme/geri al, iki parmak zoom, normal kamera, Akıllı Sil/Form, Premium/test, 43 araç, universal APK ve offline regresyon.

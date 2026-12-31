@@ -31,15 +31,8 @@ object PdfLayoutV669 {
                     val left=pos.xDirAdj*sx;val top=(pos.yDirAdj-pos.heightDir)*sy
                     val w=pos.widthDirAdj*sx;val h=pos.heightDir*sy
                     if(w<=0||h<=0){unsupported=true;continue}
-                    val name=pos.font?.name.orEmpty().substringAfter('+')
-                    val lower=name.lowercase(java.util.Locale.ROOT)
-                    val family=when{
-                        lower.contains("times")||lower.contains("serif")&&!lower.contains("sans")->"Times New Roman"
-                        lower.contains("courier")||lower.contains("mono")->"Courier New"
-                        else->"Arial"
-                    }
-                    words.add(OfficeDocuments.PositionedText(value,left,top,w,h,pos.fontSizeInPt*sy,family,
-                        listOf("bold","heavy","black","demi").any{lower.contains(it)},lower.contains("italic")||lower.contains("oblique")))
+                    val style=PdfFontStyleV698.fromName(pos.font?.name.orEmpty())
+                    words.add(OfficeDocuments.PositionedText(value,left,top,w,h,pos.fontSizeInPt*sy,style.family(),style.bold(),style.italic()))
                 }
             }
         }.apply{setSortByPosition(true);startPage=index+1;endPage=index+1}
@@ -62,9 +55,9 @@ object PdfLayoutV669 {
         if(evidence.unsupportedFilledWidget)return null
         OperationProgressV64.check()
         val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
-        val form=OpenFormLayoutV697.detect(pixels,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words,evidence.strokes,evidence.controls,nativeText)?:return null
+        val form=OpenFormLayoutV697.detectCompactV698(pixels,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words,evidence.strokes,evidence.controls,nativeText)?:return null
         OperationProgressV64.check()
-        android.util.Log.d("OfficeV697","form_labels=${form.labels} controls=${form.controls} rules=${form.rules} vertical=${form.verticalRules} native_rules=${form.nativeRules}")
+        android.util.Log.d("OfficeV697","form_labels=${form.labels} controls=${form.controls} rules=${form.rules} vertical=${form.verticalRules} native_rules=${form.nativeRules} rows=${form.grid.rows()} cols=${form.grid.cols()}")
         return form.grid
     }
     fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>,context:android.content.Context?=null,engine:String="auto"):TableGridV674.Grid?{

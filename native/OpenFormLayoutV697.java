@@ -126,6 +126,14 @@ public final class OpenFormLayoutV697 {
     private static void mapRun(Map<Integer,Integer> out,List<Integer> run,int limit){if(run.isEmpty())return;int v=run.contains(0)?0:run.contains(limit)?limit:run.get(run.size()/2);for(int e:run)out.put(e,v);}
     public static Result detect(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){return detect(p,w,h,pw,ph,words,List.of(),List.of(),false);}
     public static Result detect(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> nativeStrokes,List<int[]> nativeControls,boolean nativeText){
+        return analyze(p,w,h,pw,ph,words,nativeStrokes,nativeControls,nativeText,false);
+    }
+    /** Preserve the V697 form as the baseline. Try a coarser horizontal guide
+     * grid only after the same label/control/rule evidence has been established. */
+    public static Result detectCompactV698(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> nativeStrokes,List<int[]> nativeControls,boolean nativeText){
+        return analyze(p,w,h,pw,ph,words,nativeStrokes,nativeControls,nativeText,true);
+    }
+    private static Result analyze(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,List<int[]> nativeStrokes,List<int[]> nativeControls,boolean nativeText,boolean compact){
         if(w<100||h<100||p.length!=(long)w*h||p.length>8_000_000||pw<=0||ph<=0||words.size()<8||words.size()>8000)return null;
         for(var q:words)if(!Double.isFinite(q.x+q.y+q.w+q.h+q.size)||q.x<0||q.y<0||q.x+q.w>w+2||q.y+q.h>h+2||q.w<=0||q.h<=0)return null;
         var exact=TableGridV674.detect(p,w,h,pw,ph,words);
@@ -142,7 +150,7 @@ public final class OpenFormLayoutV697 {
         Map<Label,Double> fonts=new IdentityHashMap<>();double[] inkSizes=new double[labels.size()];int fi=0;
         for(var a:labels){double ih=inkHeight(p,w,h,a);inkSizes[fi++]=ih;fonts.put(a,nativeText?a.size:Math.min(Math.max(a.size*.65,ih*1.14),Math.max(a.size*1.4,ih)));}
         Arrays.sort(inkSizes);double medianInk=inkSizes[inkSizes.length/2];
-        List<Box> boxes=new ArrayList<>();TreeSet<Integer> xs=new TreeSet<>(List.of(0,w)),ys=new TreeSet<>(List.of(0,h));
+        List<Box> boxes=new ArrayList<>();
         for(var c:controls){if(c[2]<=c[0]||c[3]<=c[1])continue;boxes.add(new Box(c[0],c[1],c[2],c[3],null,true));}
         for(var z:labels){
             int l=cap((int)Math.floor(z.l),w),t=cap((int)Math.floor(z.t),h),r=cap((int)Math.ceil(z.r),w),b=cap((int)Math.ceil(z.b),h);
@@ -164,11 +172,64 @@ public final class OpenFormLayoutV697 {
             for(var old:boxes)if(overlaps(box.l,box.t,box.r,box.b,old.l,old.t,old.r,old.b))return null;
             boxes.add(box);
         }
-        Bands bands=new Bands(p,w,h);ys.addAll(bands.colors.keySet());
+        Bands bands=new Bands(p,w,h);
+        Result baseline=buildV698(p,w,h,pw,ph,words,nativeText,boxes,rules,vertical,bands,fonts,medianInk,labels.size(),nativeMapped);
+        if(!compact||baseline==null||baseline.grid.cols()<35)return baseline;
+        Result best=baseline;
+        // Compact the accepted grid itself. Its actual control/rule boundaries
+        // are now authoritative; no second raster pass or shifted OCR boxes.
+        for(double tolerance:new double[]{3.5,4.0,5.0,6.0}){
+            Result candidate=compactGridV698(baseline,bands,words,tolerance);
+            if(candidate!=null&&candidate.grid.cols()<best.grid.cols()&&compatibleV698(baseline,candidate,words))best=candidate;
+        }
+        return best;
+    }
+    /** Controls are physical objects: keep their established x boundaries
+     * exactly. Other guides may snap to a control edge, never the reverse. */
+    private static Map<Integer,Integer> snapFixedV698(TreeSet<Integer> edges,int limit,int tolerance,List<Box> boxes,Map<Integer,Integer> fixed){
+        Map<Integer,Integer> out=new HashMap<>();List<Integer> run=new ArrayList<>();Integer anchor=null;
+        for(int v:edges){Integer target=fixed.get(v);boolean conflicts=false;
+            for(var b:boxes)if(v==b.r&&run.contains(b.l)){conflicts=true;break;}
+            if(!run.isEmpty()&&(v-run.get(0)>tolerance||conflicts||anchor!=null&&target!=null&&!anchor.equals(target))){mapFixedRunV698(out,run,limit,anchor);run.clear();anchor=null;}
+            run.add(v);if(target!=null)anchor=target;
+        }mapFixedRunV698(out,run,limit,anchor);return out;
+    }
+    private static void mapFixedRunV698(Map<Integer,Integer> out,List<Integer> run,int limit,Integer anchor){if(anchor==null||run.contains(0)||run.contains(limit))mapRun(out,run,limit);else for(int v:run)out.put(v,anchor);}
+    private static Result compactGridV698(Result base,Bands bands,List<OfficeDocuments.PositionedText> words,double tolerance){
+        var old=base.grid;int nr=old.rows();TreeSet<Integer> edges=new TreeSet<>();for(int x:old.x)edges.add(x);
+        Map<Integer,Integer> fixed=new HashMap<>();fixed.put(old.x[0],old.x[0]);fixed.put(old.x[old.cols()],old.x[old.cols()]);
+        List<Box> boxes=new ArrayList<>();var semantic=semanticV698(old);
+        for(var c:semantic){int l=old.x[c.col],r=old.x[c.col+c.cols];boxes.add(new Box(l,old.y[c.row],r,old.y[c.row+c.rows],null,c.borders==15));
+            if(c.borders==15){fixed.put(l,l);fixed.put(r,r);}}
+        for(var c:old.cells)if(c.borders==2&&c.text.isEmpty()){int x=old.x[c.col+c.cols];fixed.put(x,x);}
+        var snap=snapFixedV698(edges,old.x[old.cols()],Math.max(1,(int)Math.round(tolerance/old.sx)),boxes,fixed);
+        int last=-1;for(int e:edges){int x=snap.get(e);if(x<last)return null;last=x;}
+        int[] xs=edges(new TreeSet<>(snap.values()));int nc=xs.length-1;
+        if(nc>=old.cols()||nc<2)return null;
+        boolean[][] used=new boolean[nr][nc],vertical=new boolean[nr][nc];List<TableGridV674.Cell> cells=new ArrayList<>();
+        for(var c:semantic){int l=ix(xs,snap.get(old.x[c.col])),r=ix(xs,snap.get(old.x[c.col+c.cols]));if(r<=l)return null;
+            var v=new TableGridV674.Cell(c.row,l,c.rows,r-l);v.text=c.text;v.fill=c.fill;v.family=c.family;v.color=c.color;v.size=c.size;v.bold=c.bold;v.italic=c.italic;v.wrap=c.wrap;v.borders=c.borders;v.align=c.align;
+            for(int y=v.row;y<v.row+v.rows;y++)for(int x=l;x<r;x++){if(used[y][x])return null;used[y][x]=true;}cells.add(v);
+        }
+        for(var c:old.cells)if(c.borders==2&&c.text.isEmpty()){
+            int x=ix(xs,snap.get(old.x[c.col+c.cols]))-1;if(x<0)return null;
+            for(int y=c.row;y<c.row+c.rows;y++){if(used[y][x])return null;vertical[y][x]=true;}
+        }
+        for(int y=0;y<nr;y++)for(int x=0;x<nc;x++)if(!used[y][x]){var c=new TableGridV674.Cell(y,x,1,1);c.borders=vertical[y][x]?2:0;c.fill=bands.at((old.y[y]+old.y[y+1])/2);cells.add(c);}
+        var grid=new TableGridV674.Grid(xs,old.y.clone(),old.sx,old.sy,cells,true,true);
+        if(!DocumentEngineV685.preserves(grid,words))return null;
+        return new Result(grid,base.labels,base.controls,base.rules,base.verticalRules,base.nativeRules);
+    }
+    private static List<Rule> copyRulesV698(List<Rule> src){List<Rule> out=new ArrayList<>(src.size());for(var a:src)out.add(new Rule(a.l,a.r,a.y));return out;}
+    private static Result buildV698(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,boolean nativeText,List<Box> originalBoxes,List<Rule> horizontal,List<Rule> vert,Bands bands,Map<Label,Double> fonts,double medianInk,int labelCount,int nativeMapped){
+        List<Box> boxes=new ArrayList<>(originalBoxes.size());for(var b:originalBoxes)boxes.add(new Box(b.l,b.t,b.r,b.b,b.label,b.control));
+        List<Rule> rules=copyRulesV698(horizontal),vertical=copyRulesV698(vert);
+        TreeSet<Integer> xs=new TreeSet<>(List.of(0,w)),ys=new TreeSet<>(List.of(0,h));ys.addAll(bands.colors.keySet());
         for(var b:boxes){xs.add(b.l);xs.add(b.r);ys.add(b.t);ys.add(b.b);}
         for(var r:rules){xs.add(r.l);xs.add(r.r);ys.add(r.y);}
         for(var r:vertical){ys.add(r.l);ys.add(r.r);xs.add(r.y);}
         Map<Integer,Integer> sx=snap(xs,w,Math.max(3,(int)Math.round(3.2*w/pw)),boxes,true),sy=snap(ys,h,Math.max(3,(int)Math.round(2.0*h/ph)),boxes,false);
+        int last=-1;for(int e:xs){int a=sx.get(e);if(a<last)return null;last=a;}
         for(var b:boxes){b.l=sx.get(b.l);b.r=sx.get(b.r);b.t=sy.get(b.t);b.b=sy.get(b.b);if(b.l>=b.r||b.t>=b.b)return null;}
         for(var r:rules){r.l=sx.get(r.l);r.r=sx.get(r.r);r.y=sy.get(r.y);}
         for(var r:vertical){r.l=sy.get(r.l);r.r=sy.get(r.r);r.y=sx.get(r.y);}
@@ -195,6 +256,27 @@ public final class OpenFormLayoutV697 {
         }
         var g=new TableGridV674.Grid(x,y,pw/w,ph/h,cells,true,true);
         if(!DocumentEngineV685.preserves(g,words)||EngineManagerV688.placement(g,words)<.94)return null;
-        return new Result(g,labels.size(),mapped,mappedRules,mappedVertical,nativeMapped);
+        return new Result(g,labelCount,mapped,mappedRules,mappedVertical,nativeMapped);
+    }
+    private static List<TableGridV674.Cell> semanticV698(TableGridV674.Grid g){
+        // Boxes and rules are emitted in evidence order, before empty fillers.
+        return g.cells.stream().filter(c->!c.text.isEmpty()||c.borders==15||c.borders==8).collect(java.util.stream.Collectors.toList());
+    }
+    private static boolean compatibleV698(Result baseline,Result candidate,List<OfficeDocuments.PositionedText> words){
+        if(baseline.labels!=candidate.labels||baseline.controls!=candidate.controls||baseline.rules!=candidate.rules||baseline.verticalRules!=candidate.verticalRules||baseline.nativeRules!=candidate.nativeRules)return false;
+        var a=baseline.grid;var b=candidate.grid;
+        if(EngineManagerV688.placement(b,words)+.005<EngineManagerV688.placement(a,words)||TospikEngineManagerV686.ruleLength(b)<TospikEngineManagerV686.ruleLength(a)*.985)return false;
+        var aa=semanticV698(a);var bb=semanticV698(b);if(aa.size()!=bb.size())return false;
+        for(int i=0;i<aa.size();i++){
+            var x=aa.get(i);var y=bb.get(i);
+            if(!x.text.equals(y.text)||x.borders!=y.borders||!x.family.equals(y.family)||x.bold!=y.bold||x.italic!=y.italic||Math.abs(x.size-y.size)>.10||!x.fill.equals(y.fill))return false;
+            // Horizontal displacement bounded in physical PDF points; vertical
+            // geometry is unchanged. Retain the old candidate on any loss.
+            if(Math.abs(a.x[x.col]*a.sx-b.x[y.col]*b.sx)>4.5||Math.abs(a.x[x.col+x.cols]*a.sx-b.x[y.col+y.cols]*b.sx)>4.5||a.y[x.row]!=b.y[y.row]||a.y[x.row+x.rows]!=b.y[y.row+y.rows])return false;
+            double aw=(a.x[x.col+x.cols]-a.x[x.col])*a.sx,bw=(b.x[y.col+y.cols]-b.x[y.col])*b.sx;
+            if(x.borders==15&&Math.abs(aw-bw)>.001)return false;
+            if(!x.text.isEmpty()&&bw<aw*.90)return false;
+        }
+        return true;
     }
 }

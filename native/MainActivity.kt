@@ -75,6 +75,8 @@ private data class LiveDocumentState(
     val imageAspectV669: Double = .75
 )
 
+private data class CodePreviewV698(val value:String,val format:String,val png:ByteArray)
+
 private object CameraXBridge {
     var activeImageCapture: ImageCapture? = null
     @Volatile var activePreviewView: PreviewView? = null
@@ -97,6 +99,7 @@ private object CameraXBridge {
     @Volatile var codeModeV677=false
     @Volatile var codesV677:List<String> = emptyList()
     @Volatile var codeFormatsV693:Map<String,String> = emptyMap()
+    @Volatile var codePreviewV698:CodePreviewV698?=null
     @Volatile var codeFramesV695=0L
     @Volatile var codeLastMsV695=0L
 }
@@ -141,6 +144,7 @@ private class CameraXPreviewView(
     private var codeReaderV695:com.google.mlkit.vision.barcode.BarcodeScanner?=null
     private var codePendingV695:com.google.android.gms.tasks.Task<List<com.google.mlkit.vision.barcode.common.Barcode>>?=null
     private var codePendingEpochV695=-1L
+    private var framePreviewV698:CodePreviewV698?=null
 
     init {
         CameraXBridge.activePreviewView = previewView
@@ -220,7 +224,13 @@ private class CameraXPreviewView(
                                     CameraXBridge.codeLastMsV695=SystemClock.elapsedRealtime()-now
                                     val selection=codeSelectionV697.update(codes,SystemClock.elapsedRealtime())
                                     // Blank frames retain the last result; a different confirmed code replaces it.
-                                    if(selection!=CameraXBridge.codeFormatsV693){CameraXBridge.codeFormatsV693=selection;CameraXBridge.codesV677=selection.keys.toList()}
+                                    if(selection!=CameraXBridge.codeFormatsV693){
+                                        CameraXBridge.codeFormatsV693=selection;CameraXBridge.codesV677=selection.keys.toList()
+                                        CameraXBridge.codePreviewV698=null
+                                    }
+                                    framePreviewV698?.let{sample->
+                                        if(selection[sample.value]==sample.format&&QrActionsV698.previewAllowed(sample.value,sample.format))CameraXBridge.codePreviewV698=sample
+                                    }
                                 }
                             }
                         }
@@ -341,6 +351,7 @@ private class CameraXPreviewView(
 
     override fun getView(): View = previewView
     private fun readLiveCodesV677(proxy:androidx.camera.core.ImageProxy):Map<String,String>{
+        framePreviewV698=null
         val plane=proxy.planes.firstOrNull()?:return emptyMap()
         val step=maxOf(1,(maxOf(proxy.width,proxy.height)+1919)/1920)
         val w=(proxy.width/step/2)*2;val h=(proxy.height/step/2)*2
@@ -363,8 +374,31 @@ private class CameraXPreviewView(
                 val reader=codeReaderV695?:com.google.mlkit.vision.barcode.BarcodeScanning.getClient().also{codeReaderV695=it}
                 val task=reader.process(InputImage.fromByteArray(data,w,h,rotation,InputImage.IMAGE_FORMAT_NV21))
                 codePendingV695=task;codePendingEpochV695=epoch
-                val result=decoded(Tasks.await(task,1200,TimeUnit.MILLISECONDS))
+                val current=Tasks.await(task,1200,TimeUnit.MILLISECONDS)
+                val result=decoded(current)
                 codePendingV695=null
+                // Only this frame's completed ML Kit result has trustworthy
+                // matching geometry. Never crop a frame for a late result.
+                val found=current.firstOrNull{c->
+                    val raw=c.rawValue
+                    raw!=null&&result[raw]==codeFormatV693(c.format)&&c.boundingBox!=null&&
+                        QrActionsV698.previewAllowed(raw,codeFormatV693(c.format))&&
+                        CameraXBridge.codePreviewV698?.value!=raw
+                }
+                if(found!=null&&current.size==1&&result.size==1)try{
+                    val raw=found.rawValue!!;val rect=found.boundingBox!!
+                    val angle=((rotation%360)+360)%360
+                    val cw=rect.width();val ch=rect.height()
+                    if(cw>=8&&ch>=8){
+                        val scale=minOf(1.0,512.0/maxOf(cw,ch))
+                        val ow=maxOf(1,(cw*scale).toInt());val oh=maxOf(1,(ch*scale).toInt())
+                        val pixels=QrActionsV698.cropLuma(data,w,h,angle,rect.left,rect.top,rect.right,rect.bottom,ow,oh)
+                        val thumb=Bitmap.createBitmap(pixels,ow,oh,Bitmap.Config.ARGB_8888)
+                        try{val out=java.io.ByteArrayOutputStream();if(thumb.compress(Bitmap.CompressFormat.PNG,100,out)&&out.size()<=512*1024)
+                            framePreviewV698=CodePreviewV698(raw,codeFormatV693(found.format),out.toByteArray())
+                        }finally{thumb.recycle()}
+                    }
+                }catch(_:Exception){/* Optional preview; never change decoding. */}
                 result
             }
         }catch(_:Exception){emptyMap<String,String>()}
@@ -387,6 +421,7 @@ private class CameraXPreviewView(
             CameraXBridge.codeModeV677=false
             CameraXBridge.codesV677=emptyList()
             CameraXBridge.codeFormatsV693=emptyMap()
+            CameraXBridge.codePreviewV698=null
             CameraXBridge.activeImageCapture = null
             CameraXBridge.activeCamera = null
             CameraXBridge.scanState = LiveDocumentState()
@@ -943,6 +978,7 @@ class MainActivity : FlutterFragmentActivity() {
                             CameraXBridge.codeFramesV695=0L;CameraXBridge.codeLastMsV695=0L
                             CameraXBridge.codesV677=emptyList()
                             CameraXBridge.codeFormatsV693=emptyMap()
+                            CameraXBridge.codePreviewV698=null
                             CameraXBridge.scanEpochV598++
                             CameraXBridge.scanState=LiveDocumentState()
                         }
@@ -1075,24 +1111,46 @@ class MainActivity : FlutterFragmentActivity() {
                             result.success(null)
                         }catch(_:Exception){result.error("CODE_HISTORY","History could not be saved",null)}
                     }
+                    "codePreviewV698" -> {
+                        val raw=call.argument<String>("value").orEmpty()
+                        val format=call.argument<String>("format").orEmpty()
+                        val sample=synchronized(CameraXBridge){CameraXBridge.codePreviewV698?.takeIf{
+                            it.value==raw&&it.format==format&&CameraXBridge.codeFormatsV693[raw]==format&&QrActionsV698.previewAllowed(raw,format)
+                        }}
+                        result.success(sample?.png)
+                    }
+                    "openCodeProviderV698" -> {
+                        try{
+                            // Accept ONLY a provider identifier. Never a token, URL, or user-controlled package.
+                            val packages=QrActionsV698.providerPackages(call.argument<String>("provider").orEmpty())
+                            require(packages.isNotEmpty())
+                            val launch=packages.asSequence().mapNotNull{packageManager.getLaunchIntentForPackage(it)}.firstOrNull()
+                                ?:error("Provider not installed")
+                            startActivity(launch);result.success(null)
+                        }catch(_:Exception){result.error("CODE_PROVIDER","Provider unavailable",null)}
+                    }
+                    "openCodeWifiSettingsV698" -> {
+                        try{startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));result.success(null)}
+                        catch(_:Exception){result.error("CODE_ACTION","Action unavailable",null)}
+                    }
                     "codeActionV683" -> {
                         try{
                             val raw=call.argument<String>("value").orEmpty().trim()
                             require(raw.isNotBlank()&&raw.length<=8192&&!CodeHistoryV694.sensitive(raw))
+                            if(call.argument<String>("action")!="share")require(raw.none{Character.isISOControl(it)})
                             val uri=Uri.parse(raw)
                             val intent=when(call.argument<String>("action")){
-                                "url"->{require(uri.scheme in setOf("http","https")&&!uri.host.isNullOrBlank());Intent(Intent.ACTION_VIEW,uri)}
+                                "url"->{val target=QrActionsV698.webTarget(raw);require(target.isNotEmpty());Intent(Intent.ACTION_VIEW,Uri.parse(target)).addCategory(Intent.CATEGORY_BROWSABLE)}
                                 "tel"->{require(uri.scheme=="tel");Intent(Intent.ACTION_DIAL,uri)}
                                 "mail"->{require(uri.scheme=="mailto");Intent(Intent.ACTION_SENDTO,uri)}
                                 "sms"->{require(uri.scheme in setOf("sms","smsto"));Intent(Intent.ACTION_SENDTO,uri)}
                                 "geo"->{require(uri.scheme=="geo");Intent(Intent.ACTION_VIEW,uri)}
-                                "wifi"->{require(raw.startsWith("WIFI:",true));Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)}
-                                "product"->{require(raw.matches(Regex("[0-9]{8}|[0-9]{12,14}")));Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q",raw).build())}
+                                "product"->{require(QrActionsV698.retail(raw,call.argument<String>("format").orEmpty()));Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q",raw).build())}
                                 "share"->Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,raw),null)
                                 else->error("Unsupported action")
                             }
                             startActivity(intent);result.success(null)
-                        }catch(e:Exception){result.error("CODE_ACTION",e.message,null)}
+                        }catch(_:Exception){result.error("CODE_ACTION","Action unavailable",null)}
                     }
                     "readScanCodesV674" -> {
                         val path=call.argument<String>("path") ?: ""

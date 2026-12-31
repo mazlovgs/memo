@@ -129,7 +129,21 @@ public final class OfficeEditorV679 {
                 if(sheet){
                     String index=name.replaceAll("^xl/worksheets/sheet|\\.xml$","");
                     var sourceInfo=zip.getEntry("xl/tospikSource"+index+".xml");
-                    if(zip.getEntry("xl/tospikForm"+index+".xml")!=null)info.put("physicalFormV697",true);
+                    var formMarker=zip.getEntry("xl/tospikForm"+index+".xml");
+                    if(formMarker!=null){
+                        info.put("physicalFormV697",true);
+                        List<Map<String,Object>> formFields=new ArrayList<>();Set<String> seen=new HashSet<>();
+                        // Older marker v1 and malformed optional indexes keep the worksheet usable.
+                        if(formMarker.getSize()>=0&&formMarker.getSize()<=64*1024)try{
+                            var marker=parse(zip,formMarker);var fields=marker.getElementsByTagName("field");
+                            for(int j=0;j<Math.min(160,fields.getLength());j++){
+                                Element field=(Element)fields.item(j);String ref=field.getAttribute("ref"),label=field.getAttribute("label"),kind=field.getAttribute("kind");
+                                if(!editable.containsKey(ref)||!seen.add(ref)||!Set.of("line","box","check").contains(kind))continue;
+                                formFields.add(map("ref",ref,"labelRef",visible.containsKey(label)?label:"","kind",kind));
+                            }
+                        }catch(Exception ignored){/* optional navigation metadata only */}
+                        info.put("formFieldsV698",formFields);
+                    }
                     var drawing=zip.getEntry("xl/drawings/drawing"+index+".xml");
                     if(zip.getEntry("xl/tospikInline"+index+".xml")!=null&&drawing!=null){
                         String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";

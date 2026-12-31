@@ -1,0 +1,141 @@
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V671RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V672RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V673RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V675RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V677RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V678RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V679RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V680RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V683RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V685RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V686RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V687RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V688RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V695RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V696RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V697RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V698RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V694RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V692RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V691RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V690RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V689RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V684RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V681RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V674RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test SmartRulesV669Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test ReverseFormatsV661Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test ConversionRulesV66Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test ProRulesV65Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test DocumentPriorityV602Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test ScanRankV603Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test DocumentDetectorTest
+PASS java -Djava.awt.headless=true -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test CaptureGeometryTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PdfPagePlanTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test DocxContentV64Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PdfDisplayGeometryTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PdfEditRulesTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test TextDocumentV45Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test ConversionRulesV46Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PreferencesV47Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanRulesV472Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LivePageGateV593Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV594Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV595Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV596Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV597Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV598Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveScanV599Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test LiveQuadTrackerV475Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PageOutlineV476Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PageOutlineV477Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test PdfCanvasRulesV48Test
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V49RegressionTest
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V50RegressionTest
+PASS python3 tests/check_v50_source.py
+PASS python3 tests/check_v51_source.py
+PASS python3 tests/check_v52_source.py
+PASS python3 tests/check_v53_source.py
+PASS python3 tests/check_v54_source.py
+PASS python3 tests/check_v55_source.py
+PASS python3 tests/check_v56_source.py
+PASS python3 tests/check_v57_source.py
+PASS python3 tests/check_v58_source.py
+FAIL python3 tests/check_v59_source.py
+ Traceback (most recent call last):
+  File "/tmp/work698/tests/check_v59_source.py", line 13, in <module>
+    config_path=Path(os.environ['TOSPIK_FIREBASE_CONFIG_PATH'])
+                     ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen os>", line 717, in __getitem__
+KeyError: 'TOSPIK_FIREBASE_CONFIG_PATH'
+
+PASS python3 tests/check_v591_source.py
+PASS python3 tests/check_v592_source.py
+PASS python3 tests/check_v593_source.py
+PASS python3 tests/check_v594_source.py
+PASS python3 tests/check_v595_source.py
+PASS python3 tests/check_v596_source.py
+PASS python3 tests/check_v597_source.py
+PASS python3 tests/check_v598_source.py
+PASS python3 tests/check_v599_source.py
+PASS python3 tests/check_v600_source.py
+PASS python3 tests/check_v601_source.py
+PASS python3 tests/check_v602_source.py
+PASS python3 tests/check_v603_source.py
+PASS python3 tests/check_v64_source.py
+PASS python3 tests/check_v65_source.py
+PASS python3 tests/check_v66_source.py
+PASS python3 tests/check_v661_source.py
+PASS python3 tests/check_v662_source.py
+PASS python3 tests/check_v663_source.py
+PASS python3 tests/check_v664_source.py
+PASS python3 tests/check_v665_source.py
+PASS python3 tests/check_v666_source.py
+PASS python3 tests/check_v667_source.py
+PASS python3 tests/check_v668_source.py
+PASS python3 tests/check_v669_source.py
+PASS python3 tests/check_v670_source.py
+PASS python3 tests/check_v671_source.py
+PASS python3 tests/check_v672_source.py
+PASS python3 tests/check_v673_source.py
+PASS python3 tests/check_v674_source.py
+PASS python3 tests/check_v675_source.py
+PASS python3 tests/check_v676_source.py
+PASS python3 tests/check_v678_source.py
+PASS python3 tests/check_v679_source.py
+PASS python3 tests/check_v680_source.py
+PASS python3 tests/check_v681_source.py
+PASS python3 tests/check_v682_source.py
+PASS python3 tests/check_v685_source.py
+PASS python3 tests/check_v688_source.py
+PASS python3 tests/check_v689_source.py
+PASS python3 tests/check_v690_source.py
+PASS python3 tests/check_v692_source.py
+PASS python3 tests/check_v693_source.py
+PASS python3 tests/check_v695_source.py
+PASS python3 tests/check_v696_source.py
+PASS python3 tests/check_v697_source.py
+PASS python3 tests/check_v698_source.py
+PASS python3 tests/check_v694_source.py
+PASS python3 tests/check_v684_source.py
+PASS python3 tests/check_v41_source.py
+PASS python3 tests/check_v42_source.py
+PASS python3 tests/check_v43_source.py
+PASS python3 tests/check_v44_source.py
+PASS python3 tests/check_v45_source.py
+PASS python3 tests/check_v472_source.py
+PASS python3 tests/check_v476_source.py
+PASS python3 tests/check_v477_source.py
+PASS python3 tests/check_v47_source.py
+PASS python3 tests/check_v48_source.py
+PASS python3 tests/check_v49_source.py
+
+TospikPDF V6.9.8 — 1.4.82+85
+Temel: V6.9.7 PATCH uygulanmış proje. Silinecek dosya yok.
+QR: normal HTTP/HTTPS ve www açma, ürün GTIN doğrulama, telefon/e-posta/SMS/geo, Wi-Fi ayarları, WhatsApp/Telegram uygulama başlatma (token aktarılmaz), uygun canlı kod kırpımı. Android doğrulaması bekliyor. Hassas kod geçmişi/önizlemesi engellenir; normal metin link değildir.
+Excel: açık form adayında yakın sınırları birleştirme; içerik, çizgi ve kontrol koruma kapısı. Referans raster TSV PSM3 65→59, PSM11 66→53 sütun; her ikisinde 16 kontrol, 30 çizgi, 45 aday alan. Alan listesi, işaret kutusuna X, hücre başlıklarını gizleme. Gerçek XLSX alan düzenle/kaydet/yeniden aç ve kaynak değişmezliği Java testinde geçti. LibreOffice Calc bağımsız render alındı; OCR hataları ve eksik etiketler devam ediyor. 45 alan, 45 doğru semantik alan garantisi değildir.
+PDF doğal font adından aile/kalın/italik eşleme; raster font tanıma değil. Gerçek Android PDF yolu test edilmedi.
+OCR: 6 fixture x 4 aday x 3 tekrar, masaüstü Tesseract 5.5.0. Registration etiket kırpımında tek eng PSM11 CER %8.904 WER %20.833 medyan .2547s; üç dil PSM11 CER %4.11 WER %12.5 .7793s. Sentetik ve kırpım testleri; tam sayfa veya Android değil. Üretim OCR politikası değişmedi. RapidOCR/PaddleOCR/ONNX ortamda yok, eklenmedi.
+Test: CI masaüstü javac başarılı; 55 Java komutu, 69 Python kaynak kontrolü geçti; Firebase ortam değişkeni eksik (1 kontrol). ONNX model testi bağımlılık yok; PPTX özel test girdi yok. Dart/Flutter/Kotlin/Android APK ve fiziksel cihaz doğrulanmadı.
+Açık: gerçek PDF/XLSX telefon testi, QR uygulama açma ve normal URL, yanlış pozitifler, OCR motorları Android karşılaştırması, raster font ve eski glif temizliği, mikro sütun/semantik alan iyileştirme, senkron zoom/pan, fotoğraf kalitesi, merkezi Engine/Task/Memory/Document/Coordinate/Quality/Session, Atomic Save/Crash Recovery, Universal Editor, PDF sıkıştırma/JBIG2/nesne düzeyi güvenli sansür/PDF-A, Akıllı Sayım/PPT/imza/filigran/fotoğraf/dewarp. Önceki 30/44/48 planları geçerli. Premium/test butonu, 43 araç, universal APK, offline, kamera/kitap korunması hedeflendi; telefon regresyonu gerekli. Google Play yok.

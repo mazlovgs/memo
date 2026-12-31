@@ -25,7 +25,7 @@ public final class CodeHistoryV694 {
     }
     public static boolean persistable(String raw,String format){
         if(sensitive(raw))return false;
-        if(Set.of("EAN_8","EAN_13","UPC_A","UPC_E","ITF").contains(format)&&raw.matches("[0-9]{8}|[0-9]{12,14}")&&BarcodeRulesV695.valid(raw,format))return true;
+        if(QrActionsV698.retail(raw,format))return true;
         try{URI u=URI.create(raw);return Set.of("http","https").contains(u.getScheme())&&u.getHost()!=null&&u.getUserInfo()==null&&u.getQuery()==null&&u.getFragment()==null&&(u.getPath().isEmpty()||u.getPath().equals("/"));}
         catch(Exception e){return false;}
     }
