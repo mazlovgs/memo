@@ -42,7 +42,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     setState((){pageMedia.clear();mediaLoading=richPagesV688.isNotEmpty;});
     if(!mediaLoading)return;
     try{
-      final result=await _channel.invokeMapMethod<String,Uint8List>('officeMediaPageV689',{'sourcePath':widget.item.path,'page':visualPage});
+      final result=await _channel.invokeMapMethod<String,Uint8List>('officeMediaPageV689',{'sourcePath':widget.item.path,'page':visualPage,'part':page});
       if(mounted&&token==mediaRequest)setState((){pageMedia.addAll(result??{});mediaLoading=false;});
     }catch(_){if(mounted&&token==mediaRequest)setState(()=>mediaLoading=false);}
   }
@@ -90,7 +90,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final rows=coords.map((p)=>p.$1).reduce(math.max),cols=coords.map((p)=>p.$2).reduce(math.max);
     if(rows>3000||cols>200)return Center(child:Text(tr('Bu tablo için harici düzenleyiciyi kullan','Use an external editor for this sheet','Externen Editor für dieses Blatt verwenden')));
     final widths=(part['widths'] as Map? ?? const {}),heights=(part['heights'] as Map? ?? const {});
-    double width(int c)=>(((widths['$c'] as num? ?? 12)*7)+5).clamp(28,250).toDouble();
+    double width(int c)=>(((widths['$c'] as num? ?? 12)*7)+5).clamp(8,1790).toDouble();
     final mergeMap=<String,(int,int)>{},covered=<String>{};
     for(final ref in (part['merges'] as List).whereType<String>()){
       final ends=ref.split(':');if(ends.length!=2)continue;
@@ -160,6 +160,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final objects=(data['objects'] as List).whereType<Map>().toList();
     return Column(children:[
       if(mediaLoading)const LinearProgressIndicator(minHeight:2),
+      if((data['retainedWords'] as num? ?? 0)>0)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(tr('Dönüşüm: ${data['editableWords']} sözcük düzenlenebilir, ${data['retainedWords']} görsel olarak korundu.','Conversion: ${data['editableWords']} editable words, ${data['retainedWords']} retained as image.','Konvertierung: ${data['editableWords']} Wörter bearbeitbar, ${data['retainedWords']} als Bild erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
       if(pages.length>1)Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:visualPage==0?null:(){setState(()=>visualPage--);loadMedia();},icon:const Icon(Icons.chevron_left)),Text('${visualPage+1} / ${pages.length}'),IconButton(onPressed:visualPage+1>=pages.length?null:(){setState(()=>visualPage++);loadMedia();},icon:const Icon(Icons.chevron_right))]),
       Expanded(child:LayoutBuilder(builder:(context,constraints){
         final scale=math.min(constraints.maxWidth/width,constraints.maxHeight/height)*.96;
@@ -177,10 +178,10 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       appBar:AppBar(leading:IconButton(onPressed:back,icon:const Icon(Icons.arrow_back)),title:Text(widget.item.name,maxLines:1,overflow:TextOverflow.ellipsis),
         actions:[IconButton(tooltip:tr('Harici uygulamada aç','Open externally','Extern öffnen'),onPressed:saving?null:widget.onExternal,icon:const Icon(Icons.open_in_new))]),
       body:SafeArea(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),FilledButton(onPressed:widget.onExternal,child:Text(tr('Harici uygulamada aç','Open externally','Extern öffnen')))]))):Column(children:[
-        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(part['sheet']==true?tr('Hücre düzenleyici','Cell editor','Zelleneditor'):path.startsWith('ppt/')?tr('Slayt metin düzenleyici · görsel önizleme değil','Slide text editor · not a visual preview','Folientexteditor · keine visuelle Vorschau'):tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
-        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text('${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;selectedCells.clear();});loadMedia();}))])),
-        Expanded(child:part['sheet']==true?worksheet():richPagesV688.isNotEmpty?richDocumentV688():document()),
-        if(part['sheet']==true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState(()=>fitSheet=!fitSheet),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(part['sourceView']==true?tr('Kaynak görünümü · düzenlenebilir hücreler diğer sayfada','Source view · editable cells on the other sheet','Quellansicht · bearbeitbare Zellen im anderen Blatt'):part['sheet']==true?tr('Hücre düzenleyici','Cell editor','Zelleneditor'):path.startsWith('ppt/')?tr('Slayt metin düzenleyici · görsel önizleme değil','Slide text editor · not a visual preview','Folientexteditor · keine visuelle Vorschau'):tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
+        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;selectedCells.clear();});loadMedia();}))])),
+        Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
+        if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState(()=>fitSheet=!fitSheet),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
         if(selected==null)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
           IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:()=>setState((){redo.add(copy());changes..clear()..addAll(undo.removeLast());}),icon:const Icon(Icons.undo)),

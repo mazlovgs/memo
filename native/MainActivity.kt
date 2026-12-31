@@ -453,7 +453,7 @@ class MainActivity : FlutterFragmentActivity() {
                             try{
                                 val source=File(args["sourcePath"] as? String ?: error("Missing document"))
                                 require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx","pptx") )
-                                val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source,false)else if(call.method=="officeMediaPageV689")OfficeMediaV689.page(source,(args["page"] as? Number)?.toInt()?:0)else{
+                                val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source,false)else if(call.method=="officeMediaPageV689")OfficeMediaV689.page(source,(args["page"] as? Number)?.toInt()?:0,(args["part"] as? Number)?.toInt()?:0)else{
                                     val target=File(File(cacheDir,"exports").apply{mkdirs()},"office_"+java.util.UUID.randomUUID()+"."+source.extension)
                                     OfficeEditorV679.save(source,target,args["changes"] as? Map<*,*> ?: error("Missing edits"))
                                     target.absolutePath

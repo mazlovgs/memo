@@ -14,5 +14,5 @@ for f in ['native/MainActivity.kt','native/ExtraTools.kt','native/PdfToolsV45.kt
     assert 'DocumentOcrV680.fromVision' in read(f)
 assert 'OfficeOcrV679.words' in read('native/DocumentOcrV680.kt')
 assert '--split-per-abi' not in read('.github/workflows/build-apk.yml')
-assert 'version: 1.4.73+76' in read('pubspec.yaml')
+assert 'version: 1.4.74+77' in read('pubspec.yaml')
 print('V680 source integration PASS (not runtime)')

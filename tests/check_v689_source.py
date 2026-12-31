@@ -3,9 +3,9 @@ def read(p): return Path(p).read_text(encoding="utf-8")
 n=read("native/MainActivity.kt")
 o=read("native/OfficeConversionV688.kt")
 d=read("lib/office_editor_v679.dart")
-assert 'version: 1.4.73+76' in read("pubspec.yaml")
+assert 'version: 1.4.74+77' in read("pubspec.yaml")
 assert 'visualSources' in n and 'OfficeConversionV688.fromImages(this,previews,format,visualSources)' in n
-assert 'ContentGuardV689.analyze' in o and 'OfficeQualityV689.verifyRich' in o
+assert 'ContentGuardV690.analyze' in o and 'OfficeQualityV689.verifyRich' in o
 assert 'officeMediaPageV689' in n and 'officeMediaPageV689' in d
 assert 'InteractiveViewer.builder' in d and 'cellStyles' in d
 assert 'DocumentLayoutV689.classify' in read("native/PdfLayoutV669.kt")

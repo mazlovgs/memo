@@ -353,6 +353,9 @@ public final class OfficeDocuments {
      * Each page remains a separate sheet unless explicitly requested otherwise. */
     public static void xlsxLayout(File file,List<TableGridV674.Grid> grids,
             List<List<List<String>>> fallback,boolean numeric,boolean singleSheet)throws IOException{
+        xlsxLayout(file,grids,fallback,numeric,singleSheet,Collections.emptyList(),null);
+    }
+    public static void xlsxLayout(File file,List<TableGridV674.Grid> grids,List<List<List<String>>> fallback,boolean numeric,boolean singleSheet,List<TospikDocumentV688.Page> views,File mediaDir)throws IOException{
         if(grids.size()!=fallback.size()||grids.isEmpty())throw new IOException("Invalid worksheet pages");
         Map<String,Integer> styles=new LinkedHashMap<>();
         List<TableGridV674.Cell> styleCells=new ArrayList<>();
@@ -428,6 +431,7 @@ public final class OfficeDocuments {
                 if(mergeCount>0)sh.append("<mergeCells count=\"").append(mergeCount).append("\">").append(merges).append("</mergeCells>");
                 put(z,name,sh.append("</worksheet>").toString());
             }
+            OfficeVisualXlsxV690.append(z,count,views,mediaDir,types,wb,rs);
             put(z,"xl/styles.xml",gridStyles674(styleCells));
             put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\">"+types+"</Types>");
             put(z,"xl/workbook.xml",wb.append("</sheets></workbook>").toString());

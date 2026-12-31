@@ -17,13 +17,21 @@ import kotlin.math.*
 
 /** Page-by-page local analysis; independent media is written to a private conversion directory. */
 object OfficeConversionV688 {
-    private fun richPage(bitmap:Bitmap, layout:OfficeDocuments.LayoutPage, source:TospikDocumentV688.Source, id:String, mediaDir:File):TospikDocumentV688.Page {
+    private fun richPage(bitmap:Bitmap, layout:OfficeDocuments.LayoutPage, source:TospikDocumentV688.Source, id:String, mediaDir:File, quality:MutableList<IntArray>):TospikDocumentV688.Page {
         val w=bitmap.width;val h=bitmap.height
         val fragments=layout.text.map{f->OfficeDocuments.PositionedText(f.text,f.x*w/layout.width,f.y*h/layout.height,f.w*w/layout.width,f.h*h/layout.height,f.size*h/layout.height,f.family,f.bold,f.italic)}
         val page=TospikDocumentV688.page(id,w.toDouble(),h.toDouble(),fragments,source,if(source==TospikDocumentV688.Source.NATIVE_PDF)"PDFBox" else "OCR composite (unattributed)")
         val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
         OperationProgressV64.phase("regions")
-        val guarded=ContentGuardV689.analyze(pixels,w,h,page.text)
+        val analysis=ContentGuardV690.analyze(pixels,w,h,page.text)
+        val guarded=analysis.result
+        quality.add(intArrayOf(analysis.editableWords,analysis.retainedWords))
+        android.util.Log.d("OfficeV690","region outcomes="+analysis.counts+" editableWords="+analysis.editableWords+" retainedWords="+analysis.retainedWords)
+        val media=writeMedia(guarded,w,id,mediaDir)
+        android.util.Log.d("OfficeV689","regions editable="+guarded.editable.size+" rasterRetained="+guarded.retained+" media="+media.size)
+        return TospikDocumentV688.Page(id,w.toDouble(),h.toDouble(),0,guarded.editable,media)
+    }
+    private fun writeMedia(guarded:ContentGuardV689.Result,w:Int,id:String,mediaDir:File):List<TospikDocumentV688.Media>{
         val media=mutableListOf<TospikDocumentV688.Media>()
         for((n,b) in (guarded.pictures+guarded.residual).withIndex()){
             OperationProgressV64.check()
@@ -43,15 +51,22 @@ object OfficeConversionV688 {
                 }else media.add(TospikDocumentV688.Media("${id}-img-${n+1}",b,name))
             }finally{crop.recycle()}
         }
-        android.util.Log.d("OfficeV689","regions editable="+guarded.editable.size+" rasterRetained="+guarded.retained+" media="+media.size)
-        return TospikDocumentV688.Page(id,w.toDouble(),h.toDouble(),0,guarded.editable,media)
+        return media
+    }
+    fun sourceView(bitmap:Bitmap,id:String,mediaDir:File,words:List<OfficeDocuments.PositionedText>):TospikDocumentV688.Page{
+        val w=bitmap.width;val h=bitmap.height
+        val model=TospikDocumentV688.page(id,w.toDouble(),h.toDouble(),words,TospikDocumentV688.Source.LAYOUT_INPUT,"layout-input")
+        val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+        val proposals=PhotoRegionsV688.detect(pixels,w,h,emptyList())
+        val original=ContentGuardV689.partition(pixels,w,h,proposals,emptyList(),model.text.size)
+        return TospikDocumentV688.Page(id,model.width,model.height,0,emptyList(),writeMedia(original,w,id,mediaDir))
     }
     fun fromImages(context:Context, imagePaths:List<String>,format:String,visualPaths:List<String> = imagePaths):String = OfficeOcrV679.withSessionV688 {
         require(visualPaths.size==imagePaths.size&&imagePaths.isNotEmpty()&&imagePaths.size<=100&&format in setOf("DOCX","XLSX"))
         val temp=File(context.cacheDir,"office688_${System.nanoTime()}").apply{check(mkdirs())}
         val target=File(File(context.cacheDir,"exports").apply{mkdirs()},"scan_${System.nanoTime()}.${format.lowercase()}")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val pages=mutableListOf<TospikDocumentV688.Page>();val grids=mutableListOf<TableGridV674.Grid?>();val rows=mutableListOf<List<List<String>>>()
+        val pages=mutableListOf<TospikDocumentV688.Page>();val quality=mutableListOf<IntArray>();val views=mutableListOf<TospikDocumentV688.Page>();val grids=mutableListOf<TableGridV674.Grid?>();val rows=mutableListOf<List<List<String>>>()
         try{
             imagePaths.forEachIndexed{i,path->
                 OperationProgressV64.stage(imagePaths.size*2+i*3,imagePaths.size*5,0,1)
@@ -66,10 +81,11 @@ object OfficeConversionV688 {
                     val visual=if(visualPaths[i]==path)bitmap else BitmapFactory.decodeFile(visualPaths[i],BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})?:error("Visual source unavailable")
                     try{
                         require(visual.width==bitmap.width&&visual.height==bitmap.height){"OCR/source geometry mismatch"}
-                        if(format=="DOCX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp))
+                        if(format=="DOCX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality))
                         else{
                             OperationProgressV64.phase("layout")
                             val scale=842.0/maxOf(visual.width,visual.height);val grid=PdfLayoutV669.grid(visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,context,"auto")
+                            if(imagePaths.size<=20&&temp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(sourceView(visual,"source${i+1}",temp,words))
                             grids.add(grid);rows.add(if(grid==null)DocumentEngineV685.safeRows(words)else emptyList())
                         }
                     }finally{if(visual!==bitmap)visual.recycle()}
@@ -78,16 +94,16 @@ object OfficeConversionV688 {
             }
             OperationProgressV64.phase("export")
             if(format=="DOCX"){
-                require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp);OfficeQualityV689.verifyRich(target,pages)
+                require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)
             }else{
-                require(grids.any{it!=null}||rows.any{it.isNotEmpty()}){"Düzenlenebilir hücre bulunamadı."};OfficeDocuments.xlsxLayout(target,grids,rows,false,false)
+                require(grids.any{it!=null}||rows.any{it.isNotEmpty()}){"Düzenlenebilir hücre bulunamadı."};OfficeDocuments.xlsxLayout(target,grids,rows,false,false,if(views.size==imagePaths.size&&temp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),temp)
             }
             require(target.isFile&&target.length()>0);target.absolutePath
         }catch(e:Exception){target.delete();throw e}catch(e:OutOfMemoryError){target.delete();throw e}finally{recognizer.close();temp.deleteRecursively()}
     }
     fun pdfToRich(context:Context,source:File,target:File):String = OfficeOcrV679.withSessionV688 {
         val temp=File(context.cacheDir,"office688_${System.nanoTime()}").apply{check(mkdirs())}
-        val pages=mutableListOf<TospikDocumentV688.Page>();val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val pages=mutableListOf<TospikDocumentV688.Page>();val quality=mutableListOf<IntArray>();val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         PDFBoxResourceLoader.init(context.applicationContext)
         try{
             PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
@@ -109,13 +125,13 @@ object OfficeConversionV688 {
                                 OperationProgressV64.phase("ocr");val vision=OcrRetryV678.read(recognizer,bitmap,60);layout=OfficeOcrV679.layout(bitmap,vision,OfficeOcrV679.words(context,bitmap,vision,fastIfReliable=false));sourceKind=TospikDocumentV688.Source.OCR
                             }
                             OperationProgressV64.stage(i,renderer.pageCount,3,4)
-                            pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp))
+                            pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp,quality))
                         }finally{bitmap.recycle()}
                         OperationProgressV64.stage(i+1,renderer.pageCount,0,4)
                     }
                 }}
             }
-            require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp);OfficeQualityV689.verifyRich(target,pages);target.absolutePath
+            require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages);target.absolutePath
         }catch(e:Exception){target.delete();throw e}catch(e:OutOfMemoryError){target.delete();throw e}finally{recognizer.close();temp.deleteRecursively()}
     }
 }

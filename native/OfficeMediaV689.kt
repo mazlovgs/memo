@@ -6,8 +6,8 @@ import java.util.zip.ZipFile
 
 /** Only the visible page's media, bounded to a preview pixel budget. DOCX stays untouched. */
 object OfficeMediaV689 {
-    fun page(source:File,index:Int):Map<String,ByteArray>{
-        val pages=OfficeEditorV679.preview(source,false).firstOrNull()?.get("richPages") as? List<*> ?: return emptyMap()
+    fun page(source:File,index:Int,partIndex:Int=0):Map<String,ByteArray>{
+        val pages=OfficeEditorV679.preview(source,false).getOrNull(partIndex)?.get("richPages") as? List<*> ?: return emptyMap()
         val p=pages.getOrNull(index) as? Map<*,*> ?: return emptyMap()
         val objects=(p["objects"] as? List<*>)?.filterIsInstance<Map<*,*>>()?:return emptyMap()
         val response=linkedMapOf<String,ByteArray>()
@@ -15,7 +15,7 @@ object OfficeMediaV689 {
         ZipFile(source).use{zip->
             for(obj in objects){
                 val path=obj["mediaPath"] as? String?:continue
-                if(!path.matches(Regex("word/media/img[0-9]+\\.(jpg|png)")))continue
+                if(!path.matches(Regex("(word/media/img[0-9]+|xl/media/source[0-9]+_[0-9]+)\\.(jpg|png)")))continue
                 val entry=zip.getEntry(path)?:continue
                 if(entry.size !in 1..(12L*1024*1024))continue
                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}

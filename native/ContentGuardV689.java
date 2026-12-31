@@ -80,6 +80,10 @@ public final class ContentGuardV689 {
             editable.add(new TospikDocumentV688.Text(t.id,t.value,t.box,t.font,t.size,ink,bold,t.italic,t.underline,t.alignment,t.confidence,t.source,t.engine,t.order));
             paint(masked,w,t.box,bg);
         }
+        return partition(masked,w,h,proposals,editable,text.size()-editable.size());
+    }
+    static Result partition(int[] masked,int w,int h,List<TospikDocumentV688.Box> proposals,List<TospikDocumentV688.Text> editable,int retained){
+        List<TospikDocumentV688.Box> photos=new ArrayList<>();
         // Keep coherent regions whole when they contain substantial non-text
         // content. The canvas outside these regions is exported as residual tiles.
         for(var b:proposals){
@@ -110,6 +114,6 @@ public final class ContentGuardV689 {
                 }
             }
         }
-        return new Result(editable,photos,residual,masked,text.size()-editable.size());
+        return new Result(editable,photos,residual,masked,retained);
     }
 }

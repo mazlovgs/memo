@@ -10,6 +10,7 @@ import org.xml.sax.InputSource;
  * OOXML is the preview source of truth; the JSON model is a custom XML part. */
 public final class RichDocxV688 {
     private static final String W="http://schemas.openxmlformats.org/wordprocessingml/2006/main",WP="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",A="http://schemas.openxmlformats.org/drawingml/2006/main",PIC="http://schemas.openxmlformats.org/drawingml/2006/picture",WPS="http://schemas.microsoft.com/office/word/2010/wordprocessingShape",R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",PR="http://schemas.openxmlformats.org/package/2006/relationships",CT="http://schemas.openxmlformats.org/package/2006/content-types";
+    static final String QUALITY="customXml/tospikQualityV690.xml";
     static final String MODEL="customXml/tospikDocumentV688.xml";
     private RichDocxV688(){}
     static String xml(String v){if(v==null)return "";StringBuilder o=new StringBuilder();v.codePoints().forEach(c->{if(c==9||c==10||c==13||c>=32&&c<=0xD7FF||c>=0xE000&&c<=0xFFFD||c>=0x10000&&c<=0x10FFFF)o.appendCodePoint(c);});return o.toString().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;");}
@@ -28,9 +29,13 @@ public final class RichDocxV688 {
     }
     /** Writer keeps each page's text separate from its photo objects; no invisible OCR overlay. */
     public static void write(File output,List<TospikDocumentV688.Page> pages,File mediaDir)throws Exception{
+        write(output,pages,mediaDir,Collections.emptyList());
+    }
+    public static void write(File output,List<TospikDocumentV688.Page> pages,File mediaDir,List<int[]> quality)throws Exception{
         if(pages.isEmpty()||pages.size()>100)throw new IOException("1–100 pages");
         StringBuilder body=new StringBuilder("<w:document xmlns:w=\""+W+"\" xmlns:wp=\""+WP+"\" xmlns:a=\""+A+"\" xmlns:pic=\""+PIC+"\" xmlns:wps=\""+WPS+"\" xmlns:r=\""+R+"\"><w:body>");
-        StringBuilder relationships=new StringBuilder(rel("rIdModel","customXml","../"+MODEL));int id=1;boolean landscape=false;long mediaSize=0;
+        StringBuilder relationships=new StringBuilder(rel("rIdModel","customXml","../"+MODEL));int id=1;boolean landscape=false;
+        if(!quality.isEmpty())relationships.append(rel("rIdQuality","customXml","../"+QUALITY));long mediaSize=0;
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(output))){
             for(int i=0;i<pages.size();i++){
                 var p=pages.get(i);landscape=p.width>p.height;double pw=landscape?842:595,ph=landscape?595:842,scale=Math.min(pw/p.width,ph/p.height),ox=(pw-p.width*scale)*.5,oy=(ph-p.height*scale)*.5;
@@ -58,6 +63,7 @@ public final class RichDocxV688 {
             put(z,"_rels/.rels",rels(rel("rId1","officeDocument","word/document.xml")));
             put(z,"[Content_Types].xml","<Types xmlns=\""+CT+"\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
             put(z,MODEL,modelXml(parse(body.toString())));
+            if(!quality.isEmpty()){StringBuilder q=new StringBuilder("<quality>");for(int[] a:quality)q.append("<page editable=\"").append(a[0]).append("\" retained=\"").append(a[1]).append("\"/>");put(z,QUALITY,q.append("</quality>").toString());}
         }catch(Exception e){output.delete();throw e;}
     }
     private static Document parse(String xml)throws Exception{DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);f.setExpandEntityReferences(false);var b=f.newDocumentBuilder();b.setEntityResolver((x,y)->{throw new org.xml.sax.SAXException("External entities disabled");});return b.parse(new InputSource(new StringReader(xml)));}

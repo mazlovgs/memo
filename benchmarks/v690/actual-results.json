@@ -1,0 +1,165 @@
+{
+  "engine": "tesseract 5.5.0",
+  "language": "eng",
+  "source": "user-provided screenshot crop, manually transcribed subset, not original PDF",
+  "peak_child_rss_kib": 51056,
+  "results": [
+    {
+      "candidate": "full_psm3",
+      "CER": 0.0546,
+      "WER": 0.2188,
+      "seconds": 3.957,
+      "regions": [
+        {
+          "region": "header",
+          "expected": "REGISTRATION FORM",
+          "actual": "REGISTRATION FORM",
+          "character_errors": 0,
+          "word_errors": 0
+        },
+        {
+          "region": "identity",
+          "expected": "FULL NAME ADDRESS ZIP CODE CITY COUNTRY PLACE OF BIRTH MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMBER TIN NUMBER OTHER ID",
+          "actual": "FULL NAME ADDRESS ZIP CODE cry counTAyY PLACE OF GIT MARITAL STATUS: REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ib NUMGER TIN NUMBER OTHER ID",
+          "character_errors": 9,
+          "word_errors": 5
+        },
+        {
+          "region": "address",
+          "expected": "STATE ZIP-CODE PHONE",
+          "actual": "STATE ZIPCODE PHONE",
+          "character_errors": 1,
+          "word_errors": 2
+        }
+      ]
+    },
+    {
+      "candidate": "full_psm11",
+      "CER": 0.0437,
+      "WER": 0.1875,
+      "seconds": 3.064,
+      "regions": [
+        {
+          "region": "header",
+          "expected": "REGISTRATION FORM",
+          "actual": "REGISTRATION FORM",
+          "character_errors": 0,
+          "word_errors": 0
+        },
+        {
+          "region": "identity",
+          "expected": "FULL NAME ADDRESS ZIP CODE CITY COUNTRY PLACE OF BIRTH MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMBER TIN NUMBER OTHER ID",
+          "actual": "FULL NAME ADDRESS ZIP CODE cry COUNTRY PLACE OF GIT MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ib NUMGER TIN NUMBER OTHER ID",
+          "character_errors": 7,
+          "word_errors": 4
+        },
+        {
+          "region": "address",
+          "expected": "STATE ZIP-CODE PHONE",
+          "actual": "STATE ZIPCODE PHONE",
+          "character_errors": 1,
+          "word_errors": 2
+        }
+      ]
+    },
+    {
+      "candidate": "region_psm6_1x",
+      "CER": 0.0109,
+      "WER": 0.0938,
+      "seconds": 2.534,
+      "regions": [
+        {
+          "region": "header",
+          "expected": "REGISTRATION FORM",
+          "actual": "REGISTRATION FORM",
+          "character_errors": 0,
+          "word_errors": 0
+        },
+        {
+          "region": "identity",
+          "expected": "FULL NAME ADDRESS ZIP CODE CITY COUNTRY PLACE OF BIRTH MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMBER TIN NUMBER OTHER ID",
+          "actual": "FULL NAME ADDRESS ZIP CODE city COUNTRY PLACE OF BIRTH MARITAL STATUS: REGION MOTHER'S NAME FATHER'S NAME NATIONALITY iD NUMMER TIN NUMBER OTHER ID",
+          "character_errors": 1,
+          "word_errors": 1
+        },
+        {
+          "region": "address",
+          "expected": "STATE ZIP-CODE PHONE",
+          "actual": "STATE ZIPCODE PHONE",
+          "character_errors": 1,
+          "word_errors": 2
+        }
+      ]
+    },
+    {
+      "candidate": "region_psm6_2x",
+      "CER": 0.0273,
+      "WER": 0.1562,
+      "seconds": 1.515,
+      "regions": [
+        {
+          "region": "header",
+          "expected": "REGISTRATION FORM",
+          "actual": "REGISTRATION FORM",
+          "character_errors": 0,
+          "word_errors": 0
+        },
+        {
+          "region": "identity",
+          "expected": "FULL NAME ADDRESS ZIP CODE CITY COUNTRY PLACE OF BIRTH MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMBER TIN NUMBER OTHER ID",
+          "actual": "FULL NAME ADDRESS ZIP CODE city COUNTRY PLACE OF GIRTH MARITAL STATUS REGION MOTHER'S NAME PATHER'S NAME NATIONALITY ID NUMGELR TIN NUMBER OTHER ID",
+          "character_errors": 4,
+          "word_errors": 3
+        },
+        {
+          "region": "address",
+          "expected": "STATE ZIP-CODE PHONE",
+          "actual": "STATE ZIPCODE PHONE",
+          "character_errors": 1,
+          "word_errors": 2
+        }
+      ]
+    },
+    {
+      "candidate": "auto_region_low_conf",
+      "CER": 0.0437,
+      "WER": 0.1875,
+      "seconds": 21.295,
+      "regions": [
+        {
+          "region": "header",
+          "expected": "REGISTRATION FORM",
+          "actual": "REGISTRATION FORM",
+          "character_errors": 0,
+          "word_errors": 0
+        },
+        {
+          "region": "identity",
+          "expected": "FULL NAME ADDRESS ZIP CODE CITY COUNTRY PLACE OF BIRTH MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMBER TIN NUMBER OTHER ID",
+          "actual": "FULL NAME ADDRESS ZIP CODE cry COUNTRY PLACE OF GIT MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ib NUMGER TIN NUMBER OTHER ID",
+          "character_errors": 7,
+          "word_errors": 4
+        },
+        {
+          "region": "address",
+          "expected": "STATE ZIP-CODE PHONE",
+          "actual": "STATE ZIPCODE PHONE",
+          "character_errors": 1,
+          "word_errors": 2
+        }
+      ],
+      "attempts": 30,
+      "changes": [
+        [
+          "PHONE",
+          "PHONL"
+        ],
+        [
+          "COUNTRY",
+          "COUNTRY"
+        ]
+      ],
+      "production": false
+    }
+  ]
+}

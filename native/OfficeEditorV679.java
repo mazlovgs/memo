@@ -120,6 +120,34 @@ public final class OfficeEditorV679 {
                 Map<String,Object> info=map("part",name,"sheet",sheet,"items",items,"merges",merges,"widths",widths,"heights",heights);
                 if(!sheet&&zip.getEntry(RichDocxV688.MODEL)!=null){
                     var rich=RichDocxV688.preview(doc);if(eager)RichDocxV688.attachMedia(rich,zip);else RichDocxV688.attachMediaRefs(rich,zip);if(!rich.isEmpty())info.put("richPages",rich);
+                    var quality=zip.getEntry(RichDocxV688.QUALITY);
+                    if(quality!=null){var stats=parse(zip,quality).getElementsByTagName("page");for(int j=0;j<Math.min(stats.getLength(),rich.size());j++)try{
+                        Element q=(Element)stats.item(j);rich.get(j).put("editableWords",Integer.parseInt(q.getAttribute("editable")));rich.get(j).put("retainedWords",Integer.parseInt(q.getAttribute("retained")));
+                    }catch(NumberFormatException ignored){}}
+
+                }
+                if(sheet){
+                    String index=name.replaceAll("^xl/worksheets/sheet|\\.xml$","");
+                    var sourceInfo=zip.getEntry("xl/tospikSource"+index+".xml");
+                    var drawing=zip.getEntry("xl/drawings/drawing"+index+".xml");
+                    if(sourceInfo!=null&&drawing!=null){
+                        Element meta=parse(zip,sourceInfo).getDocumentElement();
+                        double pw=Double.parseDouble(meta.getAttribute("width")),ph=Double.parseDouble(meta.getAttribute("height"));
+                        if(pw>0&&ph>0&&pw<=1101&&ph<=1101){
+                            String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+                            List<Map<String,Object>> objects=new ArrayList<>();
+                            for(Element anchor:elements(parse(zip,drawing),ns,"absoluteAnchor")){
+                                var pos=elements(anchor,ns,"pos");var ext=elements(anchor,ns,"ext");var blips=elements(anchor,A,"blip");if(pos.isEmpty()||ext.isEmpty()||blips.isEmpty())continue;
+                                String id=blips.get(0).getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","embed");
+                                if(!id.matches("rId[1-9][0-9]*"))continue;
+                                String media="xl/media/source"+index+"_"+id.substring(3);media=zip.getEntry(media+".png")!=null?media+".png":media+".jpg";
+                                if(zip.getEntry(media)==null)continue;
+                                double x=Double.parseDouble(pos.get(0).getAttribute("x"))/9525,y=Double.parseDouble(pos.get(0).getAttribute("y"))/9525,w=Double.parseDouble(ext.get(0).getAttribute("cx"))/9525,h=Double.parseDouble(ext.get(0).getAttribute("cy"))/9525;
+                                if(x>=0&&y>=0&&w>0&&h>0&&x+w<=pw+1&&y+h<=ph+1)objects.add(map("kind","image","id",id,"mediaPath",media,"x",x,"y",y,"w",w,"h",h));
+                            }
+                            info.put("sourceView",true);info.put("sourceIndex",parts.stream().filter(p->Boolean.TRUE.equals(p.get("sourceView"))).count()+1);info.put("richPages",Collections.singletonList(map("width",pw,"height",ph,"objects",objects)));
+                        }
+                    }
                 }
                 if(sheet){info.put("styles",sheetStyles);List<String> locked=new ArrayList<>();for(Element cell:elements(doc,S,"c"))if(!editable.containsKey(cell.getAttribute("r")))locked.add(cell.getAttribute("r"));info.put("locked",locked);}
                 parts.add(info);
