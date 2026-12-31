@@ -8,7 +8,7 @@ cache="${TOSPIK_V682_DEPS:-$work/deps}"
 mkdir -p "$cache" "$work/classes" "$work/android"
 fetch() {
   local url="$1" file="$2" hash="$3"
-  if ! printf '%s  %s\n' "$hash" "$cache/$file" | sha256sum --check --status; then
+  if [[ ! -f "$cache/$file" ]] || ! printf '%s  %s\n' "$hash" "$cache/$file" | sha256sum --check --status; then
     curl -fsSL --retry 3 "$url" -o "$cache/$file.part"
     printf '%s  %s\n' "$hash" "$cache/$file.part" | sha256sum --check
     mv "$cache/$file.part" "$cache/$file"
@@ -54,7 +54,7 @@ grep -q 'isCompliant="false"' "$work/negative.log"
 echo 'veraPDF independent positive and negative PDF/A checks PASS'
 # POI desktop research: verifies a genuinely different legacy .xls format.
 poicp="$(printf '%s:' "$cache"/poi-5.5.1.jar "$cache"/commons-{io-2.21.0,codec-1.20.0,collections4-4.5.0,math3-3.6.1}.jar "$cache"/SparseBitSet-1.3.jar "$cache"/log4j-api-2.24.3.jar)"
-"${compile[@]}" -cp "$poicp" -d "$work/classes" "$repo/native/OfficeDocuments.java" "$repo/native/TableGridV674.java" "$repo/native/TospikDocumentV688.java" "$repo/native/OfficeVisualXlsxV690.java" "$repo/tests/engine_v682/PoiLegacyV682.java" "$repo/tests/engine_v682/V682PoiTest.java"
+"${compile[@]}" -cp "$poicp" -d "$work/classes" "$repo/native/OfficeDocuments.java" "$repo/native/TableGridV674.java" "$repo/native/SmartRulesV669.java" "$repo/native/ProRulesV65.java" "$repo/native/TospikDocumentV688.java" "$repo/native/OfficeVisualXlsxV690.java" "$repo/tests/engine_v682/PoiLegacyV682.java" "$repo/tests/engine_v682/V682PoiTest.java"
 java -cp "$work/classes:$poicp" V682PoiTest
 # Against genuine Android stubs, verify exact production imports, not desktop stubs.
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
