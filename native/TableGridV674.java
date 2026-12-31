@@ -305,6 +305,26 @@ public final class TableGridV674 {
         }
         return new Grid(x,y,pw/w,ph/h,cells);
     }
+    /** Reuse Smart Form's printed empty-box detection on existing open-form
+     * cells only when the physical geometry really matches. No added text,
+     * no invented fields, and no modification of occupied label cells. */
+    public static int preserveCheckboxesV695(Grid grid,int[] pixels,int w,int h){
+        if(grid==null||grid.x[grid.x.length-1]!=w||grid.y[grid.y.length-1]!=h||grid.rows()>120||grid.cols()>60)return 0;
+        int changed=0;
+        for(var f:SmartRulesV669.boxFieldsV673(pixels,w,h,0)){
+            if(!"checkCandidate".equals(f.get("kind")))continue;
+            double left=(Double)f.get("x")*w,top=(Double)f.get("y")*h;
+            double width=(Double)f.get("w")*w,height=(Double)f.get("h")*h;
+            for(var c:grid.cells){
+                if(!c.text.isBlank())continue;
+                double l=grid.x[c.col],r=grid.x[c.col+c.cols],t=grid.y[c.row],b=grid.y[c.row+c.rows];
+                if(Math.abs(l-left)>Math.max(3,width*.25)||Math.abs(r-left-width)>Math.max(3,width*.25)||Math.abs(t-top)>Math.max(3,height*.30)||Math.abs(b-top-height)>Math.max(3,height*.30))continue;
+                if(c.borders!=15){c.borders=15;changed++;}
+                break;
+            }
+        }
+        return changed;
+    }
     private static double center677(OfficeDocuments.PositionedText t){return t.y+t.h/2;}
     private static void addRule677(List<int[]> rules,int left,int right,int y,int w,int h){
         // collapse thickness; ignore broad filled regions masquerading as rules

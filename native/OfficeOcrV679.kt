@@ -12,7 +12,7 @@ object OfficeOcrV679 {
             return PdfLayoutV669.ocr(vision,bitmap.width,bitmap.height)
         return OcrFusionV679.layout(bitmap.width,bitmap.height,words)
     }
-    fun words(context:Context,bitmap:Bitmap,vision:Text,fastIfReliable:Boolean=false):List<OfficeDocuments.PositionedText>{
+    fun words(context:Context,bitmap:Bitmap,vision:Text,fastIfReliable:Boolean=false,regionalTrial:Boolean=false):List<OfficeDocuments.PositionedText>{
         val primary=vision.textBlocks.flatMap{it.lines}.flatMap{it.elements}.mapNotNull{word->
             val b=word.boundingBox?:return@mapNotNull null
             if(b.width()<=0||b.height()<=0)return@mapNotNull null
@@ -21,6 +21,10 @@ object OfficeOcrV679 {
         val confidence=primary.map{it.confidence}.average()/100.0
         if(fastIfReliable&&OcrQualityV684.reliable(vision.text,confidence,primary.size))return primary.map{it.region}
         OperationProgressV64.check()
+        // V694 regional benchmark did not improve CER/WER. Until calibrated,
+        // keep the primary result; reserve the isolated engine for true rescue.
+        // Explicit benchmark callers may opt into the experimental region route.
+        if(primary.isNotEmpty()&&!regionalTrial)return primary.map{it.region}
         val regions=OcrRegionsV694.select(primary,bitmap.width,bitmap.height)
         if(regions.isEmpty())return primary.map{it.region}
         OperationProgressV64.phase("ocr_alternate")

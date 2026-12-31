@@ -1,0 +1,15 @@
+{
+  "single_media": 10,
+  "multi_media": 20,
+  "single_cells": 8,
+  "single_images": [
+    10
+  ],
+  "multi_images": [
+    10,
+    10
+  ],
+  "anchor_positions_equal": true,
+  "cell_values_equal": true,
+  "rendered": false
+}

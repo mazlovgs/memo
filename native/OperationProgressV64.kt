@@ -19,7 +19,7 @@ object OperationProgressV64 {
         return job
     }
     @Synchronized fun reset(){if(running==null&&pending.isEmpty())visible=null}
-    @Synchronized fun cancel(){(running?:pending.peekFirst())?.cancelled=true}
+    @Synchronized fun cancel(id:Long?):Boolean{val job=running?:pending.peekFirst()?:return false;if(id==null||job.id!=id)return false;job.cancelled=true;return true}
     private fun checkpoint(){if(active.get()?.cancelled==true)throw java.util.concurrent.CancellationException("İşlem iptal edildi.")}
     fun get()=visible?.value?:0.0
     fun detail()=mapOf("value" to get(),"phase" to (visible?.phase?:""),"taskId" to (visible?.id?:0L))

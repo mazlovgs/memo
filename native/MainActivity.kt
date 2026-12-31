@@ -97,6 +97,8 @@ private object CameraXBridge {
     @Volatile var codeModeV677=false
     @Volatile var codesV677:List<String> = emptyList()
     @Volatile var codeFormatsV693:Map<String,String> = emptyMap()
+    @Volatile var codeFramesV695=0L
+    @Volatile var codeLastMsV695=0L
 }
 
 private fun cornersDelta(a: List<List<Double>>, b: List<List<Double>>): Double {
@@ -135,6 +137,10 @@ private class CameraXPreviewView(
     private val tracker = LiveQuadTrackerV475()
     private var previousVerified = emptyArray<DoubleArray>()
     private var analysisSequence = 0
+    // Owned by the analysis executor; reuse the offline scanner across frames.
+    private var codeReaderV695:com.google.mlkit.vision.barcode.BarcodeScanner?=null
+    private var codePendingV695:com.google.android.gms.tasks.Task<List<com.google.mlkit.vision.barcode.common.Barcode>>?=null
+    private var codePendingEpochV695=-1L
 
     init {
         CameraXBridge.activePreviewView = previewView
@@ -201,11 +207,15 @@ private class CameraXPreviewView(
                         analysisEpochV598 = epoch
                     }
                     if(CameraXBridge.codeModeV677){
-                        if(!disposed&&!CameraXBridge.scanPausedV598&&now-lastCodeV677>=350L){
+                        if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeFormatsV693.isEmpty()&&now-lastCodeV677>=250L){
                             lastCodeV677=now
                             val codes=readLiveCodesV677(proxy)
-                            if(!disposed&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView)
-                                {CameraXBridge.codeFormatsV693=codes;CameraXBridge.codesV677=codes.keys.toList()}
+                            if(!disposed&&!CameraXBridge.scanPausedV598&&CameraXBridge.codeModeV677&&epoch==CameraXBridge.scanEpochV598&&CameraXBridge.activePreviewView===previewView){
+                                CameraXBridge.codeFramesV695++
+                                CameraXBridge.codeLastMsV695=SystemClock.elapsedRealtime()-now
+                                // Latch successful scans until the explicit rescan action.
+                                if(codes.isNotEmpty()){CameraXBridge.codeFormatsV693=codes;CameraXBridge.codesV677=codes.keys.toList()}
+                            }
                         }
                         return@setAnalyzer
                     }
@@ -325,22 +335,33 @@ private class CameraXPreviewView(
     override fun getView(): View = previewView
     private fun readLiveCodesV677(proxy:androidx.camera.core.ImageProxy):Map<String,String>{
         val plane=proxy.planes.firstOrNull()?:return emptyMap()
-        val src=plane.buffer
-        val step=maxOf(1,(maxOf(proxy.width,proxy.height)+1599)/1600)
+        val step=maxOf(1,(maxOf(proxy.width,proxy.height)+1919)/1920)
         val w=(proxy.width/step/2)*2;val h=(proxy.height/step/2)*2
         if(w<32||h<32)return emptyMap()
-        val data=ByteArray(w*h*3/2){128.toByte()}
-        val base=src.position()
-        for(y in 0 until h)for(x in 0 until w){
-            val pos=base+y*step*plane.rowStride+x*step*plane.pixelStride
-            if(pos<src.limit())data[y*w+x]=src.get(pos)
-        }
-        val reader=com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
+        val data=try{BarcodeRulesV695.nv21(plane.buffer,plane.rowStride,plane.pixelStride,proxy.width,proxy.height,step,w,h)}catch(_:Exception){return emptyMap()}
+        val rotation=proxy.imageInfo.rotationDegrees
+        fun decoded(codes:List<com.google.mlkit.vision.barcode.common.Barcode>):Map<String,String> = codes.mapNotNull{code->
+            val value=code.rawValue?:return@mapNotNull null
+            val format=codeFormatV693(code.format)
+            if(BarcodeRulesV695.valid(value,format))value to format else null
+        }.distinctBy{it.first}.take(30).toMap()
         val primary=try{
-            val input=InputImage.fromByteArray(data,w,h,proxy.imageInfo.rotationDegrees,InputImage.IMAGE_FORMAT_NV21)
-            Tasks.await(reader.process(input),3,TimeUnit.SECONDS).mapNotNull{code->code.rawValue?.take(8192)?.let{it to codeFormatV693(code.format)}}.distinctBy{it.first}.take(30).toMap()
-        }catch(_:Exception){emptyMap()}finally{reader.close()}
-        return primary.ifEmpty{BarcodeFallbackV678.frameDetailsV693(data,w,h,proxy.imageInfo.rotationDegrees)}
+            val previous=codePendingV695
+            val epoch=CameraXBridge.scanEpochV598
+            val late=if(previous?.isSuccessful==true&&codePendingEpochV695==epoch)decoded(previous.result) else emptyMap()
+            if(previous?.isComplete==true)codePendingV695=null
+            if(late.isNotEmpty())late
+            else if(previous?.isComplete==false)emptyMap()
+            else {
+                val reader=codeReaderV695?:com.google.mlkit.vision.barcode.BarcodeScanning.getClient().also{codeReaderV695=it}
+                val task=reader.process(InputImage.fromByteArray(data,w,h,rotation,InputImage.IMAGE_FORMAT_NV21))
+                codePendingV695=task;codePendingEpochV695=epoch
+                val result=decoded(Tasks.await(task,1200,TimeUnit.MILLISECONDS))
+                codePendingV695=null
+                result
+            }
+        }catch(_:Exception){emptyMap<String,String>()}
+        return primary.ifEmpty{BarcodeFallbackV678.frameDetailsV693(data,w,h,rotation).filter{BarcodeRulesV695.valid(it.key,it.value)}}
     }
 
     private fun codeFormatV693(format:Int):String=when(format){
@@ -360,6 +381,13 @@ private class CameraXPreviewView(
             CameraXBridge.scanState = LiveDocumentState()
             provider?.unbindAll()
         }
+        // An in-flight owned frame can outlive a timeout. Close the recognizer
+        // only after it has completed; do not retain the camera proxy.
+        try{analysisExecutor.execute{
+            val reader=codeReaderV695;val pending=codePendingV695
+            if(reader!=null){if(pending!=null&&!pending.isComplete)pending.addOnCompleteListener{reader.close()}else reader.close()}
+            codeReaderV695=null;codePendingV695=null
+        }}catch(_:Exception){}
         analysisExecutor.shutdown()
     }
 }
@@ -733,7 +761,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "resetProgressV64" -> { OperationProgressV64.reset();result.success(null) }
                     "progressV64" -> result.success(OperationProgressV64.get())
                     "progressDetailV689" -> result.success(OperationProgressV64.detail())
-                    "cancelProgressV66" -> {OperationProgressV64.cancel();result.success(null)}
+                    "cancelProgressV66" -> result.success(OperationProgressV64.cancel(call.argument<Number>("taskId")?.toLong()))
                     "cloudV64" -> {
                         val provider=call.argument<String>("provider").orEmpty()
                         val action=call.argument<String>("action").orEmpty()
@@ -889,6 +917,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "setLiveCodeModeV677" -> {
                         CameraXBridge.codeModeV677=call.argument<Boolean>("enabled")==true
+                        CameraXBridge.codeFramesV695=0L;CameraXBridge.codeLastMsV695=0L
                         CameraXBridge.codesV677=emptyList()
                         CameraXBridge.codeFormatsV693=emptyMap()
                         CameraXBridge.scanEpochV598++
@@ -916,6 +945,11 @@ class MainActivity : FlutterFragmentActivity() {
                             "ready" to ready, "error" to CameraXBridge.lastError,
                             "codesV677" to codes.keys.toList(),
                             "codeFormatsV693" to codes,
+                            "codeFramesV695" to CameraXBridge.codeFramesV695,
+                            "codeLastMsV695" to CameraXBridge.codeLastMsV695,
+                            "zoomV695" to (CameraXBridge.activeCamera?.cameraInfo?.zoomState?.value?.zoomRatio?:1f),
+                            "minZoomV695" to (CameraXBridge.activeCamera?.cameraInfo?.zoomState?.value?.minZoomRatio?:1f),
+                            "maxZoomV695" to (CameraXBridge.activeCamera?.cameraInfo?.zoomState?.value?.maxZoomRatio?:1f),
                             "detected" to detected, "stable" to stable,
                             "freshDetection" to (detected && state.fresh), "frameTimestamp" to state.observedAt,
                             "stabilityCount" to state.stabilityCount, "imageAspectV669" to state.imageAspectV669,

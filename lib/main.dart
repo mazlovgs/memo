@@ -1144,7 +1144,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     super.dispose();
   }
 
+  int? _activeTaskV695;
   void _startProgressSimulation(String tool) {
+    _activeTaskV695=null;
     _progressTimer?.cancel();
     _completedToolV665=tool;
     _comparisonInputsV685=_toolSession?List<_ToolInput>.of(_toolInputs):[];
@@ -1164,6 +1166,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final detail=await _channel.invokeMapMethod<String,dynamic>('progressDetailV689').catchError((_)=>null);
         final raw=(detail?['value'] as num?)??await _channel.invokeMethod<num>('progressV64');
         if(!mounted||!showProcessing||epoch!=_progressEpochV64||raw==null)return;
+        final taskId=(detail?['taskId'] as num?)?.toInt();
+        if(taskId!=null&&taskId>0&&taskId!=_activeTaskV695)setState(()=>_activeTaskV695=taskId);
         final phase=switch(detail?['phase']){'source'=>_v670('Görsel kaynak hazırlanıyor','Preparing visual source','Bildquelle wird vorbereitet'),'ocr'=>_v670('Metin tanınıyor','Recognizing text','Texterkennung'),'ocr_alternate'=>_v670('Alternatif OCR','Alternative OCR','Alternative Texterkennung'),'regions'=>_v670('Görseller ve metinler ayrılıyor','Separating images and text','Bilder und Text werden getrennt'),'layout'=>_v670('Belge düzeni oluşturuluyor','Building layout','Layout wird erstellt'),'export'=>_v670('Dosya oluşturuluyor','Writing document','Datei wird erstellt'),_=>''};
         if(phase.isNotEmpty&&phase!=processingStage)setState(()=>processingStage=phase);
         final next=(_progressBaseV64+_progressSpanV64*raw.toDouble()).clamp(0.0,0.99).toDouble();
@@ -2928,9 +2932,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             _UiText(_tr('processing'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             _UiText(processingStage, style: TextStyle(fontSize: 14, color: Colors.grey.shade600), textAlign: TextAlign.center),
-            if(_proCancelEnabledV66)TextButton.icon(onPressed:_proCancelRequestedV66||progress>=.90?null:()async{
+            if(_proCancelEnabledV66)TextButton.icon(onPressed:_proCancelRequestedV66||progress>=.90||_activeTaskV695==null?null:()async{
               setState(()=>_proCancelRequestedV66=true);
-              try{await _channel.invokeMethod<void>('cancelProgressV66');}catch(_){}
+              try{final ok=await _channel.invokeMethod<bool>('cancelProgressV66',{'taskId':_activeTaskV695});if(ok!=true&&mounted)setState(()=>_proCancelRequestedV66=false);}catch(_){if(mounted)setState(()=>_proCancelRequestedV66=false);}
             },icon:const Icon(Icons.close),label:_UiText(_proCancelRequestedV66?'İptal ediliyor…':'İşlemi iptal et')),
 
           ],
@@ -3299,7 +3303,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.9.4',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V6.9.5',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5508,6 +5512,21 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':true}).catchError((Object _){});
     if(mounted)setState((){_codesV677=[];_currentCodesV693=[];});
   }
+  double _zoomV695=1,_minZoomV695=1,_maxZoomV695=1,_zoomStartV695=1;
+  bool _pinchV695=false;
+  int _lastZoomSendV695=0;
+  void _sendZoomV695(double v,{bool force=false}){
+    final now=DateTime.now().millisecondsSinceEpoch;
+    if(!force&&now-_lastZoomSendV695<90)return;
+    _lastZoomSendV695=now;
+    unawaited(widget.channel.invokeMethod<void>('setCameraControlsV693',{'zoom':v}).catchError((Object _){}));
+  }
+  Future<void> _previewCreatedV695(int id)async{
+    if(!mounted||_leaving)return;
+    try{await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':_codeV677});}catch(_){}
+    if(!mounted||_leaving)return;
+    await _setScanPaused(false);await _syncAutoCaptureFlag();
+  }
   Future<void> _cameraControlsV693()async{
     if(_capturing||!_ready)return;
     await _setScanPaused(true);
@@ -5528,7 +5547,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         SwitchListTile(title:Text(_v670('Izgara','Grid','Raster')),value:_gridV693,onChanged:(v){update(()=>_gridV693=v);if(mounted)setState(()=>_gridV693=v);}),
       ])))));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Kamera ayarları kullanılamıyor.','Camera controls unavailable.','Kameraeinstellungen nicht verfügbar.'))));}
-    finally{if(mounted)await _setScanPaused(false);}
+    finally{if(mounted){await _setScanPaused(false);_startLiveStatePolling();}}
   }
   Future<void> _galleryV693()async{
     if(_capturing||_switchingV677||_codeV677||widget.onGalleryV693==null)return;
@@ -5559,8 +5578,9 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
     widget.onProfileV677?.call(selected);
     try{await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':_codeV677});}
     catch(_){if(mounted&&_codeV677)setState(()=>_error=_v670('Kod okuyucu başlatılamadı.','Code reader unavailable.','Code-Leser nicht verfügbar.'));}
+    await _setScanPaused(false);
     await _syncAutoCaptureFlag();
-    if(mounted)setState(()=>_switchingV677=false);
+    if(mounted){setState(()=>_switchingV677=false);_startLiveStatePolling();}
   }
   late bool _autoScan = false;
   late bool _flashOff = widget.settings.flashOff;
@@ -5635,6 +5655,12 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
         if (!mounted || _leaving || _capturing || state == null || ModalRoute.of(context)?.isCurrent != true) return;
 
         if(_switchingV677)return;
+        final zr=(state['zoomV695'] as num?)?.toDouble()??1;
+        final zl=(state['minZoomV695'] as num?)?.toDouble()??1;
+        final zh=(state['maxZoomV695'] as num?)?.toDouble()??1;
+        if(!_pinchV695&&(_zoomV695-zr).abs()>.025||_minZoomV695!=zl||_maxZoomV695!=zh){
+          setState((){if(!_pinchV695)_zoomV695=zr;_minZoomV695=zl;_maxZoomV695=zh;});
+        }
         if(_codeV677){
           final raw=state['codesV677'];final formats=state['codeFormatsV693'];
           final values=raw is List?raw.whereType<String>().toList():<String>[];
@@ -5846,16 +5872,25 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        const AndroidView(viewType: 'tospik/camerax_preview'),
+                        AndroidView(viewType: 'tospik/camerax_preview',onPlatformViewCreated:_previewCreatedV695),
                         LayoutBuilder(builder: (_, bounds) => GestureDetector(
                           behavior: HitTestBehavior.translucent,
-                          onTapDown: _capturing ? null : (details) async {
+                          onTapUp: _capturing ? null : (details) async {
                             try { await widget.channel.invokeMethod<void>('focusLiveCameraAt', {
                               'x': (details.localPosition.dx / bounds.maxWidth).clamp(0.0, 1.0),
                               'y': (details.localPosition.dy / bounds.maxHeight).clamp(0.0, 1.0),
                             }); } catch (_) {}
                           },
+                          onScaleStart:_capturing?null:(_){_zoomStartV695=_zoomV695;},
+                          onScaleUpdate:_capturing?null:(d){
+                            if(d.pointerCount<2||_maxZoomV695<=_minZoomV695)return;
+                            final target=(_zoomStartV695*d.scale).clamp(_minZoomV695,_maxZoomV695).toDouble();
+                            setState((){_pinchV695=true;_zoomV695=target;});
+                            _sendZoomV695(target);
+                          },
+                          onScaleEnd:_capturing?null:(_){if(_pinchV695){_sendZoomV695(_zoomV695,force:true);setState(()=>_pinchV695=false);}},
                         )),
+                        if(_ready)Positioned(top:10,right:10,child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(color:Colors.black54,borderRadius:BorderRadius.circular(13)),child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),child:Text('${_zoomV695.toStringAsFixed(1)}×',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)))))),
                         if (!_ready && _error == null)
                           const IgnorePointer(child: Center(child: CircularProgressIndicator(color: Colors.white))),
                         if(_gridV693)IgnorePointer(child:CustomPaint(painter:_ScannerGridV693())),

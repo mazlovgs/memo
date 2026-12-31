@@ -31,12 +31,22 @@ public final class GuardedSheetV692 {
     }
     public static final class Result{
         public final VisualLayoutV692.Plan plan;public final int editable,retained;
-        Result(VisualLayoutV692.Plan plan,int editable,int retained){this.plan=plan;this.editable=editable;this.retained=retained;}
+        public final Map<String,Integer> diagnostics;
+        Result(VisualLayoutV692.Plan plan,int editable,int retained,Map<String,Integer> diagnostics){this.plan=plan;this.editable=editable;this.retained=retained;this.diagnostics=Collections.unmodifiableMap(new LinkedHashMap<>(diagnostics));}
     }
-    public static Result detect(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){
+    public static Result detect(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words){return detect(p,w,h,pw,ph,words,false);}
+    public static Result detect(int[] p,int w,int h,double pw,double ph,List<OfficeDocuments.PositionedText> words,boolean regional){
         if(w<160||h<160||words.size()<8||words.size()>2000||p.length!=(long)w*h)return null;
         var model=TospikDocumentV688.page("mixed",w,h,words,TospikDocumentV688.Source.LAYOUT_INPUT,"layout");
         var analysis=ContentGuardV690.analyze(p,w,h,model.text);
+        var base=build(p,w,h,pw,ph,model,analysis,false);
+        if(!regional)return base;
+        var extended=build(p,w,h,pw,ph,model,analysis,true);
+        return extended!=null&&(base==null||extended.editable>=base.editable)?extended:base;
+    }
+    private static Result build(int[] p,int w,int h,double pw,double ph,TospikDocumentV688.Page model,ContentGuardV690.Analysis analysis,boolean regional){
+        Map<String,Integer> reasons=new LinkedHashMap<>();
+        analysis.counts.forEach((k,v)->reasons.put("mask_"+k.name(),v));
         List<TospikDocumentV688.Text> eligible=new ArrayList<>(analysis.result.editable);
         // Prefer a recurring large-text alignment rather than per-word columns.
         eligible.removeIf(t->t.box.height<h*.022||t.box.width<w*.10||t.value.codePoints().noneMatch(Character::isLetter));
@@ -49,8 +59,8 @@ public final class GuardedSheetV692 {
         }
         if(best.size()<4)return null;
         best.sort(Comparator.comparingDouble(t->t.box.y+t.box.height/2));
-        int left=Math.max(0,(int)Math.floor(best.stream().mapToDouble(t->t.box.x).min().orElse(0))-1);
-        int right=Math.min(w,(int)Math.ceil(best.stream().mapToDouble(t->t.box.x+t.box.width).max().orElse(w))+1);
+        int left=Math.max(0,(int)Math.floor(best.stream().mapToDouble(t->t.box.x).min().orElse(0))-(regional?5:1));
+        int right=Math.min(w,(int)Math.ceil(best.stream().mapToDouble(t->t.box.x+t.box.width).max().orElse(w))+(regional?5:1));
         if(right-left>w*.75||left<8||right>w-8||!textured(p,w,h,0,left)&&!textured(p,w,h,right,w))return null;
         int[] x={0,left,right,w};
         // Give each editable line its own band. Gaps remain raster, preserving
@@ -66,14 +76,53 @@ public final class GuardedSheetV692 {
             if(bottom<=top||glyphHeight<t.box.height*.35)continue;
             var cellBox=new TospikDocumentV688.Box(left,top,right-left,bottom-top);
             boolean conflicts=false;for(var q:model.text)if(!q.id.equals(t.id)&&overlap(cellBox,q.box)>.16*q.box.width*q.box.height){conflicts=true;break;}
-            if(conflicts)continue;
+            if(conflicts){reasons.merge("headline_geometry",1,Integer::sum);continue;}
             // In the cleaned raster the entire proposed cell, not merely the
             // OCR box, must contain a safe light background.
-            String fill=flat(analysis.result.pixels,w,left,right,top,bottom);if(fill==null)continue;
+            String fill=flat(analysis.result.pixels,w,left,right,top,bottom);if(fill==null){reasons.merge("headline_background",1,Integer::sum);continue;}
             if(!accepted.isEmpty()&&top<intervals.get(accepted.get(accepted.size()-1).id)[1])continue;
             accepted.add(t);intervals.put(t.id,new int[]{top,bottom});colors.put(t.id,fill);edges.add(top);edges.add(bottom);
         }
         if(accepted.size()<4)return null;
+        // Extend the proven headline partition with independently safe caption/text
+        // bands. A risky small band must not invalidate previously accepted text.
+        int additional=0;
+        if(regional){
+            List<TospikDocumentV688.Text> remaining=new ArrayList<>(analysis.result.editable);
+            remaining.removeIf(t->accepted.contains(t)||t.box.x<left||t.box.x+t.box.width>right||t.box.height<h*.008||t.value.codePoints().filter(Character::isLetterOrDigit).count()<2);
+            remaining.sort(Comparator.comparingDouble(t->t.box.y+t.box.height/2));
+            Set<String> used=new HashSet<>();
+            for(var a:remaining){
+                if(accepted.size()>=48)break;
+                if(used.contains(a.id))continue;
+                List<TospikDocumentV688.Text> line=new ArrayList<>();
+                for(var t:remaining)if(!used.contains(t.id)&&Math.abs(t.box.y+t.box.height/2-a.box.y-a.box.height/2)<=Math.max(3,a.box.height*.35)&&t.box.height>=a.box.height*.55&&t.box.height<=a.box.height*1.65)line.add(t);
+                line.sort(Comparator.comparingDouble(t->t.box.x));
+                // No joining across unrelated columns or large whitespace.
+                boolean connected=true;
+                for(int j=1;j<line.size();j++)if(line.get(j).box.x-line.get(j-1).box.x-line.get(j-1).box.width>Math.max(8,a.box.height*1.6))connected=false;
+                if(!connected||line.isEmpty()||line.size()==1&&a.value.trim().split("\\s+").length<2){reasons.merge("caption_group",1,Integer::sum);continue;}
+                int top=h,bottom=0;boolean validInk=true;
+                for(var t:line){int[] ink=glyph(p,analysis.result.pixels,w,h,t);if(ink[1]-ink[0]<t.box.height*.35){validInk=false;break;}top=Math.min(top,ink[0]-2);bottom=Math.max(bottom,ink[1]+2);}
+                top=Math.max(0,top);bottom=Math.min(h,bottom);
+                if(!validInk||bottom<=top){reasons.merge("caption_glyph",1,Integer::sum);continue;}
+                boolean conflict=false;
+                for(int[] interval:intervals.values())if(top<interval[1]&&bottom>interval[0]){conflict=true;break;}
+                var band=new TospikDocumentV688.Box(left,top,right-left,bottom-top);
+                for(var q:model.text)if(line.stream().noneMatch(t->t.id.equals(q.id))&&overlap(band,q.box)>.08*q.box.width*q.box.height){conflict=true;break;}
+                if(conflict){reasons.merge("caption_geometry",1,Integer::sum);continue;}
+                String fill=flat(analysis.result.pixels,w,left,right,top,bottom);if(fill==null){reasons.merge("caption_background",1,Integer::sum);continue;}
+                double lx=line.get(0).box.x,rx=line.stream().mapToDouble(t->t.box.x+t.box.width).max().orElse(lx+1);
+                // Entire band is replaced by a cell: only left-aligned text
+                // where the cell start does not shift the source appreciably.
+                if(lx-left>Math.max(4,a.box.height*.85)){reasons.merge("caption_alignment",1,Integer::sum);continue;}
+                String value=String.join(" ",line.stream().map(t->t.value).collect(java.util.stream.Collectors.toList()));
+                var joined=new TospikDocumentV688.Text("regional-"+a.id,value,new TospikDocumentV688.Box(lx,top,rx-lx,bottom-top),a.font,a.size,a.color,a.bold,a.italic,false,"left",-1,a.source,a.engine,a.order);
+                accepted.add(joined);intervals.put(joined.id,new int[]{top,bottom});colors.put(joined.id,fill);edges.add(top);edges.add(bottom);
+                for(var t:line)used.add(t.id);
+                additional+=line.size()-1;
+            }
+        }
         int[] y=edges.stream().mapToInt(Integer::intValue).toArray();boolean[] editable=new boolean[y.length-1];
         List<TableGridV674.Cell> cells=new ArrayList<>();
         for(var t:accepted){int[] range=intervals.get(t.id);int row=Arrays.binarySearch(y,range[0]);if(row<0||y[row+1]!=range[1])return null;editable[row]=true;
@@ -91,6 +140,6 @@ public final class GuardedSheetV692 {
         for(int r=0;r<editable.length;r++)for(int col=0;col<3;col++)if(col!=1||!editable[r]){var c=new TableGridV674.Cell(r,col,1,1);c.borders=0;cells.add(c);}
         var grid=new TableGridV674.Grid(x,y,pw/w,ph/h,cells,true);
         if(!DocumentEngineV685.preserves(grid,accepted.stream().map(TospikDocumentV688.Text::positioned).collect(java.util.stream.Collectors.toList())))return null;
-        return new Result(new VisualLayoutV692.Plan(grid,pics),accepted.size(),Math.max(0,model.text.size()-accepted.size()));
+        return new Result(new VisualLayoutV692.Plan(grid,pics),accepted.size()+additional,Math.max(0,model.text.size()-accepted.size()-additional),reasons);
     }
 }

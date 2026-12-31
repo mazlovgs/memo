@@ -1,0 +1,5 @@
+Synthetic regional bands: 6 -> 8
+Fixed OCR fixture: 8 -> 8 editable; retained=27 anchors=10
+Registration screenshot/fixed OCR: checkbox candidates=0 aligned empty cells=0 grid=32x38
+Mask/layout diagnostics: {mask_EDITABLE=19, mask_OVERLAP=1, mask_BOUNDS=7, mask_PROTECTED_PHOTO=1, mask_BACKGROUND_TEXTURE=6, mask_RULE=1, caption_group=5, caption_geometry=1}
+V695 PASS

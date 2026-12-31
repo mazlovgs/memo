@@ -147,11 +147,14 @@ object OfficeOcrProcessV694 {
         try{
             OperationProgressV64.check()
             check(dir.mkdirs())
+            val prepareStart=SystemClock.elapsedRealtime()
             File(dir,"input.png").outputStream().buffered().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
             DataOutputStream(File(dir,"regions").outputStream().buffered()).use{o->
                 o.writeInt(regions.size)
                 for(r in regions){o.writeInt(r.x);o.writeInt(r.y);o.writeInt(r.w);o.writeInt(r.h);o.writeInt(r.psm)}
             }
+            android.util.Log.d("OfficeOcrV694","prepare_ms="+(SystemClock.elapsedRealtime()-prepareStart))
+            val ipcStart=SystemClock.elapsedRealtime()
             bound=ctx.bindService(Intent(ctx,OfficeOcrServiceV694::class.java),connection,Context.BIND_AUTO_CREATE)
             if(!bound)return emptyList()
             val until=SystemClock.elapsedRealtime()+20000L
@@ -159,6 +162,7 @@ object OfficeOcrProcessV694 {
                 OperationProgressV64.check()
                 if(SystemClock.elapsedRealtime()>=until)return emptyList()
             }
+            android.util.Log.d("OfficeOcrV694","ipc_wait_ms="+(SystemClock.elapsedRealtime()-ipcStart))
             OperationProgressV64.check()
             if(!success.get())return emptyList()
             val result=File(dir,"result")

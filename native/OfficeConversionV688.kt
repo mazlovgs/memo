@@ -103,10 +103,11 @@ object OfficeConversionV688 {
                 // keep their original, validated table path.
                 if(!closed){
                     val general=VisualLayoutV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items)
-                    val possibleGuard=if(allowPartial)GuardedSheetV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items) else null
+                    val possibleGuard=if(allowPartial)GuardedSheetV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items,true) else null
                     // Prefer the less destructive guarded partition only when the
                     // general candidate leaves substantial visual texture uncovered.
                     val guarded=possibleGuard?.takeIf{general==null||VisualLayoutV692.losesTexture(layoutPixels,w,h,items,general,it.plan)}
+                    if(guarded!=null)android.util.Log.d("OfficeV695","editable_areas="+guarded.editable+" retained_areas="+guarded.retained+" gates="+guarded.diagnostics)
                     val candidate=guarded?.plan?:general
                     if(candidate!=null){
                         val pictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture>()

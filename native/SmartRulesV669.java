@@ -213,6 +213,11 @@ public final class SmartRulesV669 {
     /** Detect a continuous dark spine in upper and lower portions independently. */
     public static double[] gutterLineV671(int[] pixels,int w,int h){
         if(w<40||h<40||pixels.length!=(long)w*h)return new double[]{.5,.5};
+        // A book fold can be a light-gray shadow, not a black line.
+        // Look for a narrow local valley in six disjoint bands. Reject
+        // text columns and ambiguous competing valleys by continuity.
+        double[] shadow=creaseV695(pixels,w,h);
+        if(shadow!=null)return shadow;
         double[] x=new double[2],confidence=new double[2];
         for(int band=0;band<2;band++){
             int top=(int)(h*(band==0?.12:.61)),bottom=(int)(h*(band==0?.39:.88));
@@ -233,6 +238,36 @@ public final class SmartRulesV669 {
         }
         double slope=(x[1]-x[0])/.49;
         return new double[]{Math.max(.15,Math.min(.85,x[0]-.255*slope)),Math.max(.15,Math.min(.85,x[1]+.255*slope))};
+    }
+    private static int grayV695(int p){return (30*((p>>>16)&255)+59*((p>>>8)&255)+11*(p&255))/100;}
+    private static double[] creaseV695(int[] p,int w,int h){
+        int n=6,side=Math.max(3,w/50);
+        double[] xs=new double[n];
+        for(int b=0;b<n;b++){
+            int top=(int)(h*(.08+.14*b)),bottom=(int)(h*(.20+.14*b));
+            double best=0;int bx=0;
+            for(int x=(int)(w*.34);x<(int)(w*.66);x++){
+                int hits=0,count=0;double sum=0;
+                for(int y=top;y<bottom;y+=2){
+                    int center=grayV695(p[y*w+x]);
+                    int l=grayV695(p[y*w+x-side]),r=grayV695(p[y*w+x+side]);
+                    int contrast=Math.min(l,r)-center;
+                    if(contrast>=16){hits++;sum+=Math.min(90,contrast);}
+                    count++;
+                }
+                double score=count>0&&hits>=count*.70?sum/count:0;
+                if(score>best){best=score;bx=x;}
+            }
+            if(best<16)return null;
+            xs[b]=(double)bx/w;
+        }
+        double mean=0,xy=0,xx=0;
+        for(int i=0;i<n;i++)mean+=xs[i]/n;
+        for(int i=0;i<n;i++){double t=.14+.14*i-.49;xy+=t*(xs[i]-mean);xx+=t*t;}
+        double slope=xy/xx;
+        if(Math.abs(slope)>.23)return null;
+        for(int i=0;i<n;i++)if(Math.abs(xs[i]-(mean+slope*(.14+.14*i-.49)))>.025)return null;
+        return new double[]{Math.max(.15,Math.min(.85,mean-.49*slope)),Math.max(.15,Math.min(.85,mean+.51*slope))};
     }
     /** Broad blown-out patch surrounded by darker material; hint only. */
     public static boolean glareV671(int[] pixels,int w,int h){

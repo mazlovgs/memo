@@ -1,0 +1,28 @@
+TOSPIKPDF V6.9.5 — TELEFON TESTİ (1.4.79+82)
+Önce APK CI sonucu ve uygulama Ayarlar sürümünü doğrula. Aşağıdaki testleri sırasıyla yap. Hassas kimlik/Telegram/WiFi kodu paylaşma; sentetik veya süresi bitmiş örnek kullan.
+
+P0 QR (en önemli)
+1. QR/Barkod'a doğrudan gir; normal HTTPS example.com QR kodunu ekrandan ve kağıttan okut. Çözüm süresini ve sonucu not et. Çekim düğmesi gerekmemeli. Normal EAN-13, EAN-8, UPC, Code128 test et. Başarısız kare başarı sonucunu silmemeli.
+2. Yeniden tara ile önceki sonuç temizleniyor ve yeni kod okunuyor mu? Ayarlar menüsünü aç/kapat, flaş/zoom değiştir, farklı moda geç dön. 5 tekrar.
+3. Hassas sentetik giriş kodu algılanmalı; açılmamalı/aranmamalı/kalıcı geçmişe kaydedilmemeli. Uygulamayı kapat/aç, geçmişte olmadığını kontrol et. Normal güvenli QR geçmişi korunmalı. Ham içerik ve kimlik fotoğrafı kayıtlarında kişisel veri paylaşma.
+4. Okunmuyorsa normal QR görüntüsü ile ekran kaydı; mümkünse adb logcat: uygulama hata mesajları, codeFramesV695/codeLastMsV695 kanal teşhisi (sayaçlar UI'da gösterilmez). Gerçek kod içeriğini loga ekleme.
+
+P1 KAMERA
+5. Belge ve QR önizlemede iki parmak ayır/birleştir (1x->2x->1x), üst oran göstergesi ve ayar sürgüsü uyumlu mu? Dokunarak odaklama; manuel başlamalı, yeşil çerçeve hızlı ancak fotoğrafı kullanıcı çekmeli. Otomatik mod ayrı çalışmalı.
+6. Kitabı açık halde eğimli, farklı ışıkta tara. Ayrımın gerçek birleşim çizgisine yakın olup olmadığını kontrol et. Tutamaçları ayrı düzelt. İki PDF sayfası tam mı, kenarlar kırpılıyor mu? Sağdan sola ve soldan sağa PDF sayfa sırası. Kimlik A4 / ayrı sayfa seçenekleri, sentetik kart kullan.
+
+P0 EXCEL
+7. Alkmene'yi aynı kaynak görsel/filtre ile kamera Excel'e aktar. Ana Sayfa 1'de kaç alan düzenlenebilir? Büyük başlıklar, alt küçük metin, logo, tam kadın fotoğrafı, iki ürün şişesi ve renkli şerit. NIEMAND gibi eski harf kalıntısı var mı? Metni uzat; kaydet, yeniden aç. Gerçek XLSX'yi paylaş, ekran görüntüsü tek başına yeterli değil. Kaynak sekmesi başarı sayılmaz.
+8. Aynı görseli tekli ve iki sayfalık oturumda (aynı dosyayı galeriden iki kez) dönüştür. Her iki gerçek XLSX'i kaydet; hücre içeriği, resim konumları, benzer süre. Farklı kamera fotoğrafları kıyas için yeterli değil.
+9. EARTH kamera Excel: büyük yatay fotoğraf, üç alt sütun, başlık/logo ayrı, küçük Almanca metin. Kaydet-yeniden aç.
+10. Registration Form gerçek kaynak PDF->Excel: okunabilir sayfa, başlık, çizgiler, onay kutuları, adres/giriş alanları. Hem orijinal PDF hem XLSX'i gönder; kişisel bilgi olmayan form. Önce/sonra hiza testini ayrıca not et.
+
+P0 OCR / STABİLİTE
+11. EARTH ve Alkmene Word ve Excel dönüşümünün sürelerini telefon saati ile ölç. %35 'Alternatif OCR' normal dolu OCR'de artık beklenmemeli; tamamen boş ilk OCR kurtarmada çıkabilir. Takılırsa kaç saniye geçtiğini belirt.
+12. Dönüşüm başlat; işlemi iptal et. Ardından aynı belgeyi tekrar dönüştür; 5 kez art arda. Uygulama yeniden açılmasını gerektiriyor mu? Başka görevin etkilenmemesi, sonuç dosyası ve geçici dosya temizliği. Cihaz logcat varsa yalnız TospikTask689 / OfficeOcrV694: task/phase/ms, prepare_ms, ipc_wait_ms, worker_ms, init_ms, region_ms, heap. Belge metni veya hassas kod loglama/paylaşma.
+13. Türkçe, Almanca, İngilizce küçük metin ayrı test; varsa beklenen metin ve gerçek çıktı; süre. CER/WER P50/P95 için 10 tekrar sıcak/soğuk, RAM için gerçek Android profiler gerekir. Ekran görüntüsü sayısal RAM doğrulaması değildir.
+
+P1 OFFICE VE REGRESYON
+14. Word: yazıyı düzenle, kalın/italik/punto/renk, yatay sayfa hareketi, fotoğraf/logo, kaydet-yeniden aç. Excel: font/renk/format, klavye açıldığında görünüm, hücre düzenleme, tekrar açma. Önce/sonra dosyayı aç dahili editöre gidiyor mu? Harici seçenek isteğe bağlı.
+15. Premium ve test butonu, 43 araç, normal kamera, manuel/otomatik, Akıllı Sil, Akıllı Form, imza/filigran, tekli/toplu filtre ve A4 kart çıktısı. Çevrimdışı QR/OCR taramayı uçak modunda dene.
+16. Sonuçları 'başarılı / sorun var / test edilmedi' ve süre ile yaz. Telefon testleri bitmeden V696 kodlaması yok.

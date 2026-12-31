@@ -1,0 +1,37 @@
+import java.nio.ByteBuffer;
+/** Offline frame and retail checksum validation; never handles network actions. */
+public final class BarcodeRulesV695 {
+    private BarcodeRulesV695(){}
+    public static boolean valid(String value,String format){
+        if(value==null||value.isEmpty()||value.length()>8192||format==null)return false;
+        int n=switch(format){case "EAN_13"->13;case "EAN_8","UPC_E"->8;case "UPC_A"->12;default->-1;};
+        if(n<0)return !format.equals("ITF")||value.matches("[0-9]{2,80}")&&value.length()%2==0;
+        if(value.length()!=n||!value.matches("[0-9]+"))return false;
+        if(!format.equals("UPC_E"))return checksum(value);
+        char ns=value.charAt(0),last=value.charAt(6);
+        if(ns!='0'&&ns!='1')return false;
+        String m=value.substring(1,6),end=value.substring(7);
+        String expanded=switch(last){
+            case '0','1','2'->ns+m.substring(0,2)+last+"0000"+m.substring(2)+end;
+            case '3'->ns+m.substring(0,3)+"00000"+m.substring(3)+end;
+            case '4'->ns+m.substring(0,4)+"00000"+m.substring(4)+end;
+            default->ns+m+"0000"+last+end;
+        };
+        return checksum(expanded);
+    }
+    private static boolean checksum(String v){
+        int sum=0,m=3;for(int i=v.length()-2;i>=0;i--){sum+=(v.charAt(i)-'0')*m;m=4-m;}
+        return (10-sum%10)%10==v.charAt(v.length()-1)-'0';
+    }
+    /** Copy only actual luminance bytes; honor padded rows/pixel stride. The
+     * independent neutral chroma buffer is valid NV21 even after proxy close. */
+    public static byte[] nv21(ByteBuffer input,int stride,int pixelStride,int sourceW,int sourceH,int step,int w,int h){
+        if(input==null||stride<=0||pixelStride<=0||step<=0||w<2||h<2||w%2!=0||h%2!=0||w*(long)step>sourceW||h*(long)step>sourceH||(long)w*h>5_000_000)throw new IllegalArgumentException("Invalid frame");
+        int base=input.position();
+        long last=(long)base+(long)(h-1)*step*stride+(long)(w-1)*step*pixelStride;
+        if(last>=input.limit())throw new IllegalArgumentException("Incomplete plane");
+        byte[] out=new byte[w*h*3/2];java.util.Arrays.fill(out,w*h,out.length,(byte)128);
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)out[y*w+x]=input.get(base+y*step*stride+x*step*pixelStride);
+        return out;
+    }
+}
