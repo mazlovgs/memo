@@ -103,8 +103,11 @@ object OfficeConversionV688 {
                 // keep their original, validated table path.
                 if(!closed){
                     val general=VisualLayoutV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items)
-                    val guarded=if(general==null&&allowPartial)GuardedSheetV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items) else null
-                    val candidate=general?:guarded?.plan
+                    val possibleGuard=if(allowPartial)GuardedSheetV692.detect(layoutPixels,w,h,pageW.toDouble(),pageH.toDouble(),items) else null
+                    // Prefer the less destructive guarded partition only when the
+                    // general candidate leaves substantial visual texture uncovered.
+                    val guarded=possibleGuard?.takeIf{general==null||VisualLayoutV692.losesTexture(layoutPixels,w,h,items,general,it.plan)}
+                    val candidate=guarded?.plan?:general
                     if(candidate!=null){
                         val pictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture>()
                         val created=mutableListOf<File>()
@@ -159,7 +162,7 @@ object OfficeConversionV688 {
                         else{
                             OperationProgressV64.phase("layout")
                             val scale=842.0/maxOf(visual.width,visual.height)
-                            val page=excelPageV691(context,visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,"auto",temp,"sheet${i+1}",imagePaths.size<=20)
+                            val page=excelPageV691(context,visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,"auto",temp,"sheet${i+1}",true)
                             if(imagePaths.size<=20&&temp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(sourceView(visual,"source${i+1}",temp,words))
                             grids.add(page.grid);inlinePictures.add(page.picture);rows.add(if(page.grid==null)DocumentEngineV685.safeRows(words)else emptyList())
                         }

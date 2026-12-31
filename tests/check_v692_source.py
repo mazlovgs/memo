@@ -4,7 +4,8 @@ def read(p):return Path(p).read_text()
 assert f'version: {PACKAGE_VERSION}' in read('pubspec.yaml')
 assert f'TospikPDF {DISPLAY_VERSION}' in read('lib/main.dart')
 o=read('native/OfficeOcrV679.kt')
-assert 'alternateWorker.run' in o and '18000L' in o and 'owned.recycle()' in o and 'OcrRoutingV692.sparseFirst' in o
+worker=read('native/OfficeOcrProcessV694.kt')
+assert 'OfficeOcrProcessV694.run' in o and '18000L' in worker and 'bitmap.recycle()' in worker and 'OcrRegionsV694.select' in o
 c=read('native/OfficeConversionV688.kt')
 assert 'VisualLayoutV691.detect' in c and 'VisualLayoutV692.detect' in c and 'GuardedSheetV692.detect' in c
 assert 'allowPartial' in c and 'native.isEmpty()&&raw.isBlank()' in read('native/ExtraTools.kt')

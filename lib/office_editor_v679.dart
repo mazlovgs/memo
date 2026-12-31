@@ -153,10 +153,21 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   String column(int c){var result='';while(c>0){c--;result=String.fromCharCode(65+c%26)+result;c~/=26;}return result;}
   Widget worksheet(){
     final cells=values,coords=cells.keys.map(coordinate).whereType<(int,int)>().toList();
-    if(coords.isEmpty)return Center(child:Text(tr('Düzenlenebilir hücre yok','No editable cells','Keine bearbeitbaren Zellen')));
-    final rows=coords.map((p)=>p.$1).reduce(math.max),cols=coords.map((p)=>p.$2).reduce(math.max);
-    if(rows>3000||cols>200)return Center(child:Text(tr('Bu tablo için harici düzenleyiciyi kullan','Use an external editor for this sheet','Externen Editor für dieses Blatt verwenden')));
     final widths=(part['widths'] as Map? ?? const {}),heights=(part['heights'] as Map? ?? const {});
+    var rows=0,cols=0;
+    for(final c in coords){rows=math.max(rows,c.$1);cols=math.max(cols,c.$2);}
+    for(final k in heights.keys){rows=math.max(rows,int.tryParse('$k')??0);}
+    // Width ranges can describe the entire Excel grid; use actual cells, merges
+    // and drawings to bound the viewport, rather than unused column formatting.
+    for(final ref in (part['merges'] as List? ?? const []).whereType<String>()){
+      final end=coordinate(ref.split(':').last);if(end!=null){rows=math.max(rows,end.$1);cols=math.max(cols,end.$2);}
+    }
+    for(final obj in inlineObjectsV691){
+      rows=math.max(rows,math.max(((obj['row'] as num?)?.toInt()??-1)+1,(obj['endRow'] as num?)?.toInt()??0));
+      cols=math.max(cols,math.max(((obj['col'] as num?)?.toInt()??-1)+1,(obj['endCol'] as num?)?.toInt()??0));
+    }
+    if(rows==0||cols==0)return Center(child:Text(tr('Düzenlenebilir hücre yok','No editable cells','Keine bearbeitbaren Zellen')));
+    if(rows>3000||cols>200)return Center(child:Text(tr('Bu tablo dahili düzenleyici sınırını aşıyor','This sheet exceeds the internal editor limit','Dieses Blatt überschreitet das interne Editorlimit')));
     double width(int c)=>(((widths['$c'] as num? ?? 12)*7)+5).clamp(8,1790).toDouble();
     final mergeMap=<String,(int,int)>{},covered=<String>{};
     for(final ref in (part['merges'] as List).whereType<String>()){

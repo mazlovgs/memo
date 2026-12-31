@@ -11,6 +11,31 @@ public final class VisualLayoutV692 {
         public final TableGridV674.Grid grid; public final List<Placement> pictures;
         Plan(TableGridV674.Grid grid,List<Placement> pictures){this.grid=grid;this.pictures=pictures;}
     }
+    private static boolean covers(Plan p,double x,double y){
+        for(var a:p.pictures){var b=a.box;if(x>=b.x&&x<b.x+b.width&&y>=b.y&&y<b.y+b.height)return true;}return false;
+    }
+    private static int gray(int p){return (30*((p>>>16)&255)+59*((p>>>8)&255)+11*(p&255))/100;}
+    /** Sample texture outside all recognized text boxes. A guarded plan must
+     * actually recover significant omitted visual detail, not just white space. */
+    public static boolean losesTexture(int[] pixels,int w,int h,List<OfficeDocuments.PositionedText> words,Plan general,Plan guarded){
+        if(w<160||h<160||pixels.length!=(long)w*h)return false;
+        int n=64;boolean[] text=new boolean[n*n];
+        for(var t:words){
+            int l=Math.max(0,(int)(t.x*n/w)),r=Math.min(n-1,(int)((t.x+t.w)*n/w));
+            int top=Math.max(0,(int)(t.y*n/h)),bottom=Math.min(n-1,(int)((t.y+t.h)*n/h));
+            for(int y=top;y<=bottom;y++)for(int x=l;x<=r;x++)text[y*n+x]=true;
+        }
+        int textured=0,missing=0;
+        for(int gy=0;gy<n;gy++)for(int gx=0;gx<n;gx++){
+            if(text[gy*n+gx])continue;
+            int x=(int)((gx+.5)*w/n),y=(int)((gy+.5)*h/n),dx=Math.max(1,w/n/3),dy=Math.max(1,h/n/3);
+            int a=gray(pixels[y*w+x]),b=gray(pixels[y*w+Math.min(w-1,x+dx)]),c=gray(pixels[Math.min(h-1,y+dy)*w+x]);
+            if(Math.max(Math.abs(a-b),Math.abs(a-c))<23)continue;
+            textured++;
+            if(!covers(general,x,y)&&covers(guarded,x,y))missing++;
+        }
+        return missing>=45&&missing>=textured*.18;
+    }
     private static int at(int[] a,double v){int i=Arrays.binarySearch(a,(int)Math.floor(v));return i<0?-i-2:Math.min(i,a.length-2);}
     private static final class Run {
         final List<OfficeDocuments.PositionedText> words=new ArrayList<>();double x,right,top,bottom;

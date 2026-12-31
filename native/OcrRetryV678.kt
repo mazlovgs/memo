@@ -15,17 +15,33 @@ object OcrRetryV678 {
         if(!OcrContrastV678.enhance(pixels))return null
         return Bitmap.createBitmap(pixels,input.width,input.height,Bitmap.Config.ARGB_8888)
     }
-    fun read(reader:TextRecognizer,input:Bitmap,seconds:Long=60):Text{
-        val primary=Tasks.await(reader.process(InputImage.fromBitmap(input,0)),seconds,TimeUnit.SECONDS)
-        if(primary.text.isNotBlank())return primary
-        val retry=contrast(input)?:return primary
-        val task=try{reader.process(InputImage.fromBitmap(retry,0))}catch(_:Exception){retry.recycle();return primary}
-        return try{
-            Tasks.await(task,minOf(seconds,20L),TimeUnit.SECONDS).let{if(it.text.isNotBlank())it else primary}
-        }catch(_:Exception){primary}
-        finally{
-            // The async recognizer can continue consuming its input after timeout.
-            if(task.isComplete)retry.recycle()else task.addOnCompleteListener{retry.recycle()}
+    private fun recognizeOwned(reader:TextRecognizer,input:Bitmap,seconds:Long):Text{
+        val task=try{reader.process(InputImage.fromBitmap(input,0))}catch(e:Exception){input.recycle();throw e}
+        val deadline=android.os.SystemClock.elapsedRealtime()+seconds*1000
+        try{
+            while(true){
+                OperationProgressV64.check()
+                val remaining=deadline-android.os.SystemClock.elapsedRealtime()
+                if(remaining<=0)throw java.util.concurrent.TimeoutException("OCR timeout")
+                try{return Tasks.await(task,minOf(remaining,200L),TimeUnit.MILLISECONDS)}
+                catch(_:java.util.concurrent.TimeoutException){/* cancellation checkpoint */}
+            }
+        }finally{
+            // The async recognizer retains its independent raster until the
+            // actual task completes, even when the caller cancels or times out.
+            if(task.isComplete)input.recycle()else task.addOnCompleteListener(java.util.concurrent.Executor{it.run()}){input.recycle()}
         }
+    }
+    fun read(reader:TextRecognizer,input:Bitmap,seconds:Long=60):Text{
+        OperationProgressV64.check()
+        val owned=input.copy(Bitmap.Config.ARGB_8888,false)?:error("OCR raster unavailable")
+        val primary=recognizeOwned(reader,owned,seconds)
+        if(primary.text.isNotBlank())return primary
+        OperationProgressV64.check()
+        val retry=contrast(input)?:return primary
+        return try{
+            recognizeOwned(reader,retry,minOf(seconds,20L)).let{if(it.text.isNotBlank())it else primary}
+        }catch(e:java.util.concurrent.CancellationException){throw e}
+        catch(_:Exception){primary}
     }
 }

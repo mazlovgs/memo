@@ -13,6 +13,7 @@ assert 'codeFormatsV693' in n and 'frameDetailsV693' in n and 'codeSensitiveV693
 assert 'onGalleryV693' in m and 'duplicateScanPageV693' in m and '_applyFilterToAllV693' in m
 assert 'if(!c.sensitive' in m and 'if(!code.sensitive' in s
 o=Path('native/OfficeOcrV679.kt').read_text()
-assert 'finally{stopped.set(true)}' in o and 'if(stopped.get()||first.size' in o
-assert 'recognition mode=' in o
+worker=Path('native/OfficeOcrProcessV694.kt').read_text()
+assert 'closed.set(true)' in worker and 'stopWorker()' in worker and 'dir.deleteRecursively()' in worker
+assert 'region_ms=' in worker and 'OcrRegionsV694.select' in o
 print('V693 source checks PASS')

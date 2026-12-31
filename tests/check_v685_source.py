@@ -7,7 +7,7 @@ assert PACKAGE_VERSION in read('pubspec.yaml')
 assert 'exportExtractedTextV685' in n and 'exportExtractedTextV685' in s
 assert 'com.google.mlkit:translate:' not in w and 'translateTextV675' not in n
 assert 'DocumentEngineV685.choose' in read('native/PdfLayoutV669.kt')
-assert 'preferAlternateV685' in read('native/OfficeOcrV679.kt')
+assert 'OcrRegionsV694.merge' in read('native/OfficeOcrV679.kt') and 'overlaps!=1' in read('native/OcrRegionsV694.java')
 assert '_comparisonInputsV685' in m and 'comparisonContentV685' in n and 'comparisonContentV685' in s
 assert 'style-brush-v685' in read('lib/workspace_v48.dart')
 print('V685 source wiring PASS')

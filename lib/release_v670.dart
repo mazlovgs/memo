@@ -150,7 +150,7 @@ class _BookSplitV670 extends StatefulWidget{
   @override State<_BookSplitV670> createState()=>_BookSplitV670State();
 }
 class _BookSplitV670State extends State<_BookSplitV670>{
-  double split=.5,lower=.5;bool busy=true,dewarp=true;String error='';
+  double split=.5,lower=.5;bool busy=true,dewarp=true,rtl=false;String error='';
   late final Future<Size> size=File(widget.path).readAsBytes().then(_v48ImageSize);
   @override void initState(){super.initState();unawaited(init());}
   Future<void> init()async{
@@ -158,7 +158,7 @@ class _BookSplitV670State extends State<_BookSplitV670>{
   }
   Future<void> accept()async{
     setState(()=>busy=true);
-    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower,'dewarpV675':dewarp})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,paths);}
+    try{final paths=await widget.channel.invokeListMethod<String>('splitBookV65',{'path':widget.path,'ratio':split,'bottomRatio':lower,'dewarpV675':dewarp})??[];if(paths.length!=2)throw StateError('Kitap sayfası ayrılamadı.');if(mounted)Navigator.pop(context,rtl?paths.reversed.toList():paths);}
     catch(e){if(mounted)setState(()=>error=_errorV664(e));}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const _UiText('Kitap Tara')),body:SafeArea(child:Column(children:[
@@ -172,6 +172,7 @@ class _BookSplitV670State extends State<_BookSplitV670>{
     Text(_v670('Üst ve alt tutamaçları ayrı ayarla','Adjust both ends of the gutter','Beide Endpunkte einstellen')),
     SizedBox(height:44,child:Row(children:[Expanded(child:Slider(value:split,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>split=v))),Expanded(child:Slider(value:lower,min:.15,max:.85,onChanged:busy?null:(v)=>setState(()=>lower=v)))])),
     SwitchListTile(dense:true,title:Text(_v670('Otomatik eğrilik düzeltme','Automatic curve correction','Automatische Wölbungskorrektur')),value:dewarp,onChanged:busy?null:(v)=>setState(()=>dewarp=v)),
+    SwitchListTile(dense:true,title:Text(_v670('Sağdan sola sayfa sırası','Right-to-left page order','Seitenfolge rechts nach links')),value:rtl,onChanged:busy?null:(v)=>setState(()=>rtl=v)),
     if(error.isNotEmpty)Text(error),
     Padding(padding:const EdgeInsets.all(12),child:Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>Navigator.pop(context,[widget.path]),child:const _UiText('Tek sayfalar'))),const SizedBox(width:8),Expanded(child:FilledButton(onPressed:busy?null:accept,child:const _UiText('Ortadan ayır')))])),
   ])));

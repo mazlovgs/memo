@@ -3,10 +3,10 @@ part of 'main.dart';
 /// Stable profile IDs remain independent of localization and category changes.
 const scannerCategoriesV693 = <(String,String,String,IconData,List<String?>)>[
   ('Tara','Scan','Scannen',Icons.document_scanner_outlined,[null,'Kitap Tara','Beyaz Tahta','Fiş ve Fatura Tara']),
-  ('Kartlar','Cards','Karten',Icons.badge_outlined,['Kimlik Tara','Ehliyet','Pasaport','Banka Kartı','Genel Kart','Sertifika']),
+  ('Kimlik','Identity','Ausweise',Icons.badge_outlined,['Kimlik Tara','Ehliyet','Pasaport','Banka Kartı','Genel Kart','Sertifika']),
   ('Office','Office','Office',Icons.description_outlined,['Word','Excel','Metin OCR']),
   ('Düzenle','Edit','Bearbeiten',Icons.tune,['İmza','Akıllı Sil','Vesikalık','Fotoğraf İyileştirme']),
-  ('Akıllı','Smart','Intelligent',Icons.qr_code_scanner,['QR']),
+  ('QR / Barkod','QR / Barcode','QR / Barcode',Icons.qr_code_scanner,['QR']),
 ];
 int scannerCategoryV693(String? profile) {
   final index=scannerCategoriesV693.indexWhere((c)=>c.$5.contains(profile));
@@ -27,7 +27,7 @@ String scannerFilterV693(String? profile)=>switch(profile){
   _=>'paper',
 };
 
-/// All detected contents remain in the current scanner session only. Sensitive
+/// Sensitive
 /// payloads never become history entries and cannot be sent to a search service.
 bool codeSensitiveV693(String raw) {
   final value=raw.trim();
@@ -37,6 +37,14 @@ bool codeSensitiveV693(String raw) {
   final scheme=u.scheme.toLowerCase();
   if(scheme.isNotEmpty&&!['http','https','tel','mailto','sms','smsto','geo'].contains(scheme))return true;
   return RegExp(r'(?:token|password|passwd|secret|auth|session|access[_-]?key|login|otp)',caseSensitive:false).hasMatch(value);
+}
+// Persistent history intentionally admits only low-risk public origins and
+// recognized retail barcode types. All other payloads remain session-only.
+bool codePersistableV694(String raw,String format){
+  if(codeSensitiveV693(raw))return false;
+  final u=Uri.tryParse(raw);
+  if(u!=null&&['http','https'].contains(u.scheme)&&u.host.isNotEmpty&&u.userInfo.isEmpty&&!u.hasQuery&&!u.hasFragment&&(u.path.isEmpty||u.path=='/'))return true;
+  return ['EAN_8','EAN_13','UPC_A','UPC_E','ITF'].contains(format)&&RegExp(r'^([0-9]{8}|[0-9]{12,14})$').hasMatch(raw);
 }
 String codeKindV693(String value,String format){
   if(codeSensitiveV693(value))return 'sensitive';
@@ -91,7 +99,7 @@ class _ScannerCodeDetailsV693State extends State<_ScannerCodeDetailsV693>{
         if(!code.sensitive)TextButton.icon(onPressed:()=>_act(code,'share'),icon:const Icon(Icons.share),label:const _UiText('Paylaş')),
       ]),
     ]))),
-    Text(_v670('Tarama geçmişi yalnızca bu kamera oturumu boyunca tutulur.','Scan history is kept only for this camera session.','Der Verlauf bleibt nur für diese Kamera-Sitzung erhalten.'),style:Theme.of(context).textTheme.bodySmall),
+    Text(_v670('Yalnızca güvenli ürün kodları ve genel web adresleri cihazda saklanır. Diğer kodlar oturumluk tutulur.','Only low-risk product codes and public web origins are stored on device. Other codes are session-only.','Nur risikoarme Produktcodes und öffentliche Webadressen werden gespeichert. Andere Codes bleiben sitzungsbezogen.'),style:Theme.of(context).textTheme.bodySmall),
   ]));
 }
 

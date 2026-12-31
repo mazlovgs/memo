@@ -1,0 +1,19 @@
+{
+  "engine": "tesseract 5.5.0",
+  "language": "eng",
+  "source": "actual user screenshot crop; three manually transcribed scoring zones",
+  "baseline": {
+    "CER": 0.0546,
+    "WER": 0.2188,
+    "seconds": 3.111
+  },
+  "regional_trial": {
+    "CER": 0.0546,
+    "WER": 0.2188,
+    "seconds": 8.865
+  },
+  "attempts": 8,
+  "accepted": 0,
+  "production": false,
+  "limitation": "Desktop Tesseract for both passes; not ML Kit, not Android; no claim of improvement."
+}

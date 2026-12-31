@@ -403,8 +403,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val scanOcrExecutorV684=Executors.newSingleThreadExecutor()
     private fun executeProgressV64(action:()->Unit){
-        OperationProgressV64.reset()
-        ioExecutor.execute{OperationProgressV64.run(action)}
+        val job=OperationProgressV64.enqueue()
+        ioExecutor.execute{OperationProgressV64.run(job,action)}
     }
     private val readerFullV597 = Executors.newSingleThreadExecutor()
     private val readerThumbV597 = Executors.newSingleThreadExecutor()
@@ -986,10 +986,40 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("OCR_EXPORT",e.message,null)}}
                         }
                     }
+                    "loadCodeHistoryV694" -> {
+                        val file=File(noBackupFilesDir,"code_history694.json")
+                        val raw=try{android.util.AtomicFile(file).openRead().use{if(it.available()<1024*1024)it.reader(Charsets.UTF_8).readText()else "[]"}}catch(_:Exception){"[]"}
+                        val list=mutableListOf<Map<String,Any>>()
+                        try{
+                            val array=org.json.JSONArray(raw)
+                            for(i in 0 until minOf(array.length(),100)){
+                                val item=array.getJSONObject(i)
+                                val v=item.optString("value");val f=item.optString("format")
+                                if(CodeHistoryV694.persistable(v,f))list.add(mapOf("value" to v,"format" to f,"time" to item.optLong("time"),"name" to item.optString("name").take(80)))
+                            }
+                        }catch(_:Exception){}
+                        result.success(list)
+                    }
+                    "saveCodeHistoryV694" -> {
+                        val records=call.argument<List<*>>("codes").orEmpty().take(100)
+                        val arr=org.json.JSONArray()
+                        for(item in records){
+                            val m=item as? Map<*,*>?:continue
+                            val v=m["value"] as? String?:continue;val f=m["format"] as? String?:continue
+                            if(!CodeHistoryV694.persistable(v,f))continue
+                            arr.put(org.json.JSONObject().put("value",v).put("format",f).put("time",(m["time"] as? Number)?.toLong()?:0L).put("name",(m["name"] as? String).orEmpty().take(80)))
+                        }
+                        try{
+                            val atomic=android.util.AtomicFile(File(noBackupFilesDir,"code_history694.json"))
+                            val out=atomic.startWrite()
+                            try{out.write(arr.toString().toByteArray(Charsets.UTF_8));atomic.finishWrite(out)}catch(e:Exception){atomic.failWrite(out);throw e}
+                            result.success(null)
+                        }catch(_:Exception){result.error("CODE_HISTORY","History could not be saved",null)}
+                    }
                     "codeActionV683" -> {
                         try{
                             val raw=call.argument<String>("value").orEmpty().trim()
-                            require(raw.isNotBlank()&&raw.length<=8192)
+                            require(raw.isNotBlank()&&raw.length<=8192&&!CodeHistoryV694.sensitive(raw))
                             val uri=Uri.parse(raw)
                             val intent=when(call.argument<String>("action")){
                                 "url"->{require(uri.scheme in setOf("http","https")&&!uri.host.isNullOrBlank());Intent(Intent.ACTION_VIEW,uri)}
@@ -1566,10 +1596,16 @@ class MainActivity : FlutterFragmentActivity() {
                                 OperationProgressV64.phase("source")
                                 val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false,0,pages.size*5)
                                 previews=(data["previewPaths"] as List<*>).map{it as String}
-                                // The selected filter is the document's requested appearance.
-                                // The original capture stays in the scanner session; never replace
-                                // the selected display raster with an unfiltered camera copy.
+                                // Original paths stay immutable. Generate OCR rasters with
+                                // the same crop/rotation/retouch, but independent tonal settings.
                                 visualSources=previews
+                                val neutralPages=pages.map{raw->
+                                    val p=raw as? Map<*,*>?:error("Geçersiz sayfa.")
+                                    p.entries.associate{it.key to it.value}+mapOf("filter" to "original","contrast" to 1.0,"brightness" to 0.0,"sharpenV675" to false)
+                                }
+                                OperationProgressV64.check()
+                                val neutral=buildPerspectiveScannedPdf(neutralPages,name,false,quality,"PNG","separate",false,pages.size,pages.size*5)
+                                previews=(neutral["previewPaths"] as List<*>).map{it as String}
                                 val out=OfficeConversionV688.fromImages(this,previews,format,visualSources)
                                 OperationProgressV64.finish();runOnUiThread{result.success(out)}
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_OFFICE688",e.message,null)}}
@@ -2592,6 +2628,7 @@ class MainActivity : FlutterFragmentActivity() {
             com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4).also { doc.addPage(it) }
             else null
         pages.forEachIndexed { idx, rawPage ->
+            OperationProgressV64.check()
             val p = rawPage as? Map<*, *> ?: error("Geçersiz sayfa.")
             val path = p["path"] as? String ?: error("Sayfa dosyası yok.")
             val src = decodeOrientedBitmap(path, if(saveAsPdf) PreferencesV47.pdfMaxSide(scanQuality) else PreferencesV47.maxSide(scanQuality))
@@ -2667,7 +2704,7 @@ class MainActivity : FlutterFragmentActivity() {
             "pdfPath" to outFile.absolutePath,
             "previewPaths" to previewPaths
         )
-        } catch (e: Exception) { previewDir.deleteRecursively(); throw e } finally { doc.close() }
+        } catch (e: Exception) { previewDir.deleteRecursively(); throw e } catch(e:OutOfMemoryError){previewDir.deleteRecursively();throw e} finally { doc.close() }
     }
 
     private fun buildPdfFromImages(uris: List<String>): String {

@@ -1,0 +1,18 @@
+TOSPIKPDF V6.9.4 — TELEFON TEST LİSTESİ | 1.4.78+81
+Önce CI Android derleme başarılı olmalı. Fiziksel testte gerçek kimlik veya oturum tokenı paylaşma; sentetik örnek QR/kimlik kullan.
+
+01. APK sürümünü Ayarlar'da kontrol et (V6.9.4). Premium ve Premium test, 43 araç, tek universal APK.
+02. Kamerayı kapat/aç: manuel ilk durum, yeşil çerçeve hızlı, fotoğraf kendiliğinden çekilmemeli. Otomatik aç/kapa, normal algılama, odak, flaş, zoom, pozlama, galeri.
+03. Ana menü Kimlik; alt modlar Kimlik/Ehliyet/Pasaport/Banka/Genel/Sertifika. QR/Barkod'a tek dokunmayla tarayıcı açılır, ikinci alt mod yok.
+04. QR: örnek https://example.com, normal EAN13, düz yazı, sentetik WIFI ve tg://login?token=TEST. Kod türü, Bilgiler, kopyala, tekrar tara, geçmiş, yeniden adlandır/sil. Hassas kod geçmişte veya arama/paylaşma eyleminde görünmemeli. Normal güvenli origin ve ürün kodu uygulama kapatıp açınca kalmalı; diğerleri oturumluk. Görsel arşiv bu sürümde yok.
+05. 3 farklı sayfa çek. İlk sayfayı düzenle, filtre değiştir, Toplu uygula > yalnız 2. sayfa, 3. değişmemeli. Tümü ile aynı filtre. Diğer kırpma/dönme/imza/silme değişmesin. Çoğalt simgesi ayrışmalı.
+06. Kimlik ön/arka sentetik kart, iki ayrı sayfa ve tek A4 seçenekleri; gerçek PDF'yi aç, ölçü, hizalama, okunabilirlik, iki yüz, filigran kontrolü.
+07. Açık kitap: sol ve sağ outer sınır tamamı; kırpma ekranı tam kadrajdan açılır. Orta çizginin üst/alt uçları, iki ayrı sayfa, sağdan sola sıralama, tek sayfa, çıktı köşeleri, görüntü kalitesi ve eğrilik.
+08. Aynı Alkmene kaynak PNG/JPG'yi galeriden tekli Excel ve aynı dosyayı çoklu tarama içinde Excel. Aynı filtre/crop. Kaynak dosyaları ve iki gerçek XLSX'i kaydet. Ana sayfadaki yüzün tamamı, iki şişe, logo, renk şeridi, 8 ana başlık, küçük yazılar, fotoğraf sayısı; kaynak sekmesini sonuç sayma. Dahili ve harici Office ile ayrı aç. Metin değiştir, kaydet/yeniden aç. A4 yazdırma.
+09. EARTH rüzgâr türbini aynı koşullarda. Yatay fotoğraf, logo, serif başlık, alt üç paragraf sütunu, OCR doğruluğu, tekli/toplu.
+10. Registration Form PDF -> Excel. Tek sayfa, başlıklar, doldurma çizgileri, kutular, font, metin OCR ve eksik alan, dış gri çerçeve. Önce/sonra ölçek ve dahili dosya açma. Gerçek PDF ve XLSX'i paylaşabilirsen gönder.
+11. Word: aynı belgeyi Original/Temiz renk/Siyah-beyaz filtreyle ayrı çevir. OCR metni, seçilen görünüm, küçük metinler, eski piksel kalıntıları, renk/kalın/italik/punto, yatay sayfa hareketi, fotoğraf/şişe/logo. DOCX kaydet, bağımsız okuyucuda aç. Üç ayrı raster görünüm tercihinden bağımsız OCR doğruluğuna katkı yapıyor mu?
+12. Excel font, punto, metin/dolgu rengi, kalın/italik/altı çizili/hizalama; klavye açılınca sol üste küçülme, kapatınca önceki görüş. Sütun/satır ve resim alt sınırı, gerçek kayıt/yeniden aç.
+13. Alternatif OCR: zorlu belgede 35% ekranı geldiğinde geçen süreyi not et, 3 sn sonra iptal; tekrar dönüştür, arka arkaya 5 işlem. Ana uygulama çalışmalı. Gerekirse uygulamayı yeniden başlatmadan ikinci ve üçüncü iş. Hata, bellek baskısı, ekran dönüşü ve iptal.
+14. Mümkünse geliştirici adb logcat: OfficeOcrV694 ve TospikTask689 etiketlerinden SADECE metinsiz süre/heap/task id. Alt süreç :office_ocr, iptalden sonra süreç/bağlantı ve yeni iş. Android ML Kit/Tesseract kıyaslama için aynı TR/DE/EN kaynak, soğuk/sıcak 10+ tekrar, CER/WER, P50/P95 ve Java/native heap; içerik veya kişisel belge loglama yok.
+15. Akıllı Form, Akıllı Sil, PDF normal kamera, önceki çalışan araçlar ve Premium regresyon testi. Gönder: ekran görüntüleri, süre, gerçek dosya çıktıları. Başarısızlığı gizleme.
