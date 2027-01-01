@@ -44,7 +44,14 @@ void main(){
   expect(find.text('Recovered text'),findsOneWidget);
   await tester.tap(find.byKey(const ValueKey('office-search-v700')));await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const ValueKey('office-search-input-v700')),'Second target');await tester.pumpAndSettle();
-  await tester.tap(find.text('Second target'));await tester.pumpAndSettle();
+  // The query is also rendered by EditableText; select the result tile,
+  // not the search input. Verify the destination before applying edits.
+  final result=find.widgetWithText(ListTile,'Second target');
+  expect(result,findsOneWidget);
+  expect(find.descendant(of:result,matching:find.text('Sayfa 2 · A1')),findsOneWidget);
+  await tester.tap(result);await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('office-search-input-v700')),findsNothing);
+  expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip,'Sayfa 2')).selected,isTrue);
   expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,'Second target');
   await tester.enterText(find.byType(TextField),'Updated target');await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('Tamam'));await tester.pumpAndSettle();
