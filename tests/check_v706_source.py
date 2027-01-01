@@ -4,7 +4,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from archive_docs_v706 import plan
 from release_version import DISPLAY_VERSION,PACKAGE_VERSION
 r=lambda p:Path(p).read_text()
-assert DISPLAY_VERSION=='V7.0.6' and PACKAGE_VERSION=='1.4.90+93'
+assert f'TospikPDF {DISPLAY_VERSION}' in r('lib/main.dart')
 assert 'version: '+PACKAGE_VERSION in r('pubspec.yaml')
 for token in ['cancelCountV706','countExecutorV706','shapeV706','countJob?.check()']:assert token in r('native/MainActivity.kt')
 for token in ['_cancelFindV706','requestIdV706','Duration(seconds:15)','_shapeV706']:assert token in r('lib/count_studio_v705.dart')

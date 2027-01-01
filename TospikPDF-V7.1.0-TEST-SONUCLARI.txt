@@ -1,0 +1,7 @@
+V7.1.0 validation
+Base V7.0.6 ZIP members: all match working base.
+Source checks executed on cumulative overlay: V700, V701, V702, V703, V704, V705, V706, V710 PASS (8/8). Source checks are not execution tests.
+Fresh javac and headless Java execution: V705ObjectCounterTest PASS (30/30,48/48,1/1); V706CountShapeTest PASS (35/35 shape,2/35 normal).
+Initial Java run failed due to unavailable X11; corrected with headless mode and reran successfully.
+Prior workspace keyboard screenshot experiment: normal threshold .91/.86/.82 candidates 1/1/4; shape 2/5/7. Candidate correctness not independently annotated. Native counter unchanged.
+Flutter SDK / Dart unavailable; no widget gesture test or APK compile. Full regression and independent competitor benchmarks not run. No Android accuracy/latency claim.

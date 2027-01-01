@@ -1,0 +1,9 @@
+V7.1.0 phone test
+1. Capture keyboard or select gallery image. In count screen pinch with two fingers before selecting sample; verify up to 6x.
+2. Use Zoom/pan mode and move enlarged photo in all directions. Fit image resets.
+3. Select sample at 3x–6x. Ensure selection is precise and unchanged after zoom/pan.
+4. Find similar, inspect automatic candidates; record actual true/false/missed counts. Shape matching defaults on; optionally compare 91/86/82% thresholds on same photo.
+5. Add/remove marks at zoomed coordinates, zoom out, verify markers remain at same objects; undo and export PNG/PDF. Export must not crop the original.
+6. Cancel a count and run another. Test portrait/landscape, ordinary objects and keyboard.
+7. Verify PDF compression, PDF to Excel, Word/PPT, QR, signature, book and other established flows.
+8. Record device and timing in benchmarks/v710/quality-matrix.csv. Do not treat template as measured results.

@@ -194,6 +194,7 @@ jobs:
           python3 tests/check_v701_source.py
           python3 tests/check_v705_source.py
           python3 tests/check_v706_source.py
+          python3 tests/check_v710_source.py
           python3 tests/check_v704_source.py
           python3 tests/check_v703_source.py
           python3 tests/check_v702_source.py

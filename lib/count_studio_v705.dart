@@ -20,7 +20,46 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   Offset? _start;
   Rect? _sample;
   double _threshold=.91;
-  bool _shapeV706=false;
+  bool _shapeV706=true;
+  bool _navigateV710=false;
+  double _zoomV710=1;
+  Offset _centerV710=const Offset(.5,.5);
+  Offset? _lastFocalV710;
+  double _lastScaleV710=1;
+  int _lastPointersV710=0;
+  bool _multiGestureV710=false;
+  Rect? _beforeGestureV710;
+  void _resetViewV710(){setState((){_zoomV710=1;_centerV710=const Offset(.5,.5);});}
+  Rect _viewRectV710(Size s)=>Rect.fromCenter(center:Offset(s.width*(.5+(.5-_centerV710.dx)*_zoomV710),s.height*(.5+(.5-_centerV710.dy)*_zoomV710)),width:s.width*_zoomV710,height:s.height*_zoomV710);
+  Offset _scenePointV710(Offset p,Size s)=>p-_viewRectV710(s).topLeft;
+  Offset _imagePointV710(Offset p,Size s)=>_normalize(_scenePointV710(p,s),Size(s.width*_zoomV710,s.height*_zoomV710));
+  void _scaleStartV710(ScaleStartDetails d,Size s){
+    _lastFocalV710=d.localFocalPoint;_lastScaleV710=1;_lastPointersV710=d.pointerCount;
+    _multiGestureV710=d.pointerCount>1;_beforeGestureV710=_sample;
+    _start=_imagePointV710(d.localFocalPoint,s);
+  }
+  void _scaleUpdateV710(ScaleUpdateDetails d,Size s){
+    if(_busy||_lastFocalV710==null||s.width<=0||s.height<=0)return;
+    final focal=d.localFocalPoint;
+    if(d.pointerCount!=_lastPointersV710){
+      if(d.pointerCount>1&&!_multiGestureV710){_multiGestureV710=true;setState(()=>_sample=_beforeGestureV710);}
+      _lastPointersV710=d.pointerCount;_lastScaleV710=d.scale;_lastFocalV710=focal;return;
+    }
+    if(_navigateV710||_multiGestureV710||d.pointerCount>1){
+      final old=_zoomV710;
+      final ratio=d.pointerCount>1&&_lastScaleV710>0?d.scale/_lastScaleV710:1.0;
+      final next=(old*ratio).clamp(1.0,6.0).toDouble();
+      final last=_lastFocalV710!;
+      final anchor=_centerV710+Offset((last.dx/s.width-.5)/old,(last.dy/s.height-.5)/old);
+      final center=anchor-Offset((focal.dx/s.width-.5)/next,(focal.dy/s.height-.5)/next);
+      final edge=.5/next;
+      setState((){_zoomV710=next;_centerV710=Offset(center.dx.clamp(edge,1-edge).toDouble(),center.dy.clamp(edge,1-edge).toDouble());});
+    }else if(_mode=='sample'&&_start!=null){
+      setState(()=>_sample=Rect.fromPoints(_start!,_imagePointV710(focal,s)));
+    }
+    _lastFocalV710=focal;_lastScaleV710=d.scale;
+  }
+  void _scaleEndV710(ScaleEndDetails d){_lastFocalV710=null;_start=null;_multiGestureV710=false;}
   String? _requestV706;
   Future<void> _cancelNativeV706(String id)async{try{await widget.channel.invokeMethod<bool>('cancelCountV706',{'requestIdV706':id});}catch(_){}}
   void _cancelFindV706(){final id=_requestV706;if(id==null)return;unawaited(_cancelNativeV706(id));setState((){_requestV706=null;_busy=false;_message=tr('Sayım iptal edildi.','Count cancelled.','Zählung abgebrochen.');});}
@@ -38,7 +77,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
       final path=data?['path'] as String?;final w=data?['width'] as int? ?? 0;final h=data?['height'] as int? ?? 0;
       if(!mounted){await _delete(path);return;}
       if(path==null||w<1||h<1){await _delete(path);throw StateError('Image unavailable');}
-      setState((){_preview=path;_width=w;_height=h;_busy=false;_message=null;});
+      setState((){_preview=path;_width=w;_height=h;_busy=false;_message=null;_zoomV710=1;_centerV710=const Offset(.5,.5);});
     }catch(_){if(mounted)setState((){_busy=false;_message=tr('Görsel açılamadı.','Image could not be opened.','Bild konnte nicht geöffnet werden.');});}
   }
   void _checkpoint(){_history.add(List<Offset>.of(_marks));if(_history.length>24)_history.removeAt(0);}
@@ -82,7 +121,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
         }
       }
       setState((){
-        _checkpoint();_marks=marks;_mode='add';
+        _checkpoint();_marks=marks;_mode='add';_navigateV710=false;
         _message=data['limited']==true?tr('Arama sınırına ulaşıldı. Sonucu mutlaka elle kontrol edin.','Search limit reached. Review the result manually.','Suchgrenze erreicht. Ergebnis manuell prüfen.'):
           tr('Önerilen sayım. Eksik ve fazla işaretleri kontrol edin.','Suggested count. Review missing or extra markers.','Vorgeschlagene Anzahl. Fehlende und zusätzliche Markierungen prüfen.');
       });
@@ -109,17 +148,19 @@ class _CountStudioV705State extends State<_CountStudioV705> {
       final w=math.min(constraints.maxWidth,constraints.maxHeight*ratio);
       final h=w/ratio;
       final size=Size(w,h);
+      final rect=_viewRectV710(size);
       return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
-        behavior:HitTestBehavior.opaque,
-        onTapUp:!_busy&&_mode!='sample'?(d)=>_editMarker(d.localPosition,size):null,
-        onPanStart:!_busy&&_mode=='sample'?(d){setState((){_start=_normalize(d.localPosition,size);_sample=Rect.fromPoints(_start!,_start!);});}:null,
-        onPanUpdate:!_busy&&_mode=='sample'?(d){if(_start!=null)setState(()=>_sample=Rect.fromPoints(_start!,_normalize(d.localPosition,size)));}:null,
-        onPanEnd:!_busy&&_mode=='sample'?(_){setState(()=>_start=null);}:null,
-        onPanCancel:!_busy&&_mode=='sample'?(){setState(()=>_start=null);}:null,
-        child:Stack(fit:StackFit.expand,children:[
-          Image.file(File(_preview!),fit:BoxFit.fill,errorBuilder:(_,__,___)=>Center(child:Text(tr('Görsel yok','Image unavailable','Bild fehlt')))),
-          IgnorePointer(child:CustomPaint(painter:_CountMarkersV705(List<Offset>.of(_marks),_mode=='sample'?_sample:null))),
-        ]),
+        key:const ValueKey('count-canvas-v710'),behavior:HitTestBehavior.opaque,
+        onTapUp:!_busy&&!_navigateV710&&_mode!='sample'?(d)=>_editMarker(_scenePointV710(d.localPosition,size),rect.size):null,
+        onScaleStart:_busy?null:(d)=>_scaleStartV710(d,size),
+        onScaleUpdate:_busy?null:(d)=>_scaleUpdateV710(d,size),
+        onScaleEnd:_busy?null:_scaleEndV710,
+        child:ClipRect(child:Stack(clipBehavior:Clip.hardEdge,children:[
+          Positioned.fromRect(rect:rect,child:Stack(fit:StackFit.expand,children:[
+            Image.file(File(_preview!),fit:BoxFit.fill,errorBuilder:(_,__,___)=>Center(child:Text(tr('Görsel yok','Image unavailable','Bild fehlt')))),
+            IgnorePointer(child:CustomPaint(painter:_CountMarkersV705(List<Offset>.of(_marks),_mode=='sample'?_sample:null))),
+          ])),
+        ])),
       )));
     });
   }
@@ -133,16 +174,21 @@ class _CountStudioV705State extends State<_CountStudioV705> {
           TextButton(onPressed:_busy||_marks.isEmpty?null:(){setState((){_checkpoint();_marks=[];});},child:Text(tr('Temizle','Clear','Leeren'))),
         ])),
         Expanded(child:_preview!=null?_canvas():Center(child:_busy?const CircularProgressIndicator():TextButton(onPressed:(){setState(()=>_busy=true);unawaited(_prepare());},child:Text(tr('Tekrar dene','Retry','Erneut versuchen'))))),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Wrap(spacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          ChoiceChip(label:Text(tr('Yakınlaştır / kaydır','Zoom / pan','Zoom / verschieben')),selected:_navigateV710,onSelected:_busy||_preview==null?null:(v)=>setState(()=>_navigateV710=v)),
+          TextButton(onPressed:_busy||_preview==null?null:_resetViewV710,child:Text(tr('Tam görüntü','Fit image','Ganzes Bild'))),
+          Text('${_zoomV710.toStringAsFixed(1)}×'),
+        ])),
         if(_busy)const LinearProgressIndicator(minHeight:3),
         if(_requestV706!=null)TextButton.icon(onPressed:_cancelFindV706,icon:const Icon(Icons.close),label:Text(tr('Sayımı iptal et','Cancel count','Zählung abbrechen'))),
         if(_message!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:3),child:Text(_message!,textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall)),
         Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Wrap(spacing:4,children:[
-          ChoiceChip(label:Text(tr('Örnek seç','Select example','Beispiel wählen')),selected:_mode=='sample',onSelected:_busy||_preview==null?null:(_)=>setState(()=>_mode='sample')),
-          ChoiceChip(label:Text(tr('Ekle','Add','Hinzufügen')),selected:_mode=='add',onSelected:_busy||_preview==null?null:(_)=>setState(()=>_mode='add')),
-          ChoiceChip(label:Text(tr('Sil','Remove','Entfernen')),selected:_mode=='remove',onSelected:_busy||_preview==null?null:(_)=>setState(()=>_mode='remove')),
+          ChoiceChip(label:Text(tr('Örnek seç','Select example','Beispiel wählen')),selected:_mode=='sample'&&!_navigateV710,onSelected:_busy||_preview==null?null:(_)=>setState((){_mode='sample';_navigateV710=false;})),
+          ChoiceChip(label:Text(tr('Ekle','Add','Hinzufügen')),selected:_mode=='add'&&!_navigateV710,onSelected:_busy||_preview==null?null:(_)=>setState((){_mode='add';_navigateV710=false;})),
+          ChoiceChip(label:Text(tr('Sil','Remove','Entfernen')),selected:_mode=='remove'&&!_navigateV710,onSelected:_busy||_preview==null?null:(_)=>setState((){_mode='remove';_navigateV710=false;})),
         ])),
         if(_mode=='sample')Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
-          Text(tr('Bir nesnenin etrafına kutu çizin. Benzer boyut ve yöndeki nesneler aranır.','Drag a box around one object. Similar sizes and orientations are searched.','Rahmen um ein Objekt ziehen. Ähnliche Größen und Ausrichtungen werden gesucht.'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+          Text(tr('İki parmakla yakınlaştırın, tek parmakla nesnenin etrafına kutu çizin.','Pinch to zoom; drag with one finger around one object.','Mit zwei Fingern zoomen; mit einem Finger einen Rahmen ziehen.'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
           SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(tr('Dış şekle öncelik ver','Prioritize outer shape','Außenform bevorzugen')),value:_shapeV706,onChanged:_busy?null:(v)=>setState(()=>_shapeV706=v)),
           Row(children:[Text(tr('Eşleşme','Match','Übereinstimmung')),Expanded(child:Slider(min:.82,max:.97,divisions:15,value:_threshold,label:'${(_threshold*100).round()}%',onChanged:_busy?null:(v)=>setState(()=>_threshold=v))),Text('${(_threshold*100).round()}%')]),
         ])),

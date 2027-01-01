@@ -1,4 +1,4 @@
-# TospikPDF roadmap — V7.0.6
+# TospikPDF roadmap — V7.1.0
 
 Goal: top-five technical quality, not an asserted market ranking. Offline-first; preserve 43 tools, Premium/test button, universal APK and validated workflows. No forced paid service. Release gates: CI, actual Office/PDF round trip, phone tests; compare same input/device against reference apps. Never equate source checks with Android execution.
 
@@ -17,3 +17,8 @@ Goal: top-five technical quality, not an asserted market ranking. Offline-first;
 - Runtime: engine registry, task IDs and cancellation, bounded memory/cache, privacy, crash recovery, performance profiling.
 - V7.1.0 Global Quality: build representative multilingual corpus, same-device competitor benchmark, P50/P95 latency, RAM, CER/WER, layout/content preservation and accessibility. Do not claim top-five before evidence.
 - Publication and monetization (Google Play/AdMob): deferred until product quality gates; preserve existing configuration.
+
+## V7.1.0 incremental quality gate
+- Post-capture zoom/pan and original-image selection coordinates (pinch in every editing mode; optional one-finger navigation mode). Android gesture tests pending.
+- Shape matching default enabled; real keyboard accuracy remains open. No untested semantic detector added.
+- Global quality benchmark: same input, device, profiles and output validation; independent competitor/device measurements pending.
