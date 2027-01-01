@@ -1,0 +1,8 @@
+V7.0.4 phone tests
+1. Same Alkmene capture: Clean color, netlik off/on at identical contrast and brightness. Check preview and saved PDF/image; original comparison exits on change.
+2. Repeat with manual contrast higher, lower brightness, photo and original filters; reset; quick toggles; ensure last selection survives. Check halos, small letters, color and photos.
+3. PPTX Alkmene/EARTH/olive article; inspect serif/sans, bold/italic, small letters, images; edit/save/reopen. No claim all styles recognized.
+4. Word/Excel same references, Registration form fields/checkbox and save; previous geometry intact.
+5. OCR Turkish/German/English, single and double columns; note time, cancel then retry. Recovery only if primary empty; no forced rescue for normal result.
+6. Compression same 19-page source and same profile (prior 19.89->2.57 MB), verify text/marks and output; QR, book, free signature, Smart Erase/Form, premium/test and normal camera.
+7. Report APK CI log and phone failures. Do not share sensitive documents or login QR tokens.

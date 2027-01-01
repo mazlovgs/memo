@@ -46,6 +46,18 @@ public final class OcrFusionV679 {
         double ca=first.stream().mapToDouble(w->w.confidence).average().orElse(0),cb=second.stream().mapToDouble(w->w.confidence).average().orElse(0);
         return b>=a*.93&&cb>=ca+5;
     }
+    /** Use a verified empty-primary column plan for reading order, retaining
+     * absolute page coordinates. Any crossing word or missing column falls
+     * back to the existing layout. */
+    public static OfficeDocuments.LayoutPage columnLayoutV704(int width,int height,List<OfficeDocuments.PositionedText> words,int split){
+        if(split<=0||split>=width)return layout(width,height,words);
+        List<OfficeDocuments.PositionedText> left=new ArrayList<>(),right=new ArrayList<>();
+        for(var t:words){if(t.x+t.w<=split)left.add(t);else if(t.x>=split)right.add(t);else return layout(width,height,words);}
+        if(left.isEmpty()||right.isEmpty())return layout(width,height,words);
+        List<OfficeDocuments.PositionedText> rows=new ArrayList<>(layout(width,height,left).text);
+        rows.addAll(layout(width,height,right).text);
+        return new OfficeDocuments.LayoutPage(width,height,rows);
+    }
     /** Layout groups words on the same baseline but not across distant columns. */
     public static OfficeDocuments.LayoutPage layout(int width,int height,List<OfficeDocuments.PositionedText> source){
         List<OfficeDocuments.PositionedText> words=new ArrayList<>(source),out=new ArrayList<>();

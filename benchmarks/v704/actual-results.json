@@ -1,0 +1,900 @@
+[
+  {
+    "group": "eng",
+    "desktop_only": true,
+    "engine": "tesseract 5.5.0",
+    "model_languages": "eng+deu+tur",
+    "model_sha256": {
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+      "tur": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+    },
+    "font_sha256": {
+      "sans": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "serif": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+    },
+    "module_available": {
+      "rapidocr": false,
+      "rapidocr_onnxruntime": false,
+      "paddleocr": false,
+      "paddle": false,
+      "onnxruntime": false
+    },
+    "measurement": "one desktop run per candidate; process includes model load. CER/WER include reading order. Java scaling differs from Android Bitmap. Exact Java planner and detail kernel, not full Android inference/preview. Detail benchmark does not include full scan tone pipeline.",
+    "records": [
+      {
+        "fixture": "eng_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "b6e12166b0cedee9a518658d13345c4e8d1751248baaccda3cebcbe9b3eecbcd",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 1.1822,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 62016,
+        "characters": 163,
+        "words": 25,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy."
+      },
+      {
+        "fixture": "eng_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "b6e12166b0cedee9a518658d13345c4e8d1751248baaccda3cebcbe9b3eecbcd",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 1.0616,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 62292,
+        "characters": 163,
+        "words": 25,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy."
+      },
+      {
+        "fixture": "eng_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "b6e12166b0cedee9a518658d13345c4e8d1751248baaccda3cebcbe9b3eecbcd",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.8656,
+        "planner_subprocess_seconds": 1.0865,
+        "peak_child_rss_kib": 61964,
+        "characters": 163,
+        "words": 25,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy."
+      },
+      {
+        "fixture": "eng_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "f09aff4e5efc97b8af72b8d073882502af311aa7b5396a210a21069a67ee0f2e",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.9119,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 62808,
+        "characters": 327,
+        "words": 50,
+        "char_errors": 211,
+        "word_errors": 40,
+        "CER": 0.6452599388379205,
+        "WER": 0.8,
+        "recognized": "Archive verification record Document review and inspection Invoice amount: 72.40 EUR The original file is not modified. Check the printed serial number. Small letters must remain readable. The pages remain in the correct order. Reference date: 18 April 2027 Confirm delivery and retain the copy. Approved by the reviewing team."
+      },
+      {
+        "fixture": "eng_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "f09aff4e5efc97b8af72b8d073882502af311aa7b5396a210a21069a67ee0f2e",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 1.0245,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 63060,
+        "characters": 327,
+        "words": 50,
+        "char_errors": 211,
+        "word_errors": 40,
+        "CER": 0.6452599388379205,
+        "WER": 0.8,
+        "recognized": "Archive verification record Document review and inspection Invoice amount: 72.40 EUR The original file is not modified. Check the printed serial number. Small letters must remain readable. The pages remain in the correct order. Reference date: 18 April 2027 Confirm delivery and retain the copy. Approved by the reviewing team."
+      },
+      {
+        "fixture": "eng_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "eng",
+        "fixture_sha256": "f09aff4e5efc97b8af72b8d073882502af311aa7b5396a210a21069a67ee0f2e",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            546,
+            788,
+            6
+          ],
+          [
+            546,
+            0,
+            654,
+            788,
+            6
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 1.9085,
+        "planner_subprocess_seconds": 0.597,
+        "peak_child_rss_kib": 57428,
+        "characters": 327,
+        "words": 50,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy. Document review and inspection The original file is not modified. Small letters must remain readable. Reference date: 18 April 2027 Approved by the reviewing team."
+      }
+    ],
+    "detail_records": [
+      {
+        "fixture": "eng_low_contrast",
+        "changed_pixels": 19107,
+        "pixels": 945600,
+        "mean_blue_delta": 0.20174,
+        "baseline": {
+          "characters": 163,
+          "words": 25,
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy.",
+          "seconds": 1.0981
+        },
+        "explicit_detail_kernel": {
+          "characters": 163,
+          "words": 25,
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "recognized": "Archive verification record Invoice amount: 72.40 EUR Check the printed serial number. The pages remain in the correct order. Confirm delivery and retain the copy.",
+          "seconds": 1.3116
+        }
+      }
+    ],
+    "full_fixture_geometry_only": []
+  },
+  {
+    "group": "deu",
+    "desktop_only": true,
+    "engine": "tesseract 5.5.0",
+    "model_languages": "eng+deu+tur",
+    "model_sha256": {
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+      "tur": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+    },
+    "font_sha256": {
+      "sans": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "serif": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+    },
+    "module_available": {
+      "rapidocr": false,
+      "rapidocr_onnxruntime": false,
+      "paddleocr": false,
+      "paddle": false,
+      "onnxruntime": false
+    },
+    "measurement": "one desktop run per candidate; process includes model load. CER/WER include reading order. Java scaling differs from Android Bitmap. Exact Java planner and detail kernel, not full Android inference/preview. Detail benchmark does not include full scan tone pipeline.",
+    "records": [
+      {
+        "fixture": "deu_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "dc54601b92d22b0ea7767c10e0d94cfd268c196dd89314694b1057070c755f4d",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.6377,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 63188,
+        "characters": 169,
+        "words": 22,
+        "char_errors": 2,
+        "word_errors": 1,
+        "CER": 0.011834319526627219,
+        "WER": 0.045454545454545456,
+        "recognized": "Priifung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer prüfen. Die Seiten bleiben in richtiger Folge. Lieferung bestätigen und Kopie behalten."
+      },
+      {
+        "fixture": "deu_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "dc54601b92d22b0ea7767c10e0d94cfd268c196dd89314694b1057070c755f4d",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.6617,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 63312,
+        "characters": 169,
+        "words": 22,
+        "char_errors": 2,
+        "word_errors": 1,
+        "CER": 0.011834319526627219,
+        "WER": 0.045454545454545456,
+        "recognized": "Priifung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer prüfen. Die Seiten bleiben in richtiger Folge. Lieferung bestätigen und Kopie behalten."
+      },
+      {
+        "fixture": "deu_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "dc54601b92d22b0ea7767c10e0d94cfd268c196dd89314694b1057070c755f4d",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.4078,
+        "planner_subprocess_seconds": 0.2774,
+        "peak_child_rss_kib": 63188,
+        "characters": 169,
+        "words": 22,
+        "char_errors": 2,
+        "word_errors": 1,
+        "CER": 0.011834319526627219,
+        "WER": 0.045454545454545456,
+        "recognized": "Priifung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer prüfen. Die Seiten bleiben in richtiger Folge. Lieferung bestätigen und Kopie behalten."
+      },
+      {
+        "fixture": "deu_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "fd1f41a5637e167c8b914cabaf82a25e8a9d53f3ccd6abb0ff576abeff6a694f",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5442,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 64212,
+        "characters": 333,
+        "words": 42,
+        "char_errors": 221,
+        "word_errors": 34,
+        "CER": 0.6636636636636637,
+        "WER": 0.8095238095238095,
+        "recognized": "Priifung der archivierten Belege Ubersicht zur Dokumentenpriifung Rechnungsbetrag: 72,40 EUR Die Originaldatei bleibt unverändert Bitte die Seriennummer prüfen. Kleine Schrift muss lesbar bleiben. Die Seiten bleiben in richtiger Folge. Prüfdatum: 18. April 2027 Lieferung bestätigen und Kopie behalten Bestätigung durch das Prüfteam."
+      },
+      {
+        "fixture": "deu_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "fd1f41a5637e167c8b914cabaf82a25e8a9d53f3ccd6abb0ff576abeff6a694f",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5044,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 62928,
+        "characters": 333,
+        "words": 42,
+        "char_errors": 14,
+        "word_errors": 9,
+        "CER": 0.042042042042042045,
+        "WER": 0.21428571428571427,
+        "recognized": "Priifung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer priifen. Die Seiten bleiben in richtiger Folge. Lieferung bestatigen und Kopie behalten. Ubersicht zur Dokumentenpriifung Die Originaldatei bleibt unverandert. Kleine Schrift muss lesbar bleiben. Priifdatum: 18. April 2027 Bestatigung durch das Priifteam."
+      },
+      {
+        "fixture": "deu_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "deu",
+        "fixture_sha256": "fd1f41a5637e167c8b914cabaf82a25e8a9d53f3ccd6abb0ff576abeff6a694f",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            542,
+            788,
+            6
+          ],
+          [
+            542,
+            0,
+            658,
+            788,
+            6
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 1.0413,
+        "planner_subprocess_seconds": 0.3443,
+        "peak_child_rss_kib": 57424,
+        "characters": 333,
+        "words": 42,
+        "char_errors": 14,
+        "word_errors": 9,
+        "CER": 0.042042042042042045,
+        "WER": 0.21428571428571427,
+        "recognized": "Priifung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer priifen. Die Seiten bleiben in richtiger Folge. Lieferung bestatigen und Kopie behalten. Ubersicht zur Dokumentenpriifung Die Originaldatei bleibt unverandert. Kleine Schrift muss lesbar bleiben. Priifdatum: 18. April 2027 Bestatigung durch das Priifteam."
+      }
+    ],
+    "detail_records": [
+      {
+        "fixture": "deu_low_contrast",
+        "changed_pixels": 21280,
+        "pixels": 945600,
+        "mean_blue_delta": 0.225,
+        "baseline": {
+          "characters": 169,
+          "words": 22,
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.005917159763313609,
+          "WER": 0.045454545454545456,
+          "recognized": "Prüfung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer prüfen. Die Seiten bleiben in richtiger Folge. Lieferung bestätigen und Kopie behalten",
+          "seconds": 0.6815
+        },
+        "explicit_detail_kernel": {
+          "characters": 169,
+          "words": 22,
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.005917159763313609,
+          "WER": 0.045454545454545456,
+          "recognized": "Prüfung der archivierten Belege Rechnungsbetrag: 72,40 EUR Bitte die Seriennummer prüfen. Die Seiten bleiben in richtiger Folge. Lieferung bestätigen und Kopie behalten",
+          "seconds": 0.4786
+        }
+      }
+    ],
+    "full_fixture_geometry_only": []
+  },
+  {
+    "group": "tur",
+    "desktop_only": true,
+    "engine": "tesseract 5.5.0",
+    "model_languages": "eng+deu+tur",
+    "model_sha256": {
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+      "tur": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+    },
+    "font_sha256": {
+      "sans": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "serif": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+    },
+    "module_available": {
+      "rapidocr": false,
+      "rapidocr_onnxruntime": false,
+      "paddleocr": false,
+      "paddle": false,
+      "onnxruntime": false
+    },
+    "measurement": "one desktop run per candidate; process includes model load. CER/WER include reading order. Java scaling differs from Android Bitmap. Exact Java planner and detail kernel, not full Android inference/preview. Detail benchmark does not include full scan tone pipeline.",
+    "records": [
+      {
+        "fixture": "tur_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "3d81f8d49d37ffe28e91d2a6771e12c9245c439235f9ff24146cc883fa32a14f",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.59,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 64216,
+        "characters": 168,
+        "words": 21,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın."
+      },
+      {
+        "fixture": "tur_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "3d81f8d49d37ffe28e91d2a6771e12c9245c439235f9ff24146cc883fa32a14f",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.4382,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 64600,
+        "characters": 168,
+        "words": 21,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın."
+      },
+      {
+        "fixture": "tur_single",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "3d81f8d49d37ffe28e91d2a6771e12c9245c439235f9ff24146cc883fa32a14f",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5483,
+        "planner_subprocess_seconds": 0.2534,
+        "peak_child_rss_kib": 64216,
+        "characters": 168,
+        "words": 21,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın."
+      },
+      {
+        "fixture": "tur_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "70b73c142d2156c1d6f3bc4a3a16404f08ce23b76563ca1af4cc01d4bddf6c08",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5702,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 64852,
+        "characters": 315,
+        "words": 40,
+        "char_errors": 195,
+        "word_errors": 30,
+        "CER": 0.6190476190476191,
+        "WER": 0.75,
+        "recognized": "Arşiv belgelerinin doğrulanması Belge inceleme ve kontrolü Fatura tutarı: 72,40 EUR Özgün dosya değiştirilmez. Basılı seri numarasını kontrol edin. Küçük yazılar okunabilir kalmalıdır. Sayfalar doğru sırada kalmalıdır. İnceleme tarihi: 18 Nisan 2027 Teslimatı onaylayın ve kopyayı saklayın. İnceleme ekibinin onayı."
+      },
+      {
+        "fixture": "tur_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "70b73c142d2156c1d6f3bc4a3a16404f08ce23b76563ca1af4cc01d4bddf6c08",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            1200,
+            788,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.6066,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 64976,
+        "characters": 315,
+        "words": 40,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın. Belge inceleme ve kontrolü Özgün dosya değiştirilmez. Küçük yazılar okunabilir kalmalıdır. İnceleme tarihi: 18 Nisan 2027 İnceleme ekibinin onayı."
+      },
+      {
+        "fixture": "tur_two",
+        "fixture_kind": "new synthetic full page",
+        "language": "tur",
+        "fixture_sha256": "70b73c142d2156c1d6f3bc4a3a16404f08ce23b76563ca1af4cc01d4bddf6c08",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            555,
+            788,
+            6
+          ],
+          [
+            555,
+            0,
+            645,
+            788,
+            6
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.9708,
+        "planner_subprocess_seconds": 0.2881,
+        "peak_child_rss_kib": 59096,
+        "characters": 315,
+        "words": 40,
+        "char_errors": 0,
+        "word_errors": 0,
+        "CER": 0.0,
+        "WER": 0.0,
+        "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın. Belge inceleme ve kontrolü Özgün dosya değiştirilmez. Küçük yazılar okunabilir kalmalıdır. İnceleme tarihi: 18 Nisan 2027 İnceleme ekibinin onayı."
+      }
+    ],
+    "detail_records": [
+      {
+        "fixture": "tur_low_contrast",
+        "changed_pixels": 20453,
+        "pixels": 945600,
+        "mean_blue_delta": 0.21506,
+        "baseline": {
+          "characters": 168,
+          "words": 21,
+          "char_errors": 0,
+          "word_errors": 0,
+          "CER": 0.0,
+          "WER": 0.0,
+          "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın.",
+          "seconds": 0.4206
+        },
+        "explicit_detail_kernel": {
+          "characters": 168,
+          "words": 21,
+          "char_errors": 1,
+          "word_errors": 1,
+          "CER": 0.005952380952380952,
+          "WER": 0.047619047619047616,
+          "recognized": "Arşiv belgelerinin doğrulanması Fatura tutarı: 72,40 EUR Basılı seri numarasını kontrol edin. Sayfalar doğru sırada kalmalıdır. Teslimatı onaylayın ve kopyayı saklayın",
+          "seconds": 0.4857
+        }
+      }
+    ],
+    "full_fixture_geometry_only": []
+  },
+  {
+    "group": "real",
+    "desktop_only": true,
+    "engine": "tesseract 5.5.0",
+    "model_languages": "eng+deu+tur",
+    "model_sha256": {
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+      "tur": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+    },
+    "font_sha256": {
+      "sans": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "serif": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+    },
+    "module_available": {
+      "rapidocr": false,
+      "rapidocr_onnxruntime": false,
+      "paddleocr": false,
+      "paddle": false,
+      "onnxruntime": false
+    },
+    "measurement": "one desktop run per candidate; process includes model load. CER/WER include reading order. Java scaling differs from Android Bitmap. Exact Java planner and detail kernel, not full Android inference/preview. Detail benchmark does not include full scan tone pipeline.",
+    "records": [
+      {
+        "fixture": "registration_labels",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "eng",
+        "fixture_sha256": "c869c5a6ebe9e16249775c5c12b6c4af7b1ec044bece58967c7f278f50f9bf1a",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            205,
+            583,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5724,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 54360,
+        "characters": 146,
+        "words": 24,
+        "char_errors": 10,
+        "word_errors": 3,
+        "CER": 0.0684931506849315,
+        "WER": 0.125,
+        "recognized": "FULL NAME ADDRESS ZIP CODE city COUNTRY PLACE OF inti MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMMER TIN NUMBER OTHER ID"
+      },
+      {
+        "fixture": "registration_labels",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "eng",
+        "fixture_sha256": "c869c5a6ebe9e16249775c5c12b6c4af7b1ec044bece58967c7f278f50f9bf1a",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            205,
+            583,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.8184,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 54488,
+        "characters": 146,
+        "words": 24,
+        "char_errors": 13,
+        "word_errors": 4,
+        "CER": 0.08904109589041095,
+        "WER": 0.16666666666666666,
+        "recognized": "FULL NAME ADDRESS zip CODE city COUNTRY PLACE OF inti MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMMER TIN NUMBER OTHER ID"
+      },
+      {
+        "fixture": "registration_labels",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "eng",
+        "fixture_sha256": "c869c5a6ebe9e16249775c5c12b6c4af7b1ec044bece58967c7f278f50f9bf1a",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            205,
+            583,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.9347,
+        "planner_subprocess_seconds": 0.2796,
+        "peak_child_rss_kib": 54352,
+        "characters": 146,
+        "words": 24,
+        "char_errors": 10,
+        "word_errors": 3,
+        "CER": 0.0684931506849315,
+        "WER": 0.125,
+        "recognized": "FULL NAME ADDRESS ZIP CODE city COUNTRY PLACE OF inti MARITAL STATUS REGION MOTHER'S NAME FATHER'S NAME NATIONALITY ID NUMMER TIN NUMBER OTHER ID"
+      },
+      {
+        "fixture": "alkmene_headlines",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "deu",
+        "fixture_sha256": "066a031a3b7bbbfb1519bd47f42db0638d027e357973ebccaa272fb0ee1666ac",
+        "mode": "full_psm11",
+        "regions": [
+          [
+            0,
+            0,
+            276,
+            472,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.4238,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 52908,
+        "characters": 52,
+        "words": 8,
+        "char_errors": 2,
+        "word_errors": 1,
+        "CER": 0.038461538461538464,
+        "WER": 0.125,
+        "recognized": "MEINER MUND HYGIENE KANN NIEMAND DAS WASSER REICHEN. ,"
+      },
+      {
+        "fixture": "alkmene_headlines",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "deu",
+        "fixture_sha256": "066a031a3b7bbbfb1519bd47f42db0638d027e357973ebccaa272fb0ee1666ac",
+        "mode": "full_psm3",
+        "regions": [
+          [
+            0,
+            0,
+            276,
+            472,
+            3
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5877,
+        "planner_subprocess_seconds": 0,
+        "peak_child_rss_kib": 52932,
+        "characters": 52,
+        "words": 8,
+        "char_errors": 46,
+        "word_errors": 8,
+        "CER": 0.8846153846153846,
+        "WER": 1.0,
+        "recognized": "REICHEN. ,"
+      },
+      {
+        "fixture": "alkmene_headlines",
+        "fixture_kind": "existing manually transcribed screenshot crop",
+        "language": "deu",
+        "fixture_sha256": "066a031a3b7bbbfb1519bd47f42db0638d027e357973ebccaa272fb0ee1666ac",
+        "mode": "java_auto_rescue",
+        "regions": [
+          [
+            0,
+            0,
+            276,
+            472,
+            11
+          ]
+        ],
+        "empty_column_fallback": false,
+        "inference_seconds": 0.5745,
+        "planner_subprocess_seconds": 0.2626,
+        "peak_child_rss_kib": 52984,
+        "characters": 52,
+        "words": 8,
+        "char_errors": 2,
+        "word_errors": 1,
+        "CER": 0.038461538461538464,
+        "WER": 0.125,
+        "recognized": "MEINER MUND HYGIENE KANN NIEMAND DAS WASSER REICHEN. ,"
+      }
+    ],
+    "detail_records": [],
+    "full_fixture_geometry_only": [
+      {
+        "fixture": "Alkmene_full",
+        "plan": [
+          [
+            0,
+            0,
+            663,
+            927,
+            11
+          ]
+        ],
+        "accuracy_scored": false
+      },
+      {
+        "fixture": "Registration_full",
+        "plan": [
+          [
+            0,
+            0,
+            1240,
+            1750,
+            11
+          ]
+        ],
+        "accuracy_scored": false
+      },
+      {
+        "fixture": "EARTH_full",
+        "plan": [
+          [
+            0,
+            0,
+            636,
+            849,
+            11
+          ]
+        ],
+        "accuracy_scored": false
+      }
+    ]
+  }
+]

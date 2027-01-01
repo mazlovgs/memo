@@ -1243,7 +1243,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
                                     listOf(x, y)
                                 }
-                                val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
+                                val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective, call.argument<Boolean>("sharpenV675")==true) } finally { src.recycle() }
                                 val outDir = File(cacheDir, "scans/cropped_previews").apply { mkdirs() }
                                 val outFile = File(outDir, "crop_${filter}_${System.nanoTime()}.jpg")
                                 try {
@@ -2578,7 +2578,8 @@ class MainActivity : FlutterFragmentActivity() {
         rotateDeg: Int,
         contrast: Float,
         brightness: Float,
-        perspective: Boolean
+        perspective: Boolean,
+        sharpenDetail:Boolean=false
     ): Bitmap {
         val w = src.width.coerceAtLeast(1)
         val h = src.height.coerceAtLeast(1)
@@ -2651,6 +2652,8 @@ class MainActivity : FlutterFragmentActivity() {
                 // Normalize illumination before applying the filter-specific tonal curve.
                 // Preview and final export use this exact same path at their respective resolutions.
                 enhancePaper(out, filter != "paper" && filter != "whiteboard", 1f, 0f)
+                // Recover edges before the paper tone curve can clip them.
+                if(sharpenDetail)ScanStudioV675.sharpen(out,preTone=true)
                 if (filter == "paper") sharpenDocument(out, ink = true)
                 ScanToneV49.enhance(out.width,out.height,filter,contrast.toDouble(),brightness.toDouble(),
                     object : ScanToneV49.Rows {
@@ -2799,7 +2802,7 @@ class MainActivity : FlutterFragmentActivity() {
                 val y = (pair.getOrNull(1) as? Number)?.toDouble() ?: return@mapNotNull null
                 listOf(x, y)
             }
-            val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective) } finally { src.recycle() }
+            val processed = try { applyPerspectiveAndFilter(src, corners, filter, rotateDeg, contrast, brightness, perspective, p["sharpenV675"]==true) } finally { src.recycle() }
 
             try {
                 if(p["sharpenV675"]==true)ScanStudioV675.sharpen(processed)

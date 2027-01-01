@@ -11,7 +11,7 @@ object DocumentOcrV680 {
         val words=if(latin)OfficeOcrV679.words(context,bitmap,vision,fastIfReliable)else primary
         val unchanged=primary.size==words.size&&primary.zip(words).all{(a,b)->a.text==b.text&&a.x==b.x&&a.y==b.y}
         val layout=if(unchanged)PdfLayoutV669.ocr(vision,bitmap.width,bitmap.height)
-            else OcrFusionV679.layout(bitmap.width,bitmap.height,words)
+            else OfficeOcrV679.layout(bitmap,vision,words)
         return Result(if(unchanged)vision.text else layout.text.joinToString("\n"){it.text},layout.text,words)
     }
     fun rect(t:OfficeDocuments.PositionedText)=Rect(kotlin.math.floor(t.x).toInt(),kotlin.math.floor(t.y).toInt(),

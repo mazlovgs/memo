@@ -58,7 +58,7 @@ object OperationProgressV64 {
  * payloads are retained. Estimated input bytes are not peak/native RAM. */
 object EngineRuntimeV699 {
     private data class Stats(var active:Int=0,var calls:Long=0,var totalMs:Long=0,var inputBytes:Long=0,var peakInputBytes:Long=0,var rejected:Long=0)
-    private val stats=linkedMapOf("office_session" to Stats(),"tesseract_isolated" to Stats(),"mlkit_text" to Stats())
+    private val stats=linkedMapOf("office_session" to Stats(),"tesseract_isolated" to Stats(),"mlkit_text" to Stats(),"ocr_region_plan" to Stats(),"office_style" to Stats())
     class Lease internal constructor(private val engine:String,private val bytes:Long,private val start:Long):AutoCloseable {
         private val closed=java.util.concurrent.atomic.AtomicBoolean(false)
         override fun close(){if(closed.compareAndSet(false,true))end(engine,bytes,start)}

@@ -78,17 +78,16 @@ class OfficeOcrServiceV694 : Service() {
                 val init=SystemClock.elapsedRealtime()
                 check(api.init(dataRoot().absolutePath,"eng+deu+tur"))
                 android.util.Log.d("OfficeOcrV694","init_ms="+(SystemClock.elapsedRealtime()-init))
-                val words=ArrayList<OcrFusionV679.Word>()
-                for(s in specs){
-                    if(SystemClock.elapsedRealtime()>=deadline)break
+                fun recognize(s:IntArray,words:ArrayList<OcrFusionV679.Word>){
+                    check(SystemClock.elapsedRealtime()<deadline){"OCR deadline"}
                     val (x,y,w,h,psm)=s
-                    if(x<0||y<0||w<=0||h<=0||x+w>bitmap.width||y+h>bitmap.height)continue
+                    require(x>=0&&y>=0&&w>0&&h>0&&x+w<=bitmap.width&&y+h<=bitmap.height&&psm in setOf(6,7,11))
                     val crop=Bitmap.createBitmap(bitmap,x,y,w,h)
                     val scale=if(psm==7&&h<100&&w<1500)2 else 1
-                    val input=if(scale==2)Bitmap.createScaledBitmap(crop,w*2,h*2,true)else crop
+                    val input=try{if(scale==2)Bitmap.createScaledBitmap(crop,w*2,h*2,true)else crop}catch(e:Throwable){if(crop!==bitmap)crop.recycle();throw e}
                     val phase=SystemClock.elapsedRealtime()
                     try{
-                        api.setPageSegMode(if(psm==7)TessBaseAPI.PageSegMode.PSM_SINGLE_LINE else TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+                        api.setPageSegMode(when(psm){7->TessBaseAPI.PageSegMode.PSM_SINGLE_LINE;6->TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK;else->TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT})
                         api.setImage(input)
                         if(!api.getUTF8Text().isNullOrBlank()){
                             val it=api.getResultIterator()
@@ -104,7 +103,25 @@ class OfficeOcrServiceV694 : Service() {
                             }finally{it.delete()}
                         }
                     }finally{if(input!==crop)input.recycle();if(crop!==bitmap)crop.recycle();android.util.Log.d("OfficeOcrV694","region_ms="+(SystemClock.elapsedRealtime()-phase))}
-                    if(words.size>=5000)break
+                    check(SystemClock.elapsedRealtime()<deadline){"OCR deadline"}
+                }
+                val words=ArrayList<OcrFusionV679.Word>()
+                var missedColumn=false
+                val columnRescue=specs.size==2&&specs.all{it[4]==6}
+                for(s in specs){
+                    val before=words.size
+                    recognize(s,words)
+                    if(columnRescue&&(words.size==before||words.subList(before,words.size).none{it.confidence>=45}))missedColumn=true
+                    // Never publish a partial multi-region result due to the cap.
+                    if(words.size>=5000&&(columnRescue||s!==specs.last()))error("OCR word limit")
+                }
+                // A failed column is not evidence that the region is empty.
+                // Retry the old sparse page strategy only inside this same
+                // isolated service/deadline. Never chain another 18s job.
+                if(columnRescue&&missedColumn){
+                    words.clear()
+                    recognize(intArrayOf(0,0,bitmap.width,bitmap.height,11),words)
+                    android.util.Log.d("OfficeOcrV704","column_fallback=true")
                 }
                 val out=File(dir,"result.tmp")
                 DataOutputStream(out.outputStream().buffered()).use{o->

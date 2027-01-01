@@ -16,6 +16,37 @@ public final class DocumentEnhancement {
         }
     }
 
+    /** Explicit detail control: local luminance unsharp mask with a noise
+     * floor, bounded overshoot and a common channel delta. The pre-tone pass
+     * is gentle so it cannot replace the user's contrast choice. Flat pixels,
+     * saturated colors and transparent boundaries remain protected. */
+    public static void detailRowV704(int[] prev,int[] mid,int[] next,int[] out,boolean preTone){
+        int n=mid.length;
+        System.arraycopy(mid,0,out,0,n);
+        for(int x=1;x<n-1;x++){
+            int p=mid[x];
+            if((p>>>24)<250)continue;
+            int l=lum(p),a=lum(mid[x-1]),b=lum(mid[x+1]),c=lum(prev[x]),d=lum(next[x]);
+            if((mid[x-1]>>>24)<250||(mid[x+1]>>>24)<250||(prev[x]>>>24)<250||(next[x]>>>24)<250)continue;
+            int e=lum(prev[x-1]),f=lum(prev[x+1]),g=lum(next[x-1]),h=lum(next[x+1]);
+            if((prev[x-1]>>>24)<250||(prev[x+1]>>>24)<250||(next[x-1]>>>24)<250||(next[x+1]>>>24)<250)continue;
+            int min=Math.min(l,Math.min(Math.min(Math.min(a,b),Math.min(c,d)),Math.min(Math.min(e,f),Math.min(g,h))));
+            int max=Math.max(l,Math.max(Math.max(Math.max(a,b),Math.max(c,d)),Math.max(Math.max(e,f),Math.max(g,h))));
+            int diff=l-(4*l+2*(a+b+c+d)+e+f+g+h+8)/16;
+            if(max-min<10||Math.abs(diff)<3)continue;
+            int r=(p>>>16)&255,gg=(p>>>8)&255,bb=p&255;
+            int lo=Math.min(r,Math.min(gg,bb)),hi=Math.max(r,Math.max(gg,bb));
+            double gain=preTone?.55:1.10;
+            if(hi-lo>45)gain*=.65;
+            int cap=preTone?18:40,halo=preTone?4:9;
+            int delta=(int)Math.round(diff*gain);
+            delta=Math.max(-cap,Math.min(cap,delta));
+            delta=Math.max(min-l-halo,Math.min(max-l+halo,delta));
+            delta=Math.max(-lo,Math.min(255-hi,delta));
+            out[x]=(p&0xff000000)|((r+delta)<<16)|((gg+delta)<<8)|(bb+delta);
+        }
+    }
+
     /** Strengthen local dark strokes without globally darkening paper or colored marks.
      * The original three rows are immutable, so the result is independent of scan order. */
     public static void inkRow(int[] prev,int[] mid,int[] next,int[] out) {

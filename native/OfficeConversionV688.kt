@@ -17,7 +17,7 @@ import kotlin.math.*
 
 /** Page-by-page local analysis; independent media is written to a private conversion directory. */
 object OfficeConversionV688 {
-    private fun richPage(bitmap:Bitmap, layout:OfficeDocuments.LayoutPage, source:TospikDocumentV688.Source, id:String, mediaDir:File, quality:MutableList<IntArray>):TospikDocumentV688.Page {
+    private fun richPage(bitmap:Bitmap, layout:OfficeDocuments.LayoutPage, source:TospikDocumentV688.Source, id:String, mediaDir:File, quality:MutableList<IntArray>,styleSource:Bitmap?=null):TospikDocumentV688.Page {
         val w=bitmap.width;val h=bitmap.height
         val fragments=layout.text.map{f->OfficeDocuments.PositionedText(f.text,f.x*w/layout.width,f.y*h/layout.height,f.w*w/layout.width,f.h*h/layout.height,f.size*h/layout.height,f.family,f.bold,f.italic)}
         val page=TospikDocumentV688.page(id,w.toDouble(),h.toDouble(),fragments,source,if(source==TospikDocumentV688.Source.NATIVE_PDF)"PDFBox" else "OCR composite (unattributed)")
@@ -29,7 +29,11 @@ object OfficeConversionV688 {
         android.util.Log.d("OfficeV690","region outcomes="+analysis.counts+" editableWords="+analysis.editableWords+" retainedWords="+analysis.retainedWords)
         val media=writeMedia(guarded,w,id,mediaDir)
         android.util.Log.d("OfficeV689","regions editable="+guarded.editable.size+" rasterRetained="+guarded.retained+" media="+media.size)
-        return TospikDocumentV688.Page(id,w.toDouble(),h.toDouble(),0,guarded.editable,media)
+        // First safe deployment is camera PPTX; the already approved Word
+        // and Excel routes remain byte-for-byte unchanged for this feature.
+        val editable=if(source==TospikDocumentV688.Source.OCR&&styleSource!=null&&styleSource.width==w&&styleSource.height==h)
+            OfficeStyleV704.refine(styleSource,guarded.editable)else guarded.editable
+        return TospikDocumentV688.Page(id,w.toDouble(),h.toDouble(),0,editable,media)
     }
     private fun writeMedia(guarded:ContentGuardV689.Result,w:Int,id:String,mediaDir:File):List<TospikDocumentV688.Media>{
         val media=mutableListOf<TospikDocumentV688.Media>()
@@ -160,7 +164,7 @@ object OfficeConversionV688 {
                     val visual=if(visualPaths[i]==path)bitmap else BitmapFactory.decodeFile(visualPaths[i],BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})?:error("Visual source unavailable")
                     try{
                         require(visual.width==bitmap.width&&visual.height==bitmap.height){"OCR/source geometry mismatch"}
-                        if(format=="DOCX"||format=="PPTX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality))
+                        if(format=="DOCX"||format=="PPTX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality,if(format=="PPTX")bitmap else null))
                         else{
                             OperationProgressV64.phase("layout")
                             val scale=842.0/maxOf(visual.width,visual.height)

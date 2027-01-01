@@ -60,17 +60,21 @@ object ScanStudioV675 {
         return if(l+r+t+b==0)null else Bitmap.createBitmap(bitmap,l,t,w-l-r,h-t-b)
     }
 
-    fun sharpen(bitmap:Bitmap){
-        check(org.opencv.android.OpenCVLoader.initLocal()){"Image enhancement unavailable."}
-        val rgba=org.opencv.core.Mat();val rgb=org.opencv.core.Mat();val blur=org.opencv.core.Mat();val out=org.opencv.core.Mat()
-        try{
-            org.opencv.android.Utils.bitmapToMat(bitmap,rgba)
-            org.opencv.imgproc.Imgproc.cvtColor(rgba,rgb,org.opencv.imgproc.Imgproc.COLOR_RGBA2BGR)
-            org.opencv.imgproc.Imgproc.GaussianBlur(rgb,blur,org.opencv.core.Size(0.0,0.0),1.0)
-            org.opencv.core.Core.addWeighted(rgb,1.30,blur,-.30,0.0,out)
-            org.opencv.imgproc.Imgproc.cvtColor(out,rgba,org.opencv.imgproc.Imgproc.COLOR_BGR2RGBA)
-            org.opencv.android.Utils.matToBitmap(rgba,bitmap)
-        }finally{rgba.release();rgb.release();blur.release();out.release()}
+    /** Same bounded luminance detail kernel for preview and export. No CV
+     * native allocation and no destructive color-channel sharpening. */
+    fun sharpen(bitmap:Bitmap,preTone:Boolean=false){
+        val w=bitmap.width;val h=bitmap.height
+        if(w<3||h<3)return
+        var prev=IntArray(w);var mid=IntArray(w);var next=IntArray(w);val out=IntArray(w)
+        bitmap.getPixels(prev,0,w,0,0,w,1)
+        bitmap.getPixels(mid,0,w,0,1,w,1)
+        for(y in 1 until h-1){
+            if(y%64==0)OperationProgressV64.check()
+            bitmap.getPixels(next,0,w,0,y+1,w,1)
+            DocumentEnhancement.detailRowV704(prev,mid,next,out,preTone)
+            bitmap.setPixels(out,0,w,0,y,w,1)
+            val reuse=prev;prev=mid;mid=next;next=reuse
+        }
     }
 
     /** Visual signature only; normalized position on the final crop. */

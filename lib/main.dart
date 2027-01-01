@@ -3347,7 +3347,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.3',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.4',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5183,7 +5183,7 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
             if(_adjustmentsV666)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Column(mainAxisSize:MainAxisSize.min,children:[
               Row(children:[const SizedBox(width:96,child:_UiText('Kontrast',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:.6,max:2,value:_draft.contrast.clamp(.6,2).toDouble(),onChanged:(v)=>_toneV666(contrast:v))),Text(_draft.contrast.toStringAsFixed(2),style:const TextStyle(color:Colors.white))]),
               Row(children:[const SizedBox(width:96,child:_UiText('Parlaklık',style:TextStyle(color:Colors.white))),Expanded(child:Slider(min:-.25,max:.25,value:_draft.brightness.clamp(-.25,.25).toDouble(),onChanged:(v)=>_toneV666(brightness:v))),Text('${(_draft.brightness*100).round()}',style:const TextStyle(color:Colors.white))]),
-              SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(_v670('Netlik artır','Sharpen','Schärfen'),style:const TextStyle(color:Colors.white)),value:_draft.sharpenV675,onChanged:_rendering?null:(v){setState(()=>_draft.sharpenV675=v);unawaited(_refreshPreview());}),
+              SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(_v670('Netlik artır','Sharpen','Schärfen'),style:const TextStyle(color:Colors.white)),value:_draft.sharpenV675,onChanged:(v){setState((){_draft.sharpenV675=v;_originalV666=false;});unawaited(_refreshPreview());}),
               TextButton(onPressed:(){_draft.sharpenV675=false;_toneV666(contrast:1,brightness:0);},child:const _UiText('Varsayılana dön',style:TextStyle(color:Colors.white))),
             ])),
             SizedBox(
