@@ -226,11 +226,13 @@ class ProfessionalV65(private val context: Context) {
                 PdfRenderer(fd).use{renderer->
                     PDDocument(MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{output->
                         for(i in 0 until renderer.pageCount){
+                            OperationProgressV64.check()
                             renderer.openPage(i).use{page->
                                 val scale=2200.0/maxOf(page.width,page.height)
                                 val w=(page.width*scale).roundToInt().coerceAtLeast(1)
                                 val h=(page.height*scale).roundToInt().coerceAtLeast(1)
                                 val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                                val leaseV706=EngineRuntimeV699.begin("redaction_page",bitmap.allocationByteCount.toLong())
                                 try{
                                     bitmap.eraseColor(Color.WHITE)
                                     page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -245,15 +247,30 @@ class ProfessionalV65(private val context: Context) {
                                     // Only the already-painted bitmap is embedded.
                                     val embedded=LosslessFactory.createFromImage(output,bitmap)
                                     PDPageContentStream(output,dst).use{it.drawImage(embedded,0f,0f,page.width.toFloat(),page.height.toFloat())}
-                                }finally{bitmap.recycle()}
+                                }finally{bitmap.recycle();leaseV706.close()}
                                 OperationProgressV64.units(i+1,renderer.pageCount)
                             }
                         }
-                        output.save(out)
+                        OperationProgressV64.check()
+                        java.io.FileOutputStream(out).use{stream->output.save(stream);stream.fd.sync()}
                     }
                 }
             }
-            open(out.absolutePath).use{ require(PDFTextStripper().getText(it).isBlank()) }
+            OperationProgressV64.check()
+            open(out.absolutePath).use{
+                require(PDFTextStripper().getText(it).isBlank())
+                require(it.documentCatalog.acroForm==null && it.signatureDictionaries.isEmpty())
+                val catalog=it.documentCatalog.cosObject
+                for(key in listOf("Names","OpenAction","AA","Metadata","OCProperties","AF","Outlines"))require(!catalog.containsKey(COSName.getPDFName(key)))
+                for(page in it.pages){
+                    OperationProgressV64.check()
+                    require(page.annotations.isEmpty())
+                    val r=page.resources?:error("Redacted page has no image")
+                    val names=r.xObjectNames.toList()
+                    require(names.size==1 && r.getXObject(names[0]) is PDImageXObject)
+                    require(!r.fontNames.iterator().hasNext())
+                }
+            }
             return out.absolutePath
         }catch(e:Exception){dir.deleteRecursively();throw e}
     }

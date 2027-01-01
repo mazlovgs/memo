@@ -1,0 +1,8 @@
+TospikPDF V7.0.6 — 1.4.90+93
+Base V7.0.5: 18/18 patch entries identical to supplied full tree.
+Count: optional perimeter-weighted exemplar matching; not semantic recognition. Dedicated bounded worker, scoped cancellation, 15s UI timeout, late-result rejection. Count camera pinch baseline and explicit zoom slider.
+Synthetic varied glyph grid: 2/35 old, 35/35 new, centers checked. Existing 30/30,48/48,1/1 passed. Phone screenshot: three approximate exemplar rectangles, old 2/1/1, new 1/1/1; general keyboard unresolved. No phone run.
+Kotlin JVM task cancellation, resource leases and OCR ownership tests passed with stubs. Six focused Python source checks (V65,V699,V703,V704,V705,V706) passed. Full regression batch interrupted by time limit; no full pass claimed.
+Redaction: existing raster reconstruction retained; additional structural output checks, cancellation checkpoints, disk sync and resource accounting. Android runtime and leakage testing not performed. Object-level redaction remains open.
+Archive: dry-run found 69 eligible historical root documents; optional script, no automatic moves/deletes. ROADMAP.md records carried-forward tasks.
+Flutter/Dart analysis, full Android build, actual camera and redaction execution not verified. Scan session recovery, general count model, RapidOCR/PaddleOCR and unified engine coverage remain open.

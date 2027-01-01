@@ -20,6 +20,10 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   Offset? _start;
   Rect? _sample;
   double _threshold=.91;
+  bool _shapeV706=false;
+  String? _requestV706;
+  Future<void> _cancelNativeV706(String id)async{try{await widget.channel.invokeMethod<bool>('cancelCountV706',{'requestIdV706':id});}catch(_){}}
+  void _cancelFindV706(){final id=_requestV706;if(id==null)return;unawaited(_cancelNativeV706(id));setState((){_requestV706=null;_busy=false;_message=tr('Sayım iptal edildi.','Count cancelled.','Zählung abgebrochen.');});}
   List<Offset> _marks=[];
   final List<List<Offset>> _history=[];
   String tr(String tr,String en,String de)=>_v670(tr,en,de);
@@ -27,7 +31,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   void initState(){super.initState();unawaited(_prepare());}
   Future<void> _delete(String? path)async{if(path!=null&&path!=widget.path){try{await File(path).delete();}catch(_){}}}
   @override
-  void dispose(){unawaited(_delete(_preview));super.dispose();}
+  void dispose(){final id=_requestV706;if(id!=null)unawaited(_cancelNativeV706(id));unawaited(_delete(_preview));super.dispose();}
   Future<void> _prepare()async{
     try{
       final data=await widget.channel.invokeMapMethod<String,dynamic>('prepareCountV705',{'path':widget.path});
@@ -59,12 +63,13 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   Future<void> _find()async{
     final sample=_sample;
     if(_busy||sample==null||sample.width<=0||sample.height<=0)return;
-    setState((){_busy=true;_message=null;});
+    final id="${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}";
+    setState((){_busy=true;_message=null;_requestV706=id;});
     try{
       // Same oriented source for detection and output; preview is only a scaled representation.
       final data=await widget.channel.invokeMapMethod<String,dynamic>('countObjectsV705',{
-        'path':widget.path,'selection':[sample.left,sample.top,sample.right,sample.bottom],'threshold':_threshold});
-      if(!mounted)return;
+        'path':widget.path,'selection':[sample.left,sample.top,sample.right,sample.bottom],'threshold':_threshold,'shapeV706':_shapeV706,'requestIdV706':id}).timeout(const Duration(seconds:15));
+      if(!mounted||_requestV706!=id)return;
       if(data==null)throw StateError('No count result');
       if(data['lowTexture']==true||data['tooSmall']==true){
         setState(()=>_message=tr('Örneğin tamamını, belirgin kenarlarıyla seçin veya elle işaretleyin.','Select a whole object with visible edges, or mark manually.','Ganzes Objekt mit klaren Kanten wählen oder manuell markieren.'));return;
@@ -81,8 +86,8 @@ class _CountStudioV705State extends State<_CountStudioV705> {
         _message=data['limited']==true?tr('Arama sınırına ulaşıldı. Sonucu mutlaka elle kontrol edin.','Search limit reached. Review the result manually.','Suchgrenze erreicht. Ergebnis manuell prüfen.'):
           tr('Önerilen sayım. Eksik ve fazla işaretleri kontrol edin.','Suggested count. Review missing or extra markers.','Vorgeschlagene Anzahl. Fehlende und zusätzliche Markierungen prüfen.');
       });
-    }catch(_){if(mounted)setState(()=>_message=tr('Sayım yapılamadı. Elle işaretlemeyi deneyin.','Counting failed. Try manual marking.','Zählung fehlgeschlagen. Manuell markieren.'));}
-    finally{if(mounted)setState(()=>_busy=false);}
+    }catch(_){unawaited(_cancelNativeV706(id));if(mounted&&_requestV706==id)setState(()=>_message=tr('Sayım yapılamadı. Elle işaretlemeyi deneyin.','Counting failed. Try manual marking.','Zählung fehlgeschlagen. Manuell markieren.'));}
+    finally{if(mounted&&_requestV706==id)setState((){_busy=false;_requestV706=null;});}
   }
   Future<void> _save(String format)async{
     if(_busy||_marks.isEmpty)return;
@@ -129,6 +134,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
         ])),
         Expanded(child:_preview!=null?_canvas():Center(child:_busy?const CircularProgressIndicator():TextButton(onPressed:(){setState(()=>_busy=true);unawaited(_prepare());},child:Text(tr('Tekrar dene','Retry','Erneut versuchen'))))),
         if(_busy)const LinearProgressIndicator(minHeight:3),
+        if(_requestV706!=null)TextButton.icon(onPressed:_cancelFindV706,icon:const Icon(Icons.close),label:Text(tr('Sayımı iptal et','Cancel count','Zählung abbrechen'))),
         if(_message!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:3),child:Text(_message!,textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall)),
         Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Wrap(spacing:4,children:[
           ChoiceChip(label:Text(tr('Örnek seç','Select example','Beispiel wählen')),selected:_mode=='sample',onSelected:_busy||_preview==null?null:(_)=>setState(()=>_mode='sample')),
@@ -137,6 +143,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
         ])),
         if(_mode=='sample')Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
           Text(tr('Bir nesnenin etrafına kutu çizin. Benzer boyut ve yöndeki nesneler aranır.','Drag a box around one object. Similar sizes and orientations are searched.','Rahmen um ein Objekt ziehen. Ähnliche Größen und Ausrichtungen werden gesucht.'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+          SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(tr('Dış şekle öncelik ver','Prioritize outer shape','Außenform bevorzugen')),value:_shapeV706,onChanged:_busy?null:(v)=>setState(()=>_shapeV706=v)),
           Row(children:[Text(tr('Eşleşme','Match','Übereinstimmung')),Expanded(child:Slider(min:.82,max:.97,divisions:15,value:_threshold,label:'${(_threshold*100).round()}%',onChanged:_busy?null:(v)=>setState(()=>_threshold=v))),Text('${(_threshold*100).round()}%')]),
         ])),
         Padding(padding:const EdgeInsets.fromLTRB(12,2,12,6),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_busy||_sample==null||_sample!.isEmpty?null:_find,icon:const Icon(Icons.find_in_page_outlined),label:Text(tr('Benzerlerini bul','Find similar','Ähnliche finden'))))),

@@ -27,17 +27,18 @@ public final class ObjectCounterV705 {
         return a;
     }
     private static final class Template {
-        final double[] centered=new double[N];final double norm,mean,sigma;
-        Template(byte[] gray,int base,int[] offsets){
-            double sum=0;for(int o:offsets)sum+=gray[base+o]&255;mean=sum/N;
-            double sq=0;for(int i=0;i<N;i++){double d=(gray[base+offsets[i]]&255)-mean;centered[i]=d;sq+=d*d;}
-            norm=Math.sqrt(sq);sigma=norm/Math.sqrt(N);
+        final double[] centered=new double[N];final double norm,mean,sigma; final boolean shape; final int count;
+        static boolean use(int i,boolean shape){int x=i%SAMPLES,y=i/SAMPLES;return !shape||x<3||x>=SAMPLES-3||y<3||y>=SAMPLES-3;}
+        Template(byte[] gray,int base,int[] offsets,boolean shape){
+            this.shape=shape;int n=0;double sum=0;for(int i=0;i<N;i++)if(use(i,shape)){sum+=gray[base+offsets[i]]&255;n++;}count=n;mean=sum/n;
+            double sq=0;for(int i=0;i<N;i++)if(use(i,shape)){double d=(gray[base+offsets[i]]&255)-mean;centered[i]=d;sq+=d*d;}
+            norm=Math.sqrt(sq);sigma=norm/Math.sqrt(n);
         }
         double score(byte[] gray,int base,int[] offsets){
             double dot=0,sum=0,sq=0;
-            for(int i=0;i<N;i++){int v=gray[base+offsets[i]]&255;dot+=v*centered[i];sum+=v;sq+=v*v;}
-            double variance=sq-sum*sum/N;
-            if(variance< N*20 || Math.abs(sum/N-mean)>64)return -1;
+            for(int i=0;i<N;i++)if(use(i,shape)){int v=gray[base+offsets[i]]&255;dot+=v*centered[i];sum+=v;sq+=v*v;}
+            double variance=sq-sum*sum/count;
+            if(variance< count*20 || Math.abs(sum/count-mean)>64)return -1;
             double candidateNorm=Math.sqrt(variance),ratio=candidateNorm/norm;
             if(ratio<.40||ratio>2.5)return -1;
             return Math.max(-1,Math.min(1,dot/(norm*candidateNorm)));
@@ -50,13 +51,16 @@ public final class ObjectCounterV705 {
     }
     private static boolean duplicates(Match m,List<Match> matches){for(Match a:matches)if(overlaps(a,m))return true;return false;}
     public static Result count(int[] argb,int width,int height,int x,int y,int w,int h,double threshold){
+        return count(argb,width,height,x,y,w,h,threshold,false);
+    }
+    public static Result count(int[] argb,int width,int height,int x,int y,int w,int h,double threshold,boolean shape){
         if(width<1||height<1||width>MAX_SIDE||height>MAX_SIDE||argb.length!=width*height)throw new IllegalArgumentException("Image bounds");
         if(w<12||h<12||x<0||y<0||x+w>width||y+h>height)throw new IllegalArgumentException("Select one complete object (min 12 pixels)");
         if(!Double.isFinite(threshold))throw new IllegalArgumentException("Threshold");
         threshold=Math.max(.82,Math.min(.97,threshold));
         byte[] gray=new byte[argb.length];
         for(int i=0;i<argb.length;i++){int p=argb[i];gray[i]=(byte)((77*((p>>>16)&255)+150*((p>>>8)&255)+29*(p&255))>>8);}
-        Template t=new Template(gray,y*width+x,offsets(w,h,width));
+        Template t=new Template(gray,y*width+x,offsets(w,h,width),shape);
         if(t.sigma<8)return new Result(new ArrayList<>(),true,false);
         long start=System.nanoTime();boolean limited=false;
         PriorityQueue<Match> queue=new PriorityQueue<>(Comparator.comparingDouble(a->a.score));
@@ -85,6 +89,7 @@ public final class ObjectCounterV705 {
             Match best=seed;
             for(int yy=Math.max(0,seed.y-step+1);yy<=Math.min(height-seed.h,seed.y+step-1);yy++)
                 for(int xx=Math.max(0,seed.x-step+1);xx<=Math.min(width-seed.w,seed.x+step-1);xx++){
+                    if(Thread.currentThread().isInterrupted()||System.nanoTime()-start>MAX_NS)return new Result(out,false,true);
                     double s=t.score(gray,yy*width+xx,off);if(s>best.score)best=new Match(xx,yy,seed.w,seed.h,s);
                 }
             if(best.score>=threshold&&!duplicates(best,out))out.add(best);

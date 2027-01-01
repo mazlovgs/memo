@@ -19,7 +19,7 @@ object CountStudioV705 {
             return mapOf("path" to file.absolutePath,"width" to bitmap.width,"height" to bitmap.height)
         } catch(e: Throwable) { file.delete(); throw e }
     }
-    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double): Map<String,Any> {
+    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double, shape: Boolean = false): Map<String,Any> {
         require(selection.size==4) { "Select one object." }
         val s=selection.map{ (it as? Number)?.toDouble()?.takeIf{v->v.isFinite()&&v in 0.0..1.0}?:error("Invalid selection.") }
         require(s[0]<s[2]&&s[1]<s[3]){"Invalid selection."}
@@ -31,7 +31,7 @@ object CountStudioV705 {
             val right=(s[2]*w).roundToInt().coerceIn(x+1,w);val bottom=(s[3]*h).roundToInt().coerceIn(y+1,h)
             if(right-x<12||bottom-y<12)return mapOf("marks" to emptyList<Any>(),"lowTexture" to false,"limited" to false,"tooSmall" to true)
             val pixels=IntArray(w*h);scaled.getPixels(pixels,0,w,0,0,w,h)
-            val r=ObjectCounterV705.count(pixels,w,h,x,y,right-x,bottom-y,threshold)
+            val r=ObjectCounterV705.count(pixels,w,h,x,y,right-x,bottom-y,threshold,shape)
             return mapOf("marks" to r.matches.map{listOf(it.cx()/w,it.cy()/h,it.score)},"lowTexture" to r.lowTexture,"limited" to r.limited,"tooSmall" to false)
         } finally { if(scaled!==bitmap)scaled.recycle() }
     }

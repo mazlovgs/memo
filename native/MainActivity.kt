@@ -450,6 +450,8 @@ class MainActivity : FlutterFragmentActivity() {
         readerFullV597.shutdown()
         readerThumbV597.shutdown()
         scanOcrExecutorV684.shutdown()
+        countJobsV706.cancelAll()
+        countExecutorV706.shutdownNow()
         super.onDestroy()
     }
     private var ttsV65: android.speech.tts.TextToSpeech? = null
@@ -475,6 +477,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val cloudExecutorV64=Executors.newSingleThreadExecutor()
     private val cloudThumbExecutorV662=Executors.newFixedThreadPool(2)
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val countJobsV706=CountJobsV706()
+    private val countExecutorV706 = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(1))
     private val scanOcrExecutorV684=Executors.newSingleThreadExecutor()
     private fun executeProgressV64(action:()->Unit){
         val job=OperationProgressV64.enqueue()
@@ -1198,29 +1202,35 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_CODE_ERR",e.message,null)}}
                         }
                     }
+                    "cancelCountV706" -> result.success(countJobsV706.cancel(call.argument<String>("requestIdV706") ?: ""))
                     "prepareCountV705", "countObjectsV705", "exportCountV705" -> {
                         val path=call.argument<String>("path") ?: ""
                         val method=call.method
                         val selection=call.argument<List<*>>("selection") ?: emptyList<Any>()
                         val threshold=(call.argument<Number>("threshold") ?: .91).toDouble()
+                        val shapeV706=call.argument<Boolean>("shapeV706")==true
                         val marks=call.argument<List<*>>("marks") ?: emptyList<Any>()
                         val format=call.argument<String>("format") ?: "PNG"
                         val label=call.argument<String>("label") ?: "Total"
-                        ioExecutor.execute {
+                        val requestId=call.argument<String>("requestIdV706") ?: java.util.UUID.randomUUID().toString()
+                        val countJob=try{if(method=="countObjectsV705")countJobsV706.register(requestId) else null}catch(e:Exception){result.error("COUNT_REQUEST_V706","Invalid count request",null);return@setMethodCallHandler}
+                        try { countExecutorV706.execute {
                             try {
+                                countJob?.attach()
                                 require(File(path).isFile) { "Image not found." }
                                 val bitmap=decodeOrientedBitmap(path,when(method){"countObjectsV705"->720;"prepareCountV705"->1600;else->2400})
                                 try {
                                     val value=when(method){
                                         "prepareCountV705"->CountStudioV705.preview(bitmap,File(cacheDir,"scans/count"))
-                                        "countObjectsV705"->CountStudioV705.count(bitmap,selection,threshold)
+                                        "countObjectsV705"->EngineRuntimeV699.begin("object_count",bitmap.allocationByteCount.toLong()+5L*bitmap.width*bitmap.height).use{countJob?.check();CountStudioV705.count(bitmap,selection,threshold,shapeV706).also{countJob?.check()}}
                                         else->CountStudioV705.export(bitmap,marks,format,label,File(cacheDir,"exports"))
                                     }
                                     runOnUiThread{result.success(value)}
                                 } finally {bitmap.recycle()}
                             } catch(e:Exception){runOnUiThread{result.error("COUNT_V705",e.message,null)}}
                             catch(e:OutOfMemoryError){runOnUiThread{result.error("COUNT_MEMORY_V705","Image is too large for device memory.",null)}}
-                        }
+                            finally{if(countJob!=null){countJob.detach();countJobsV706.remove(requestId,countJob)}}
+                        } } catch(e:java.util.concurrent.RejectedExecutionException){if(countJob!=null)countJobsV706.remove(requestId,countJob);result.error("COUNT_BUSY_V706","Count worker busy.",null)}
                     }
                     "normalizeScanImage" -> {
                         val path = call.argument<String>("path") ?: ""

@@ -35,5 +35,13 @@ fun main(){
     try{EngineRuntimeV699.begin("office_session",0L).use{error("simulated failure")}}catch(_:IllegalStateException){}
     check(EngineRuntimeV699.snapshot().getValue("office_session")["active"]==0L)
     println("V699 Kotlin JVM task / engine lease checks PASS (Android API stubs)")
+    val jobs=CountJobsV706();val first=jobs.register("first");val next=jobs.register("next")
+    check(jobs.cancel("first"));check(!jobs.cancel("missing"))
+    try{first.attach();error("expected cancellation")}catch(_:java.util.concurrent.CancellationException){}finally{first.detach();jobs.remove("first",first)}
+    next.attach();next.check();next.detach();jobs.remove("next",next)
+    check(!jobs.cancel("first"));check(!Thread.currentThread().isInterrupted)
+    EngineRuntimeV699.begin("object_count",4096L).use{check(EngineRuntimeV699.snapshot().getValue("object_count")["active"]==1L)}
+    check(EngineRuntimeV699.snapshot().getValue("object_count")["active"]==0L)
+    println("V706 scoped count cancellation / lease PASS")
     testOcrOwnershipV699()
 }

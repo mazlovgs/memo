@@ -58,7 +58,7 @@ object OperationProgressV64 {
  * payloads are retained. Estimated input bytes are not peak/native RAM. */
 object EngineRuntimeV699 {
     private data class Stats(var active:Int=0,var calls:Long=0,var totalMs:Long=0,var inputBytes:Long=0,var peakInputBytes:Long=0,var rejected:Long=0)
-    private val stats=linkedMapOf("office_session" to Stats(),"tesseract_isolated" to Stats(),"mlkit_text" to Stats(),"ocr_region_plan" to Stats(),"office_style" to Stats())
+    private val stats=linkedMapOf("office_session" to Stats(),"tesseract_isolated" to Stats(),"mlkit_text" to Stats(),"ocr_region_plan" to Stats(),"office_style" to Stats(),"object_count" to Stats(),"redaction_page" to Stats())
     class Lease internal constructor(private val engine:String,private val bytes:Long,private val start:Long):AutoCloseable {
         private val closed=java.util.concurrent.atomic.AtomicBoolean(false)
         override fun close(){if(closed.compareAndSet(false,true))end(engine,bytes,start)}
@@ -83,4 +83,21 @@ object EngineRuntimeV699 {
         val s=stats.getValue(engine);s.active--;s.inputBytes-=bytes;s.totalMs+=(System.nanoTime()-start)/1000000L
     }
     @Synchronized fun snapshot():Map<String,Map<String,Long>> = stats.mapValues{(_,s)->mapOf("active" to s.active.toLong(),"calls" to s.calls,"totalMs" to s.totalMs,"inputBytes" to s.inputBytes,"peakInputBytes" to s.peakInputBytes,"rejected" to s.rejected)}
+}
+
+/** Each cancellation addresses just one request; never interrupt a subsequent job. */
+class CountJobsV706 {
+    class Job {
+        @Volatile private var cancelled=false
+        private var worker:Thread?=null
+        @Synchronized fun attach(){worker=Thread.currentThread();check()}
+        @Synchronized fun cancel(){cancelled=true;worker?.interrupt()}
+        fun check(){if(cancelled||Thread.currentThread().isInterrupted)throw java.util.concurrent.CancellationException("Count cancelled")}
+        @Synchronized fun detach(){worker=null;Thread.interrupted()}
+    }
+    private val jobs=java.util.concurrent.ConcurrentHashMap<String,Job>()
+    fun register(id:String):Job {require(id.length in 1..96);val j=Job();check(jobs.putIfAbsent(id,j)==null);return j}
+    fun cancel(id:String):Boolean {val j=jobs[id]?:return false;j.cancel();return true}
+    fun remove(id:String,job:Job){jobs.remove(id,job)}
+    fun cancelAll(){jobs.values.forEach{it.cancel()};jobs.clear()}
 }

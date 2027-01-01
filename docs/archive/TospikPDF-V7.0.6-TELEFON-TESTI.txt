@@ -1,0 +1,8 @@
+V7.0.6 phone tests
+1. Count camera pinch both directions and zoom slider; capture reflects zoom.
+2. Select whole object including boundary; turn on outer shape; use regular similar objects with different lettering.
+3. Try keyboard; known limitation, report results.
+4. Cancel a count, immediately start again; no stale results.
+5. Manual add/remove/undo, PDF and PNG export.
+6. Redact synthetic test PDF, reopen, search hidden text; verify cover region and original remains unchanged. Do not rely on new redaction until independently validated.
+7. Regression: Registration PDF to Excel, 19-page compression, Word/Excel/PPT, QR, signature, book, filters.

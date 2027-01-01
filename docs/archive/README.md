@@ -1,0 +1,2 @@
+# Technical archive
+Use `python scripts/archive_docs_v706.py` to preview eligible old root documents. After reviewing the output, `python scripts/archive_docs_v706.py --apply` moves them here without deleting their contents. Review Git changes before committing. Current documents, source, assets, configuration and explicitly referenced historical documents remain untouched. Migration is optional and is not run by Android or CI.

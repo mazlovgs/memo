@@ -3353,7 +3353,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.5',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.6',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5569,6 +5569,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   }
   double _zoomV695=1,_minZoomV695=1,_maxZoomV695=1,_zoomStartV695=1;
   bool _pinchV695=false;
+  double? _countScaleV706;
   int _lastZoomSendV695=0;
   void _sendZoomV695(double v,{bool force=false}){
     final now=DateTime.now().millisecondsSinceEpoch;
@@ -5940,17 +5941,18 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                       children: [
                         AndroidView(viewType: 'tospik/camerax_preview',onPlatformViewCreated:_previewCreatedV695),
                         LayoutBuilder(builder: (_, bounds) => GestureDetector(
-                          behavior: HitTestBehavior.translucent,
+                          behavior: _objectModeV602?HitTestBehavior.opaque:HitTestBehavior.translucent,
                           onTapUp: _capturing ? null : (details) async {
                             try { await widget.channel.invokeMethod<void>('focusLiveCameraAt', {
                               'x': (details.localPosition.dx / bounds.maxWidth).clamp(0.0, 1.0),
                               'y': (details.localPosition.dy / bounds.maxHeight).clamp(0.0, 1.0),
                             }); } catch (_) {}
                           },
-                          onScaleStart:_capturing?null:(_){_zoomStartV695=_zoomV695;},
+                          onScaleStart:_capturing?null:(_){_zoomStartV695=_zoomV695;_countScaleV706=null;},
                           onScaleUpdate:_capturing?null:(d){
                             if(d.pointerCount<2||_maxZoomV695<=_minZoomV695)return;
-                            final target=(_zoomStartV695*d.scale).clamp(_minZoomV695,_maxZoomV695).toDouble();
+                            if(_objectModeV602&&_countScaleV706==null){_countScaleV706=d.scale>0?d.scale:1;_zoomStartV695=_zoomV695;}
+                            final target=(_zoomStartV695*d.scale/(_objectModeV602?(_countScaleV706??1):1)).clamp(_minZoomV695,_maxZoomV695).toDouble();
                             setState((){_pinchV695=true;_zoomV695=target;});
                             _sendZoomV695(target);
                           },
@@ -5981,6 +5983,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
               ),
             ),
             const SizedBox(height: 6),
+            if(_objectModeV602&&_maxZoomV695>_minZoomV695)Row(children:[const Icon(Icons.zoom_out,color:Colors.white),Expanded(child:Slider(min:_minZoomV695,max:_maxZoomV695,value:_zoomV695.clamp(_minZoomV695,_maxZoomV695).toDouble(),onChanged:_capturing?null:(v){setState((){_pinchV695=true;_zoomV695=v;});_sendZoomV695(v);},onChangeEnd:(v){_sendZoomV695(v,force:true);setState(()=>_pinchV695=false);})),const Icon(Icons.zoom_in,color:Colors.white)]),
             if(_codeV677)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
               Text(_codesV677.isEmpty?_v670('Kodu kameraya gösterin','Point at the code','Code in die Kamera halten'):(codeSensitiveV693(_codesV677.first)?sensitiveCodeLabelV697(_codesV677.first):_codesV677.first),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
               if(_currentCodesV693.isNotEmpty&&codePrimaryActionV698(_currentCodesV693.first).isNotEmpty)
