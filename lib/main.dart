@@ -98,6 +98,10 @@ class TextOverlayItem {
   });
 }
 
+List<Map<String,dynamic>> _scanOverlayPayloadV715(ScanPageDraft draft)=>[
+  for(final o in draft.textOverlays){'text':o.text,'x':o.normalizedPos.dx,'y':o.normalizedPos.dy,'size':o.fontSize,'color':o.color.toARGB32()}
+];
+
 class ScannedPageEdit {
   final String sourcePath;
   final ScanColorFilter filter;
@@ -956,6 +960,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
           'eraseBrushV683':draft.eraseBrushV683.map((p)=>p.toMap()).toList(),
           'stampV674': draft.stampV674,
+          'watermarkText': draft.watermarkText,
+          'textOverlaysV715': _scanOverlayPayloadV715(draft),
           'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'signaturePath':draft.signaturePath,
           'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,'signatureAngleV701':draft.signatureAngleV701,
@@ -1578,7 +1584,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       brightness: existing?.brightness ?? 0.0,
       corners: List<Offset>.of(existing?.corners ?? captured?.corners ?? const <Offset>[]),
       captureSeed: List<Offset>.of(existing?.captureSeed ?? captured?.corners ?? const <Offset>[]),
-      captureFallback: existing == null && (captured?.liveFallback ?? false),
+      captureFallback: existing?.captureFallback ?? (captured?.liveFallback ?? false),
       captureAnalyzed: existing?.captureAnalyzed ?? (captured != null),
       softFocus: existing?.softFocus ?? captured?.softFocus ?? false,
       distortionEnabled: existing?.distortionEnabled ?? (captured != null && !captured.objectModeV602&&profile!='Metin OCR'),
@@ -1717,12 +1723,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'eraseRegionsV674': draft.eraseRegionsV674.map((r)=>[r.left,r.top,r.right,r.bottom]).toList(),
           'eraseBrushV683':draft.eraseBrushV683.map((p)=>p.toMap()).toList(),
           'stampV674': draft.stampV674,
+          'watermarkText': draft.watermarkText,
+          'textOverlaysV715': _scanOverlayPayloadV715(draft),
           'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
           'distortionEnabled': draft.distortionEnabled,
-          'watermarkText': draft.watermarkText,
           'signaturePath': draft.signaturePath,
           'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,'signatureAngleV701':draft.signatureAngleV701,
           'corners': draft.corners
@@ -3412,7 +3419,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.4',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.5',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -4920,6 +4927,12 @@ class _ScanPageEditorScreen extends StatefulWidget {
 
 class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
   late ScanPageDraft _draft;
+  bool _leavingV715=false;
+  void _finishPageV715(ScanPageDraft? result){
+    if(!mounted||_leavingV715||ModalRoute.of(context)?.isCurrent!=true)return;
+    _leavingV715=true;
+    Navigator.of(context).pop<ScanPageDraft>(result);
+  }
   bool _rendering = false;
   int _revision = 0;
   String? _renderError;
@@ -5042,6 +5055,42 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
       setState((){_draft.signaturePath=selectedPath;_draft.signatureXV675=placement.$1;_draft.signatureYV675=placement.$2;_draft.signatureWidthV675=placement.$3;_draft.signatureAngleV701=placement.$4;_originalV666=false;});
       await _refreshPreview();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
+  }
+
+  Future<void> _pageDecorationsV715([String? direct])async{
+    final choice=direct??await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const Icon(Icons.branding_watermark_rounded),title:Text(_v670('Filigran','Watermark','Wasserzeichen')),onTap:()=>Navigator.pop(ctx,'watermark')),
+      ListTile(leading:const Icon(Icons.text_fields),title:Text(_v670('Metin ekle','Add text','Text hinzufügen')),onTap:()=>Navigator.pop(ctx,'text')),
+      if(_draft.textOverlays.isNotEmpty)ListTile(leading:const Icon(Icons.delete_outline),title:Text(_v670('Eklenen metinleri kaldır','Remove added text','Hinzugefügten Text entfernen')),onTap:()=>Navigator.pop(ctx,'clearText')),
+      ListTile(leading:const Icon(Icons.draw),title:Text(_v670('İmza','Signature','Unterschrift')),onTap:()=>Navigator.pop(ctx,'signature')),
+    ])));
+    if(!mounted||choice==null)return;
+    if(choice=='signature'){await _signV675();return;}
+    if(choice=='clearText'){setState(()=>_draft.textOverlays=[]);await _refreshPreview();return;}
+    final watermark=choice=='watermark';
+    if(!watermark&&_draft.textOverlays.length>=20)return;
+    var value=watermark?(_draft.watermarkText??''):'';
+    var position=.15;
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+      title:Text(watermark?_v670('Filigran','Watermark','Wasserzeichen'):_v670('Metin ekle','Add text','Text hinzufügen')),
+      scrollable:true,
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextFormField(initialValue:value,maxLength:100,onChanged:(v)=>value=v,decoration:InputDecoration(labelText:_v670('Metin','Text','Text'))),
+        if(!watermark)DropdownButton<double>(value:position,items:[
+          DropdownMenuItem(value:.15,child:Text(_v670('Üst','Top','Oben'))),
+          DropdownMenuItem(value:.5,child:Text(_v670('Orta','Middle','Mitte'))),
+          DropdownMenuItem(value:.85,child:Text(_v670('Alt','Bottom','Unten'))),
+        ],onChanged:(v){if(v!=null)update(()=>position=v);}),
+      ]),actions:[
+        if(watermark)TextButton(onPressed:(){value='';Navigator.pop(ctx,true);},child:const _UiText('Kaldır')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),
+        FilledButton(key:const ValueKey('scan-overlay-apply-v715'),onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Uygula')),
+      ],
+    )));
+    if(!mounted||accepted!=true)return;
+    final text=value.trim();
+    setState((){if(watermark){_draft.watermarkText=text.isEmpty?null:text;}else if(text.isNotEmpty){_draft.textOverlays=[..._draft.textOverlays,TextOverlayItem(text:text,normalizedPos:Offset(.08,position),fontSize:24)];}_originalV666=false;});
+    await _refreshPreview();
   }
 
   Future<void> _stamp674() async{
@@ -5174,7 +5223,8 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
     final hasCroppedPreview = previewPath != null && previewPath.isNotEmpty && File(previewPath).existsSync();
     final canConfirm = !_rendering && _renderError == null && hasCroppedPreview;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
+    return PopScope<ScanPageDraft>(canPop:false,onPopInvokedWithResult:(didPop,_) {if(!didPop)_finishPageV715(null);},
+      child:AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: const Color(0xFF232428),
       body: SafeArea(
         child: Column(
@@ -5183,16 +5233,11 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
               child: Row(
                 children: [
-                  IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context, null)),
+                  IconButton(key:const ValueKey('scan-editor-back-v715'),icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => _finishPageV715(null)),
                   const Spacer(),
                   IconButton(onPressed:_thumbnailPath==null||_rendering?null:()=>setState(()=>_originalV666=!_originalV666),icon:Icon(Icons.compare,color:_originalV666?Colors.tealAccent:Colors.white),tooltip:_ui(_originalV666?'Orijinal':'Düzenlenen')),
-                  IconButton(onPressed:_rendering||_eraseMode674?null:_signV675,tooltip:_v670('İmza','Signature','Unterschrift'),icon:const Icon(Icons.draw,color:Colors.white)),
                   IconButton(onPressed: _adjustImage,
                     tooltip: _ui('Kontrast ve parlaklık'), icon: const Icon(Icons.tune, color: Colors.white)),
-                  TextButton(
-                    onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
-                    child: const _UiText('KAYDET', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                  ),
                 ],
               ),
             ),
@@ -5299,8 +5344,14 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                 },
               ),
             ),
+            SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+              TextButton.icon(key:const ValueKey('scan-signature-v715'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:_rendering||_eraseMode674?null:_signV675,icon:const Icon(Icons.draw),label:Text(_v670('İmza','Signature','Unterschrift'))),
+              TextButton.icon(key:const ValueKey('scan-watermark-v715'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:_rendering||_eraseMode674?null:()=>_pageDecorationsV715('watermark'),icon:const Icon(Icons.branding_watermark_rounded),label:Text(_v670('Filigran','Watermark','Wasserzeichen'))),
+              TextButton.icon(key:const ValueKey('scan-text-v715'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:_rendering||_eraseMode674?null:()=>_pageDecorationsV715('text'),icon:const Icon(Icons.text_fields),label:Text(_v670('Metin','Text','Text'))),
+              if(_draft.textOverlays.isNotEmpty)IconButton(color:Colors.white,tooltip:_v670('Metin seçenekleri','Text options','Textoptionen'),onPressed:_rendering||_eraseMode674?null:()=>_pageDecorationsV715(),icon:const Icon(Icons.more_horiz)),
+            ])),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 18),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
               child: Row(
                 children: [
                   Expanded(
@@ -5347,22 +5398,18 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
                   ),
                   Expanded(child:_BottomBarBtn(icon:Icons.auto_fix_high,label:'Akıllı sil',onTap:(){unawaited(_toggleErase674());})),
                   Expanded(child:_BottomBarBtn(icon:Icons.schedule,label:'Damga',enabled:!_rendering&&!_eraseMode674,onTap:(){unawaited(_stamp674());})),
-                  SizedBox(
-                    width: 58,
-                    height: 58,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF12695E), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: canConfirm ? () => Navigator.pop(context, _draft) : null,
-                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 28),
-                    ),
-                  ),
                 ],
               ),
             ),
+            Padding(padding:const EdgeInsets.fromLTRB(14,0,14,12),child:SizedBox(width:double.infinity,
+              child:FilledButton.icon(key:const ValueKey('scan-apply-v715'),
+                style:FilledButton.styleFrom(backgroundColor:const Color(0xFF12695E)),
+                onPressed:canConfirm?()=>_finishPageV715(_draft):null,icon:const Icon(Icons.check_rounded),
+                label:Text(_v670('Sayfayı onayla','Apply page','Seite übernehmen'))))),
           ],
         ),
       ),
-    ));
+    )));
   }
 }
 
@@ -6166,6 +6213,11 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
 }
 
 
+@visibleForTesting
+Widget scanBatchTestPageV715(List<ScanPageDraft> pages,Future<ScanPageDraft?> Function(ScanPageDraft) edit,{Future<bool> Function(List<ScanPageDraft>)? checkpoint})=>_ScanBatchPage(initialPages:pages,capture:(_)async=>[],gallery:()async=>[],edit:edit,onCheckpointV714:checkpoint);
+@visibleForTesting
+Widget scanEditTestPageV715(ScanPageDraft page,Future<String?> Function(ScanPageDraft,{int? maxSide}) render)=>_ScanPageEditorScreen(page:page,onDetectCorners:()async=>_fullScanFrame,onRenderCroppedPreview:render);
+
 class _ScanBatchPage extends StatefulWidget {
   final List<ScanPageDraft> initialPages;
   final Future<List<ScanPageDraft>> Function(List<ScanPageDraft>) capture;
@@ -6191,6 +6243,30 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
   int _selected = 0;
   late bool _draftStoredV714=widget.initialCheckpointV714;
   int _draftRevisionV714=0;
+  bool _leavingV715=false;
+  (int,ScanPageDraft)? _removedV715;
+  Timer? _noticeTimerV715;
+  bool _removedNoticeV715=false;
+  void _removePageV715(int index){
+    if(_busy||_pages.length<=1||index<0||index>=_pages.length)return;
+    _noticeTimerV715?.cancel();
+    setState((){_removedV715=(index,_pages.removeAt(index));_selected=math.min(index,_pages.length-1);_removedNoticeV715=true;});
+    _noticeTimerV715=Timer(const Duration(seconds:1),(){if(mounted)setState(()=>_removedNoticeV715=false);});
+    unawaited(_checkpointV714());
+  }
+  void _undoRemoveV715(){
+    final removed=_removedV715;
+    if(_busy||removed==null||_pages.any((p)=>p.id==removed.$2.id))return;
+    _noticeTimerV715?.cancel();
+    setState((){final at=math.min(removed.$1,_pages.length);_pages.insert(at,removed.$2);_selected=at;_removedV715=null;_removedNoticeV715=false;});
+    unawaited(_checkpointV714());
+  }
+  void _finishBatchV715(List<ScanPageDraft>? result){
+    if(!mounted||_leavingV715||ModalRoute.of(context)?.isCurrent!=true)return;
+    _leavingV715=true;
+    Navigator.of(context).pop<List<ScanPageDraft>>(result);
+  }
+  @override void dispose(){_noticeTimerV715?.cancel();super.dispose();}
   Future<void> _checkpointV714()async{
     final fn=widget.onCheckpointV714;if(fn==null)return;
     final revision=++_draftRevisionV714;
@@ -6236,7 +6312,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
   }
   Future<void> _editPage(int index) async {
     final updated = await widget.edit(_pages[index]);
-    if (mounted && updated != null) setState(() => _pages[index] = updated);
+    if (mounted && updated != null) setState(() { _pages[index] = updated; _selected=index; });
   }
   Future<void> _retakeIdV667(int index) async {
     final replacement=await widget.retake?.call(index);
@@ -6302,14 +6378,11 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
           icon: const Icon(Icons.chevron_right), tooltip: _ui('Sonraki sayfa')),
       ]),
       Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
+        TextButton.icon(key:const ValueKey('scan-edit-v715'),onPressed: _busy ? null : () => _act(() => _editPage(index)),
           icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
         if(_pages.length>1&&widget.renderPreviewV693!=null)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_applyFilterToAllV693(index)),icon:const Icon(Icons.playlist_add_check),label:Text(_v670('Toplu uygula','Batch','Stapel'))),
-        if(!widget.idMode)TextButton.icon(label:Text(_v670('Çoğalt','Duplicate','Duplizieren')),onPressed:_busy?null:(){setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;});unawaited(_checkpointV714());},icon:const Icon(Icons.control_point_duplicate)),
-        if(!widget.idMode)TextButton.icon(label:Text(_v670('Sil','Delete','Löschen')),onPressed:_busy||_pages.length<=1?null:(){
-          final removed=_pages[index];setState((){_pages.removeAt(index);_selected=math.min(index,_pages.length-1);});unawaited(_checkpointV714());
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Sayfa silindi','Page removed','Seite entfernt')),action:SnackBarAction(label:_v670('Geri al','Undo','Rückgängig'),onPressed:(){if(mounted&&!_busy&&!_pages.any((p)=>p.id==removed.id)){setState((){final at=math.min(index,_pages.length);_pages.insert(at,removed);_selected=at;});unawaited(_checkpointV714());}})));
-        },icon:const Icon(Icons.delete_outline)),
+        if(!widget.idMode)TextButton.icon(key:const ValueKey('scan-duplicate-v715'),label:Text(_v670('Çoğalt','Duplicate','Duplizieren')),onPressed:_busy?null:(){setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;});unawaited(_checkpointV714());},icon:const Icon(Icons.control_point_duplicate)),
+        if(!widget.idMode)TextButton.icon(key:const ValueKey('scan-delete-v715'),label:Text(_v670('Sil','Delete','Löschen')),onPressed:_busy||_pages.length<=1?null:()=>_removePageV715(index),icon:const Icon(Icons.delete_outline)),
       ]),
       if(widget.idMode)_IdQualityV675(key:ValueKey(page.processedPreviewPath??page.sourcePath),path:page.processedPreviewPath??page.sourcePath),
       if(widget.idMode&&page.softFocus)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_v670('Netlik düşük olabilir. Yeniden çekebilirsiniz.','Focus may be poor. You can retake this side.','Die Schärfe könnte zu gering sein. Erneut aufnehmen.'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
@@ -6319,8 +6392,8 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
   }
   bool _confirmingClose = false;
   Future<void> _confirmDiscard() async {
-    if (_busy || _confirmingClose) return;
-    if (_pages.isEmpty) { Navigator.pop(context); return; }
+    if (_busy || _confirmingClose || _leavingV715 || ModalRoute.of(context)?.isCurrent!=true) return;
+    if (_pages.isEmpty) { _finishBatchV715(null); return; }
     _confirmingClose = true;
     final discard = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const _UiText('Taramayı bırak?'),
@@ -6331,7 +6404,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       ],
     ));
     _confirmingClose = false;
-    if(mounted && discard == true) {widget.onDiscardV714?.call();Navigator.pop(context);}
+    if(mounted && discard == true && ModalRoute.of(context)?.isCurrent==true) {widget.onDiscardV714?.call();_finishBatchV715(null);}
   }
   Future<void> _act(Future<void> Function() action) async {
     if (_busy) return;
@@ -6349,13 +6422,14 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       appBar: AppBar(
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _busy ? null : _confirmDiscard),
         title: _UiText('Tarama • ${_pages.length} sayfa'),
-        actions: [IconButton(
-          onPressed: _busy ? null : () => setState(() => _organize = !_organize),
+        actions: [IconButton(key:const ValueKey('scan-undo-delete-v715'),tooltip:_v670('Geri al','Undo','Rückgängig'),icon:const Icon(Icons.undo),onPressed:_busy||_removedV715==null?null:_undoRemoveV715),IconButton(
+          key:const ValueKey('scan-organize-v715'),onPressed: _busy ? null : () => setState(() => _organize = !_organize),
           icon: Icon(_organize ? Icons.description_outlined : Icons.format_list_numbered),
           tooltip: _ui(_organize ? 'Sayfa önizlemesi' : 'Sayfaları sırala ve sil'),
         )]),
       body: Column(children: [
         if(widget.onCheckpointV714!=null&&_draftStoredV714)Padding(padding:const EdgeInsets.fromLTRB(12,4,12,2),child:Text(_v670('Tarama taslağı cihazda saklandı','Scan draft stored on device','Scanentwurf lokal gespeichert'),style:Theme.of(context).textTheme.labelSmall)),
+        if(_removedNoticeV715)Padding(key:const ValueKey('scan-delete-notice-v715'),padding:const EdgeInsets.symmetric(horizontal:12),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Text(_v670('Sayfa silindi','Page removed','Seite entfernt')),TextButton(onPressed:_busy?null:_undoRemoveV715,child:Text(_v670('Geri al','Undo','Rückgängig')))])),
         if (_organize)
           const Padding(padding: EdgeInsets.all(14), child: _UiText('Sayfaları sürükleyerek sırala.')),
         Expanded(child: !_organize ? _pageReview() : ReorderableListView.builder(
@@ -6371,10 +6445,10 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
               child: ListTile(
                 leading: Image.file(File(page.processedPreviewPath ?? page.sourcePath), width: 52, height: 66, fit: BoxFit.contain, cacheWidth: 200, errorBuilder: (_, __, ___) => const Icon(Icons.description)),
                 title: _UiText('Sayfa ${i+1}'),
-                subtitle: TextButton(onPressed: _busy ? null : () => _act(() => _editPage(i)),
+                subtitle: TextButton(key:ValueKey('scan-edit-list-v715-${page.id}'),onPressed: _busy ? null : () => _act(() => _editPage(i)),
                   child: const _UiText('Düzenle / yeniden kırp')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(onPressed: _busy||_pages.length<=1 ? null : () {setState(() { _pages.removeAt(i); _selected = _selected.clamp(0, _pages.length - 1).toInt(); });unawaited(_checkpointV714());}, icon: const Icon(Icons.delete_outline), tooltip: _ui('Sil')),
+                  IconButton(onPressed: _busy||_pages.length<=1 ? null : ()=>_removePageV715(i), icon: const Icon(Icons.delete_outline), tooltip: _ui('Sil')),
                   if (!_busy) ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                 ]),
               ));
@@ -6398,7 +6472,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             }), icon: const Icon(Icons.photo_library), label: const _UiText('Galeri'))),
           ]),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: widget.initialActionV677=='Word'?Text(_v670('Word düzenleyiciyi aç','Open Word editor','Word-Editor öffnen')):widget.initialActionV677=='Excel'?Text(_v670('Excel düzenleyiciyi aç','Open Excel editor','Excel-Editor öffnen')):widget.initialActionV677=='PowerPoint'?Text(_v670('PowerPoint düzenleyiciyi aç','Open PowerPoint editor','PowerPoint-Editor öffnen')):_UiText('${_pages.length} sayfayı kaydet'))),
+          SizedBox(width: double.infinity, child: FilledButton.icon(key:const ValueKey('scan-save-v715'),onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => _finishBatchV715(List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: widget.initialActionV677=='Word'?Text(_v670('Word düzenleyiciyi aç','Open Word editor','Word-Editor öffnen')):widget.initialActionV677=='Excel'?Text(_v670('Excel düzenleyiciyi aç','Open Excel editor','Excel-Editor öffnen')):widget.initialActionV677=='PowerPoint'?Text(_v670('PowerPoint düzenleyiciyi aç','Open PowerPoint editor','PowerPoint-Editor öffnen')):_UiText('${_pages.length} sayfayı kaydet'))),
         ]))),
       ]),
     ));

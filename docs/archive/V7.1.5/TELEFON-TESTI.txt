@@ -1,0 +1,6 @@
+1. V7.1.4 üzerine yalnız V7.1.5 PATCH içeriğini yükle. .github dahil, silme yok.
+2. İki sayfa tara. Sayfayı düzenle, filtre değiştir, telefon geri tuşu: aynı tarama oturumu, önceki onaylı sayfa korunmalı. Aynısını sol üst geri ve sıralama listesinden düzenleme için dene. Taramayı bırak uyarısı yalnız oturumdan çıkarken.
+3. İmza, Filigran ve Metin düğmelerini kontrol et. Filigran yaz, metin ekle, imza ekle. Önizlemede görünmeli. Sayfayı onayla: doğrudan PDF değil, iki sayfalı tarama oturumuna dönmeli. İkinci sayfa kaybolmamalı.
+4. 2 sayfayı kaydet ile PDF oluştur ve her iki sayfayı aç; işaretler görünmeli. Filigranı kaldırmayı da dene.
+5. Sayfayı çoğalt, sil. Bildirim 1 saniye sonra kaybolmalı. Üst geri al düğmesiyle sayfayı kurtar. Sıralama listesinden de sil/geri al.
+6. Taslak saklandı mesajından sonra Android ayarlarında zorla durdur; yeniden aç, tarayıcıya gir, kurtar; sayfa sırası ve onaylı işaretler korunmalı. Uygulama verisini silme. Önceki Word/Excel/PPT, OCR, sayım ve filtre işlevlerini kısa regresyonla kontrol et.

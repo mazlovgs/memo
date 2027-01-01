@@ -1,0 +1,61 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tospik_pdf_app/main.dart';
+
+Finder keyed(String s)=>find.byKey(ValueKey(s));
+void main(){
+  testWidgets('page editor stays inside batch; cancel retains prior; apply checkpoints; delete notice expires and undo remains', (tester) async {
+    final dir=Directory.systemTemp.createTempSync('scan715');
+    addTearDown(()=>dir.deleteSync(recursive:true));
+    final file=File('${dir.path}/page.png')..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAIAAAB8wupbAAAAHUlEQVR4nGP8//8/AymAiSTVoxpGNYxqGNVAsgYAJ+gDLaR+vkEAAAAASUVORK5CYII='));
+    final first=ScanPageDraft(id:'a',sourcePath:file.path,processedPreviewPath:file.path,watermarkText:'old');
+    final second=ScanPageDraft(id:'b',sourcePath:file.path,processedPreviewPath:file.path);
+    final key=GlobalKey<NavigatorState>();
+    List<ScanPageDraft>? accepted;
+    String? checkpoint;
+    final rendered=<String?>[];
+    await tester.pumpWidget(MaterialApp(navigatorKey:key,home:Scaffold(body:FilledButton(onPressed:()async{
+      accepted=await key.currentState!.push<List<ScanPageDraft>>(MaterialPageRoute(builder:(_)=>scanBatchTestPageV715([first,second],(page)=>key.currentState!.push<ScanPageDraft>(MaterialPageRoute(builder:(_)=>scanEditTestPageV715(duplicateScanPageV693(page,page.id),(draft,{maxSide})async{rendered.add(draft.watermarkText);return file.path;}))),checkpoint:(pages)async{checkpoint=scanDraftPayloadV714(pages,null);return true;})));
+    },child:const Text('Launch')))));
+    await tester.tap(find.text('Launch'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-edit-v715'));await tester.pumpAndSettle();
+    expect(keyed('scan-watermark-v715'),findsOneWidget);
+    expect(keyed('scan-signature-v715'),findsOneWidget);
+    expect(keyed('scan-text-v715'),findsOneWidget);
+    await tester.tap(keyed('scan-watermark-v715'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField),'discarded');
+    await tester.tap(keyed('scan-overlay-apply-v715'));await tester.pumpAndSettle();
+    expect(rendered,contains('discarded'));
+    await tester.tap(keyed('scan-editor-back-v715'));await tester.pumpAndSettle();
+    expect(keyed('scan-edit-v715'),findsOneWidget);expect(find.byType(AlertDialog),findsNothing);
+    expect(first.watermarkText,'old');expect(checkpoint,contains('"watermark":"old"'));expect(accepted,isNull);
+    await tester.tap(keyed('scan-organize-v715'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-edit-list-v715-a'));await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();await tester.pumpAndSettle();
+    expect(keyed('scan-edit-list-v715-a'),findsOneWidget);expect(find.byType(AlertDialog),findsNothing);
+    await tester.tap(keyed('scan-organize-v715'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-edit-v715'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-watermark-v715'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField),'confirmed');
+    await tester.tap(keyed('scan-overlay-apply-v715'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-text-v715'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField),'Overlay');
+    await tester.tap(keyed('scan-overlay-apply-v715'));await tester.pumpAndSettle();
+    await tester.tap(keyed('scan-apply-v715'));await tester.pumpAndSettle();
+    expect(keyed('scan-edit-v715'),findsOneWidget);expect(accepted,isNull);expect(checkpoint,contains('"watermark":"confirmed"'));
+    await tester.tap(keyed('scan-duplicate-v715'));await tester.pump();
+    expect((jsonDecode(checkpoint!)['pages'] as List).length,3);
+    await tester.tap(keyed('scan-delete-v715'));await tester.pump();
+    expect(keyed('scan-delete-notice-v715'),findsOneWidget);
+    expect((jsonDecode(checkpoint!)['pages'] as List).length,2);
+    await tester.pump(const Duration(milliseconds:1100));
+    expect(keyed('scan-delete-notice-v715'),findsNothing);expect(keyed('scan-save-v715'),findsOneWidget);
+    await tester.tap(keyed('scan-undo-delete-v715'));await tester.pump();
+    expect((jsonDecode(checkpoint!)['pages'] as List).length,3);
+    await tester.tap(keyed('scan-save-v715'));await tester.pumpAndSettle();
+    expect(accepted,hasLength(3));expect(accepted!.first.watermarkText,'confirmed');expect(accepted!.first.textOverlays.single.text,'Overlay');expect(find.text('Launch'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+}

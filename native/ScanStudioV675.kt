@@ -98,6 +98,40 @@ object ScanStudioV675 {
         }finally{sig.recycle()}
     }
 
+    /** Shared preview/export decoration path. Coordinates refer to the final crop.
+     * Watermarks are visual marks, not secure redaction or digital signatures. */
+    fun decorationsV715(bitmap:Bitmap,watermark:String?,overlays:List<*>?){
+        val mark=watermark?.trim()?.take(100)?.replace(Regex("[\\r\\n]+")," ").orEmpty()
+        if(mark.isEmpty()&&overlays.isNullOrEmpty())return
+        val w=bitmap.width.toFloat();val h=bitmap.height.toFloat();val side=minOf(w,h)
+        val c=Canvas(bitmap)
+        val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)}
+        if(mark.isNotEmpty()){
+            p.color=0x50808080;p.textAlign=Paint.Align.CENTER;p.textSize=side*.09f
+            val width=p.measureText(mark)
+            if(width>side*.82f)p.textSize*=side*.82f/width
+            c.save();c.rotate(-35f,w/2,h/2)
+            c.drawText(mark,w/2,h/2-(p.ascent()+p.descent())/2,p);c.restore()
+        }
+        p.textAlign=Paint.Align.LEFT
+        for(raw in overlays.orEmpty().take(20)){
+            val row=raw as? Map<*,*>?:continue
+            val text=(row["text"] as? String)?.trim()?.take(100)?.replace(Regex("[\\r\\n]+")," ").orEmpty()
+            if(text.isEmpty())continue
+            val x=(row["x"] as? Number)?.toFloat()?:continue
+            val y=(row["y"] as? Number)?.toFloat()?:continue
+            val size=(row["size"] as? Number)?.toFloat()?:24f
+            if(!x.isFinite()||!y.isFinite()||!size.isFinite())continue
+            p.color=(row["color"] as? Number)?.toInt()?:0xff111111.toInt()
+            p.textSize=side*size.coerceIn(10f,100f)/1000f
+            val textWidth=p.measureText(text)
+            if(textWidth>w*.90f)p.textSize*=w*.90f/textWidth
+            val left=(x.coerceIn(0f,1f)*w).coerceIn(0f,maxOf(0f,w-p.measureText(text)))
+            val baseline=(y.coerceIn(0f,1f)*h).coerceIn(-p.ascent(),maxOf(-p.ascent(),h-p.descent()))
+            c.drawText(text,left,baseline,p)
+        }
+    }
+
     /** Center crop for a user-approved 35 x 45 mm printable portrait sheet. */
     fun portrait(bitmap:Bitmap):Bitmap{
         val target=35.0/45.0
