@@ -1,0 +1,11 @@
+V7.1.3 — 1.4.94+97 / V7.1.2 üzerine PATCH
+1. Ayarlarda TospikPDF V7.1.3 sürümünü kontrol et. GitHub CI ve APK derlemesini doğrula.
+2. Ayrı BENCHMARK-CORPUS ZIP içindeki 6 PNG'yi galeriden Metin/OCR ile aç. Türkçe, Almanca, İngilizce karakterler ve sayılar doğru mu? İki sütunun okuma sırası, küçük yazılar ve düşük kontrastı kontrol et.
+3. 12MP büyük sayfaları ve kendi yüksek çözünürlüklü, kişisel veri içermeyen örneğini dene. OCR boşsa kurtarma gerçekleşiyor mu? Başarılı birincil sonuçta yeni yolun çalışması beklenmez. Gerçek giriş çözünürlüğü uygulama tarafından önceden küçültülüyorsa 7M sınırı tetiklenmeyebilir. ADB logu varsa OfficeOcrV713 bounded_rescue ve süre/bellek istatistiklerini (metin içeriği olmadan) paylaş.
+4. İşlem sırasında iptal et; tekrar aynı belgeyi aç; %35 OCR bekleme, kapanma, yanlış metin konumu veya kaybolma var mı?
+5. Aynı büyük/two-column dosyaları Word, Excel ve PowerPoint'e aktar; metin düzenle, kaydet, yeniden aç. Orijinal görüntü kalitesi korunuyor mu?
+6. Registration Form PDF->Excel, Alkmene ve EARTH dönüşümlerini tekrar kontrol et.
+7. Önceki 19 sayfalık PDF sıkıştırmayı dene; önceki telefon sonucu 19.89->2.57 MB (%87.1). Belgenin özel bilgilerini başka uygulamalara yükleme.
+8. V7.1.2 Akıllı Sayım: köşeler/kenarlar, yakınlaştırma, otomatik say, aynı klavyede aday sayısı ve yanlış/eksik işaretler; gerçek toplamı ayrı kaydet.
+9. QR/Barkod, kitap, Akıllı Sil/Form, serbest imza, filigran, netlik, kontrast, parlaklık, önceki 43 araç/Premium/test butonu.
+10. CamScanner/iLovePDF ve erişilebilir rakiplerde aynı sentetik PNG, aynı telefon ve düz metin OCR ile karşılaştır. Çevrimdışı/çevrimiçi ayrı, çıktı ve işlem süresi/hata kaydı. Bu ayrı Global Quality ölçümüdür; adımlar BENCHMARK-KILAVUZU.md. Başarılı/başarısız ayrımını paylaş. 'Bitti' sonrasında kapsamlı değerlendirme.

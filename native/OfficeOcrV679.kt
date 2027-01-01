@@ -14,14 +14,18 @@ object OfficeOcrV679 {
         if(primary.size==words.size&&primary.zip(words).all{(a,b)->a.text==b.text&&a.x==b.x&&a.y==b.y})
             return PdfLayoutV669.ocr(vision,bitmap.width,bitmap.height)
         if(primary.isEmpty()&&words.isNotEmpty()){
-            val regions=rescueRegionsV704(bitmap)
+            // The recognised words remain usable even if the optional
+            // reading-order probe cannot allocate or read its thumbnail.
+            val regions=try{rescueRegionsV704(bitmap)}
+                catch(e:java.util.concurrent.CancellationException){throw e}
+                catch(_:OutOfMemoryError){emptyList()}
+                catch(_:Exception){emptyList()}
             if(regions.size==2&&regions.all{it.psm==6})return OcrFusionV679.columnLayoutV704(bitmap.width,bitmap.height,words,regions[1].x)
         }
         return OcrFusionV679.layout(bitmap.width,bitmap.height,words)
     }
     private fun rescueRegionsV704(bitmap:Bitmap):List<OcrRegionsV694.Region>{
         val w=bitmap.width;val h=bitmap.height
-        if(w.toLong()*h>7000000L)return emptyList()
         val scale=minOf(1.0,640.0/maxOf(w,h))
         val sw=(w*scale).toInt().coerceAtLeast(1);val sh=(h*scale).toInt().coerceAtLeast(1)
         OperationProgressV64.check()
@@ -36,6 +40,36 @@ object OfficeOcrV679 {
         android.util.Log.d("OfficeOcrV704","rescue_regions="+specs.size)
         return specs.map{OcrRegionsV694.Region(it[0],it[1],it[2],it[3],it[4])}
     }
+    /** Only an empty primary on an oversized page reaches this path.
+     * Keep page coordinates and the visual raster intact. One isolated worker
+     * invocation, no chained retries, and cancellation is never swallowed. */
+    private fun oversizedRescueV713(context:Context,bitmap:Bitmap):List<OfficeDocuments.PositionedText>{
+        OperationProgressV64.check()
+        val runtime=Runtime.getRuntime()
+        val available=(runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory())).coerceAtLeast(0L)
+        val dims=OcrRescueV713.dimensions(bitmap.width,bitmap.height,OcrRescueV713.pixelBudget(available))?:return emptyList()
+        val lease=EngineRuntimeV699.begin("ocr_rescue_scale",dims[0].toLong()*dims[1]*4L)
+        var owned:Bitmap?=null
+        try{
+            val scaled=Bitmap.createScaledBitmap(bitmap,dims[0],dims[1],true)
+            if(scaled!==bitmap)owned=scaled
+            OperationProgressV64.check()
+            val regions=rescueRegionsV704(scaled)
+            OperationProgressV64.phase("ocr_alternate")
+            val words=OfficeOcrProcessV694.run(context,scaled,regions)
+            OperationProgressV64.check()
+            val mapped=words.mapNotNull{word->
+                val t=word.region
+                val p=OcrRescueV713.project(t.x,t.y,t.w,t.h,t.size,scaled.width,scaled.height,bitmap.width,bitmap.height)?:return@mapNotNull null
+                OcrFusionV679.Word(OfficeDocuments.PositionedText(t.text,p[0],p[1],p[2],p[3],p[4],t.family,t.bold,t.italic),word.confidence)
+            }
+            android.util.Log.d("OfficeOcrV713","bounded_rescue="+scaled.width+"x"+scaled.height+" words="+mapped.size)
+            return OcrRegionsV694.merge(emptyList(),mapped)
+        }catch(e:java.util.concurrent.CancellationException){throw e}
+        catch(_:OutOfMemoryError){android.util.Log.d("OfficeOcrV713","bounded_rescue_allocation_failed");return emptyList()}
+        catch(_:Exception){android.util.Log.d("OfficeOcrV713","bounded_rescue_failed");return emptyList()}
+        finally{try{owned?.recycle()}finally{lease.close()}}
+    }
     fun words(context:Context,bitmap:Bitmap,vision:Text,fastIfReliable:Boolean=false,regionalTrial:Boolean=false):List<OfficeDocuments.PositionedText>{
         val primary=vision.textBlocks.flatMap{it.lines}.flatMap{it.elements}.mapNotNull{word->
             val b=word.boundingBox?:return@mapNotNull null
@@ -49,6 +83,7 @@ object OfficeOcrV679 {
         // keep the primary result; reserve the isolated engine for true rescue.
         // Explicit benchmark callers may opt into the experimental region route.
         if(primary.isNotEmpty()&&!regionalTrial)return primary.map{it.region}
+        if(primary.isEmpty()&&bitmap.width.toLong()*bitmap.height>OcrRescueV713.WORKER_LIMIT)return oversizedRescueV713(context,bitmap)
         // A shared page-space planner is enabled only for empty-primary
         // rescue. Successful primary OCR remains unchanged until a device
         // benchmark establishes that selective re-recognition helps.

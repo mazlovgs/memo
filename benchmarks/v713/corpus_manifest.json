@@ -1,0 +1,84 @@
+{
+  "synthetic": true,
+  "normalization": "NFC, collapse whitespace, case-sensitive, punctuation and reading order retained",
+  "fixtures": [
+    {
+      "id": "eng_large",
+      "layout": "large",
+      "language": "eng",
+      "image": "eng_large.png",
+      "truth": "eng_large.txt",
+      "sha256": "561edef3cac1a0dc4e48a36f5df74517671b3314bb3acd450e62af6539a78067",
+      "truth_sha256": "967c6691082cdb0030c13806dc90d3cf13ba5928ac2a5299bb604af491229213",
+      "size": [
+        3000,
+        4000
+      ]
+    },
+    {
+      "id": "eng_two_column",
+      "layout": "two_column",
+      "language": "eng",
+      "image": "eng_two_column.png",
+      "truth": "eng_two_column.txt",
+      "sha256": "a5996e8f3e7868ff1b5e385bcf6b5a63e02bf22b9c6692cee2c57b0806d7f9d5",
+      "truth_sha256": "967c6691082cdb0030c13806dc90d3cf13ba5928ac2a5299bb604af491229213",
+      "size": [
+        1600,
+        1200
+      ]
+    },
+    {
+      "id": "deu_large",
+      "layout": "large",
+      "language": "deu",
+      "image": "deu_large.png",
+      "truth": "deu_large.txt",
+      "sha256": "f3f271e7d665ac2784e82e2df16ccd46bb25ff618a907c21ecbc19c1cb26201c",
+      "truth_sha256": "a33dfffd69c2c52c56f3678ca59fa3258ec479721983d2064fda11b2848dec7b",
+      "size": [
+        3000,
+        4000
+      ]
+    },
+    {
+      "id": "deu_two_column",
+      "layout": "two_column",
+      "language": "deu",
+      "image": "deu_two_column.png",
+      "truth": "deu_two_column.txt",
+      "sha256": "75a44ae771e4ca1fc4d1e8d3539d0ceb4edd5d88292e31cb3421cb6ef72d40bc",
+      "truth_sha256": "a33dfffd69c2c52c56f3678ca59fa3258ec479721983d2064fda11b2848dec7b",
+      "size": [
+        1600,
+        1200
+      ]
+    },
+    {
+      "id": "tur_large",
+      "layout": "large",
+      "language": "tur",
+      "image": "tur_large.png",
+      "truth": "tur_large.txt",
+      "sha256": "2eac28cfc4689827f8e2705f769a3d71ebbf2bc172d6c93965efe697fb158767",
+      "truth_sha256": "b30d64cb3a43ce6a6c6989aff5eb2aee5bcfc642b4765a9c6d40d1b55589152c",
+      "size": [
+        3000,
+        4000
+      ]
+    },
+    {
+      "id": "tur_two_column",
+      "layout": "two_column",
+      "language": "tur",
+      "image": "tur_two_column.png",
+      "truth": "tur_two_column.txt",
+      "sha256": "3fbade528192f103b78678519cd246d7996489f512b67d87244bb1a2a8a3a817",
+      "truth_sha256": "b30d64cb3a43ce6a6c6989aff5eb2aee5bcfc642b4765a9c6d40d1b55589152c",
+      "size": [
+        1600,
+        1200
+      ]
+    }
+  ]
+}
