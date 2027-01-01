@@ -19,10 +19,11 @@ object CountStudioV705 {
             return mapOf("path" to file.absolutePath,"width" to bitmap.width,"height" to bitmap.height)
         } catch(e: Throwable) { file.delete(); throw e }
     }
-    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double, shape: Boolean = false): Map<String,Any> {
+    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double, shape: Boolean = false, contourV711:Boolean=false, regionV711:List<*> = emptyList<Any>()): Map<String,Any> {
         require(selection.size==4) { "Select one object." }
         val s=selection.map{ (it as? Number)?.toDouble()?.takeIf{v->v.isFinite()&&v in 0.0..1.0}?:error("Invalid selection.") }
         require(s[0]<s[2]&&s[1]<s[3]){"Invalid selection."}
+        if(contourV711)return ContourCountV711.count(bitmap,s,regionV711)
         val ratio=min(1.0,ObjectCounterV705.MAX_SIDE.toDouble()/max(bitmap.width,bitmap.height))
         val scaled=if(ratio<1.0)Bitmap.createScaledBitmap(bitmap,(bitmap.width*ratio).roundToInt().coerceAtLeast(1),(bitmap.height*ratio).roundToInt().coerceAtLeast(1),true) else bitmap
         try {

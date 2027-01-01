@@ -1,4 +1,4 @@
-# TospikPDF roadmap — V7.1.0
+# TospikPDF roadmap — V7.1.1
 
 Goal: top-five technical quality, not an asserted market ranking. Offline-first; preserve 43 tools, Premium/test button, universal APK and validated workflows. No forced paid service. Release gates: CI, actual Office/PDF round trip, phone tests; compare same input/device against reference apps. Never equate source checks with Android execution.
 
@@ -22,3 +22,6 @@ Goal: top-five technical quality, not an asserted market ranking. Offline-first;
 - Post-capture zoom/pan and original-image selection coordinates (pinch in every editing mode; optional one-finger navigation mode). Android gesture tests pending.
 - Shape matching default enabled; real keyboard accuracy remains open. No untested semantic detector added.
 - Global quality benchmark: same input, device, profiles and output validation; independent competitor/device measurements pending.
+
+## V7.1.1 — experimental contour count
+- Explicit ROI and sample-based OpenCV multi-contour proposals, manual review. Previous matcher remains default. Android compilation/device validation pending. General semantic counting, automatic routing, and same-device competitor benchmarks remain open. No new runtime or model added.

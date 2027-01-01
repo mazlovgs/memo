@@ -1,4 +1,4 @@
 """One strict release expectation for legacy source checks.
 Change these two values once when bumping pubspec and application version."""
-PACKAGE_VERSION = '1.4.91+94'
-DISPLAY_VERSION = 'V7.1.0'
+PACKAGE_VERSION = '1.4.92+95'
+DISPLAY_VERSION = 'V7.1.1'

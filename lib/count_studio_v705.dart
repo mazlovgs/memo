@@ -19,6 +19,8 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   String? _message;
   Offset? _start;
   Rect? _sample;
+  Rect? _regionV711,_beforeRegionV711;
+  bool _contourV711=false;
   double _threshold=.91;
   bool _shapeV706=true;
   bool _navigateV710=false;
@@ -35,14 +37,14 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   Offset _imagePointV710(Offset p,Size s)=>_normalize(_scenePointV710(p,s),Size(s.width*_zoomV710,s.height*_zoomV710));
   void _scaleStartV710(ScaleStartDetails d,Size s){
     _lastFocalV710=d.localFocalPoint;_lastScaleV710=1;_lastPointersV710=d.pointerCount;
-    _multiGestureV710=d.pointerCount>1;_beforeGestureV710=_sample;
+    _multiGestureV710=d.pointerCount>1;_beforeGestureV710=_sample;_beforeRegionV711=_regionV711;
     _start=_imagePointV710(d.localFocalPoint,s);
   }
   void _scaleUpdateV710(ScaleUpdateDetails d,Size s){
     if(_busy||_lastFocalV710==null||s.width<=0||s.height<=0)return;
     final focal=d.localFocalPoint;
     if(d.pointerCount!=_lastPointersV710){
-      if(d.pointerCount>1&&!_multiGestureV710){_multiGestureV710=true;setState(()=>_sample=_beforeGestureV710);}
+      if(d.pointerCount>1&&!_multiGestureV710){_multiGestureV710=true;setState((){_sample=_beforeGestureV710;_regionV711=_beforeRegionV711;});}
       _lastPointersV710=d.pointerCount;_lastScaleV710=d.scale;_lastFocalV710=focal;return;
     }
     if(_navigateV710||_multiGestureV710||d.pointerCount>1){
@@ -54,6 +56,8 @@ class _CountStudioV705State extends State<_CountStudioV705> {
       final center=anchor-Offset((focal.dx/s.width-.5)/next,(focal.dy/s.height-.5)/next);
       final edge=.5/next;
       setState((){_zoomV710=next;_centerV710=Offset(center.dx.clamp(edge,1-edge).toDouble(),center.dy.clamp(edge,1-edge).toDouble());});
+    }else if(_mode=='region'&&_start!=null){
+      setState(()=>_regionV711=Rect.fromPoints(_start!,_imagePointV710(focal,s)));
     }else if(_mode=='sample'&&_start!=null){
       setState(()=>_sample=Rect.fromPoints(_start!,_imagePointV710(focal,s)));
     }
@@ -102,12 +106,16 @@ class _CountStudioV705State extends State<_CountStudioV705> {
   Future<void> _find()async{
     final sample=_sample;
     if(_busy||sample==null||sample.width<=0||sample.height<=0)return;
+    final region=_regionV711;
+    if(_contourV711&&(region==null||region.isEmpty||sample.left<region.left||sample.top<region.top||sample.right>region.right||sample.bottom>region.bottom)){
+      setState(()=>_message=tr('Örneği kapsayan sayım alanını seçin.','Select a search area containing the example.','Suchbereich mit Beispiel wählen.'));return;
+    }
     final id="${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}";
     setState((){_busy=true;_message=null;_requestV706=id;});
     try{
       // Same oriented source for detection and output; preview is only a scaled representation.
       final data=await widget.channel.invokeMapMethod<String,dynamic>('countObjectsV705',{
-        'path':widget.path,'selection':[sample.left,sample.top,sample.right,sample.bottom],'threshold':_threshold,'shapeV706':_shapeV706,'requestIdV706':id}).timeout(const Duration(seconds:15));
+        'path':widget.path,'selection':[sample.left,sample.top,sample.right,sample.bottom],'contourV711':_contourV711,'regionV711':region==null?[]:[region.left,region.top,region.right,region.bottom],'threshold':_threshold,'shapeV706':_shapeV706,'requestIdV706':id}).timeout(const Duration(seconds:15));
       if(!mounted||_requestV706!=id)return;
       if(data==null)throw StateError('No count result');
       if(data['lowTexture']==true||data['tooSmall']==true){
@@ -123,7 +131,7 @@ class _CountStudioV705State extends State<_CountStudioV705> {
       setState((){
         _checkpoint();_marks=marks;_mode='add';_navigateV710=false;
         _message=data['limited']==true?tr('Arama sınırına ulaşıldı. Sonucu mutlaka elle kontrol edin.','Search limit reached. Review the result manually.','Suchgrenze erreicht. Ergebnis manuell prüfen.'):
-          tr('Önerilen sayım. Eksik ve fazla işaretleri kontrol edin.','Suggested count. Review missing or extra markers.','Vorgeschlagene Anzahl. Fehlende und zusätzliche Markierungen prüfen.');
+          marks.isEmpty?tr('Eşleşme bulunamadı. Örneği ve alanı yeniden seçin.','No matches. Select the example and area again.','Keine Treffer. Beispiel und Bereich erneut wählen.'):tr('Önerilen sayım. Eksik ve fazla işaretleri kontrol edin.','Suggested count. Review missing or extra markers.','Vorgeschlagene Anzahl. Fehlende und zusätzliche Markierungen prüfen.');
       });
     }catch(_){unawaited(_cancelNativeV706(id));if(mounted&&_requestV706==id)setState(()=>_message=tr('Sayım yapılamadı. Elle işaretlemeyi deneyin.','Counting failed. Try manual marking.','Zählung fehlgeschlagen. Manuell markieren.'));}
     finally{if(mounted&&_requestV706==id)setState((){_busy=false;_requestV706=null;});}
@@ -151,14 +159,14 @@ class _CountStudioV705State extends State<_CountStudioV705> {
       final rect=_viewRectV710(size);
       return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
         key:const ValueKey('count-canvas-v710'),behavior:HitTestBehavior.opaque,
-        onTapUp:!_busy&&!_navigateV710&&_mode!='sample'?(d)=>_editMarker(_scenePointV710(d.localPosition,size),rect.size):null,
+        onTapUp:!_busy&&!_navigateV710&&_mode!='sample'&&_mode!='region'?(d)=>_editMarker(_scenePointV710(d.localPosition,size),rect.size):null,
         onScaleStart:_busy?null:(d)=>_scaleStartV710(d,size),
         onScaleUpdate:_busy?null:(d)=>_scaleUpdateV710(d,size),
         onScaleEnd:_busy?null:_scaleEndV710,
         child:ClipRect(child:Stack(clipBehavior:Clip.hardEdge,children:[
           Positioned.fromRect(rect:rect,child:Stack(fit:StackFit.expand,children:[
             Image.file(File(_preview!),fit:BoxFit.fill,errorBuilder:(_,__,___)=>Center(child:Text(tr('Görsel yok','Image unavailable','Bild fehlt')))),
-            IgnorePointer(child:CustomPaint(painter:_CountMarkersV705(List<Offset>.of(_marks),_mode=='sample'?_sample:null))),
+            IgnorePointer(child:CustomPaint(painter:_CountMarkersV705(List<Offset>.of(_marks),(_mode=='sample'||_mode=='region')?_sample:null,_contourV711?_regionV711:null))),
           ])),
         ])),
       )));
@@ -187,10 +195,12 @@ class _CountStudioV705State extends State<_CountStudioV705> {
           ChoiceChip(label:Text(tr('Ekle','Add','Hinzufügen')),selected:_mode=='add'&&!_navigateV710,onSelected:_busy||_preview==null?null:(_)=>setState((){_mode='add';_navigateV710=false;})),
           ChoiceChip(label:Text(tr('Sil','Remove','Entfernen')),selected:_mode=='remove'&&!_navigateV710,onSelected:_busy||_preview==null?null:(_)=>setState((){_mode='remove';_navigateV710=false;})),
         ])),
-        if(_mode=='sample')Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
-          Text(tr('İki parmakla yakınlaştırın, tek parmakla nesnenin etrafına kutu çizin.','Pinch to zoom; drag with one finger around one object.','Mit zwei Fingern zoomen; mit einem Finger einen Rahmen ziehen.'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
-          SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(tr('Dış şekle öncelik ver','Prioritize outer shape','Außenform bevorzugen')),value:_shapeV706,onChanged:_busy?null:(v)=>setState(()=>_shapeV706=v)),
-          Row(children:[Text(tr('Eşleşme','Match','Übereinstimmung')),Expanded(child:Slider(min:.82,max:.97,divisions:15,value:_threshold,label:'${(_threshold*100).round()}%',onChanged:_busy?null:(v)=>setState(()=>_threshold=v))),Text('${(_threshold*100).round()}%')]),
+        if(_mode=='sample'||_mode=='region')Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
+          Text(_mode=='region'?tr('Sayılacak nesnelerin tamamını kapsayan alanı çizin.','Draw the area containing all objects to count.','Rahmen um alle zu zählenden Objekte ziehen.'):tr('İki parmakla yakınlaştırın, tek parmakla nesnenin etrafına kutu çizin.','Pinch to zoom; drag with one finger around one object.','Mit zwei Fingern zoomen; mit einem Finger einen Rahmen ziehen.'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+          SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(tr('Geometrik sayım (deneysel)','Geometric count (experimental)','Geometrische Zählung (experimentell)')),value:_contourV711,onChanged:_busy?null:(v)=>setState((){_contourV711=v;_mode=v?'region':'sample';})),
+          if(_contourV711)Row(children:[Expanded(child:TextButton(onPressed:_busy?null:()=>setState(()=>_mode='region'),child:Text(tr('Sayım alanı çiz','Draw search area','Suchbereich zeichnen')))),Expanded(child:TextButton(onPressed:_busy?null:()=>setState(()=>_mode='sample'),child:Text(tr('Örnek çiz','Draw example','Beispiel zeichnen'))))]),
+          if(!_contourV711)SwitchListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(tr('Dış şekle öncelik ver','Prioritize outer shape','Außenform bevorzugen')),value:_shapeV706,onChanged:_busy?null:(v)=>setState(()=>_shapeV706=v)),
+          if(!_contourV711)Row(children:[Text(tr('Eşleşme','Match','Übereinstimmung')),Expanded(child:Slider(min:.82,max:.97,divisions:15,value:_threshold,label:'${(_threshold*100).round()}%',onChanged:_busy?null:(v)=>setState(()=>_threshold=v))),Text('${(_threshold*100).round()}%')]),
         ])),
         Padding(padding:const EdgeInsets.fromLTRB(12,2,12,6),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_busy||_sample==null||_sample!.isEmpty?null:_find,icon:const Icon(Icons.find_in_page_outlined),label:Text(tr('Benzerlerini bul','Find similar','Ähnliche finden'))))),
         Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Row(children:[
@@ -203,8 +213,8 @@ class _CountStudioV705State extends State<_CountStudioV705> {
 }
 
 class _CountMarkersV705 extends CustomPainter {
-  const _CountMarkersV705(this.marks,this.sample);
-  final List<Offset> marks;final Rect? sample;
+  const _CountMarkersV705(this.marks,this.sample,this.region);
+  final List<Offset> marks;final Rect? sample,region;
   @override
   void paint(Canvas canvas,Size size){
     final radius=(math.min(size.width,size.height)*.018).clamp(6.0,13.0).toDouble();
@@ -216,6 +226,10 @@ class _CountMarkersV705 extends CustomPainter {
       canvas.drawCircle(p,radius,Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=1.2);
       final text=TextPainter(text:TextSpan(text:'${i+1}',style:TextStyle(color:Colors.white,fontSize:radius*(i >= 99 ? .68 : .93),fontWeight:FontWeight.bold)),textDirection:TextDirection.ltr)..layout();
       text.paint(canvas,p-Offset(text.width/2,text.height/2));text.dispose();
+    }
+    if(region!=null){
+      final b=Rect.fromLTRB(region!.left*size.width,region!.top*size.height,region!.right*size.width,region!.bottom*size.height);
+      canvas.drawRect(b,Paint()..color=Colors.orange..style=PaintingStyle.stroke..strokeWidth=2);
     }
     if(sample!=null){
       final box=Rect.fromLTRB(sample!.left*size.width,sample!.top*size.height,sample!.right*size.width,sample!.bottom*size.height);

@@ -1,0 +1,7 @@
+1. Akıllı Sayım fotoğrafı çek; iki parmakla yakınlaştır ve kaydır.
+2. Örnek seç > Geometrik sayım (deneysel) aç.
+3. Sayım alanı çiz: yalnızca klavye tuşlarını kapsayan alan; ekran ve touchpad hariç.
+4. Örnek çiz: bir tuşun tamamını seç. Benzerlerini bul. İşaretlerin doğruluğunu kontrol et; yanlışları sil, eksikleri ekle.
+5. Aynı görüntüde eski dış şekil ve yeni geometrik sayımı karşılaştır. Para, vida, şişe ve kutuları da dene.
+6. Sayımı iptal et, tekrar çalıştır; PDF/PNG raporunu kaydet.
+7. Önceki PDF sıkıştırma, PDF→Excel, OCR, QR, kitap, Word/Excel/PPT, imza ve filigranı kontrol et.
