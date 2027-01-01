@@ -8,13 +8,14 @@ import kotlin.math.*
 /** Optional, exemplar-sized contour proposals. Not semantic recognition. */
 object ContourCountV711 {
     private data class Candidate(val score:Double,val x:Double,val y:Double,val w:Double,val h:Double)
-    fun count(bitmap:Bitmap, sample:List<Double>, region:List<*>):Map<String,Any> {
+    fun count(bitmap:Bitmap, sample:List<Double>, region:List<*>, regionQuad:List<CountQuadV712.P>?=null, sampleQuad:List<CountQuadV712.P>?=null):Map<String,Any> {
         require(region.size==4)
         val r=region.map{(it as? Number)?.toDouble()?.takeIf{v->v.isFinite()&&v in 0.0..1.0}?:error("Invalid search region")}
         require(r[0]<r[2]&&r[1]<r[3]&&sample[0]>=r[0]&&sample[1]>=r[1]&&sample[2]<=r[2]&&sample[3]<=r[3]){"Select a search area containing the example."}
         val w=bitmap.width;val h=bitmap.height
         require(w<=720&&h<=720)
-        val sw=(sample[2]-sample[0])*w;val sh=(sample[3]-sample[1])*h
+        val dimensions=sampleQuad?.let{CountQuadV712.dimensions(it,w,h)}
+        val sw=dimensions?.first?:((sample[2]-sample[0])*w);val sh=dimensions?.second?:((sample[3]-sample[1])*h)
         if(min(sw,sh)<10)return mapOf("marks" to emptyList<Any>(),"tooSmall" to true)
         check(OpenCVLoader.initLocal()){"OpenCV unavailable"}
         val rgba=Mat();val gray=Mat();val enhanced=Mat();val blur=Mat();val mask=Mat();val closed=Mat();val hierarchy=Mat()
@@ -34,6 +35,7 @@ object ContourCountV711 {
                     val points=MatOfPoint2f(*c.toArray());val rect=try{Imgproc.minAreaRect(points)}finally{points.release()}
                     val x=rect.center.x;val y=rect.center.y;val a=rect.size.width;val b=rect.size.height
                     if(x/w !in r[0]..r[2]||y/h !in r[1]..r[3])continue
+                    if(regionQuad!=null&&!CountQuadV712.contains(regionQuad,x/w,y/h))continue
                     if(min(a,b)<small*.48||min(a,b)>small*1.8||max(a,b)<large*.55||max(a,b)>large*1.65)continue
                     val ext=area/(a*b);if(ext<.57)continue
                     val hull=MatOfInt();val hp=MatOfPoint()

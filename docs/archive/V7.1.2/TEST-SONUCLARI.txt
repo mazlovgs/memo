@@ -1,0 +1,8 @@
+Actual local tests:
+- Kotlin JVM: CountQuadV712 validation / polygon containment incl edges / small and rotated samples / invalid self-intersection and malformed coordinates PASS.
+- Python source wiring: V705,V706,V710,V711,V712 PASS (5/5); legacy checks unmodified. Full source suite timed out; no full result available.
+- Java V705 synthetic known grids 30/30 (122 ms),48/48 (61.4 ms),1/1 (42.3 ms); uniqueness, flat rejection, bounds PASS.
+- Java V706 varied glyph keys normal 2, shape 35/35 PASS.
+- OpenCV desktop mirror synthetic: rectangle 17 candidates = 15 true + 2 false; polygon 15 candidates = 15 true + 0 false; no missed targets. Single run 336.7 / 208.3 ms; not Android performance. Reproduce: python benchmarks/v712/quad_mirror.py.
+- Workflow YAML parse PASS. V711 archive entries matched base; old roadmap archive byte equality verified.
+- Not run: Flutter analysis/widget execution, complete Android/Kotlin native build, Android gesture/contour/routing tests, phone, same-device competitor comparison. Flutter/Android SDK unavailable. General semantic detection, whole-keyboard precision and duplicate elimination not established.

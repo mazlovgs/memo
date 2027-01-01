@@ -1,0 +1,6 @@
+V7.1.2 phone test (after GitHub build)
+1. Count: capture keyboard, drag sample around entire key, press Otomatik say without choosing engine or area; check candidates, not just total.
+2. Choose Alan seç; drag four independent corners and edge midpoint handles to fit slanted keyboard. Select Nesne seç; draw and refine sample quad. Count. Confirm no automatic marker center outside selected polygon. Check duplicates / missed keys and compare with manually verified actual key count.
+3. Pinch after capture; pan using Yakınlaştır / kaydır, refine corners while zoomed, reset Tam görüntü. Markers must remain aligned; export must use original image not zoomed viewport.
+4. Test upright and rotated pictures, coins, bottles, regular identical objects. Advanced menu still allows geometry, similar shapes, exact matching. Test no match, invalid geometry, cancel/restart.
+5. Manual add/remove/undo and PDF/PNG report. Confirm 43 tools, QR, PDF compression, camera Word/Excel/PPT, PDF-to-Excel remain functional.

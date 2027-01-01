@@ -19,11 +19,26 @@ object CountStudioV705 {
             return mapOf("path" to file.absolutePath,"width" to bitmap.width,"height" to bitmap.height)
         } catch(e: Throwable) { file.delete(); throw e }
     }
-    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double, shape: Boolean = false, contourV711:Boolean=false, regionV711:List<*> = emptyList<Any>()): Map<String,Any> {
+    fun count(bitmap: Bitmap, selection: List<*>, threshold: Double, shape: Boolean = false, contourV711:Boolean=false, regionV711:List<*> = emptyList<Any>(), regionQuadV712:List<*> = emptyList<Any>(), sampleQuadV712:List<*> = emptyList<Any>(), automaticV712:Boolean=false): Map<String,Any> {
         require(selection.size==4) { "Select one object." }
         val s=selection.map{ (it as? Number)?.toDouble()?.takeIf{v->v.isFinite()&&v in 0.0..1.0}?:error("Invalid selection.") }
         require(s[0]<s[2]&&s[1]<s[3]){"Invalid selection."}
-        if(contourV711)return ContourCountV711.count(bitmap,s,regionV711)
+        // Backward-compatible channel path. New clients send true polygons.
+        if(contourV711&&regionQuadV712.isEmpty()&&sampleQuadV712.isEmpty()&&!automaticV712)return ContourCountV711.count(bitmap,s,regionV711)
+        val regionRect=if(regionV711.size==4)regionV711.map{(it as? Number)?.toDouble()?:error("Invalid search region.")} else listOf(0.0,0.0,1.0,1.0)
+        val region=CountQuadV712.parse(regionQuadV712,CountQuadV712.rectangle(regionRect))
+        val sample=CountQuadV712.parse(sampleQuadV712,CountQuadV712.rectangle(s))
+        require(sample.all{CountQuadV712.contains(region,it.x,it.y)}){"Select a search area containing the example."}
+        if(contourV711||automaticV712){
+            // Geometry is preferred for varied markings; only fall back on no result or unavailable OpenCV.
+            // Never merge unrelated result sets or choose a route merely for returning more markers.
+            val result=try{ContourCountV711.count(bitmap,s,regionRect,region,sample)}
+                catch(e:InterruptedException){throw e}
+                catch(e:IllegalStateException){if(!automaticV712)throw e;null}
+                catch(e:UnsatisfiedLinkError){if(!automaticV712)throw e;null}
+            if(Thread.currentThread().isInterrupted)throw InterruptedException()
+            if(result!=null&&(!automaticV712||(result["marks"] as? List<*>)?.isNotEmpty()==true||result["limited"]==true))return result
+        }
         val ratio=min(1.0,ObjectCounterV705.MAX_SIDE.toDouble()/max(bitmap.width,bitmap.height))
         val scaled=if(ratio<1.0)Bitmap.createScaledBitmap(bitmap,(bitmap.width*ratio).roundToInt().coerceAtLeast(1),(bitmap.height*ratio).roundToInt().coerceAtLeast(1),true) else bitmap
         try {
@@ -33,7 +48,7 @@ object CountStudioV705 {
             if(right-x<12||bottom-y<12)return mapOf("marks" to emptyList<Any>(),"lowTexture" to false,"limited" to false,"tooSmall" to true)
             val pixels=IntArray(w*h);scaled.getPixels(pixels,0,w,0,0,w,h)
             val r=ObjectCounterV705.count(pixels,w,h,x,y,right-x,bottom-y,threshold,shape)
-            return mapOf("marks" to r.matches.map{listOf(it.cx()/w,it.cy()/h,it.score)},"lowTexture" to r.lowTexture,"limited" to r.limited,"tooSmall" to false)
+            return mapOf("marks" to r.matches.filter{CountQuadV712.contains(region,it.cx()/w,it.cy()/h)}.map{listOf(it.cx()/w,it.cy()/h,it.score)},"lowTexture" to r.lowTexture,"limited" to r.limited,"tooSmall" to false)
         } finally { if(scaled!==bitmap)scaled.recycle() }
     }
     private fun markers(raw: List<*>): List<Pair<Double,Double>> {

@@ -1,0 +1,21 @@
+{
+  "reference": 15,
+  "distractors": 2,
+  "rectangle": {
+    "candidates": 17,
+    "tp": 15,
+    "fp": 2,
+    "fn": 0,
+    "ms": 336.7,
+    "limited": false
+  },
+  "quad": {
+    "candidates": 15,
+    "tp": 15,
+    "fp": 0,
+    "fn": 0,
+    "ms": 208.3,
+    "limited": false
+  },
+  "description": "Desktop mirror; same contour thresholds; polygon center gate before NMS; synthetic only"
+}

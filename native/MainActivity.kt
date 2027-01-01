@@ -1211,6 +1211,9 @@ class MainActivity : FlutterFragmentActivity() {
                         val shapeV706=call.argument<Boolean>("shapeV706")==true
                         val contourV711=call.argument<Boolean>("contourV711")==true
                         val regionV711=call.argument<List<*>>("regionV711") ?: emptyList<Any>()
+                        val regionQuadV712=call.argument<List<*>>("regionQuadV712") ?: emptyList<Any>()
+                        val sampleQuadV712=call.argument<List<*>>("sampleQuadV712") ?: emptyList<Any>()
+                        val automaticV712=call.argument<Boolean>("automaticV712")==true
                         val marks=call.argument<List<*>>("marks") ?: emptyList<Any>()
                         val format=call.argument<String>("format") ?: "PNG"
                         val label=call.argument<String>("label") ?: "Total"
@@ -1224,7 +1227,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 try {
                                     val value=when(method){
                                         "prepareCountV705"->CountStudioV705.preview(bitmap,File(cacheDir,"scans/count"))
-                                        "countObjectsV705"->EngineRuntimeV699.begin("object_count",bitmap.allocationByteCount.toLong()+5L*bitmap.width*bitmap.height).use{countJob?.check();CountStudioV705.count(bitmap,selection,threshold,shapeV706,contourV711,regionV711).also{countJob?.check()}}
+                                        "countObjectsV705"->EngineRuntimeV699.begin("object_count",bitmap.allocationByteCount.toLong()+5L*bitmap.width*bitmap.height).use{countJob?.check();CountStudioV705.count(bitmap,selection,threshold,shapeV706,contourV711,regionV711,regionQuadV712,sampleQuadV712,automaticV712).also{countJob?.check()}}
                                         else->CountStudioV705.export(bitmap,marks,format,label,File(cacheDir,"exports"))
                                     }
                                     runOnUiThread{result.success(value)}
