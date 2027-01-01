@@ -1,0 +1,4 @@
+1. Same Alkmene and EARTH scans in camera Word; check editable text, approximate serif/sans, bold/italic, colors, photos, export and reopen. Compare with V7.1.5 if available.
+2. Scanned PDF -> rich Word; native-text PDF -> rich Word, verify original native style unchanged.
+3. Camera Excel and scanned PDF -> auto Excel: unique visible words, font style, text/geometry/photo preservation; repeated and ambiguous words may retain old style. Registration Form PDF -> Excel unchanged. Save/reopen.
+4. Camera PPTX, OCR, PDF compression, scan recovery, smart counting and scan editor quick regression. Record failures and unusual delay. No exact font identity or universal style guarantee.

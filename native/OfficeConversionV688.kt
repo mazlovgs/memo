@@ -29,8 +29,7 @@ object OfficeConversionV688 {
         android.util.Log.d("OfficeV690","region outcomes="+analysis.counts+" editableWords="+analysis.editableWords+" retainedWords="+analysis.retainedWords)
         val media=writeMedia(guarded,w,id,mediaDir)
         android.util.Log.d("OfficeV689","regions editable="+guarded.editable.size+" rasterRetained="+guarded.retained+" media="+media.size)
-        // First safe deployment is camera PPTX; the already approved Word
-        // and Excel routes remain byte-for-byte unchanged for this feature.
+        // Refine OCR text only; native PDF font evidence stays authoritative.
         val editable=if(source==TospikDocumentV688.Source.OCR&&styleSource!=null&&styleSource.width==w&&styleSource.height==h)
             OfficeStyleV704.refine(styleSource,guarded.editable)else guarded.editable
         return TospikDocumentV688.Page(id,w.toDouble(),h.toDouble(),0,editable,media)
@@ -164,11 +163,12 @@ object OfficeConversionV688 {
                     val visual=if(visualPaths[i]==path)bitmap else BitmapFactory.decodeFile(visualPaths[i],BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})?:error("Visual source unavailable")
                     try{
                         require(visual.width==bitmap.width&&visual.height==bitmap.height){"OCR/source geometry mismatch"}
-                        if(format=="DOCX"||format=="PPTX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality,if(format=="PPTX")bitmap else null))
+                        if(format=="DOCX"||format=="PPTX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality,bitmap))
                         else{
                             OperationProgressV64.phase("layout")
                             val scale=842.0/maxOf(visual.width,visual.height)
                             val page=excelPageV691(context,visual,(visual.width*scale).roundToInt(),(visual.height*scale).roundToInt(),words,"auto",temp,"sheet${i+1}",true)
+                            OfficeStyleV704.refineGridV716(bitmap,page.grid,words)
                             if(imagePaths.size<=20&&temp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(sourceView(visual,"source${i+1}",temp,words))
                             grids.add(page.grid);inlinePictures.add(page.picture);rows.add(if(page.grid==null)DocumentEngineV685.safeRows(words)else emptyList())
                         }
@@ -211,7 +211,7 @@ object OfficeConversionV688 {
                                 OperationProgressV64.phase("ocr");val vision=OcrRetryV678.read(recognizer,bitmap,60);layout=OfficeOcrV679.layout(bitmap,vision,OfficeOcrV679.words(context,bitmap,vision,fastIfReliable=false));sourceKind=TospikDocumentV688.Source.OCR
                             }
                             OperationProgressV64.stage(i,renderer.pageCount,3,4)
-                            pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp,quality))
+                            pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp,quality,if(sourceKind==TospikDocumentV688.Source.OCR)bitmap else null))
                         }finally{bitmap.recycle()}
                         OperationProgressV64.stage(i+1,renderer.pageCount,0,4)
                     }

@@ -12,7 +12,7 @@ assert 'primary.isNotEmpty()&&!regionalTrial' in o and 'if(primary.isEmpty())res
 assert 'OcrColumnPlanV704.plan' in o and 'OcrFusionV679.columnLayoutV704' in o and 'hasFaintRules' in r('native/OcrColumnPlanV704.java')
 assert 'else OfficeOcrV679.layout(bitmap,vision,words)' in r('native/DocumentOcrV680.kt')
 assert 'PSM_SINGLE_BLOCK' in worker and 'columnRescue&&missedColumn' in worker and 'OCR deadline' in worker
-assert '18000L' in worker and 'OfficeStyleV704.refine(styleSource,guarded.editable)' in c and 'if(format=="PPTX")bitmap else null' in c
+assert '18000L' in worker and 'OfficeStyleV704.refine(styleSource,guarded.editable)' in c and 'temp,quality,bitmap)' in c
 assert 'source==TospikDocumentV688.Source.OCR' in c and 't.value.count{it.isLetter()}' in r('native/OfficeStyleV704.kt')
 assert 'ocr_region_plan' in runtime and 'office_style' in runtime
 for f in ['V704DetailTest','V704ColumnPlanTest','V704ColumnLayoutTest','V704RasterFontTest','tests/check_v704_source.py','native/OfficeStyleV704.kt','native/OcrColumnPlanV704.java','native/RasterFontV704.java']:assert f in w

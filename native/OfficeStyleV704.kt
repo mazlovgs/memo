@@ -38,7 +38,7 @@ object OfficeStyleV704 {
         try{
             val changed=HashMap<String,TospikDocumentV688.Text>()
             val deadline=android.os.SystemClock.elapsedRealtime()+1200L
-            for(t in candidates){
+            candidateLoop@ for(t in candidates){
                 OperationProgressV64.check()
                 if(android.os.SystemClock.elapsedRealtime()>=deadline)break
                 val l=floor(t.box.x).toInt().coerceIn(0,bitmap.width-1);val top=floor(t.box.y).toInt().coerceIn(0,bitmap.height-1)
@@ -50,6 +50,7 @@ object OfficeStyleV704 {
                 val templates=ArrayList<RasterFontV704.Candidate>(8)
                 for(serif in listOf(false,true))for(flags in 0..3){
                     OperationProgressV64.check()
+                    if(android.os.SystemClock.elapsedRealtime()>=deadline)break@candidateLoop
                     templates.add(RasterFontV704.Candidate(if(serif)"Times New Roman" else "Arial",(flags and Typeface.BOLD)!=0,(flags and Typeface.ITALIC)!=0,template(t.value,serif,flags)))
                 }
                 val hint=RasterFontV704.estimate(observed,templates)
@@ -58,7 +59,22 @@ object OfficeStyleV704 {
             android.util.Log.d("OfficeV704","style_candidates="+candidates.size+" style_hints="+changed.size)
             return source.map{changed[it.id]?:it}
         }catch(e:java.util.concurrent.CancellationException){throw e}
+        catch(_:OutOfMemoryError){return source}
         catch(_:Exception){return source}
         finally{lease.close()}
+    }
+    /** Apply style hints after Excel layout, with exact unique text matching.
+     * Physical forms and uncertain/multiword matches retain the original style. */
+    fun refineGridV716(bitmap:Bitmap,grid:TableGridV674.Grid?,words:List<OfficeDocuments.PositionedText>){
+        if(grid==null||grid.physicalFormV697)return
+        try{
+            OperationProgressV64.check()
+            val matches=OfficeStyleGridV716.matches(grid,words,bitmap.width,bitmap.height)
+            if(matches.isEmpty())return
+            val styled=refine(bitmap,matches.map{it.sample})
+            OperationProgressV64.check()
+            matches.zip(styled).forEach{(match,text)->match.apply(text)}
+        }catch(e:java.util.concurrent.CancellationException){throw e}
+        catch(_:OutOfMemoryError){}catch(_:Exception){}
     }
 }
