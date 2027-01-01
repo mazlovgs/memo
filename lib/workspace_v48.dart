@@ -705,13 +705,10 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     if(_blocked||_entries.isEmpty)return;
     setState((){_working=true;_error=null;});widget.onBusy(true);
     try {
-      final bytes=await widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{
-        ...widget.values,'operation':widget.operation,'path':widget.path,'name':widget.name,'previewPage':_page});
-      if(!mounted)return;
-      if(bytes==null||bytes.isEmpty)throw StateError(_ui('PDF sayfaları okunamadı.'));
-      await showDialog<void>(context:context,builder:(ctx)=>Dialog.fullscreen(child:Scaffold(
-        appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
-        body:Center(child:InteractiveViewer(minScale:1,maxScale:5,child:Image.memory(bytes,fit:BoxFit.contain))))));
+      final args=<String,dynamic>{...widget.values,'operation':widget.operation,'path':widget.path,'name':widget.name};
+      await showDialog<void>(context:context,builder:(_)=>PdfOutputPreviewV718(
+        count:_count, initialPage:_page,
+        load:(page)=>widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{...args,'previewPage':page})));
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
@@ -1014,7 +1011,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         _action(Icons.undo,'Geri al',_blocked||_undo.isEmpty?null:_restore),
         _action(Icons.redo,'Yinele',_blocked||_redo.isEmpty?null:_restoreRedo),
         _action(_zoomMode?Icons.pan_tool:Icons.zoom_in,'Yakınlaştırma modu',_blocked?null:()=>setState((){_drawMode=null;_draft=[];_zoomMode=!_zoomMode;})),
-        _action(Icons.visibility_outlined,'PDF çıktı önizlemesi',_blocked||_entries.isEmpty?null:_preview),
+        TextButton.icon(onPressed:_blocked||_entries.isEmpty?null:_preview,icon:const Icon(Icons.visibility_outlined),label:const _UiText('PDF çıktı önizlemesi')),
 
 
       ])),
@@ -1191,6 +1188,8 @@ class _WorkspacePreviewV48 extends StatefulWidget {
 class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
   int _count=0,_page=0;
   Future<Uint8List?>? _pageFuture;
+  final TransformationController _previewZoomV718=TransformationController();
+  @override void dispose(){_previewZoomV718.dispose();super.dispose();}
   @override
   void initState(){super.initState();if(widget.pdf)_init();}
   Future<void> _init()async{
@@ -1201,12 +1200,14 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
     }catch(_){if(mounted)setState(()=>_count=-1);}
   }
   void _load(int page)=>setState((){
+    _previewZoomV718.value=Matrix4.identity();
     _page=page;_pageFuture=widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':page,'maxSide':1000});
   });
   @override
   Widget build(BuildContext context){
     final preview=ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Align(alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center,
-      child:InteractiveViewer(key:ValueKey('preview-page/$_page'),minScale:1,maxScale:5,
+      child:PdfSwipePageV718(key:ValueKey('preview-page/$_page'),controller:_previewZoomV718,
+        onStep:(delta){final next=_page+delta;if(widget.pdf&&next>=0&&next<_count)_load(next);},
         child:widget.image?Image.file(File(widget.path),fit:BoxFit.contain,alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center,cacheWidth:1600,
           errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined,size:40)):
           !widget.pdf?const Icon(Icons.description_outlined,size:60):
@@ -1295,4 +1296,81 @@ class _EraserCursorV58 extends CustomPainter {
     canvas.restore();
   }
   @override bool shouldRepaint(covariant _EraserCursorV58 old)=>old.center!=center||old.radius!=radius||old.toolbar!=toolbar;
+}
+
+/// Observe pointer motion without competing with InteractiveViewer's scale gesture.
+/// A multi-touch sequence or an already magnified page never changes pages.
+class PdfSwipePageV718 extends StatefulWidget {
+  final TransformationController controller;
+  final ValueChanged<int> onStep;
+  final Widget child;
+  const PdfSwipePageV718({super.key,required this.controller,required this.onStep,required this.child});
+  @override State<PdfSwipePageV718> createState()=>_PdfSwipePageV718State();
+}
+class _PdfSwipePageV718State extends State<PdfSwipePageV718>{
+  final Set<int> _pointers={};
+  Offset? _start;
+  bool _eligible=false;
+  bool get _fit=>widget.controller.value.getMaxScaleOnAxis()<=1.01;
+  @override Widget build(BuildContext context)=>Listener(
+    behavior:HitTestBehavior.opaque,
+    onPointerDown:(e){
+      if(_pointers.isEmpty){_start=e.position;_eligible=_fit;}else{_eligible=false;}
+      _pointers.add(e.pointer);
+    },
+    onPointerMove:(_){if(!_fit)_eligible=false;},
+    onPointerCancel:(e){_pointers.remove(e.pointer);_eligible=false;if(_pointers.isEmpty)_start=null;},
+    onPointerUp:(e){
+      final start=_start;
+      final eligible=_eligible&&_pointers.length==1&&_pointers.contains(e.pointer)&&_fit;
+      _pointers.remove(e.pointer);
+      if(_pointers.isNotEmpty)return;
+      _start=null;_eligible=false;
+      if(!eligible||start==null)return;
+      final delta=e.position-start;
+      if(delta.dx.abs()>=65&&delta.dx.abs()>delta.dy.abs()*1.5){
+        widget.onStep(delta.dx<0?1:-1);
+      }
+    },
+    child:InteractiveViewer(transformationController:widget.controller,minScale:1,maxScale:5,child:widget.child));
+}
+
+/// Render a single output page on demand. No export or permanent PDF is created by the UI.
+class PdfOutputPreviewV718 extends StatefulWidget {
+  final int count,initialPage;
+  final Future<Uint8List?> Function(int) load;
+  const PdfOutputPreviewV718({super.key,required this.count,required this.initialPage,required this.load});
+  @override State<PdfOutputPreviewV718> createState()=>_PdfOutputPreviewV718State();
+}
+class _PdfOutputPreviewV718State extends State<PdfOutputPreviewV718>{
+  final TransformationController _zoom=TransformationController();
+  late int _page;
+  Uint8List? _bytes;
+  bool _loading=true;
+  @override void initState(){super.initState();_page=widget.initialPage.clamp(0,math.max(0,widget.count-1)).toInt();_load();}
+  Future<void> _load()async{
+    Uint8List? bytes;
+    try{if(widget.count>0)bytes=await widget.load(_page);}catch(_){/* retry is available */}
+    if(mounted)setState((){_bytes=bytes;_loading=false;});
+  }
+  void _go(int index){
+    if(_loading||index<0||index>=widget.count)return;
+    _zoom.value=Matrix4.identity();
+    setState((){_page=index;_bytes=null;_loading=true;});_load();
+  }
+  @override void dispose(){_zoom.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Dialog.fullscreen(child:Scaffold(
+    appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(context))),
+    body:Column(children:[
+      Expanded(child:ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:
+        _loading?const Center(child:CircularProgressIndicator()):_bytes==null||_bytes!.isEmpty?
+        Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const _UiText('Önizleme kullanılamıyor.'),TextButton(onPressed:()=>_go(_page),child:const _UiText('Tekrar dene'))])):
+        PdfSwipePageV718(controller:_zoom,onStep:(delta)=>_go(_page+delta),child:SizedBox.expand(child:Image.memory(_bytes!,fit:BoxFit.contain))))),
+      SafeArea(top:false,child:Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+        IconButton(tooltip:_ui('Önceki sayfa'),onPressed:!_loading&&_page>0?()=>_go(_page-1):null,icon:const Icon(Icons.chevron_left)),
+        Text('${widget.count==0?0:_page+1} / ${widget.count}'),
+        IconButton(tooltip:_ui('Sonraki sayfa'),onPressed:!_loading&&_page+1<widget.count?()=>_go(_page+1):null,icon:const Icon(Icons.chevron_right)),
+        IconButton(tooltip:_ui('Yakınlaştırmayı sıfırla'),onPressed:()=>_zoom.value=Matrix4.identity(),icon:const Icon(Icons.fit_screen)),
+      ])),
+    ])));
 }

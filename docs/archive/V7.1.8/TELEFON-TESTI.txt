@@ -1,0 +1,4 @@
+1. Tümü=42 araç, search/category count correct, no second count.
+2. Open 19-page PDF normally. Swipe left/right at fit scale; arrows still work; 1/19 to 19/19. At zoom >1 pan should not change page. Pinch should not change page. Reset zoom and swipe again.
+3. Eye icon in file tools: whole PDF reader, same checks. In PDF editor add a harmless text mark on page 2; open labeled PDF çıktı önizlemesi. Verify arrows and swipe between pages, mark appears on correct page, original unchanged. Close and return to editor. Wait each render; if error use retry. Test last page.
+4. Check previous tools quickly. Compare identical V713 corpus inputs in TospikPDF, CamScanner and iLovePDF on same phone, equivalent profile and network. Record actual times and outputs; unsupported/error separately. No sensitive documents in external apps. See V713 benchmark guide. No invented measurements.

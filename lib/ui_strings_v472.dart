@@ -40,7 +40,6 @@ class UiStringsV472 {
     (RegExp(r'^İki karşı köşeye dokun veya alanı sürükleyerek çiz. Alan sayısı: (\d+)$'),(m,i)=>i==1?'Tippe auf zwei Ecken oder ziehe einen Bereich. Bereiche: ${m[1]}':'Tap two corners or drag to draw an area. Areas: ${m[1]}'),
     (RegExp(r'^A: (\d+) sayfa • B: (\d+) sayfa$'),(m,i)=>i==1?'A: ${m[1]} Seiten • B: ${m[2]} Seiten':'A: ${m[1]} pages • B: ${m[2]} pages'),
     (RegExp(r'^(\d+) araç$'), (m,i)=>i==1?'${m[1]} ${m[1]=="1"?"Werkzeug":"Werkzeuge"}':'${m[1]} ${m[1]=="1"?"tool":"tools"}'),
-    (RegExp(r'^(\d+) araç • Tarayıcı ayrı sekmede$'), (m,i)=>i==1?'${m[1]} Werkzeuge • Scanner im eigenen Tab':'${m[1]} tools • Scanner in its own tab'),
 
     (RegExp(r'^(\d+) kayıtlı belge$'), (m,i)=>i==1?'${m[1]} gespeicherte Dokumente':'${m[1]} saved documents'),
     (RegExp(r'^(\d+) sayfa hazır$'), (m,i)=>i==1?'${m[1]} Seiten bereit':'${m[1]} pages ready'),
