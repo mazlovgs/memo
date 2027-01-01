@@ -2466,10 +2466,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         groups=['Çıktı biçimi','Kalite','Bilgi'];
         children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const _UiText('En büyük kenar 4096 px.')]);break;
       case 'PDF -> PowerPoint':
-        groups=['Sayfalar','Dönüştürme türü','Slayt oranı',_v46Options['editable']==true?'OCR':'Çözünürlük',if(_v46Options['editable']==true)_v670('Tablolar','Tables','Tabellen'),'Bilgi'];
-        children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],false),
+        groups=['Sayfalar','Dönüştürme türü','Slayt oranı',_v46Options['editable']!=false?'OCR':'Çözünürlük',if(_v46Options['editable']!=false)_v670('Tablolar','Tables','Tabellen'),'Bilgi'];
+        children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],true),
           choices('wide','Slayt oranı',['Standart 4:3','Geniş 16:9'],[false,true],false),
-          if(_v46Options['editable']==true) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
+          if(_v46Options['editable']!=false) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
             flag('editableTables',_v670('Gerçek düzenlenebilir tablolar','Native editable tables','Bearbeitbare Tabellen'),false),
             const _UiText('Metin kutuları düzenlenebilir; özgün görseller ve düzen aktarılmaz.')]
           else ...[choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2200,3000],2200),
@@ -2508,6 +2508,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       'uris':List<String>.of(selectedUris), 'title':createPdfTitle, 'body':createPdfBody,
       'format':tool=="JPG'den Dönüştür"?'PNG':'ORIGINAL','keepAspect':true,
       ..._v46Options,
+      if(tool=='PDF -> PowerPoint') 'editable':_v46Options['editable']??true,
       'inputs':_toolInputs.map((f)=>{'path':f.path,'name':f.name}).toList(),
     };
     for(final e in _extraValues.entries){
@@ -2842,7 +2843,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final toWord=selectedTool=='PDF -> Word';
         final paths=await _batchConvertV668((f)async{
           final out=await _channel.invokeMethod<String>(toWord?'pdfToDocx':'docxToPdf',{
-            'cachedPath':f.path,'sourceName':f.name,if(toWord)'mode':_v46Options['wordMode']??'page_layout',
+            'cachedPath':f.path,'sourceName':f.name,if(toWord)'mode':_v46Options['wordMode']??'editable',
           });
           return out==null?[]:[out];
         });
@@ -3446,7 +3447,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.9',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.9.1',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3754,13 +3755,13 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if(create||_toolInputs.isNotEmpty) ...[
         if (selectedTool == 'PDF -> Word')
           Card(child: Padding(padding:const EdgeInsets.all(12),child:Column(children:[
-            RadioListTile<String>(value:'page_layout',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
+            RadioListTile<String>(value:'page_layout',groupValue:_v46Options['wordMode'] as String? ?? 'editable',
               title:const _UiText('Görünümü koru'),subtitle:const _UiText('Sayfaları görüntü olarak aktarır.'),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
-            RadioListTile<String>(value:'editable',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
+            RadioListTile<String>(value:'editable',groupValue:_v46Options['wordMode'] as String? ?? 'editable',
               title:const _UiText('Düzenlenebilir metin'),subtitle:Text(_v670('Metin, tablolar ve algılanan form çizgileri düzenlenebilir; özgün görünüm değişebilir.','Editable text, tables and detected form lines; appearance may differ.','Bearbeitbarer Text, Tabellen und erkannte Formularlinien; Darstellung kann abweichen.')),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
-            RadioListTile<String>(value:'smart688',groupValue:_v46Options['wordMode'] as String? ?? 'page_layout',
+            RadioListTile<String>(value:'smart688',groupValue:_v46Options['wordMode'] as String? ?? 'editable',
               title:Text(_v670('Akıllı düzenlenebilir belge','Smart editable document','Intelligentes bearbeitbares Dokument')),subtitle:Text(_v670('Metin kutuları ve algılanan görseller ayrı nesneler; görünüm yaklaşık korunur.','Text boxes and detected images are separate; layout is approximate.','Textfelder und erkannte Bilder als Objekte; Layout annähernd.')),
               onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
           ]))),

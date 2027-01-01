@@ -95,7 +95,7 @@ public final class OfficeEditorV679 {
         ZipEntry relationships=zip.getEntry("ppt/slides/_rels/slide"+slide+".xml.rels");
         Map<String,String> media=new HashMap<>();
         if(relationships!=null){Document links=parse(zip,relationships);for(Element rel:elements(links,"http://schemas.openxmlformats.org/package/2006/relationships","Relationship")){
-            String target=rel.getAttribute("Target");if(rel.getAttribute("Type").equals(R703+"/image")&&target.matches("[.][.]/media/slide"+slide+"_image[1-9][0-9]*[.](png|jpg)")){
+            String target=rel.getAttribute("Target");if(rel.getAttribute("Type").equals(R703+"/image")&&target.matches("[.][.]/media/(slide"+slide+"_image[1-9][0-9]*|image"+slide+")[.](png|jpg)")){
                 String path="ppt/"+target.substring(3);if(zip.getEntry(path)!=null)media.put(rel.getAttribute("Id"),path);
             }
         }}
@@ -110,7 +110,7 @@ public final class OfficeEditorV679 {
             Map<String,Object> obj=map("kind",pic?"image":"text","x",x,"y",y,"w",sw,"h",sh);
             if(pic){Element blip=first703(shape,A,"blip");if(blip==null)return List.of();String ref=blip.getAttributeNS(R703,"embed"),path=media.get(ref);if(path==null)return List.of();obj.put("id",ref);obj.put("mediaPath",path);obj.put("rotation",drawingRotationV696(shape));obj.put("cropV700",drawingCropV700(shape));
                 // Broad raster backgrounds may retain original text and must not be accidentally moved.
-                obj.put("pictureV705",sw*sh/(w*h)<.72);obj.put("slideWidthV705",w);obj.put("slideHeightV705",h);}
+                obj.put("pictureV705",zip.getEntry("ppt/tospikRich703.xml")!=null&&sw*sh/(w*h)<.72);obj.put("slideWidthV705",w);obj.put("slideHeightV705",h);}
             else{
                 var runs=elements(shape,A,"t");if(runs.size()!=1)return List.of();Element t=runs.get(0);String id=ids.get(t);if(id==null)return List.of();
                 Element run=(Element)t.getParentNode(),props=direct703(run,A,"rPr"),par=(Element)run.getParentNode(),pPr=direct703(par,A,"pPr");
@@ -216,7 +216,10 @@ public final class OfficeEditorV679 {
                     }catch(NumberFormatException ignored){}}
 
                 }
-                if(!sheet&&name.startsWith("ppt/slides/")&&zip.getEntry("ppt/tospikRich703.xml")!=null){
+                if(name.equals("word/document.xml")&&items.isEmpty()&&!info.containsKey("richPages")){
+                    var images=wordRasterPages720(zip,doc);if(!images.isEmpty())info.put("richPages",images);
+                }
+                if(!sheet&&name.startsWith("ppt/slides/")&&(zip.getEntry("ppt/tospikRich703.xml")!=null||items.isEmpty())){
                     var rich=pptPreviewV703(zip,doc,name,editable);if(!rich.isEmpty())info.put("richPages",rich);
                 }
                 if(sheet){
@@ -298,8 +301,28 @@ public final class OfficeEditorV679 {
                 parts.add(info);
             }
         }
-        if(parts.isEmpty()||parts.stream().allMatch(p->((List<?>)p.get("items")).isEmpty()))throw new IOException("Düzenlenebilir metin bulunamadı.");
+        if(parts.isEmpty()||parts.stream().allMatch(p->((List<?>)p.get("items")).isEmpty()&&!p.containsKey("richPages")))throw new IOException("Düzenlenebilir metin bulunamadı.");
         return parts;
+    }
+    // Our page-layout DOCX exporter: each inline page image has its own relationship.
+    private static List<Map<String,Object>> wordRasterPages720(ZipFile zip,Document doc)throws Exception{
+        String wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+        ZipEntry rels=zip.getEntry("word/_rels/document.xml.rels");if(rels==null)return List.of();
+        Map<String,String> media=new HashMap<>();
+        for(Element rel:elements(parse(zip,rels),"http://schemas.openxmlformats.org/package/2006/relationships","Relationship")){
+            String target=rel.getAttribute("Target");
+            if(rel.getAttribute("Type").equals(R703+"/image")&&target.matches("media/page_[1-9][0-9]*[.]jpg")&&zip.getEntry("word/"+target)!=null)media.put(rel.getAttribute("Id"),"word/"+target);
+        }
+        List<Map<String,Object>> pages=new ArrayList<>();
+        for(Element inline:elements(doc,wp,"inline")){
+            Element extent=first703(inline,wp,"extent"),blip=first703(inline,A,"blip");
+            double w=number703(extent,"cx",0)/12700,h=number703(extent,"cy",0)/12700;
+            if(blip==null||w<=0||h<=0||w>3000||h>3000)continue;
+            String id=blip.getAttributeNS(R703,"embed"),path=media.get(id);if(path==null)continue;
+            pages.add(map("width",w,"height",h,"objects",List.of(map("kind","image","id",id,"mediaPath",path,"x",0.0,"y",0.0,"w",w,"h",h))));
+            if(pages.size()>300)throw new IOException("Office preview page limit");
+        }
+        return pages;
     }
     private static int[] coordinate(String ref){if(ref==null||!ref.matches("[A-Z]{1,3}[1-9][0-9]{0,6}"))return null;int c=0,i=0;while(i<ref.length()&&Character.isLetter(ref.charAt(i)))c=c*26+ref.charAt(i++)-'A'+1;return new int[]{Integer.parseInt(ref.substring(i)),c};}
     private static Element blankCell(Document doc,String ref)throws IOException{

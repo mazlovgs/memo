@@ -2284,7 +2284,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "pdfToDocx" -> {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                        val mode = call.argument<String>("mode") ?: "page_layout"
+                        val mode = call.argument<String>("mode") ?: "editable"
                         executeProgressV64 {
                             try {
                                 OperationProgressV64.check()
@@ -3178,7 +3178,7 @@ class MainActivity : FlutterFragmentActivity() {
         return outPaths
     }
 
-    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "page_layout"): String = OfficeOcrV679.withSessionV688 {
+    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "editable"): String = OfficeOcrV679.withSessionV688 {
         val src=File(cachedPath);require(src.isFile){"Dosya bulunamadı."}
         if(mode=="smart688"){val out=File(File(cacheDir,"exports_docx").apply{mkdirs()},"tospik_${System.nanoTime()}.docx");return@withSessionV688 OfficeConversionV688.pdfToRich(this,src,out)}
         val editable=mode=="editable"
@@ -3188,7 +3188,9 @@ class MainActivity : FlutterFragmentActivity() {
         val nativeText=if(editable)com.tom_roush.pdfbox.pdmodel.PDDocument.load(src,
             com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(cacheDir)) else null
         val stripper=if(editable)com.tom_roush.pdfbox.text.PDFTextStripper().apply{setSortByPosition(true)} else null
+        var hasText=false
         try{
+            if(nativeText!=null)require(nativeText.currentAccessPermission.canExtractContent()){ "Belge metin çıkarmaya izin vermiyor." }
             ParcelFileDescriptor.open(src,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
                 PdfRenderer(fd).use{renderer->
                     OfficeDocuments.writePdfDocx(outFile,renderer.pageCount,editable){i,sink->
@@ -3206,6 +3208,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 if(recognizer==null)sink.image(page.width,page.height){stream->
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)){"Sayfa yazılamadı."}
                                 }else if(native.isNotBlank()&&nativeText!=null){
+                                    hasText=true
                                     val glyphs=PdfLayoutV669.gridGlyphs(nativeText,i,width,height)
                                     val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,glyphs,this,"word")
                                     if(grid!=null)sink.table674(grid)else{
@@ -3215,8 +3218,10 @@ class MainActivity : FlutterFragmentActivity() {
                                 }else{
                                     val vision=OcrRetryV678.read(recognizer,bitmap,60)
                                     val words=OfficeOcrV679.words(this,bitmap,vision)
+                                    val layout=OfficeOcrV679.layout(bitmap,vision,words)
+                                    if(layout.text.any{it.text.isNotBlank()}||words.any{it.text.isNotBlank()})hasText=true
                                     val grid=PdfLayoutV669.grid(bitmap,page.width,page.height,words,this,"word")
-                                    if(grid!=null)sink.table674(grid)else sink.positioned(OfficeOcrV679.layout(bitmap,vision,words))
+                                    if(grid!=null)sink.table674(grid)else sink.positioned(layout)
                                 }
                             }finally{bitmap.recycle()}
                         }
@@ -3224,8 +3229,9 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
             }
+            require(!editable||hasText){"PDF içinde okunabilir metin bulunamadı. Görünümü koru seçeneğini kullanın."}
             outFile.absolutePath
-        }finally{nativeText?.close();recognizer?.close()}
+        }catch(e:Exception){outFile.delete();throw e}finally{nativeText?.close();recognizer?.close()}
     }
 
     private fun convertDocxToPdf(cachedPath: String, sourceName: String): String {

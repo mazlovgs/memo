@@ -245,7 +245,7 @@ class ExtraTools(private val context: Context,
     private fun pdfToPpt(source:File,target:File,args:Map<*,*>){
         val range=args.str("range")
         val wide=args["wide"]==true
-        if(args["editable"]==true){
+        if(args["editable"]!=false){
             val selected=mutableListOf<Int>()
             val pages=mutableListOf<OfficeDocuments.LayoutPage>()
             val tableMode=args["editableTables"]==true
@@ -282,6 +282,7 @@ class ExtraTools(private val context: Context,
                 }finally{recognizer?.close()}
             }else{
             PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
+                require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
                 selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
                 require(selected.size<=300){"1–300 pages."}
                 for(i in selected)pages.add(PdfLayoutV669.page(doc,i))
