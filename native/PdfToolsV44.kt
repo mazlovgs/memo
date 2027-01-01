@@ -125,9 +125,19 @@ class PdfToolsV44(private val context: Context, private val decodeImage: (String
                 try{LosslessFactory.createFromImage(doc,bmp)}finally{bmp.recycle()}
             }
             val page=doc.getPage(idx);val size=pageSize(page)
+            if(entry.containsKey("angleV701")){
+                val angle=(entry["angleV701"] as? Number)?.toDouble()?:0.0
+                val pose=SignatureGeometryV701.pose(size[0].toDouble(),size[1].toDouble(),image.width.toDouble()/image.height,
+                    (entry["x"] as? Number)?.toDouble()?.div(100)?:.75,(entry["y"] as? Number)?.toDouble()?.div(100)?:.85,(entry["width"] as? Number)?.toDouble()?.div(100)?:.28,angle,.05,.90,.95)
+                visualStream(doc,page){cs->
+                    objectTransform(cs,floatArrayOf(pose[0].toFloat(),pose[1].toFloat()),size[1],angle)
+                    cs.drawImage(image,(-pose[2]/2).toFloat(),(-pose[3]/2).toFloat(),pose[2].toFloat(),pose[3].toFloat())
+                }
+            }else{
             val pos=PdfEditRules.placement(size[0],size[1],image.width.toFloat()/image.height,
                 entry.num("x",75),entry.num("y",85),entry.num("width",28))
             visualStream(doc,page){it.drawImage(image,pos[0],pos[1],pos[2],pos[3])}
+            }
         }
     }
     private fun addText(doc:PDDocument,page:PDPage,args:Map<*,*>) {

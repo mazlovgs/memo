@@ -1,0 +1,5 @@
+1. Tarama: imza çiz, belgenin dört köşesine ve ortasına dokun; çapraz serbest sürükle, iki parmakla boyutlandır/döndür, uygula. Kaydet ve çıktıdaki konum/açıya bak. Tekrar düzenle, çift imza izi olmadığını ve iptalin eski imzayı koruduğunu kontrol et.
+2. PDF imza aracında aynı işlemleri, yatay ve döndürülmüş PDF sayfalarında dene.
+3. Registration Form: Hücre düzenle düğmesi, form alanları, metin arama; sonuç seçince ilgili hücreye kaydırma, metin ve stil değiştir, kaydet ve yeniden aç. Kaynak sekmesi ve kilitli formüller korunmalı.
+4. PDF sıkıştırma: fotoğraflı ve doğal metinli PDF; metin seçilebilirliği, sayfa sayısı, bağlantılar ve form alanları, dosya boyutu. Kayıpsız grafiklerde daha az küçülme normal olabilir.
+5. Önceki QR, kitap, kamera Word/Excel, PDF→Excel, Akıllı Sil/Form ve Premium regresyon kontrolü.

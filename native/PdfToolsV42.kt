@@ -199,7 +199,9 @@ class PdfToolsV42(private val context: Context) {
         if (color != key("DeviceRGB") && color != key("DeviceGray")) return null
         val rawFilter = stream.getDictionaryObject(COSName.FILTER)
         val filter = if (rawFilter is COSArray && rawFilter.size() == 1) rawFilter.getObject(0) else rawFilter
-        if (filter != key("DCTDecode") && filter != key("FlateDecode")) return null
+        // V701: lossless Flate images may contain text, screenshots or line art.
+        // Until content classification is validated, only recompress existing JPEG photographs.
+        if (filter != key("DCTDecode")) return null
         val maxDim = maxOf(image.width, image.height)
         var sample = maxOf(1, maxDim / side)
         while ((image.width.toLong() / sample) * (image.height.toLong() / sample) > 10_000_000L) sample++

@@ -24,6 +24,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   double? _richFitScale;
   int _richFitPage=-1;
   final _richTransform=TransformationController();
+  final _sheetTransformV701=TransformationController();
+  String? _revealCellV701;
   Offset? _swipeStart;
   Offset? _swipeEnd;
   bool _singlePointerSwipe=false;
@@ -198,7 +200,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final items=(part['items'] as List? ?? const []).whereType<Map>();
     final styles=(part['styles'] as List? ?? const []).whereType<Map>().toList();
     final cell=items.where((x)=>x['id']==id).firstOrNull;
-    final index=cell?['style'] as int?;
+    final index=(cell?['style'] as num?)?.toInt();
     final style=index!=null&&index>=0&&index<styles.length?styles[index]:const <String,dynamic>{};
     String rgb(Object? x,String fallback){final v=x?.toString()??fallback;return v.length==8?v.substring(2):v;}
     final align=style['align']?.toString()??'left';
@@ -228,6 +230,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   }
   void pick(String id){
     if(widget.readOnlyPreview||saving||asking||loading)return;
+    if(part['sourceView']==true||(part['locked'] as List? ?? const []).contains(id))return;
     final obj=formatObject(id);
     setState((){imageSelectionV696=null;selected=id;field.text=values[id]??'';pendingStyle.clear();if(obj!=null){for(final key in [..._styleKeysV691,if(part['sheet']==true)...['fill','wrap','borders']]){pendingStyle[key]=storedStyle(obj,key);}}});
   }
@@ -306,7 +309,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       Navigator.pop(context,output);
     }catch(e){if(mounted){setState(()=>saving=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}}
   }
-  @override void dispose(){field.dispose();_richTransform.dispose();super.dispose();}
+  @override void dispose(){field.dispose();_richTransform.dispose();_sheetTransformV701.dispose();super.dispose();}
   (int,int)? coordinate(String value){
     final m=RegExp(r'^([A-Z]+)([0-9]+)$').firstMatch(value);if(m==null)return null;
     var c=0;for(final ch in m[1]!.codeUnits)c=c*26+ch-64;return (int.parse(m[2]!),c);
@@ -325,7 +328,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         subtitle:Text(value.isEmpty?id:'$id · $value',maxLines:2,overflow:TextOverflow.ellipsis),
         trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,id));})),
     ]))));
-    if(mounted&&ref!=null)pick(ref);
+    if(mounted&&ref!=null){_revealCellV701=ref;pick(ref); }
   }
   Widget worksheet(){
     final cells=values,coords=cells.keys.map(coordinate).whereType<(int,int)>().toList();
@@ -406,7 +409,14 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       // Selection and keyboard must not continuously shrink the whole page.
       if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
       final ratio=fitSheet?(_sheetFitRatio??freshRatio):1.0;
-      return InteractiveViewer.builder(key:ValueKey('sheet-$page-$fitSheet-$headers'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
+      if(_revealCellV701!=null){
+        final id=_revealCellV701!,rc=coordinate(id);_revealCellV701=null;
+        if(rc!=null&&rc.$1>=1&&rc.$1<=rows&&rc.$2>=1&&rc.$2<=cols){
+          final px=x[rc.$2-1]*ratio,py=y[rc.$1-1]*ratio;
+          WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&selected==id){final scale=_sheetTransformV701.value.getMaxScaleOnAxis();_sheetTransformV701.value=Matrix4.identity()..translate(-math.max(0.0,px*scale-box.maxWidth*.15),-math.max(0.0,py*scale-box.maxHeight*.15))..scale(scale);}});
+        }
+      }
+      return InteractiveViewer.builder(transformationController:_sheetTransformV701,key:ValueKey('sheet-$page-$fitSheet-$headers'),minScale:.35,maxScale:6,boundaryMargin:const EdgeInsets.all(24),builder:(ctx,viewport){
         final vx=[viewport.point0.x,viewport.point1.x,viewport.point2.x,viewport.point3.x];
         final vy=[viewport.point0.y,viewport.point1.y,viewport.point2.y,viewport.point3.y];
         final left=vx.reduce(math.min)/ratio,right=vx.reduce(math.max)/ratio,top=vy.reduce(math.min)/ratio,bottom=vy.reduce(math.max)/ratio;
@@ -469,7 +479,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       for(var j=0;j<pages.length;j++)for(final obj in (pages[j]['objects'] as List? ?? const []).whereType<Map>())if(obj['kind']=='text'&&obj['id'] is String)visual[obj['id'] as String]=j;
       final texts=<String,String>{for(final item in (p['items'] as List? ?? const []).whereType<Map>())if(item['id'] is String&&item['text'] is String)item['id'] as String:item['text'] as String,
         for(final e in (changes[key]??const <String,String>{}).entries)if(!e.key.contains('@'))e.key:e.value};
-      for(final e in texts.entries){if(locked.contains(e.key)||e.value.trim().isEmpty||pages.isNotEmpty&&!visual.containsKey(e.key))continue;entries.add((i,visual[e.key]??0,e.key,e.value));}
+      for(final e in texts.entries){if(locked.contains(e.key)||pages.isNotEmpty&&!visual.containsKey(e.key))continue;entries.add((i,visual[e.key]??0,e.key,e.value));}
     }
     var query='';
     final hit=await showDialog<(int,int,String)>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
@@ -477,12 +487,13 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       return AlertDialog(title:Text(tr('Düzenlenebilir metin bul','Find editable text','Bearbeitbaren Text suchen')),content:SizedBox(width:340,height:340,child:Column(children:[
         TextField(key:const ValueKey('office-search-input-v700'),maxLength:128,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:tr('Metin veya hücre','Text or cell','Text oder Zelle'),counterText:''),onChanged:(v)=>update(()=>query=v)),
         const SizedBox(height:8),
-        Expanded(child:hits.isEmpty?Center(child:Text(q.isEmpty?tr('Aranacak metni yazın.','Enter search text.','Suchtext eingeben.'):tr('Eşleşme bulunamadı.','No match found.','Keine Übereinstimmung.'))):ListView.builder(itemCount:hits.length,itemBuilder:(_,index){final e=hits[index];final label=parts[e.$1]['sheet']==true?tr('Sayfa','Sheet','Blatt'):tr('Bölüm','Part','Teil');return ListTile(dense:true,title:Text(e.$4,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text('$label ${e.$1+1} · ${e.$3}'),onTap:()=>Navigator.pop(ctx,(e.$1,e.$2,e.$3)));})),
+        if(q.isNotEmpty)Text('${hits.length}${hits.length==120?'+':''} ${tr('sonuç · düzenlemek için dokunun','results · tap to edit','Treffer · zum Bearbeiten tippen')}'),
+        Expanded(child:hits.isEmpty?Center(child:Text(q.isEmpty?tr('Aranacak metni yazın.','Enter search text.','Suchtext eingeben.'):tr('Eşleşme bulunamadı.','No match found.','Keine Übereinstimmung.'))):ListView.builder(itemCount:hits.length,itemBuilder:(_,index){final e=hits[index];final label=parts[e.$1]['sheet']==true?tr('Sayfa','Sheet','Blatt'):tr('Bölüm','Part','Teil');return ListTile(dense:true,title:Text(e.$4.isEmpty?tr('Boş hücre','Empty cell','Leere Zelle'):e.$4,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text('$label ${e.$1+1} · ${e.$3}'),trailing:const Icon(Icons.edit_outlined),onTap:()=>Navigator.pop(ctx,(e.$1,e.$2,e.$3)));})),
       ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('Kapat','Close','Schließen')))]);
     }));
     if(!mounted||hit==null||saving)return;
     closeSelection();setState((){page=hit.$1;visualPage=hit.$2;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});
-    pick(hit.$3);await loadMedia();
+    _revealCellV701=hit.$3;pick(hit.$3);await loadMedia();
   }
   Widget document()=>ListView.builder(padding:const EdgeInsets.all(14),itemCount:values.length,itemBuilder:(_,i){
     final e=values.entries.elementAt(i);
@@ -554,15 +565,15 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         if(!_draftFailedV700&&_draftTokenV700!=null&&changes.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(_draftWritingV700?tr('Taslak kaydediliyor…','Saving draft…','Entwurf wird gespeichert…'):tr('Taslak cihazda saklandı','Draft stored on device','Entwurf auf dem Gerät gespeichert'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.primary))),
         if(_draftFailedV700)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Otomatik taslak kaydı kullanılamıyor. Kopyanızı kaydedin.','Automatic draft recovery is unavailable. Save your copy.','Automatische Entwurfssicherung nicht verfügbar. Kopie speichern.'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.error))),
         if(part['sheet']==true&&part.containsKey('retainedWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Kısmi düzenlenebilir belge: ${part['editableWords']} metin alanı düzenlenebilir, ${part['retainedWords']} görsel olarak korundu.','Partially editable: ${part['editableWords']} text regions editable, ${part['retainedWords']} retained visually.','Teilweise bearbeitbar: ${part['editableWords']} Textbereiche bearbeitbar, ${part['retainedWords']} visuell erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
-        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
+        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_sheetTransformV701.value=Matrix4.identity();_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
         Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
         if(part['physicalFormV697']==true&&part['sourceView']!=true&&selected==null)Wrap(alignment:WrapAlignment.center,children:[
           if(formFieldsV698.isNotEmpty)TextButton.icon(onPressed:saving?null:chooseFormFieldV698,icon:const Icon(Icons.list_alt),label:Text(tr('Form alanları','Form fields','Formularfelder'))),
           TextButton.icon(onPressed:()=>setState((){showFormHeadersV698=!showFormHeadersV698;_sheetFitRatio=null;}),icon:Icon(showFormHeadersV698?Icons.grid_off:Icons.grid_on),label:Text(showFormHeadersV698?tr('Başlıkları gizle','Hide headings','Kopfzeilen ausblenden'):tr('Hücre başlıkları','Cell headings','Zellüberschriften'))),
         ]),
-        if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState((){fitSheet=!fitSheet;_sheetFitRatio=null;}),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
+        if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[if(selected==null&&selectedCells.isEmpty&&!widget.readOnlyPreview)TextButton.icon(onPressed:saving?null:findEditableV700,icon:const Icon(Icons.edit_note),label:Text(tr('Hücre düzenle','Edit cell','Zelle bearbeiten'))),IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState((){fitSheet=!fitSheet;_sheetFitRatio=null;_sheetTransformV701.value=Matrix4.identity();}),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
         if(imageSelectionV696!=null)imageToolsV696(),
-        if(selected!=null&&pendingStyle.isNotEmpty)richFormatPanelV691(),
+        if(selected!=null&&pendingStyle.isNotEmpty)...[Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[Icon(Icons.edit_note,color:theme.primary),const SizedBox(width:6),Expanded(child:Text(tr('Hücre / metin biçimi','Cell / text formatting','Zell- / Textformat'))),const Icon(Icons.swipe_left,size:18)])),richFormatPanelV691()],
         if(selected!=null&&part['physicalFormV697']==true&&formFieldsV698.any((f)=>f['ref']==selected&&f['kind']=='check'))
           TextButton.icon(onPressed:()=>setState(()=>field.text=field.text.trim().isEmpty?'X':''),icon:const Icon(Icons.check_box_outlined),label:Text(tr('Kutu işaretini değiştir','Toggle box mark','Kastenmarkierung ändern'))),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),

@@ -208,7 +208,7 @@ ScanPageDraft duplicateScanPageV693(ScanPageDraft d,String id)=>ScanPageDraft(
   filter:d.filter,rotateDeg:d.rotateDeg,contrast:d.contrast,brightness:d.brightness,
   distortionEnabled:d.distortionEnabled,watermarkText:d.watermarkText,signaturePath:d.signaturePath,
   textOverlays:List.of(d.textOverlays),corners:List.of(d.corners),signatureXV675:d.signatureXV675,
-  signatureYV675:d.signatureYV675,signatureWidthV675:d.signatureWidthV675,inkOnlyV675:d.inkOnlyV675,
+  signatureYV675:d.signatureYV675,signatureWidthV675:d.signatureWidthV675,signatureAngleV701:d.signatureAngleV701,inkOnlyV675:d.inkOnlyV675,
   sharpenV675:d.sharpenV675,eraseRegionsV674:List.of(d.eraseRegionsV674),eraseBrushV683:List.of(d.eraseBrushV683),
   stampV674:d.stampV674,captureSeed:List.of(d.captureSeed),captureFallback:d.captureFallback,
   captureAnalyzed:d.captureAnalyzed,softFocus:d.softFocus,

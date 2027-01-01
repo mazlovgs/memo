@@ -74,7 +74,7 @@ object ScanStudioV675 {
     }
 
     /** Visual signature only; normalized position on the final crop. */
-    fun signature(bitmap:Bitmap,path:String?,x:Double,y:Double,fraction:Double){
+    fun signature(bitmap:Bitmap,path:String?,x:Double,y:Double,fraction:Double,angle:Double=0.0){
         if(path.isNullOrBlank())return
         require(x.isFinite()&&y.isFinite()&&fraction.isFinite())
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
@@ -84,11 +84,13 @@ object ScanStudioV675 {
         while(maxOf(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2
         val sig=BitmapFactory.decodeFile(path,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Signature image unavailable.")
         try{
-            val scale=minOf(bitmap.width*fraction.coerceIn(.08,.75)/sig.width,bitmap.height*.30/sig.height)
-            val iw=(sig.width*scale).toFloat();val ih=(sig.height*scale).toFloat()
-            val left=(x.coerceIn(0.0,1.0)*(bitmap.width-iw)).toFloat()
-            val top=(y.coerceIn(0.0,1.0)*(bitmap.height-ih)).toFloat()
-            Canvas(bitmap).drawBitmap(sig,null,RectF(left,top,left+iw,top+ih),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val pose=SignatureGeometryV701.pose(bitmap.width.toDouble(),bitmap.height.toDouble(),sig.width.toDouble()/sig.height,x,y,fraction,angle,.08,.75,.30)
+            val canvas=Canvas(bitmap)
+            canvas.save()
+            canvas.rotate(angle.toFloat(),pose[0].toFloat(),pose[1].toFloat())
+            canvas.drawBitmap(sig,null,RectF((pose[0]-pose[2]/2).toFloat(),(pose[1]-pose[3]/2).toFloat(),(pose[0]+pose[2]/2).toFloat(),(pose[1]+pose[3]/2).toFloat()),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+
         }finally{sig.recycle()}
     }
 

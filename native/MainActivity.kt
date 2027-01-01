@@ -1250,7 +1250,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     if(call.argument<Boolean>("sharpenV675")==true)ScanStudioV675.sharpen(processed)
                                     ScanCleanupV674.apply(processed,call.argument<List<*>>("eraseRegionsV674"),call.argument<Boolean>("inkOnlyV675")==true,call.argument<List<*>>("eraseBrushV683"))
                                     ScanCleanupV674.stamp(processed,call.argument<String>("stampV674"))
-                                    ScanStudioV675.signature(processed,call.argument<String>("signaturePath"),call.argument<Number>("signatureXV675")?.toDouble()?:.85,call.argument<Number>("signatureYV675")?.toDouble()?:.85,call.argument<Number>("signatureWidthV675")?.toDouble()?:.30)
+                                    ScanStudioV675.signature(processed,call.argument<String>("signaturePath"),call.argument<Number>("signatureXV675")?.toDouble()?:.85,call.argument<Number>("signatureYV675")?.toDouble()?:.85,call.argument<Number>("signatureWidthV675")?.toDouble()?:.30,call.argument<Number>("signatureAngleV701")?.toDouble()?:0.0)
                                     FileOutputStream(outFile).use { check(processed.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
                                 } finally { processed.recycle() }
                                 runOnUiThread { result.success(outFile.absolutePath) }
@@ -2804,7 +2804,7 @@ class MainActivity : FlutterFragmentActivity() {
                 if(p["sharpenV675"]==true)ScanStudioV675.sharpen(processed)
                 ScanCleanupV674.apply(processed,p["eraseRegionsV674"] as? List<*>,p["inkOnlyV675"]==true,p["eraseBrushV683"] as? List<*>)
                 ScanCleanupV674.stamp(processed,p["stampV674"] as? String)
-                ScanStudioV675.signature(processed,p["signaturePath"] as? String,(p["signatureXV675"] as? Number)?.toDouble()?:.85,(p["signatureYV675"] as? Number)?.toDouble()?:.85,(p["signatureWidthV675"] as? Number)?.toDouble()?:.30)
+                ScanStudioV675.signature(processed,p["signaturePath"] as? String,(p["signatureXV675"] as? Number)?.toDouble()?:.85,(p["signatureYV675"] as? Number)?.toDouble()?:.85,(p["signatureWidthV675"] as? Number)?.toDouble()?:.30,(p["signatureAngleV701"] as? Number)?.toDouble()?:0.0)
                 val imageName = docName.filter { it.isLetterOrDigit() || it in setOf('_', '-', ' ') }.trim().ifBlank { "Belge" }
                 val png = !saveAsPdf && imageFormat == "PNG"
                 val ext = if(png) "png" else "jpg"

@@ -31,6 +31,7 @@ part 'workbench_v668.dart';
 part 'smart_v669.dart';
 part 'release_v670.dart';
 part 'office_editor_v679.dart';
+part 'signature_placement_v701.dart';
 part 'scanner_v693.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
@@ -339,7 +340,7 @@ class ScanPageDraft {
   String? signaturePath;
   List<TextOverlayItem> textOverlays;
   List<Offset> corners;
-  double signatureXV675,signatureYV675,signatureWidthV675;
+  double signatureXV675,signatureYV675,signatureWidthV675,signatureAngleV701;
   bool inkOnlyV675,sharpenV675;
   List<Rect> eraseRegionsV674;
   final List<ScanBrushV683> eraseBrushV683;
@@ -366,7 +367,7 @@ class ScanPageDraft {
     List<Rect>? eraseRegionsV674,
     List<ScanBrushV683>? eraseBrushV683,
     this.stampV674,
-    this.signatureXV675=.85,this.signatureYV675=.85,this.signatureWidthV675=.30,
+    this.signatureXV675=.85,this.signatureYV675=.85,this.signatureWidthV675=.30,this.signatureAngleV701=0,
     this.inkOnlyV675=false,this.sharpenV675=false,
     this.captureSeed = const [],
     this.captureFallback = false,
@@ -954,7 +955,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'stampV674': draft.stampV674,
           'inkOnlyV675':draft.inkOnlyV675,'sharpenV675':draft.sharpenV675,
           'signaturePath':draft.signaturePath,
-          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,
+          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,'signatureAngleV701':draft.signatureAngleV701,
           'rotateDeg': ((draft.rotateDeg % 360) + 360) % 360,
           'contrast': draft.contrast,
           'brightness': draft.brightness,
@@ -1534,7 +1535,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       stampV674: existing?.stampV674,
       signaturePath: existing?.signaturePath,
       inkOnlyV675:existing?.inkOnlyV675??false,sharpenV675:existing?.sharpenV675??false,
-      signatureXV675:existing?.signatureXV675??.85,signatureYV675:existing?.signatureYV675??.85,signatureWidthV675:existing?.signatureWidthV675??.30,
+      signatureXV675:existing?.signatureXV675??.85,signatureYV675:existing?.signatureYV675??.85,signatureWidthV675:existing?.signatureWidthV675??.30,signatureAngleV701:existing?.signatureAngleV701??0,
       watermarkText: existing?.watermarkText,
       textOverlays: existing == null ? [] : List<TextOverlayItem>.of(existing.textOverlays),
     );
@@ -1653,7 +1654,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           'distortionEnabled': draft.distortionEnabled,
           'watermarkText': draft.watermarkText,
           'signaturePath': draft.signaturePath,
-          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,
+          'signatureXV675':draft.signatureXV675,'signatureYV675':draft.signatureYV675,'signatureWidthV675':draft.signatureWidthV675,'signatureAngleV701':draft.signatureAngleV701,
           'corners': draft.corners
               .map((c) => [c.dx.clamp(0.0, 1.0), c.dy.clamp(0.0, 1.0)])
               .toList(),
@@ -3306,7 +3307,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.0',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.1',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -4924,19 +4925,16 @@ class _ScanPageEditorScreenState extends State<_ScanPageEditorScreen> {
       if(choice=='new')path=await _pickScanSignatureV675(context,channel);
       if(!mounted||path==null)return;
       final selectedPath=path;
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
-        title:Text(_v670('İmza yerleşimi','Signature placement','Unterschrift platzieren')),
-        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          SizedBox(height:54,child:Image.file(File(selectedPath),fit:BoxFit.contain)),
-          Text(_v670('Yatay konum','Horizontal position','Horizontale Position')),
-          Slider(value:x,onChanged:(v)=>update(()=>x=v)),
-          Text(_v670('Dikey konum','Vertical position','Vertikale Position')),
-          Slider(value:y,onChanged:(v)=>update(()=>y=v)),
-          const _UiText('Boyut'),Slider(value:width,min:.08,max:.75,onChanged:(v)=>update(()=>width=v)),
-          Text(_v670('Bu görsel imzadır; sertifikalı dijital imza değildir.','This is a visual signature, not a certified digital signature.','Dies ist eine grafische, keine zertifizierte digitale Signatur.')),
-        ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('İptal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Uygula'))])));
-      if(!mounted||confirmed!=true)return;
-      setState((){_draft.signaturePath=selectedPath;_draft.signatureXV675=x;_draft.signatureYV675=y;_draft.signatureWidthV675=width;_originalV666=false;});
+      // Render a clean, otherwise identical page so repositioning never shows a duplicate signature.
+      final clean=duplicateScanPageV693(_draft,_draft.id)..signaturePath=null;
+      final preview=await widget.onRenderCroppedPreview(clean);
+      if(!mounted||preview==null)return;
+      final previewBytes=await File(preview).readAsBytes();
+      if(preview!=_draft.sourcePath&&preview!=_draft.processedPreviewPath){try{await File(preview).delete();}catch(_){}}
+      if(!mounted)return;
+      final placement=await _placeSignatureV701(context,previewBytes,selectedPath,x,y,width,_draft.signatureAngleV701);
+      if(!mounted||placement==null)return;
+      setState((){_draft.signaturePath=selectedPath;_draft.signatureXV675=placement.$1;_draft.signatureYV675=placement.$2;_draft.signatureWidthV675=placement.$3;_draft.signatureAngleV701=placement.$4;_originalV666=false;});
       await _refreshPreview();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}
   }
@@ -7715,12 +7713,17 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
     }catch(e){if(mounted)setState(()=>_error=e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
-  void _add(){
-    if(_signature==null||_count==0)return;
-    setState((){
-      _placements.add({'page':_index,'image':_signature,'x':v['x']??75,'y':v['y']??85,'width':v['width']??28});
-      _image=null;_previewed=false;_error=null;
-    });
+  Future<void> _add()async{
+    final signature=_signature;final index=_index;
+    if(signature==null||_count==0||disabled)return;
+    try{
+      final bytes=await widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':index,'maxSide':1200});
+      if(!mounted||bytes==null||index!=_index)return;
+      final placement=await _placeSignatureV701(context,bytes,signature,.75,.85,.28,0,pdf:true);
+      if(!mounted||placement==null||index!=_index)return;
+      setState((){_placements.add({'page':index,'image':signature,'x':placement.$1*100,'y':placement.$2*100,'width':placement.$3*100,'angleV701':placement.$4});_image=null;_previewed=false;_error=null;});
+      await _preview();
+    }catch(e){if(mounted)setState(()=>_error=e.toString());}
   }
   Future<void> _preview() async{
     if(disabled||_count==0)return;
@@ -7782,10 +7785,7 @@ class _PdfV44OptionsState extends State<_PdfV44Options> {
           const _UiText('El yazısı imza görselidir; sertifikalı dijital imza değildir.'),
           OutlinedButton.icon(onPressed:disabled?null:_draw,icon:const Icon(Icons.gesture),label:_UiText(_signature==null?'İmza çiz':'Yeni imza çiz')),
           if(_signature!=null) SizedBox(height:70,child:Image.file(File(_signature!),fit:BoxFit.contain)),
-          _slider('x','Yatay konum',75,0,100),
-          _slider('y','Dikey konum',85,0,100),
-          _slider('width','İmza genişliği',28,5,90),
-          FilledButton.tonalIcon(onPressed:disabled||_signature==null||_count==0?null:_add,icon:const Icon(Icons.add),label:const _UiText('Bu sayfaya imza ekle')),
+          FilledButton.tonalIcon(onPressed:disabled||_signature==null||_count==0?null:_add,icon:const Icon(Icons.add),label:const _UiText('Belge üzerinde imzayı yerleştir')),
           const SizedBox(height:8),
           _UiText('${_placements.length} yerleştirilen imza',style:const TextStyle(fontWeight:FontWeight.w600)),
           for(var i=0;i<_placements.length;i++)
