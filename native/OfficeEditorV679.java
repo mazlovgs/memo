@@ -59,7 +59,7 @@ public final class OfficeEditorV679 {
         for(Element xf:elements(xx,S,"xf")){
             Element font=at(fonts,xf.getAttribute("fontId")),fill=at(fills,xf.getAttribute("fillId")),border=at(borders,xf.getAttribute("borderId")),alignment=first(xf,"alignment");
             int mask=0;String[] edges={"left","right","top","bottom"};for(int i=0;i<4;i++)if(!attr(first(border,edges[i]),"style","").isEmpty())mask|=1<<i;
-            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left"),"wrap",!"0".equals(attr(alignment,"wrapText","1"))));
+            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left"),"wrap",Set.of("1","true").contains(attr(alignment,"wrapText","0"))));
         }return out;
     }
     private static Set<String> richShared(ZipFile zip)throws Exception{
@@ -158,7 +158,7 @@ public final class OfficeEditorV679 {
                             Element origin=from.get(0);try{
                                 int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col"));
                                 double dx=Long.parseLong(text(origin,ns,"colOff"))/9525.0,dy=Long.parseLong(text(origin,ns,"rowOff"))/9525.0,w=Long.parseLong(ext.get(0).getAttribute("cx"))/9525.0,h=Long.parseLong(ext.get(0).getAttribute("cy"))/9525.0;
-                                if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor)));
+                                if(row>=0&&row<3000&&col>=0&&col<200&&dx>=0&&dy>=0&&w>0&&h>0&&w<=4000&&h<=4000)objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"dx",dx,"dy",dy,"w",w,"h",h,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor),"cropV700",drawingCropV700(anchor)));
                             }catch(NumberFormatException ignored){}
                         }
                         for(Element anchor:elements(parse(zip,drawing),ns,"twoCellAnchor")){
@@ -169,7 +169,7 @@ public final class OfficeEditorV679 {
                                 Element origin=from.get(0),end=to.get(0);int row=Integer.parseInt(text(origin,ns,"row")),col=Integer.parseInt(text(origin,ns,"col")),er=Integer.parseInt(text(end,ns,"row")),ec=Integer.parseInt(text(end,ns,"col"));
                                 if(row<0||col<0||er<=row||ec<=col||er>3000||ec>200)continue;
                                 // Use the same cell dimensions in the Flutter canvas, not guessed EMU bounds.
-                                objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"endRow",er,"endCol",ec,"dx",0.0,"dy",0.0,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor)));
+                                objects.add(map("kind","image","id",id,"mediaPath",media,"row",row,"col",col,"endRow",er,"endCol",ec,"dx",0.0,"dy",0.0,"drawingPart",drawing.getName(),"rotation",drawingRotationV696(anchor),"cropV700",drawingCropV700(anchor)));
                             }catch(NumberFormatException ignored){}
                         }
                         if(!objects.isEmpty())info.put("inlineObjects",objects);
@@ -289,6 +289,29 @@ public final class OfficeEditorV679 {
                 case "bold":case "italic":case "underline":sheetFlag(styles,font,e.getKey().equals("bold")?"b":e.getKey().equals("italic")?"i":"u",value);fontChanged=true;break;
                 case "color":sheetColor(styles,font,"color",value);fontChanged=true;break;
                 case "alignment":if(!List.of("left","center","right","both").contains(value))throw new IOException("Invalid alignment");sheetProp(styles,xf,"alignment").setAttribute("horizontal",value.equals("both")?"justify":value);xf.setAttribute("applyAlignment","1");break;
+                case "wrap":
+                    if(!Set.of("true","false").contains(value))throw new IOException("Invalid wrap flag");
+                    sheetProp(styles,xf,"alignment").setAttribute("wrapText",value.equals("true")?"1":"0");xf.setAttribute("applyAlignment","1");break;
+                case "borders":
+                    int mask;try{mask=Integer.parseInt(value);}catch(NumberFormatException ex){throw new IOException("Invalid borders");}
+                    if(mask<0||mask>15)throw new IOException("Invalid borders");
+                    Element borders=first(root,"borders");if(borders==null)throw new IOException("Missing border styles");
+                    var existingBorders=elements(borders,S,"border");Element originalBorder=at(existingBorders,attr(base,"borderId","0"));if(originalBorder==null||existingBorders.size()>30000)throw new IOException("Invalid border styles");
+                    Element cloned=(Element)originalBorder.cloneNode(true);
+                    String[] sides={"left","right","top","bottom"};
+                    for(int i=0;i<4;i++){
+                        Element side=first(cloned,sides[i]);
+                        if(side==null){
+                            side=styles.createElementNS(S,sides[i]);Node before=null;
+                            // Insert in OOXML edge order before later edges/diagonal/inside borders.
+                            List<String> order=List.of("start","end","left","right","top","bottom","diagonal","vertical","horizontal");
+                            for(Node n=cloned.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof Element&&order.indexOf(n.getLocalName())>order.indexOf(sides[i])){before=n;break;}
+                            cloned.insertBefore(side,before);
+                        }
+                        if((mask&(1<<i))!=0){if(side.getAttribute("style").isEmpty()||"none".equals(side.getAttribute("style"))){side.setAttribute("style","thin");sheetColor(styles,side,"color","000000");}}
+                        else{side.removeAttribute("style");Element color=first(side,"color");if(color!=null)side.removeChild(color);}
+                    }
+                    int bi=existingBorders.size();borders.appendChild(cloned);borders.setAttribute("count",Integer.toString(bi+1));xf.setAttribute("borderId",Integer.toString(bi));xf.setAttribute("applyBorder","1");break;
                 case "fill":
                     Element fill=styles.createElementNS(S,"fill");Element pattern=sheetProp(styles,fill,"patternFill");pattern.setAttribute("patternType","solid");sheetColor(styles,pattern,"fgColor",value);sheetProp(styles,pattern,"bgColor").setAttribute("indexed","64");
                     int fi=elements(fills,S,"fill").size();fills.appendChild(fill);fills.setAttribute("count",Integer.toString(fi+1));xf.setAttribute("fillId",Integer.toString(fi));xf.setAttribute("applyFill","1");break;
@@ -304,6 +327,28 @@ public final class OfficeEditorV679 {
         var transforms=elements(anchor,A,"xfrm");
         if(transforms.isEmpty())return 0;
         try{return Long.parseLong(transforms.get(0).getAttribute("rot"))/60000.0;}catch(NumberFormatException e){return 0;}
+    }
+    /** DrawingML source crop in 1/1000 percent; no image resampling. */
+    private static List<Integer> drawingCropV700(Element anchor){
+        var rects=elements(anchor,A,"srcRect");if(rects.size()!=1)return List.of(0,0,0,0);
+        List<Integer> result=new ArrayList<>();
+        try{for(String side:List.of("l","t","r","b")){String v=rects.get(0).getAttribute(side);result.add(v.isEmpty()?0:Integer.parseInt(v));}
+            if(result.stream().anyMatch(v->v<0||v>99999)||result.get(0)+result.get(2)>=100000||result.get(1)+result.get(3)>=100000)return List.of(0,0,0,0);
+            return result;
+        }catch(NumberFormatException e){return List.of(0,0,0,0);}
+    }
+    private static void applyCropV700(Document doc,Element pic,String[] values)throws IOException{
+        int[] crop=new int[4];for(int i=0;i<4;i++){crop[i]=Integer.parseInt(values[i+7]);if(crop[i]<0||crop[i]>90000)throw new IOException("Outside crop bounds");}
+        if(crop[0]+crop[2]>95000||crop[1]+crop[3]>95000)throw new IOException("Crop leaves too little image");
+        var fills=elements(pic,D696,"blipFill");if(fills.size()!=1)throw new IOException("Unsupported image fill");
+        Element fill=fills.get(0);var rects=elements(fill,A,"srcRect");if(rects.size()>1)throw new IOException("Ambiguous image crop");
+        Element rect;
+        if(rects.isEmpty()){
+            rect=doc.createElementNS(A,"a:srcRect");var blips=elements(fill,A,"blip");
+            if(blips.size()!=1||blips.get(0).getParentNode()!=fill)throw new IOException("Unsupported image fill");
+            fill.insertBefore(rect,blips.get(0).getNextSibling());
+        }else rect=rects.get(0);
+        String[] sides={"l","t","r","b"};for(int i=0;i<4;i++)rect.setAttribute(sides[i],Integer.toString(crop[i]));
     }
     private static void childValueV696(Element e,String name,long value)throws IOException{
         var all=elements(e,D696,name);if(all.size()!=1)throw new IOException("Invalid anchor marker");all.get(0).setTextContent(Long.toString(value));
@@ -321,13 +366,14 @@ public final class OfficeEditorV679 {
             if(matches.size()!=1)throw new IOException("Picture is missing or ambiguous");
             Element anchor=matches.get(0);
             if(value.equals("delete")){anchor.getParentNode().removeChild(anchor);continue;}
-            String[] v=value.split(",",-1);if(v.length!=7)throw new IOException("Invalid drawing geometry");
+            String[] v=value.split(",",-1);if(v.length!=7&&v.length!=11)throw new IOException("Invalid drawing geometry");
             int row=Integer.parseInt(v[0]),col=Integer.parseInt(v[1]),rot=Integer.parseInt(v[6]);
             double dx=Double.parseDouble(v[2]),dy=Double.parseDouble(v[3]),w=Double.parseDouble(v[4]),h=Double.parseDouble(v[5]);
             if(row<0||row>=3000||col<0||col>=200||!Double.isFinite(dx+dy+w+h)||dx<0||dy<0||dx>4000||dy>4000||w<1||h<1||w>4000||h>4000||rot<0||rot>=360)throw new IOException("Outside drawing bounds");
             var from=elements(anchor,D696,"from");var pics=elements(anchor,D696,"pic");var clients=elements(anchor,D696,"clientData");
             if(from.size()!=1||pics.size()!=1||clients.size()!=1)throw new IOException("Unsupported picture structure");
             Element marker=from.get(0),pic=pics.get(0);
+            if(v.length==11)applyCropV700(doc,pic,v);
             childValueV696(marker,"row",row);childValueV696(marker,"col",col);childValueV696(marker,"colOff",Math.round(dx*9525));childValueV696(marker,"rowOff",Math.round(dy*9525));
             long cx=Math.round(w*9525),cy=Math.round(h*9525);
             Element fresh=doc.createElementNS(D696,"xdr:oneCellAnchor"),ext=doc.createElementNS(D696,"xdr:ext");
@@ -343,7 +389,26 @@ public final class OfficeEditorV679 {
     public static void save(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile())||target.exists())throw new IOException("Output must be a new copy");
         File tmp=File.createTempFile("office-edit-", ".tmp",target.getAbsoluteFile().getParentFile());
-        try{saveInternal(src,tmp,changes);try(ZipFile a=new ZipFile(src);ZipFile b=new ZipFile(tmp)){for(var e:Collections.list(a.entries()))if(b.getEntry(e.getName())==null)throw new IOException("Missing archive part");}try(RandomAccessFile synced=new RandomAccessFile(tmp,"rw")){synced.getFD().sync();}if(!tmp.renameTo(target))throw new IOException("Cannot publish edited copy");}finally{tmp.delete();}
+        try{saveInternal(src,tmp,changes);validateArchiveV700(src,tmp,changes);try(RandomAccessFile synced=new RandomAccessFile(tmp,"rw")){synced.getFD().sync();}if(!tmp.renameTo(target))throw new IOException("Cannot publish edited copy");}finally{tmp.delete();}
+    }
+    private static void validateArchiveV700(File src,File target,Map<?,?> changes)throws Exception{
+        try(ZipFile a=new ZipFile(src);ZipFile b=new ZipFile(target)){
+            Set<String> names=new HashSet<>();Set<String> modified=new HashSet<>();
+            for(Object key:changes.keySet())if(key instanceof String)modified.add((String)key);
+            // Derived stylesheet and rich Word preview model may be rewritten by existing editor paths.
+            if(changes.entrySet().stream().anyMatch(e->e.getKey() instanceof String&&((String)e.getKey()).startsWith("xl/worksheets/")&&e.getValue() instanceof Map&&((Map<?,?>)e.getValue()).keySet().stream().anyMatch(k->k instanceof String&&((String)k).contains("@"))))modified.add("xl/styles.xml");
+            if(changes.containsKey("word/document.xml")&&a.getEntry(RichDocxV688.MODEL)!=null)modified.add(RichDocxV688.MODEL);
+            byte[] buf=new byte[65536];long total=0;
+            for(var original:Collections.list(a.entries())){
+                String name=original.getName();if(!names.add(name))throw new IOException("Duplicate archive part");
+                ZipEntry e=b.getEntry(name);if(e==null)throw new IOException("Missing archive part");
+                if(!modified.contains(name)&&(original.getSize()!=e.getSize()||original.getCrc()!=e.getCrc()))throw new IOException("Unchanged archive part differs");
+                CRC32 crc=new CRC32();long size=0;
+                try(InputStream in=b.getInputStream(e)){int n;while((n=in.read(buf))!=-1){size+=n;total+=n;if(size>200L*1024*1024||total>300L*1024*1024)throw new IOException("Office archive too large");crc.update(buf,0,n);}}
+                if(size!=e.getSize()||crc.getValue()!=e.getCrc())throw new IOException("Invalid saved archive checksum");
+            }
+            if(b.size()!=names.size())throw new IOException("Unexpected archive part");
+        }
     }
     private static void saveInternal(File src,File target,Map<?,?> changes)throws Exception{
         if(src.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Output must be a copy");

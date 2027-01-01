@@ -1,0 +1,164 @@
+TOSPIKPDF V7.0.0 — GERÇEK TEST SONUÇLARI | 1.4.84+87
+Temel V6.9.9: 29 ZIP girdisi / 0 fark.
+Java CI derleme listesi: 118 kaynak dosyası, başarılı.
+Java: 56 benzersiz PASS (4 grup). Python: 72 benzersiz PASS; ilk toplu çağrı süre sınırına takıldı, sonra kalan gruplar çalıştırıldı.
+Kotlin JVM: 2 grup PASS (sahte Android/MLKit API’leri, tam Android derleme değil).
+4 Registration XLSX arşivinin tüm üyeleri V699 ile birebir.
+LibreOffice 5 dosya: 5/5 tek A4; crop denemesi kasıtlı taşıma/döndürme içerir, yeni layout kalite kanıtı değildir.
+openpyxl: crop 10000/15000/20000/25000, reset 0/0/0/0; B2 text korunmuş, wrap false ve dört thin border; reset wrap true, borders none.
+Yeni Flutter widget testleri yalnız eklendi; Flutter/Dart/Android SDK yok. Tam APK/Kotlin/Flutter/telefon doğrulanmadı. V682 bağımsız motor testi bu tur çalıştırılmadı. Yeni OCR benchmark yok.
+
+--- V700 native test ---
+Synthetic regional bands: 6 -> 8
+Fixed OCR fixture: 8 -> 8 editable; retained=27 anchors=10
+Registration screenshot/fixed OCR: checkbox candidates=0 aligned empty cells=0 grid=32x38
+Mask/layout diagnostics: {mask_EDITABLE=19, mask_OVERLAP=1, mask_BOUNDS=7, mask_PROTECTED_PHOTO=1, mask_BACKGROUND_TEXTURE=6, mask_RULE=1, caption_group=5, caption_geometry=1}
+V695 PASS
+V700 PASS ? real DrawingML crop/move/reset and media integrity, wrap/border style roundtrip, private draft checkpoint, invalid edits, changed source and explicit clear
+
+--- Form regression ---
+PSM3 cols 65 -> 59 controls=16 rules=30 fields=45 placement=0.9739130434782609
+PSM11 cols 66 -> 53 controls=16 rules=30 fields=45 placement=0.9906542056074766
+V698 PASS ? QR policies/crop, PDF font, compact form and actual field edit roundtrip
+
+--- Runtime ---
+V699 Kotlin JVM task / engine lease checks PASS (Android API stubs)
+V699 Kotlin JVM OCR ownership, actual-completion release, timeout, cancellation, retry PASS (fake ML Kit/Bitmap)
+
+--- LibreOffice ---
+convert /tmp/results700b/alkmene695.xlsx as a Calc document -> /tmp/render700/alkmene695.pdf using filter : calc_pdf_Export
+convert /tmp/results700b/crop700.xlsx as a Calc document -> /tmp/render700/crop700.pdf using filter : calc_pdf_Export
+convert /tmp/results700b/crop700-reset.xlsx as a Calc document -> /tmp/render700/crop700-reset.pdf using filter : calc_pdf_Export
+convert /tmp/results700b/format700.xlsx as a Calc document -> /tmp/render700/format700.pdf using filter : calc_pdf_Export
+convert /tmp/results700forms/registration698-3.xlsx as a Calc document -> /tmp/render700/registration698-3.pdf using filter : calc_pdf_Export
+
+--- JAVA 56 unique PASS ---
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V691RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V692RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V695RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V696RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V697RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V698RegressionTest "$(mktemp -d)"
+PASS java -Djava.awt.headless=true -cp /tmp/tospik-detector-test V700RegressionTest "$(mktemp -d)"
+PASS java -Xmx64m -cp /tmp/tospik-detector-test OfficeDocumentsTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test CaptureGeometryTest
+PASS java -cp /tmp/tospik-detector-test ConversionRulesV46Test
+PASS java -cp /tmp/tospik-detector-test ConversionRulesV66Test
+PASS java -cp /tmp/tospik-detector-test DocumentDetectorTest
+PASS java -cp /tmp/tospik-detector-test DocumentPriorityV602Test
+PASS java -cp /tmp/tospik-detector-test DocxContentV64Test
+PASS java -cp /tmp/tospik-detector-test LivePageGateV593Test
+PASS java -cp /tmp/tospik-detector-test LiveQuadTrackerV475Test
+PASS java -cp /tmp/tospik-detector-test LiveScanRulesV472Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV594Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV595Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV596Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV597Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV598Test
+PASS java -cp /tmp/tospik-detector-test LiveScanV599Test
+PASS java -cp /tmp/tospik-detector-test PageOutlineV476Test
+PASS java -cp /tmp/tospik-detector-test PageOutlineV477Test
+PASS java -cp /tmp/tospik-detector-test PdfCanvasRulesV48Test
+PASS java -cp /tmp/tospik-detector-test PdfDisplayGeometryTest
+PASS java -cp /tmp/tospik-detector-test PdfEditRulesTest
+PASS java -cp /tmp/tospik-detector-test PdfPagePlanTest
+PASS java -cp /tmp/tospik-detector-test PreferencesV47Test
+PASS java -cp /tmp/tospik-detector-test ProRulesV65Test
+PASS java -cp /tmp/tospik-detector-test ReverseFormatsV661Test
+PASS java -cp /tmp/tospik-detector-test ScanRankV603Test
+PASS java -cp /tmp/tospik-detector-test SmartRulesV669Test
+PASS java -cp /tmp/tospik-detector-test TextDocumentV45Test
+PASS java -cp /tmp/tospik-detector-test V49RegressionTest
+PASS java -cp /tmp/tospik-detector-test V50RegressionTest
+PASS java -cp /tmp/tospik-detector-test V671RegressionTest
+PASS java -cp /tmp/tospik-detector-test V672RegressionTest
+PASS java -cp /tmp/tospik-detector-test V673RegressionTest
+PASS java -cp /tmp/tospik-detector-test V674RegressionTest
+PASS java -cp /tmp/tospik-detector-test V675RegressionTest
+PASS java -cp /tmp/tospik-detector-test V677RegressionTest
+PASS java -cp /tmp/tospik-detector-test V678RegressionTest
+PASS java -cp /tmp/tospik-detector-test V679RegressionTest
+PASS java -cp /tmp/tospik-detector-test V680RegressionTest
+PASS java -cp /tmp/tospik-detector-test V681RegressionTest
+PASS java -cp /tmp/tospik-detector-test V683RegressionTest
+PASS java -cp /tmp/tospik-detector-test V684RegressionTest
+PASS java -cp /tmp/tospik-detector-test V685RegressionTest
+PASS java -cp /tmp/tospik-detector-test V686RegressionTest
+PASS java -cp /tmp/tospik-detector-test V687RegressionTest
+PASS java -cp /tmp/tospik-detector-test V688RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V689RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V690RegressionTest "$(mktemp -d)"
+PASS java -cp /tmp/tospik-detector-test V694RegressionTest
+--- PYTHON 72 unique PASS ---
+PASS python3 tests/check_v41_source.py
+PASS python3 tests/check_v42_source.py
+PASS python3 tests/check_v43_source.py
+PASS python3 tests/check_v44_source.py
+PASS python3 tests/check_v45_source.py
+PASS python3 tests/check_v472_source.py
+PASS python3 tests/check_v476_source.py
+PASS python3 tests/check_v477_source.py
+PASS python3 tests/check_v47_source.py
+PASS python3 tests/check_v48_source.py
+PASS python3 tests/check_v49_source.py
+PASS python3 tests/check_v50_source.py
+PASS python3 tests/check_v51_source.py
+PASS python3 tests/check_v52_source.py
+PASS python3 tests/check_v53_source.py
+PASS python3 tests/check_v54_source.py
+PASS python3 tests/check_v55_source.py
+PASS python3 tests/check_v56_source.py
+PASS python3 tests/check_v57_source.py
+PASS python3 tests/check_v58_source.py
+PASS python3 tests/check_v591_source.py
+PASS python3 tests/check_v592_source.py
+PASS python3 tests/check_v593_source.py
+PASS python3 tests/check_v594_source.py
+PASS python3 tests/check_v595_source.py
+PASS python3 tests/check_v596_source.py
+PASS python3 tests/check_v597_source.py
+PASS python3 tests/check_v598_source.py
+PASS python3 tests/check_v599_source.py
+PASS python3 tests/check_v59_source.py
+PASS python3 tests/check_v600_source.py
+PASS python3 tests/check_v601_source.py
+PASS python3 tests/check_v602_source.py
+PASS python3 tests/check_v603_source.py
+PASS python3 tests/check_v64_source.py
+PASS python3 tests/check_v65_source.py
+PASS python3 tests/check_v661_source.py
+PASS python3 tests/check_v662_source.py
+PASS python3 tests/check_v663_source.py
+PASS python3 tests/check_v664_source.py
+PASS python3 tests/check_v665_source.py
+PASS python3 tests/check_v666_source.py
+PASS python3 tests/check_v667_source.py
+PASS python3 tests/check_v668_source.py
+PASS python3 tests/check_v669_source.py
+PASS python3 tests/check_v66_source.py
+PASS python3 tests/check_v670_source.py
+PASS python3 tests/check_v671_source.py
+PASS python3 tests/check_v672_source.py
+PASS python3 tests/check_v673_source.py
+PASS python3 tests/check_v674_source.py
+PASS python3 tests/check_v675_source.py
+PASS python3 tests/check_v676_source.py
+PASS python3 tests/check_v678_source.py
+PASS python3 tests/check_v679_source.py
+PASS python3 tests/check_v680_source.py
+PASS python3 tests/check_v681_source.py
+PASS python3 tests/check_v682_source.py
+PASS python3 tests/check_v684_source.py
+PASS python3 tests/check_v685_source.py
+PASS python3 tests/check_v688_source.py
+PASS python3 tests/check_v689_source.py
+PASS python3 tests/check_v690_source.py
+PASS python3 tests/check_v692_source.py
+PASS python3 tests/check_v693_source.py
+PASS python3 tests/check_v694_source.py
+PASS python3 tests/check_v695_source.py
+PASS python3 tests/check_v696_source.py
+PASS python3 tests/check_v697_source.py
+PASS python3 tests/check_v698_source.py
+PASS python3 tests/check_v699_source.py
+PASS python3 tests/check_v700_source.py

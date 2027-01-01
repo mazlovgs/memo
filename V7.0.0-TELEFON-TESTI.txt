@@ -1,0 +1,17 @@
+TOSPIKPDF V7.0.0 — TELEFON TESTİ | 1.4.84+87
+Önce GitHub CI/APK üretimi başarılı olmalı. V6.9.9 üstüne PATCH, .github dahil; silinecek dosya yok.
+
+1. Excel: mevcut Alkmene XLSX dosyasını dosyalar menüsünden aç. Fotoğraf seç > Kırp; sol/üst/sağ/alt oranları değiştir. Önizleme doğru mu? İptal ve Uygula ayrı çalışıyor mu?
+2. Kırpılmış görseli taşı, büyüt ve döndür. Geri al/yinele. Kırpmayı sıfırla. Diğer fotoğraf ve metinler değişmemeli.
+3. Kopya kaydet, dosyalar listesinden yeni XLSX'i aç. Kırpma ve biçimler korunmalı. Orijinal dosya aynı kalmalı. Mümkünse bağımsız Excel okuyucusunda aç.
+4. XLSX hücresine dokun, biçimlendirme panelindeki Metni kaydır ve Kenarlıklar seçeneklerini dene. Tümü, tek kenar ve kaldır; Tamam > kaydet > yeniden aç. Diğer hücreler değişmemeli.
+5. Üst arama düğmesi: Excel'de başka bir sayfadaki metni/hücre ID'sini ara. Sonuç seçilince doğru hücre editörü açılmalı. Kaynak görüntü sekmesi ve kilitli formüller editable sonuç olarak çıkmamalı.
+6. Mevcut Word ve PPTX dosyasında arama ve metin düzenleme dene. Yeni kopya kaydet, yeniden aç. Eski biçim ve görseller korunmalı. PPTX genel görsel editörünün tamamlandığını varsayma.
+7. Yerel taslak kurtarma: DOSYALAR menüsünden kayıtlı DOCX/XLSX/PPTX aç. Metin değiştir ve Tamam'a bas; 'Taslak cihazda saklandı' mesajını gör. Kaydetmeden Android Ayarlar > Uygulamalar > TospikPDF > Zorla durdur; uygulamayı yeniden aç, aynı kaynak dosyayı aç. Kurtar seçeneği çıkmalı; metin/format/kırpma son onaylanmış durumda görünmeli. Gerçek test için kişisel bilgi içermeyen kopya kullan. Normal geri tuşunda Vazgeç/Sil seçersen bilinçli olarak draft temizlenir. Kamera geçici editörü veya henüz Tamam yapılmamış yazı bu kapsamda değil.
+8. Kurtar > Kopya kaydet > dosyalar listesinde yeni kopyayı doğrula. Eski kaynağı yeniden aç: başarılı archive/index kaydından sonra eski draft tekrar çıkmamalı.
+9. V6.9.8/6.9.9 başarılı Registration Form PDF -> Excel sonucunun aynen kaldığını kontrol et. Form alanına yaz, kutuyu işaretle, kaydet ve aç. Önce/sonra görünümü korunmalı.
+10. QR: normal web bağlantısı ve ürün barkodu, belirgin yeşil açma düğmesi, hassas uygulama güvenliği. Telegram/WhatsApp eşleme kodunu paylaşma; ilgili uygulama açılır ama token aktarılmaz.
+11. Kamera Word/Excel ve kitap: Alkmene/EARTH, iki bağımsız sayfa, sayfa çoğaltma/silme/geri al. Art arda 3 dönüşüm, iptal ve yeniden başlatma. Akıllı Sil/Akıllı Form.
+12. Premium/Premium test butonu, 43 araç, normal hızlı kenar algılama, çevrimdışı çalışma. Takılma veya kapanma olursa ekran görüntüsü ve GitHub logunu gönder.
+
+Kritik ilk testler: Excel kırpma gerçek kaydet/reopen, kenarlık/wrap, arama, taslak force-stop kurtarma ve eski PDF->Excel görünümünün korunması. Test edilmeyenleri başarılı sayma.

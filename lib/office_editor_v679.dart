@@ -1,12 +1,13 @@
 part of 'main.dart';
 
-Widget officeEditorV692(ProcessedItem item,VoidCallback onExternal)=>_OfficeEditorV679(item:item,onExternal:onExternal);
+Widget officeEditorV692(ProcessedItem item,VoidCallback onExternal,{ValueChanged<Map<String,String>>? onCheckpointSavedV700})=>_OfficeEditorV679(item:item,onExternal:onExternal,onCheckpointSavedV700:onCheckpointSavedV700);
 
 class _OfficeEditorV679 extends StatefulWidget {
-  const _OfficeEditorV679({super.key,required this.item,required this.onExternal,this.draftModeV688=false,this.readOnlyPreview=false});
+  const _OfficeEditorV679({super.key,required this.item,required this.onExternal,this.draftModeV688=false,this.readOnlyPreview=false,this.onCheckpointSavedV700});
   final ProcessedItem item;
   final VoidCallback onExternal;
   final bool draftModeV688,readOnlyPreview;
+  final ValueChanged<Map<String,String>>? onCheckpointSavedV700;
   @override State<_OfficeEditorV679> createState()=>_OfficeEditorV679State();
 }
 class _OfficeEditorV679State extends State<_OfficeEditorV679>{
@@ -32,6 +33,77 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   final Set<String> selectedCells=<String>{};
   String? selected,error;
   bool loading=true,saving=false,asking=false;
+  String? _draftTokenV700;
+  Future<void> _draftTailV700=Future<void>.value();
+  bool _draftFailedV700=false,_draftWritingV700=false;
+  String? _pendingDraftPayloadV700,_lastWrittenDraftPayloadV700;
+  int _draftRevisionV700=0,_pendingDraftRevisionV700=0;
+  // Only edits committed with Apply, including drawing edits and undo/redo.
+  // Camera conversion drafts are transient; their source lifetime is not guaranteed.
+  bool get _journalEnabledV700=>!widget.readOnlyPreview&&!widget.draftModeV688;
+  Future<void> restoreDraftV700()async{
+    if(!_journalEnabledV700)return;
+    try{
+      final record=await _channel.invokeMapMethod<String,String>('officeDraftV700',{'op':'open','sourcePath':widget.item.path});
+      if(!mounted||record==null)return;
+      _draftTokenV700=record['token'];final payload=record['payload']??'';if(payload.isEmpty)return;
+      final decoded=jsonDecode(payload);if(decoded is! Map||decoded.length>50)throw const FormatException('Draft');
+      final restored=<String,Map<String,String>>{};
+      final validParts=<String>{for(final part in parts)part['part'] as String,
+        for(final part in parts)for(final obj in (part['inlineObjects'] as List? ?? const []).whereType<Map>())if(obj['drawingPart'] is String)obj['drawingPart'] as String};
+      for(final entry in decoded.entries){
+        if(entry.key is! String||!validParts.contains(entry.key)||entry.value is! Map||(entry.value as Map).length>16000)throw const FormatException('Draft');
+        final values=<String,String>{};for(final e in (entry.value as Map).entries){if(e.key is! String||e.value is! String||(e.value as String).length>8000)throw const FormatException('Draft');values[e.key as String]=e.value as String;}
+        if((entry.key as String).startsWith('xl/drawings/')){
+          for(final e in values.entries){if(!RegExp(r'^rId[1-9][0-9]*$').hasMatch(e.key))throw const FormatException('Draft drawing');if(e.value=='delete')continue;
+            final fields=e.value.split(',');if(fields.length!=7&&fields.length!=11)throw const FormatException('Draft drawing');
+            if(int.tryParse(fields[0])==null||int.tryParse(fields[1])==null||int.tryParse(fields[6])==null||fields.sublist(2,6).any((v)=>double.tryParse(v)?.isFinite!=true)||fields.skip(7).any((v)=>int.tryParse(v)==null))throw const FormatException('Draft drawing');
+          }
+        }
+        if(values.isNotEmpty)restored[entry.key as String]=values;
+      }
+      if(restored.isEmpty)return;
+      // Do not silently overwrite the currently open document or automatically save recovered edits.
+      final yes=await showDialog<bool>(context:context,barrierDismissible:false,builder:(ctx)=>AlertDialog(
+        title:Text(tr('Kaydedilmemiş düzenleme bulundu','Unsaved edits found','Ungespeicherte Änderungen gefunden')),
+        content:Text(tr('Bu belgedeki son onaylanmış düzenlemeleri geri yükleyebilirsiniz. Orijinal dosya değişmedi.','Restore the last applied edits. The original file is unchanged.','Letzte bestätigte Änderungen wiederherstellen. Die Originaldatei ist unverändert.')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('Sil','Discard','Verwerfen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('Kurtar','Restore','Wiederherstellen')))]));
+      if(!mounted)return;
+      if(yes==true){_lastWrittenDraftPayloadV700=payload;setState(()=>changes.addAll(restored));}else if(yes==false){await clearDraftV700();}
+      else{_draftTokenV700=null;setState(()=>_draftFailedV700=true);}
+    }catch(_){if(mounted)setState(()=>_draftFailedV700=true);}
+  }
+  void checkpointV700(){
+    final token=_draftTokenV700;if(!_journalEnabledV700||token==null)return;
+    final revision=++_draftRevisionV700;
+    // Bound serialized snapshots before enqueueing; keep the latest only.
+    var chars=0;for(final entry in changes.entries){chars+=entry.key.length;for(final e in entry.value.entries){chars+=e.key.length+e.value.length+16;if(chars>2*1024*1024)break;}if(chars>2*1024*1024)break;}
+    if(chars>2*1024*1024){_pendingDraftPayloadV700=null;if(mounted)setState(()=>_draftFailedV700=true);return;}
+    final payload=jsonEncode(changes);
+    if(payload.length>2*1024*1024){_pendingDraftPayloadV700=null;if(mounted)setState(()=>_draftFailedV700=true);return;}
+    _pendingDraftPayloadV700=payload;_pendingDraftRevisionV700=revision;
+    if(_draftWritingV700)return;
+    _draftWritingV700=true;final source=widget.item.path;
+    _draftTailV700=()async{
+      try{
+        while(_pendingDraftPayloadV700!=null){
+          final payload=_pendingDraftPayloadV700!,writtenRevision=_pendingDraftRevisionV700;_pendingDraftPayloadV700=null;
+          try{
+            await _channel.invokeMethod<void>('officeDraftV700',{'op':'write','sourcePath':source,'token':token,'payload':payload});
+            _lastWrittenDraftPayloadV700=payload;
+            if(mounted&&writtenRevision==_draftRevisionV700&&_draftFailedV700)setState(()=>_draftFailedV700=false);
+          }catch(_){if(mounted&&writtenRevision==_draftRevisionV700&&!_draftFailedV700)setState(()=>_draftFailedV700=true);}
+        }
+      }finally{_draftWritingV700=false;if(mounted)setState((){});}
+    }();
+  }
+  Future<void> clearDraftV700()async{
+    await _draftTailV700;final token=_draftTokenV700;if(token==null)return;
+    final cleared=await _channel.invokeMethod<bool>('officeDraftV700',{'op':'clear','sourcePath':widget.item.path,'token':token});
+    if(cleared!=true)throw StateError('Draft changed');
+    _lastWrittenDraftPayloadV700=null;
+  }
+
   String tr(String a,String b,String c)=>_v670(a,b,c);
   Map<String,Map<String,String>> copy()=>{for(final e in changes.entries)e.key:Map<String,String>.from(e.value)};
   void remember(){undo.add(copy());if(undo.length>60)undo.removeAt(0);redo.clear();}
@@ -48,25 +120,59 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       if(edit=='delete')continue;
       if(edit!=null){
         final v=edit.split(',');
-        if(v.length==7){
+        if(v.length==7||v.length==11){
           obj.remove('endRow');obj.remove('endCol');
           obj.addAll({'row':int.parse(v[0]),'col':int.parse(v[1]),'dx':double.parse(v[2]),'dy':double.parse(v[3]),'w':double.parse(v[4]),'h':double.parse(v[5]),'rotation':int.parse(v[6])});
+          if(v.length==11)obj['cropV700']=v.skip(7).map(int.parse).toList();
         }
       }
       result.add(obj);
     }
     return result;
   }
-  void editImageV696({int dr=0,int dc=0,double scale=1,int turn=0,bool remove=false,(int,int,double,double)? position}){
+  void editImageV696({int dr=0,int dc=0,double scale=1,int turn=0,bool remove=false,(int,int,double,double)? position,List<int>? cropV700}){
     final obj=imageSelectionV696;if(obj==null||saving)return;
     final row=position?.$1??((obj['row'] as num).toInt()+dr).clamp(0,2999).toInt(),col=position?.$2??((obj['col'] as num).toInt()+dc).clamp(0,199).toInt();
     final w=((obj['w'] as num)*scale).clamp(1,4000).toDouble(),h=((obj['h'] as num)*scale).clamp(1,4000).toDouble();
     final rot=(((obj['rotation'] as num?)?.round()??0)+turn)%360;
+    final crop=cropV700??imageCropV700(obj);
+    final previous=changes[obj['drawingPart']]?[obj['id']];
+    final includeCrop=cropV700!=null||(previous?.split(',').length==11);
     final dx=position?.$3??(dr==0&&dc==0?(obj['dx'] as num).toDouble():0.0),dy=position?.$4??(dr==0&&dc==0?(obj['dy'] as num).toDouble():0.0);
     setState((){
-      _imageDragV696=Offset.zero;remember();changes.putIfAbsent(obj['drawingPart'] as String,()=>{})[obj['id'] as String]=remove?'delete':'$row,$col,$dx,$dy,$w,$h,$rot';
-      imageSelectionV696=remove?null:{...obj,'row':row,'col':col,'w':w,'h':h,'dx':dx,'dy':dy,'rotation':rot};
+      _imageDragV696=Offset.zero;remember();changes.putIfAbsent(obj['drawingPart'] as String,()=>{})[obj['id'] as String]=remove?'delete':'$row,$col,$dx,$dy,$w,$h,$rot${includeCrop?',${crop.join(',')}':''}';
+      imageSelectionV696=remove?null:{...obj,'row':row,'col':col,'w':w,'h':h,'dx':dx,'dy':dy,'rotation':rot,'cropV700':crop};
+    });checkpointV700();
+  }
+  List<int> imageCropV700(Map obj){
+    final raw=obj['cropV700'];if(raw is! List||raw.length!=4)return [0,0,0,0];
+    final v=raw.map((e)=>e is num?e.toInt().clamp(0,90000).toInt():0).toList();
+    if(v[0]+v[2]>95000||v[1]+v[3]>95000)return [0,0,0,0];return v;
+  }
+  Widget croppedPictureV700(Uint8List bytes,List<int> crop){
+    final l=crop[0]/100000,t=crop[1]/100000,r=crop[2]/100000,b=crop[3]/100000;
+    if(l+t+r+b==0)return Image.memory(bytes,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined));
+    return LayoutBuilder(builder:(_,c){
+      final w=c.maxWidth/(1-l-r),h=c.maxHeight/(1-t-b);
+      return ClipRect(child:Stack(clipBehavior:Clip.hardEdge,children:[Positioned(left:-l*w,top:-t*h,width:w,height:h,child:Image.memory(bytes,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))]));
     });
+  }
+  Future<void> cropPictureV700()async{
+    final obj=imageSelectionV696;if(obj==null||saving)return;
+    final current=imageCropV700(obj),draft=List<int>.from(current);
+    final result=await showDialog<List<int>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+      final bytes=pageMedia[obj['mediaPath']];
+      final names=[tr('Sol','Left','Links'),tr('Üst','Top','Oben'),tr('Sağ','Right','Rechts'),tr('Alt','Bottom','Unten')];
+      return AlertDialog(title:Text(tr('Görseli kırp','Crop image','Bild zuschneiden')),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(bytes!=null)SizedBox(height:120,width:180,child:croppedPictureV700(bytes,draft)),
+        for(var i=0;i<4;i++)...[
+          Text('${names[i]}: ${(draft[i]/1000).toStringAsFixed(1)}%'),
+          Slider(value:draft[i].toDouble(),max:math.min(90000,95000-draft[(i+2)%4]).toDouble(),onChanged:(v)=>update(()=>draft[i]=v.round())),
+        ],
+        TextButton(onPressed:()=>update(()=>draft.fillRange(0,4,0)),child:Text(tr('Kırpmayı sıfırla','Reset crop','Zuschnitt zurücksetzen'))),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('İptal','Cancel','Abbrechen'))),FilledButton(onPressed:()=>Navigator.pop(ctx,List<int>.from(draft)),child:Text(tr('Uygula','Apply','Anwenden')))]);
+    }));
+    if(mounted&&result!=null&&imageSelectionV696==obj&&!listEquals(result,current))editImageV696(cropV700:result);
   }
   Widget imageToolsV696()=>Wrap(alignment:WrapAlignment.center,children:[
     TextButton.icon(onPressed:saving?null:()=>editImageV696(dc:-1),icon:const Icon(Icons.arrow_back),label:Text(tr('Sol','Left','Links'))),
@@ -76,6 +182,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     TextButton.icon(onPressed:saving?null:()=>editImageV696(scale:.9),icon:const Icon(Icons.remove),label:Text(tr('Küçült','Shrink','Kleiner'))),
     TextButton.icon(onPressed:saving?null:()=>editImageV696(scale:1.1),icon:const Icon(Icons.add),label:Text(tr('Büyüt','Enlarge','Größer'))),
     TextButton.icon(onPressed:saving?null:()=>editImageV696(turn:90),icon:const Icon(Icons.rotate_right),label:Text(tr('Döndür','Rotate','Drehen'))),
+    TextButton.icon(onPressed:saving?null:cropPictureV700,icon:const Icon(Icons.crop),label:Text(tr('Kırp','Crop','Zuschneiden'))),
     TextButton.icon(onPressed:saving?null:()=>editImageV696(remove:true),icon:const Icon(Icons.delete_outline),label:Text(tr('Görseli sil','Delete image','Bild löschen'))),
     TextButton.icon(onPressed:()=>setState(()=>imageSelectionV696=null),icon:const Icon(Icons.check),label:Text(tr('Bitti','Done','Fertig'))),
   ]);
@@ -95,7 +202,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final style=index!=null&&index>=0&&index<styles.length?styles[index]:const <String,dynamic>{};
     String rgb(Object? x,String fallback){final v=x?.toString()??fallback;return v.length==8?v.substring(2):v;}
     final align=style['align']?.toString()??'left';
-    return {'id':id,'font':style['font']??'Arial','size':style['size']??'11','color':rgb(style['color'],'000000'),'fill':rgb(style['fill'],'FFFFFF'),'bold':style['bold']==true,'italic':style['italic']==true,'underline':style['underline']==true,'alignment':align=='justify'?'both':(['left','center','right','both'].contains(align)?align:'left')};
+    return {'id':id,'font':style['font']??'Arial','size':style['size']??'11','color':rgb(style['color'],'000000'),'fill':rgb(style['fill'],'FFFFFF'),'bold':style['bold']==true,'italic':style['italic']==true,'underline':style['underline']==true,'alignment':align=='justify'?'both':(['left','center','right','both'].contains(align)?align:'left'),'wrap':style['wrap']!=false,'borders':(style['borders'] as int? ?? 0)&15};
   }
   String storedStyle(Map obj,String key)=>changes[path]?['${obj['id']}@$key']??obj[key]?.toString()??(key=='font'?'Arial':key=='size'?'11':key=='color'?'000000':key=='alignment'?'left':'false');
   String activeStyle(Map obj,String key)=>selected==obj['id']?pendingStyle[key]??storedStyle(obj,key):storedStyle(obj,key);
@@ -104,8 +211,9 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     try{
       final result=await _channel.invokeListMethod<Map>('officePreviewV679',{'sourcePath':widget.item.path});
       if(!mounted)return;
-      setState((){parts.addAll((result??[]).map((e)=>Map<String,dynamic>.from(e)));loading=false;if(parts.isEmpty)error=tr('Düzenlenebilir içerik yok','No editable content','Kein bearbeitbarer Inhalt');});
-      await loadMedia();
+      setState((){parts.addAll((result??[]).map((e)=>Map<String,dynamic>.from(e)));if(parts.isEmpty)error=tr('Düzenlenebilir içerik yok','No editable content','Kein bearbeitbarer Inhalt');});
+      if(parts.isNotEmpty)await restoreDraftV700();
+      if(!mounted)return;setState(()=>loading=false);await loadMedia();
     }catch(e){if(mounted)setState((){loading=false;error=_errorV664(e);});}
   }
   Future<void> loadMedia()async{
@@ -119,9 +227,9 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     }catch(_){if(mounted&&token==mediaRequest)setState(()=>mediaLoading=false);}
   }
   void pick(String id){
-    if(widget.readOnlyPreview)return;
+    if(widget.readOnlyPreview||saving||asking||loading)return;
     final obj=formatObject(id);
-    setState((){imageSelectionV696=null;selected=id;field.text=values[id]??'';pendingStyle.clear();if(obj!=null){for(final key in [..._styleKeysV691,if(part['sheet']==true)'fill']){pendingStyle[key]=storedStyle(obj,key);}}});
+    setState((){imageSelectionV696=null;selected=id;field.text=values[id]??'';pendingStyle.clear();if(obj!=null){for(final key in [..._styleKeysV691,if(part['sheet']==true)...['fill','wrap','borders']]){pendingStyle[key]=storedStyle(obj,key);}}});
   }
   void apply(){
     if(selected==null||widget.readOnlyPreview)return;
@@ -130,7 +238,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     if(values[id]!=value)edits[id]=value;
     if(obj!=null){for(final e in pendingStyle.entries){if(storedStyle(obj,e.key)!=e.value)edits['$id@${e.key}']=e.value;}}
     FocusManager.instance.primaryFocus?.unfocus();
-    setState((){if(edits.isNotEmpty){remember();changes.putIfAbsent(path,()=>{}).addAll(edits);}selected=null;pendingStyle.clear();});
+    setState((){if(edits.isNotEmpty){remember();changes.putIfAbsent(path,()=>{}).addAll(edits);}selected=null;pendingStyle.clear();});if(edits.isNotEmpty)checkpointV700();
   }
   void closeSelection(){FocusManager.instance.primaryFocus?.unfocus();setState((){imageSelectionV696=null;selected=null;pendingStyle.clear();});}
   void formatV691(String key,String value){if(selected!=null&&pendingStyle.isNotEmpty)setState(()=>pendingStyle[key]=value);}
@@ -154,6 +262,13 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           child:pendingStyle['color']==c?Icon(Icons.check,size:17,color:c=='FFFFFF'?Colors.black:Colors.white):null))),
 
       if(part['sheet']==true)...[
+        IconButton(tooltip:tr('Metni kaydır','Wrap text','Zeilenumbruch'),isSelected:pendingStyle['wrap']=='true',selectedIcon:Icon(Icons.wrap_text,color:Theme.of(context).colorScheme.primary),onPressed:()=>formatV691('wrap',pendingStyle['wrap']=='true'?'false':'true'),icon:const Icon(Icons.wrap_text)),
+        PopupMenuButton<int>(tooltip:tr('Kenarlıklar','Borders','Rahmen'),icon:const Icon(Icons.border_all),onSelected:(v){final mask=int.tryParse(pendingStyle['borders']??'0')??0;formatV691('borders',(v==0||v==15?v:mask^v).toString());},itemBuilder:(_)=>[
+          PopupMenuItem(value:15,child:Text(tr('Tüm kenarlar','All borders','Alle Rahmen'))),
+          PopupMenuItem(value:0,child:Text(tr('Kenarlıkları kaldır','No borders','Keine Rahmen'))),
+          for(final item in [(1,tr('Sol','Left','Links')),(2,tr('Sağ','Right','Rechts')),(4,tr('Üst','Top','Oben')),(8,tr('Alt','Bottom','Unten'))])
+            CheckedPopupMenuItem(value:item.$1,checked:((int.tryParse(pendingStyle['borders']??'0')??0)&item.$1)!=0,child:Text(item.$2)),
+        ]),
         const Icon(Icons.format_color_fill,size:18),
         for(final c in <String>{'FFFFFF','E3F3EB','FFF2AD','FADADD','D6E8FF','EEEEEE',pendingStyle['fill']??'FFFFFF'})
           Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:InkWell(onTap:()=>formatV691('fill',c),child:Container(width:24,height:24,decoration:BoxDecoration(color:Color(0xff000000|(int.tryParse(c,radix:16)??0)),shape:BoxShape.circle,border:Border.all(color:pendingStyle['fill']==c?Theme.of(context).colorScheme.primary:Theme.of(context).dividerColor,width:pendingStyle['fill']==c?3:1))))),
@@ -163,6 +278,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   }
   Future<void> back()async{
     if(saving||asking)return;
+    if(loading){Navigator.pop(context);return;}
     if(MediaQuery.viewInsetsOf(context).bottom>0){FocusManager.instance.primaryFocus?.unfocus();return;}
     if(selected!=null){closeSelection();return;}
     if(changes.isNotEmpty||widget.draftModeV688){
@@ -172,6 +288,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('Vazgeç','Discard','Verwerfen')))]));
       asking=false;if(ok!=true)return;
     }
+    if(mounted)setState(()=>saving=true);
+    try{await clearDraftV700();}catch(_){if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('Taslak silinemedi; tekrar açıldığında görünebilir.','Draft could not be removed; it may appear next time.','Entwurf konnte nicht entfernt werden.'))));}}
     if(mounted)Navigator.pop(context);
   }
   Future<void> save()async{
@@ -179,9 +297,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     if(changes.isEmpty){if(widget.draftModeV688)Navigator.pop(context,widget.item.path);return;}
     setState(()=>saving=true);
     try{
-      final output=await _channel.invokeMethod<String>('officeSaveV679',{'sourcePath':widget.item.path,'changes':changes});
+      await _draftTailV700;
+      final output=await _channel.invokeMethod<String>('officeSaveV679',{'sourcePath':widget.item.path,'changes':changes,if(_draftTokenV700!=null)'sourceTokenV700':_draftTokenV700});
       if(!mounted)return;
       if(output==null||output.isEmpty)throw StateError('Empty output');
+      final token=_draftTokenV700;
+      if(token!=null&&_lastWrittenDraftPayloadV700!=null)widget.onCheckpointSavedV700?.call({'token':token,'expectedPayload':_lastWrittenDraftPayloadV700!});
       Navigator.pop(context,output);
     }catch(e){if(mounted){setState(()=>saving=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}}
   }
@@ -245,9 +366,9 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     for(final id in styleIds){
       final obj=formatObject(id);if(obj==null)continue;
       final base=Map<dynamic,dynamic>.from(cellStyles[id]??const {});
-      for(final key in [..._styleKeysV691,'fill']){
+      for(final key in [..._styleKeysV691,'fill','wrap','borders']){
         final value=activeStyle(obj,key);
-        base[key=='alignment'?'align':key]=['bold','italic','underline'].contains(key)?value=='true':value;
+        base[key=='alignment'?'align':key]=key=='borders'?(int.tryParse(value)??0):['bold','italic','underline','wrap'].contains(key)?value=='true':value;
       }
       cellStyles[id]=base;
     }
@@ -258,7 +379,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       final rc=coordinate(e.key);if(rc==null||covered.contains(e.key))continue;
       final end=mergeMap[e.key]??rc;
       final w=x[end.$2]-x[rc.$2-1];
-      final painter=TextPainter(text:TextSpan(text:e.value,style:styleFor(cellStyles[e.key])),textDirection:TextDirection.ltr)..layout(maxWidth:math.max(1,w-8));
+      final painter=TextPainter(text:TextSpan(text:e.value,style:styleFor(cellStyles[e.key])),textDirection:TextDirection.ltr,maxLines:cellStyles[e.key]?['wrap']==false?1:null)..layout(maxWidth:math.max(1,w-8));
       calculated[rc.$1-1]=math.max(calculated[rc.$1-1],(painter.height+10)/(end.$1-rc.$1+1));
       painter.dispose();
     }
@@ -278,7 +399,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final gridColor=(physical||widget.readOnlyPreview&&part['hideGridLines']==true)?Colors.transparent:theme.outlineVariant;
     Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.symmetric(horizontal:physical?0.5:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
       color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:rgb(style?['fill'],theme.surface),
-      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:!(physical&&style?['wrap']==false),overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
+      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:style?['wrap']!=false,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
       final fullPage=physical||part['fitPage']==true||(rows<=80&&cols<=30);
       final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
@@ -316,7 +437,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           final h=er!=null&&er<=rows&&er>row?y[er]-y[row]:(obj['h'] as num?)?.toDouble()??0;
           if(w<=0||h<=0)continue;
           final active=imageSelectionV696?['id']==obj['id']&&imageSelectionV696?['drawingPart']==obj['drawingPart'];
-          final image=Transform.translate(offset:active?_imageDragV696:Offset.zero,child:Transform.rotate(angle:((obj['rotation'] as num?)?.toDouble()??0)*math.pi/180,child:pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)):Center(child:mediaLoading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))));
+          final image=Transform.translate(offset:active?_imageDragV696:Offset.zero,child:Transform.rotate(angle:((obj['rotation'] as num?)?.toDouble()??0)*math.pi/180,child:pageMedia.containsKey(obj['mediaPath'])?croppedPictureV700(pageMedia[obj['mediaPath']]!,imageCropV700(obj)):Center(child:mediaLoading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))));
           add(x[col]+(obj['dx'] as num).toDouble(),y[row]+(obj['dy'] as num).toDouble(),w,h,
             widget.readOnlyPreview||obj['drawingPart']==null?IgnorePointer(child:image):GestureDetector(
               onTap:(){if(saving)return;FocusManager.instance.primaryFocus?.unfocus();setState((){_imageDragV696=Offset.zero;selected=null;selectedCells.clear();pendingStyle.clear();imageSelectionV696={...Map<String,dynamic>.from(obj),'w':w,'h':h};});},
@@ -335,6 +456,33 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         return SizedBox(width:canvasW*ratio,height:canvasH*ratio,child:Stack(children:children));
       });
     });
+  }
+  // Search only editable runs/cells, not the raster source sheet or protected formulas.
+  Future<void> findEditableV700()async{
+    if(loading||saving||selected!=null||parts.isEmpty||widget.readOnlyPreview)return;
+    final entries=<(int,int,String,String)>[];
+    for(var i=0;i<parts.length;i++){
+      final p=parts[i];if(p['sourceView']==true)continue;
+      final key=p['part'] as String;
+      final locked=(p['locked'] as List? ?? const []).whereType<String>().toSet();
+      final visual=<String,int>{};final pages=(p['richPages'] as List? ?? const []).whereType<Map>().toList();
+      for(var j=0;j<pages.length;j++)for(final obj in (pages[j]['objects'] as List? ?? const []).whereType<Map>())if(obj['kind']=='text'&&obj['id'] is String)visual[obj['id'] as String]=j;
+      final texts=<String,String>{for(final item in (p['items'] as List? ?? const []).whereType<Map>())if(item['id'] is String&&item['text'] is String)item['id'] as String:item['text'] as String,
+        for(final e in (changes[key]??const <String,String>{}).entries)if(!e.key.contains('@'))e.key:e.value};
+      for(final e in texts.entries){if(locked.contains(e.key)||e.value.trim().isEmpty||pages.isNotEmpty&&!visual.containsKey(e.key))continue;entries.add((i,visual[e.key]??0,e.key,e.value));}
+    }
+    var query='';
+    final hit=await showDialog<(int,int,String)>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+      final q=query.trim().toLowerCase();final hits=q.isEmpty ? <(int,int,String,String)>[] : entries.where((e)=>e.$4.toLowerCase().contains(q)||e.$3.toLowerCase()==q).take(120).toList();
+      return AlertDialog(title:Text(tr('Düzenlenebilir metin bul','Find editable text','Bearbeitbaren Text suchen')),content:SizedBox(width:340,height:340,child:Column(children:[
+        TextField(key:const ValueKey('office-search-input-v700'),maxLength:128,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:tr('Metin veya hücre','Text or cell','Text oder Zelle'),counterText:''),onChanged:(v)=>update(()=>query=v)),
+        const SizedBox(height:8),
+        Expanded(child:hits.isEmpty?Center(child:Text(q.isEmpty?tr('Aranacak metni yazın.','Enter search text.','Suchtext eingeben.'):tr('Eşleşme bulunamadı.','No match found.','Keine Übereinstimmung.'))):ListView.builder(itemCount:hits.length,itemBuilder:(_,index){final e=hits[index];final label=parts[e.$1]['sheet']==true?tr('Sayfa','Sheet','Blatt'):tr('Bölüm','Part','Teil');return ListTile(dense:true,title:Text(e.$4,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text('$label ${e.$1+1} · ${e.$3}'),onTap:()=>Navigator.pop(ctx,(e.$1,e.$2,e.$3)));})),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('Kapat','Close','Schließen')))]);
+    }));
+    if(!mounted||hit==null||saving)return;
+    closeSelection();setState((){page=hit.$1;visualPage=hit.$2;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});
+    pick(hit.$3);await loadMedia();
   }
   Widget document()=>ListView.builder(padding:const EdgeInsets.all(14),itemCount:values.length,itemBuilder:(_,i){
     final e=values.entries.elementAt(i);
@@ -381,7 +529,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       })),
     ]);
   }
-  void clearSelectedV688(){if(selectedCells.isEmpty)return;setState((){remember();for(final id in selectedCells)changes.putIfAbsent(path,()=>{})[id]='';selectedCells.clear();});}
+  void clearSelectedV688(){if(selectedCells.isEmpty)return;setState((){remember();for(final id in selectedCells)changes.putIfAbsent(path,()=>{})[id]='';selectedCells.clear();});checkpointV700();}
   Future<void> copySelectedV688()async{if(selectedCells.isEmpty)return;final ids=selectedCells.toList()..sort((a,b){final x=coordinate(a)!,y=coordinate(b)!;return x.$1==y.$1?x.$2.compareTo(y.$2):x.$1.compareTo(y.$1);});await Clipboard.setData(ClipboardData(text:ids.map((id)=>values[id]??'').join('\n')));}
   Widget previewOnlyV691(){
     if(loading)return const Center(child:CircularProgressIndicator());
@@ -400,9 +548,11 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final theme=Theme.of(context).colorScheme;
     return PopScope(canPop:false,onPopInvokedWithResult:(didPop,_) {if(!didPop)back();},child:Scaffold(
       appBar:AppBar(leading:IconButton(onPressed:back,icon:const Icon(Icons.arrow_back)),title:Text(widget.item.name,maxLines:1,overflow:TextOverflow.ellipsis),
-        actions:[IconButton(tooltip:tr('Harici uygulamada aç','Open externally','Extern öffnen'),onPressed:saving?null:widget.onExternal,icon:const Icon(Icons.open_in_new))]),
+        actions:[IconButton(key:const ValueKey('office-search-v700'),tooltip:tr('Düzenlenebilir metin bul','Find editable text','Bearbeitbaren Text suchen'),onPressed:saving||loading||selected!=null||parts.isEmpty?null:findEditableV700,icon:const Icon(Icons.search)),IconButton(tooltip:tr('Harici uygulamada aç','Open externally','Extern öffnen'),onPressed:saving?null:widget.onExternal,icon:const Icon(Icons.open_in_new))]),
       body:SafeArea(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),FilledButton(onPressed:widget.onExternal,child:Text(tr('Harici uygulamada aç','Open externally','Extern öffnen')))]))):Column(children:[
         Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(part['sourceView']==true?tr('Kaynak görünümü · düzenlenebilir hücreler diğer sayfada','Source view · editable cells on the other sheet','Quellansicht · bearbeitbare Zellen im anderen Blatt'):part['sheet']==true?tr('Hücre düzenleyici','Cell editor','Zelleneditor'):path.startsWith('ppt/')?tr('Slayt metin düzenleyici · görsel önizleme değil','Slide text editor · not a visual preview','Folientexteditor · keine visuelle Vorschau'):tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
+        if(!_draftFailedV700&&_draftTokenV700!=null&&changes.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(_draftWritingV700?tr('Taslak kaydediliyor…','Saving draft…','Entwurf wird gespeichert…'):tr('Taslak cihazda saklandı','Draft stored on device','Entwurf auf dem Gerät gespeichert'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.primary))),
+        if(_draftFailedV700)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Otomatik taslak kaydı kullanılamıyor. Kopyanızı kaydedin.','Automatic draft recovery is unavailable. Save your copy.','Automatische Entwurfssicherung nicht verfügbar. Kopie speichern.'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.error))),
         if(part['sheet']==true&&part.containsKey('retainedWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Kısmi düzenlenebilir belge: ${part['editableWords']} metin alanı düzenlenebilir, ${part['retainedWords']} görsel olarak korundu.','Partially editable: ${part['editableWords']} text regions editable, ${part['retainedWords']} retained visually.','Teilweise bearbeitbar: ${part['editableWords']} Textbereiche bearbeitbar, ${part['retainedWords']} visuell erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
         if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
         Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
@@ -417,8 +567,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           TextButton.icon(onPressed:()=>setState(()=>field.text=field.text.trim().isEmpty?'X':''),icon:const Icon(Icons.check_box_outlined),label:Text(tr('Kutu işaretini değiştir','Toggle box mark','Kastenmarkierung ändern'))),
         if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
         if(selected==null)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:()=>setState((){imageSelectionV696=null;redo.add(copy());changes..clear()..addAll(undo.removeLast());}),icon:const Icon(Icons.undo)),
-          IconButton(tooltip:tr('Yinele','Redo','Wiederholen'),onPressed:redo.isEmpty||saving?null:()=>setState((){imageSelectionV696=null;undo.add(copy());changes..clear()..addAll(redo.removeLast());}),icon:const Icon(Icons.redo)),
+          IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:(){setState((){imageSelectionV696=null;redo.add(copy());changes..clear()..addAll(undo.removeLast());});checkpointV700();},icon:const Icon(Icons.undo)),
+          IconButton(tooltip:tr('Yinele','Redo','Wiederholen'),onPressed:redo.isEmpty||saving?null:(){setState((){imageSelectionV696=null;undo.add(copy());changes..clear()..addAll(redo.removeLast());});checkpointV700();},icon:const Icon(Icons.redo)),
           Expanded(child:Padding(padding:const EdgeInsets.all(8),child:FilledButton.icon(onPressed:saving||(!widget.draftModeV688&&changes.isEmpty)?null:save,icon:const Icon(Icons.save_outlined),label:Text(widget.draftModeV688?tr('Kaydet','Save','Speichern'):tr('Kopya kaydet','Save copy','Kopie speichern'))))),
         ]),
       ])),

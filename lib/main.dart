@@ -2265,11 +2265,14 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _editOfficeV679(ProcessedItem item)async{
     if(isBusy)return;
     _rememberOpened(item.path);
-    final path=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>officeEditorV692(item,()=>openItem(item))));
+    Map<String,String>? checkpointV700;
+    final path=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>officeEditorV692(item,()=>openItem(item),onCheckpointSavedV700:(receipt)=>checkpointV700=receipt)));
     if(!mounted||path==null)return;
     try{
       final stem=item.name.contains('.')?item.name.substring(0,item.name.lastIndexOf('.')):item.name;
-      await _registerOutputs([path],item.tool,customName:'$stem - ${_v670('Düzenlendi','Edited','Bearbeitet')}.${item.ext.toLowerCase()}');
+      await _registerOutputs([path],item.tool,customName:'$stem - ${_v670('Düzenlendi','Edited','Bearbeitet')}.${item.ext.toLowerCase()}',strictIndex:true);
+      // The private edit journal is retired only after the new copy is archived and indexed.
+      if(mounted&&_indexReady&&checkpointV700!=null){try{await _channel.invokeMethod<bool>('officeDraftV700',{'op':'clear','sourcePath':item.path,...checkpointV700!});}catch(_){/* keep recoverable journal on cleanup failure */}}
       if(mounted)_notify(_v670('Düzenlenmiş kopya kaydedildi','Edited copy saved','Bearbeitete Kopie gespeichert'));
     }catch(e){if(mounted)_notify(_errorV664(e));}
   }
@@ -3303,7 +3306,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V6.9.9',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.0',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);

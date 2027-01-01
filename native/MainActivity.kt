@@ -528,6 +528,22 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("COMPARISON",e.message,null)}}
                         }
                     }
+                    "officeDraftV700" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        ioExecutor.execute {
+                            try {
+                                val source=File(args["sourcePath"] as? String ?: error("Missing document"))
+                                val root=File(noBackupFilesDir,"office_drafts_v700")
+                                val value:Any?=when(args["op"]){
+                                    "open" -> OfficeDraftV700.open(root,source)
+                                    "write" -> {OfficeDraftV700.write(root,source,args["token"] as? String ?: error("Missing draft identity"),args["payload"] as? String ?: error("Missing draft"));null}
+                                    "clear" -> OfficeDraftV700.clear(root,source,args["token"] as? String,args["expectedPayload"] as? String)
+                                    else -> error("Unknown draft operation")
+                                }
+                                runOnUiThread{result.success(value)}
+                            }catch(e:Exception){runOnUiThread{result.error("OFFICE_DRAFT", "Office draft unavailable",null)}}
+                        }
+                    }
                     "officePreviewV679", "officeSaveV679", "officeMediaPageV689" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         executeProgressV64 {
@@ -536,6 +552,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 val source=File(args["sourcePath"] as? String ?: error("Missing document"))
                                 require(source.isFile && source.extension.lowercase() in listOf("docx","xlsx","pptx") )
                                 val value:Any=if(call.method=="officePreviewV679")OfficeEditorV679.preview(source,false)else if(call.method=="officeMediaPageV689")OfficeMediaV689.page(source,(args["page"] as? Number)?.toInt()?:0,(args["part"] as? Number)?.toInt()?:0)else{
+                                    (args["sourceTokenV700"] as? String)?.let{OfficeDraftV700.verifySource(source,it)}
                                     val target=File(File(cacheDir,"exports").apply{mkdirs()},"office_"+java.util.UUID.randomUUID()+"."+source.extension)
                                     OfficeEditorV679.save(source,target,args["changes"] as? Map<*,*> ?: error("Missing edits"))
                                     target.absolutePath
@@ -1803,6 +1820,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     "Yalnızca Tospik içindeki belge kopyaları silinebilir."
                                 }
                                 val failed = targets.filter { it.exists() && !it.delete() }.map { it.path }
+                                for(target in targets)if(!target.exists())try{OfficeDraftV700.purgeDeleted(File(noBackupFilesDir,"office_drafts_v700"),target)}catch(_:Exception){/* private draft remains inaccessible without matching source */}
                                 runOnUiThread { result.success(failed) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("DELETE_ERR", e.message, null) }
