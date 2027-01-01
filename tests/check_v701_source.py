@@ -7,5 +7,5 @@ assert 'onScaleUpdate' in s and 'onTapUp' in s and 'onPanUpdate' in s
 assert 'signatureAngleV701' in m and n.count('signatureAngleV701')==2
 assert 'SignatureGeometryV701.pose' in r('native/ScanStudioV675.kt')
 assert '_revealCellV701' in o and 'transformationController:_sheetTransformV701' in o
-assert 'if (filter != key("DCTDecode")) return null' in r('native/PdfToolsV42.kt')
+assert 'CompressionPolicyV702.photo' in r('native/PdfToolsV42.kt') and 'ImageMask' in r('native/PdfToolsV42.kt')
 print('V701 source integration PASS (not Android execution)')

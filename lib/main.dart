@@ -2658,6 +2658,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final paths = <String>[];
         var oldTotal = 0;
         var newTotal = 0;
+        var inspectedV702=0, changedV702=0, losslessV702=0, duplicatesV702=0;
         final inputs = List<_ToolInput>.of(_toolInputs);
         for (var i = 0; i < inputs.length; i++) {
           final input = inputs[i];
@@ -2673,13 +2674,16 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           if(mounted)setState(()=>progress=math.max(progress,.90*(i+1)/inputs.length));
           oldTotal += (res?['origBytes'] as num?)?.toInt() ?? 0;
           newTotal += (res?['newBytes'] as num?)?.toInt() ?? 0;
+          inspectedV702 += (res?['inspectedImages'] as num?)?.toInt() ?? 0;
+          changedV702 += (res?['changedImages'] as num?)?.toInt() ?? 0;
+          losslessV702 += (res?['losslessImages'] as num?)?.toInt() ?? 0;
+          duplicatesV702 += (res?['duplicateImages'] as num?)?.toInt() ?? 0;
         }
         await _registerOutputs(paths, selectedTool);
         filesFilter = 'PDF';
         _sizeAnalysisV668=(oldTotal,newTotal);
-        final saved = oldTotal > 0 ? ((oldTotal - newTotal) / oldTotal * 100).clamp(0, 100).toStringAsFixed(1) : '0';
-        _operationSummary = '${_formatSize(oldTotal)} → ${_formatSize(newTotal)} (%$saved küçülme)'
-          '${oldTotal == newTotal ? '\nDaha küçük güvenli bir çıktı üretilemedi; kaynak kalite korundu.' : ''}';
+        _operationSummary = _v670('İncelenen görsel: $inspectedV702 • Yeniden kodlanan: $changedV702 • Kayıpsız: $losslessV702 • Tekrar: $duplicatesV702', 'Images inspected: $inspectedV702 • Re-encoded: $changedV702 • Lossless: $losslessV702 • Duplicates: $duplicatesV702', 'Geprüfte Bilder: $inspectedV702 • Neu kodiert: $changedV702 • Verlustfrei: $losslessV702 • Duplikate: $duplicatesV702')
+          '${oldTotal == newTotal ? '\n'+_v670('Daha küçük güvenli bir çıktı üretilemedi; kaynak korundu.', 'No smaller safe output; source preserved.', 'Keine kleinere sichere Ausgabe; Quelle erhalten.') : ''}';
         statusMessage = _operationSummary!;
       } else if (selectedTool == 'PDF Organize Et') {
         final entries = _organizeEntries!;
@@ -2980,8 +2984,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
               ])),
               if(singleItem!=null)IconButton(tooltip:_tr('rename'),onPressed:isBusy?null:()=>_renameItem(singleItem),icon:const Icon(Icons.edit_outlined)),
             ]))),
-            if(_sizeAnalysisV668!=null)_SizeAnalysisV668(before:_sizeAnalysisV668!.$1,after:_sizeAnalysisV668!.$2,format:_formatSize)
-            else if(_operationSummary!=null)_UiText(_operationSummary!,textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w600)),
+            if(_sizeAnalysisV668!=null)_SizeAnalysisV668(before:_sizeAnalysisV668!.$1,after:_sizeAnalysisV668!.$2,format:_formatSize),
+            if(_operationSummary!=null&&(_sizeAnalysisV668==null||selectedTool=='PDF Sıkıştır'))_UiText(_operationSummary!,textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:12),
           Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
@@ -3307,7 +3311,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.1',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.2',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3446,7 +3450,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         const _UiText('Sıkıştırma seviyesi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         _horizontalV668([for(final item in levels)ChoiceChip(label:_UiText(item.$2),selected:compressLevel==item.$1,
           onSelected:isBusy?null:(_)=>setState(()=>compressLevel=item.$1))]),
-        _UiText(levels.firstWhere((e)=>e.$1==compressLevel,orElse:()=>levels[1]).$3),
+        if(compressLevel=='lossless')Text(_v670('Görsel piksel değerleri korunur','Image pixels are preserved','Bildpixel bleiben erhalten')) else _UiText(levels.firstWhere((e)=>e.$1==compressLevel,orElse:()=>levels[1]).$3),
         Text(_v670('Kaynak boyutu','Source size','Quellgröße')+': '+_formatSize(_toolInputs.fold<int>(0,(n,f)=>n+(f.size??0))),style:const TextStyle(fontWeight:FontWeight.bold)),
         if(compressLevel=='custom')...[
           Text('${_compressQualityV672.round()}% • ${_compressSideV672}px'),

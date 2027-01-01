@@ -189,27 +189,45 @@ class PdfToolsV42(private val context: Context) {
         }
     }
 
-    // Only opaque, eight-bit, device RGB/gray images with normal decoding are
-    // candidates. Leave masks, indexed/ICC/CMYK images, 1-bit line art and all PDF text alone.
+    // Only opaque, eight-bit RGB/gray images with normal decoding and a known
+    // color interpretation are lossy candidates. Keep masks, unknown ICC/CMYK,
+    // 1-bit line art and all PDF text intact.
     private fun recompress(doc: PDDocument, image: PDImageXObject, side: Int, quality: Float): PDImageXObject? {
         val stream = image.cosObject
         if (image.width < 160 || image.height < 160 || image.bitsPerComponent != 8 || stream.length < 20_000L) return null
-        if (listOf("Mask", "SMask", "Decode", "OC", "Alternates", "StructParent").any { stream.containsKey(key(it)) } || stream.getBoolean(key("ImageMask"), false)) return null
+        if (listOf("Mask", "SMask", "Decode", "OC", "Alternates", "StructParent", "F", "FFilter", "FDecodeParms", "Intent").any { stream.containsKey(key(it)) } || stream.getBoolean(key("ImageMask"), false)) return null
         val color = stream.getDictionaryObject(COSName.COLORSPACE)
-        if (color != key("DeviceRGB") && color != key("DeviceGray")) return null
         val rawFilter = stream.getDictionaryObject(COSName.FILTER)
         val filter = if (rawFilter is COSArray && rawFilter.size() == 1) rawFilter.getObject(0) else rawFilter
-        // V701: lossless Flate images may contain text, screenshots or line art.
-        // Until content classification is validated, only recompress existing JPEG photographs.
-        if (filter != key("DCTDecode")) return null
+        val icc = (color as? COSArray)?.takeIf { it.size()==2 && it.getObject(0)==key("ICCBased") }?.getObject(1) as? COSStream
+        val knownRgb = icc != null && icc.getInt(key("N"))==3 && try {
+            val bytes=icc.createInputStream().use { input ->
+                val out=ByteArrayOutputStream();val buf=ByteArray(4096)
+                while(true){val n=input.read(buf);if(n<0)break;if(out.size()+n>65536)return null;out.write(buf,0,n)}
+                out.toByteArray()
+            };CompressionPolicyV702.knownSrgb(bytes)
+        } catch (_:Exception){false}
+        if (color != key("DeviceRGB") && color != key("DeviceGray") && !knownRgb) return null
+        if (filter != key("DCTDecode") && filter != key("FlateDecode")) return null
+        if (filter == key("DCTDecode") && stream.containsKey(key("DecodeParms"))) return null
+        if (filter == key("FlateDecode") && color != key("DeviceRGB") && !knownRgb) return null
         val maxDim = maxOf(image.width, image.height)
         var sample = maxOf(1, maxDim / side)
+        if (filter == key("FlateDecode") && image.width.toLong()*image.height > 10_000_000L) return null
         while ((image.width.toLong() / sample) * (image.height.toLong() / sample) > 10_000_000L) sample++
         var decoded: Bitmap? = null
         var scaled: Bitmap? = null
         try {
             val bitmap = image.getImage(null, sample) ?: return null
             decoded = bitmap
+            if(filter == key("FlateDecode")) {
+                val thumb=Bitmap.createScaledBitmap(bitmap, minOf(128,bitmap.width),minOf(128,bitmap.height),true)
+                try {
+                    val pixels=IntArray(thumb.width*thumb.height)
+                    thumb.getPixels(pixels,0,thumb.width,0,0,thumb.width,thumb.height)
+                    if(!CompressionPolicyV702.photo(pixels,thumb.width,thumb.height))return null
+                } finally { if(thumb !== bitmap)thumb.recycle() }
+            }
             val factor = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
             val candidate = if (factor < 1f) Bitmap.createScaledBitmap(bitmap,
                 (bitmap.width * factor).roundToInt().coerceAtLeast(1),
@@ -218,13 +236,58 @@ class PdfToolsV42(private val context: Context) {
             val encoded = ByteArrayOutputStream()
             check(candidate.compress(Bitmap.CompressFormat.JPEG, (quality * 100).roundToInt(), encoded))
             if (encoded.size().toLong() + 256L >= stream.length) return null
+            OperationProgressV64.check()
             val replacement = ByteArrayInputStream(encoded.toByteArray()).use { JPEGFactory.createFromStream(doc, it) }
+            if(knownRgb)replacement.setColorSpace(image.colorSpace)
             replacement.setInterpolate(image.getInterpolate())
             return replacement
         } finally {
             if (scaled != null && scaled !== decoded) scaled.recycle()
             decoded?.recycle()
         }
+    }
+
+    /** Re-encode only simple Flate image streams, preserving their dictionary and
+     * decoded samples. Predictors and filter chains are deliberately skipped. */
+    private fun losslessImageV702(stream:COSStream):Boolean {
+        if(stream.getDictionaryObject(COSName.FILTER)!=key("FlateDecode") || stream.containsKey(key("DecodeParms")) || stream.containsKey(key("F")) || stream.length<4096)return false
+        val encoded=try {
+            val decoded=stream.createInputStream().use { input ->
+                val out=ByteArrayOutputStream();val buf=ByteArray(8192)
+                while(true){OperationProgressV64.check();val n=input.read(buf);if(n<0)break;if(out.size()+n>16*1024*1024)return false;out.write(buf,0,n)}
+                out.toByteArray()
+            }
+            CompressionPolicyV702.deflate(decoded)
+        } catch(e:java.util.concurrent.CancellationException){throw e} catch(_:Exception){return false}
+        if(encoded.size.toLong()+128>=stream.length)return false
+        // A write failure must abort the complete output, not leave a damaged stream.
+        OperationProgressV64.check()
+        stream.createRawOutputStream().use{it.write(encoded)}
+        return true
+    }
+
+    /** Exact deduplication for simple, ordinary images only. No ICC, masks,
+     * structure, external streams or custom decoding. Full bytes are compared
+     * after digest lookup. Shared object identity is never confused with a copy. */
+    private fun duplicateKeyV702(stream:COSStream):String? {
+        if(stream.length !in 4096L..(8L*1024*1024))return null
+        val allowed=setOf("Type","Subtype","Width","Height","BitsPerComponent","ColorSpace","Filter","Length","Interpolate").map{key(it)}.toSet()
+        if(stream.keySet().any{it !in allowed})return null
+        if(stream.getDictionaryObject(key("Type"))!=key("XObject")||stream.getDictionaryObject(key("Subtype"))!=key("Image"))return null
+        val color=stream.getDictionaryObject(COSName.COLORSPACE)
+        val filter=stream.getDictionaryObject(COSName.FILTER)
+        if(color!=key("DeviceRGB")&&color!=key("DeviceGray"))return null
+        if(filter!=key("DCTDecode")&&filter!=key("FlateDecode"))return null
+        val bpc=stream.getInt(key("BitsPerComponent"));val w=stream.getInt(key("Width"));val h=stream.getInt(key("Height"))
+        if(w<=0||h<=0||bpc !in listOf(1,2,4,8,16))return null
+        return try {
+            val digest=stream.createRawInputStream().use{CompressionPolicyV702.digest(it,8L*1024*1024)}
+            "$w/$h/$bpc/$color/$filter/${stream.getBoolean(key("Interpolate"),false)}/${stream.length}/$digest"
+        }catch(_:Exception){null}
+    }
+    private fun exactDuplicateV702(a:COSStream,b:COSStream):Boolean {
+        if(a===b||a.length!=b.length)return false
+        return try{a.createRawInputStream().use{x->b.createRawInputStream().use{y->CompressionPolicyV702.sameBytes(x,y,a.length)}}}catch(_:Exception){false}
     }
 
     fun compress(path: String, name: String, level: String, customQuality:Int=80, customSide:Int=1800): Map<String, Any> {
@@ -243,6 +306,9 @@ class PdfToolsV42(private val context: Context) {
             else -> throw IllegalArgumentException("Sıkıştırma seviyesi geçersiz.")
         }
         var changed = 0
+        var losslessChanged=0
+        var inspected=0
+        var duplicates=0
         try {
             val originalBytes = source.length()
             open(path).use { doc ->
@@ -250,18 +316,32 @@ class PdfToolsV42(private val context: Context) {
                 val queue = ArrayDeque<PDResources>()
                 val seen = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
                 val replacements = IdentityHashMap<COSStream, PDImageXObject?>()
+                val canonical=mutableMapOf<String,PDImageXObject>()
                 for (page in doc.pages) page.resources?.let { queue.add(it) }
-                while (level!="lossless" && queue.isNotEmpty()) {
+                while (queue.isNotEmpty()) {
+                    OperationProgressV64.check()
                     val resources = queue.removeFirst()
                     if (!seen.add(resources.cosObject)) continue
                     for (n in resources.xObjectNames.toList()) {
+                        OperationProgressV64.check()
                         val obj = try { resources.getXObject(n) } catch (_: Exception) { continue }
                         when (obj) {
                             is PDFormXObject -> obj.resources?.let { queue.add(it) }
                             is PDImageXObject -> {
                                 val stream = obj.cosObject
                                 if (!replacements.containsKey(stream)) {
-                                    val next = try { recompress(doc, obj, side, quality) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                                    inspected++
+                                    val digest=duplicateKeyV702(stream)
+                                    val original=digest?.let{canonical[it]}
+                                    if(original!=null && exactDuplicateV702(stream,original.cosObject)){
+                                        replacements[stream]=replacements[original.cosObject]?:original
+                                        duplicates++
+                                        resources.put(n,replacements[stream]!!)
+                                        continue
+                                    }
+                                    if(digest!=null && original==null && canonical.size<2048)canonical[digest]=obj
+                                    val next = if(level=="lossless")null else try { recompress(doc, obj, side, quality) } catch (e:java.util.concurrent.CancellationException){throw e} catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                                    if(next==null && losslessImageV702(stream))losslessChanged++
                                     replacements[stream] = next
                                     if (next != null) changed++
                                 }
@@ -271,10 +351,12 @@ class PdfToolsV42(private val context: Context) {
                     }
                 }
                 OperationProgressV64.stage(0,1,2,4)
-                if (changed > 0 || level=="lossless") doc.save(target) else source.copyTo(target)
+                if (changed > 0 || losslessChanged>0 || duplicates>0 || level=="lossless") doc.save(target) else source.copyTo(target)
                 if (target.length() >= originalBytes) {
                     source.copyTo(target, overwrite = true)
                     changed = 0
+                    losslessChanged=0
+                    duplicates=0
                 }
                 OperationProgressV64.stage(0,1,3,4)
                 PDDocument.load(target, memory()).use { check(it.numberOfPages == doc.numberOfPages) { "PDF sayfa sayısı değişti." } }
@@ -282,7 +364,7 @@ class PdfToolsV42(private val context: Context) {
             OperationProgressV64.stage(0,1,4,4)
             check(target.length() > 0) { "Sıkıştırılmış dosya oluşturulamadı." }
             return mapOf("path" to target.absolutePath, "origBytes" to originalBytes,
-                "newBytes" to target.length(), "changedImages" to changed)
+                "newBytes" to target.length(), "changedImages" to changed, "losslessImages" to losslessChanged,"inspectedImages" to inspected,"duplicateImages" to duplicates)
         } catch (e: Exception) {
             out.deleteRecursively()
             throw e

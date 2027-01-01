@@ -1,0 +1,87 @@
+{
+  "environment": "desktop PyMuPDF/Pillow adapter; not Android PDFBox",
+  "fixture": "Tospik-v42-sikistirma.pdf",
+  "source_sha256": "9de7b48f5883fa81573b96059ef51e5e9f50b7cc5eaea62e3d6227fc2a4aba23",
+  "results": [
+    {
+      "level": "low",
+      "side": 2400,
+      "quality": 88,
+      "original_bytes": 8338949,
+      "output_bytes": 5693123,
+      "changed": 4,
+      "icc_sha256": [
+        "eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5"
+      ],
+      "pages": 4,
+      "text_vectors_links_page_boxes_equal": true,
+      "render_psnr_db": [
+        52.13,
+        52.14,
+        52.15,
+        52.14
+      ],
+      "seconds": 0.91
+    },
+    {
+      "level": "medium",
+      "side": 1800,
+      "quality": 74,
+      "original_bytes": 8338949,
+      "output_bytes": 2011474,
+      "changed": 4,
+      "icc_sha256": [
+        "eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5"
+      ],
+      "pages": 4,
+      "text_vectors_links_page_boxes_equal": true,
+      "render_psnr_db": [
+        41.93,
+        41.91,
+        41.93,
+        41.95
+      ],
+      "seconds": 0.732
+    },
+    {
+      "level": "high",
+      "side": 1300,
+      "quality": 55,
+      "original_bytes": 8338949,
+      "output_bytes": 500808,
+      "changed": 4,
+      "icc_sha256": [
+        "eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5"
+      ],
+      "pages": 4,
+      "text_vectors_links_page_boxes_equal": true,
+      "render_psnr_db": [
+        41.1,
+        41.1,
+        41.1,
+        41.11
+      ],
+      "seconds": 0.609
+    },
+    {
+      "level": "custom",
+      "side": 1000,
+      "quality": 50,
+      "original_bytes": 8338949,
+      "output_bytes": 214934,
+      "changed": 4,
+      "icc_sha256": [
+        "eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5"
+      ],
+      "pages": 4,
+      "text_vectors_links_page_boxes_equal": true,
+      "render_psnr_db": [
+        38.85,
+        38.84,
+        38.85,
+        38.85
+      ],
+      "seconds": 0.489
+    }
+  ]
+}

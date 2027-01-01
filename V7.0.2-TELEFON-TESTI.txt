@@ -1,0 +1,9 @@
+V7.0.2 telefon kabul testi
+1. V7.0.1 üzerine PATCH uygula, GitHub tüm testleri ve APK doğrula.
+2. Aynı orijinal 2.51 MB User guide PDF ile kayıpsız/hafif/dengeli/güçlü/özel profilleri ayrı ayrı dene. Özel: %50 / 1000 px. Her seferinde orijinal kaynağı kullan.
+3. Çıktı boyutu, incelenen ve yeniden kodlanan görsel sayaçları, işlem süresi ve sayfa sayısını kaydet.
+4. Önce/sonra tüm sayfaları ve küçük yazıları kontrol et; metin seçme/arama, linkler, renkler.
+5. Fotoğraf ağırlıklı taranmış PDF, metin-vektör PDF, önceden optimize edilmiş PDF ve siyah-beyaz tarama ayrı dene. Kayıpsız profil piksel doğrulaması için gerçek dosyaları sakla.
+6. İptal ve tekrar başlatma; art arda üç işlem.
+7. Registration Form, imza serbest yerleşim, QR, kitap ve kamera Office regresyonu.
+8. Mümkünse gerçek orijinal ve sıkıştırılmış PDF dosyalarını gönder.

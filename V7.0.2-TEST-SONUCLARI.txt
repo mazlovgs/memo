@@ -1,0 +1,153 @@
+TospikPDF V7.0.2 — 1.4.86+89
+Temel: V7.0.1 (V7.0.0 HOTFIX1 ve HOTFIX2 kümülatif). V7.0.1 PATCH içindeki 17 dosya temel çalışma ağacıyla bayt düzeyinde eşleşti.
+Kapsam: PDF sıkıştırma düzeltmesi. Smart Scanner Pro, kamera PowerPoint ve Akıllı Sayım henüz tamamlanmadı.
+PdfToolsV42.kt: güvenilir SHA-256 sRGB ICC profili kabulü, RGB Flate fotoğraf adayları için konservatif sezgisel sınıflandırma, basit Flate stream kayıpsız yeniden kodlama, sınırlı exact image dedup, iptal kontrolleri ve sayaçlar. Maskeli/özel renk profilli ve bilinmeyen görüntüleri korur. Daha küçük çıktı oluşmazsa kaynak kopyasına döner. Mevcut beş profil korunur. İmzalı/şifreli kaynak koruması mevcut davranışta kalır.
+CompressionPolicyV702.java: ICC izin listesi, fotoğraf sezgisi, sınırlı digest ve byte eşitliği, Deflate.
+main.dart: sonuç ekranında incelenen/yeniden kodlanan/kayıpsız/tekrar görsel sayaçları; daha küçük güvenli çıktı yoksa açıklama; TR/EN/DE. Kaynak boyut analizi korunur.
+CI: yeni Java test sınıfı ve Python kontrolü, kaynak varlık kontrolleri, sürüm güncellemesi.
+Test: önceki çalışma kayıtları 58/58 Java, 73/74 Python (Firebase env eksik). Paketleme turunda eksik Firebase kontrolü mevcut yerel yapılandırmayla PASS, V701/V702 kaynak kontrolleri ve V702 Java testi tekrar PASS. Böylece tüm 74 kaynak kontrolü en az bir kez geçti; tam paket sonrasında bütün testler yeniden çalıştırılmadı. Son Dart ayırıcı düzeltmesi statik olarak yapıldı, Flutter/Dart/Kotlin Android/APK/telefon testi yapılmadı.
+Masaüstü PyMuPDF/Pillow bağımsız deney: 8,338,949 bayt referans, hafif 5,693,123; dengeli 2,011,474; güçlü 500,808; özel 214,934 bayt. Dört sayfa ve text/vector/link/page-box karşılaştırması eşit; Android PDFBox sonucu değildir. Kullanıcının 2.51 MB iLovePDF belgesi mevcut değildir; gerçek dosya sonucu bilinmiyor. Fotoğraf sezgisi garanti değildir. Android ICC renk davranışı ve kayıpsız piksel eşitliği ayrı doğrulanmalı.
+Açık: CCITT G4, kayıpsız JBIG2, tam PDF nesne temizleme/kalıcı nesne sansürleme, kamera PPT, Akıllı Sayım, OCR motor benchmarkları ve önceki 30/44/48 planlarının tamamlanmamış görevleri. 43 araç, Premium/test butonu, universal APK, çevrimdışı, imza, QR, kitap, kamera Office ve PDF→Excel algoritmaları bilinçli değiştirilmedi. Silinecek dosya yok.
+
+Önceki çalışma günlükleri:
+TOTAL 58
+java V671RegressionTest 0 V6.7.1 receipt/gutter/glare regression PASS | 
+java V672RegressionTest 0 V672 native regression PASS | 
+java V673RegressionTest 0 V673 regression PASS | 
+java V675RegressionTest 0 V675 curve detection PASS | 
+java V677RegressionTest 0 V677 sparse form regression PASS | 
+java V678RegressionTest 0 V678 pale forms, editable Office outputs and OCR contrast PASS | 
+java V679RegressionTest 0 V679 Office grid, OCR and editing PASS | 
+java V680RegressionTest 0 V680 geometry regression PASS | 
+java V683RegressionTest 0 V683 compact form grid, pale lines and native widget geometry PASS | 
+java V685RegressionTest 0 V685 form routing, OCR evidence, XLSX round trip and comparison PASS | 
+java V686RegressionTest 0 V686: 7 checks PASS | 
+java V687RegressionTest 0 V687: 6 checks PASS | 
+java V688RegressionTest 0 Registration PSM3: 32 x 12; placement 0.983; original recognized text preserved | Registration PSM11: 32 x 9; placement 1.000; original recognized text preserved | V6.8.8 real registration routing, DOCX objects, persisted edit and sparse XLSX PASS | 
+java V695RegressionTest 0 Synthetic regional bands: 6 -> 8 | Fixed OCR fixture: 8 -> 8 editable; retained=27 anchors=10 | Registration screenshot/fixed OCR: checkbox candidates=0 aligned empty cells=0 grid=32x38 | Mask/layout diagnostics: {mask_EDITABLE=19, mask_OVERLAP=1, mask_BOUNDS=7, mask_PROTECTED_PHOTO=1, mask_BACKGROUND_TEXTURE=6, mask_RULE=1, caption_group=5, caption_geometry=1} | V695 PASS | 
+java V696RegressionTest 0 Synthetic regional bands: 6 -> 8 | Fixed OCR fixture: 8 -> 8 editable; retained=27 anchors=10 | Registration screenshot/fixed OCR: checkbox candidates=0 aligned empty cells=0 grid=32x38 | Mask/layout diagnostics: {mask_EDITABLE=19, mask_OVERLAP=1, mask_BOUNDS=7, mask_PROTECTED_PHOTO=1, mask_BACKGROUND_TEXTURE=6, mask_RULE=1, caption_group=5, caption_geometry=1} | V695 PASS | Registration screenshot/fixed OCR pale candidates=16 represented=5 chosen=32x12 refined=41x20 placement=0.9826086956521739 | V696 PASS — QR policy, frame confirmation, book fold hint, XLSX drawing edit/reopen, form geometry | 
+java V697RegressionTest 0 Field edit/reopen PASS AY5 | PSM3 labels=84 controls=16 horizontal=30 vertical=1 grid=95x65 placement=0.9739130434782609 | Field edit/reopen PASS AZ4 | PSM11 labels=74 controls=16 horizontal=30 vertical=1 grid=80x66 placement=0.9906542056074766 | V697 PASS — live selection, provider policy, actual form XLSX and preview metadata | 
+java V698RegressionTest 0 PSM3 cols 65 -> 59 controls=16 rules=30 fields=45 placement=0.9739130434782609 | PSM11 cols 66 -> 53 controls=16 rules=30 fields=45 placement=0.9906542056074766 | V698 PASS — QR policies/crop, PDF font, compact form and actual field edit roundtrip | 
+java V702CompressionTest 0 V702 conservative photo policy, ICC allowlist and exact Deflate roundtrip PASS | 
+java V701SignatureTest 0 V701 signature geometry PASS: 1944 cases | 
+java V700RegressionTest 0 Synthetic regional bands: 6 -> 8 | Fixed OCR fixture: 8 -> 8 editable; retained=27 anchors=10 | Registration screenshot/fixed OCR: checkbox candidates=0 aligned empty cells=0 grid=32x38 | Mask/layout diagnostics: {mask_EDITABLE=19, mask_OVERLAP=1, mask_BOUNDS=7, mask_PROTECTED_PHOTO=1, mask_BACKGROUND_TEXTURE=6, mask_RULE=1, caption_group=5, caption_geometry=1} | V695 PASS | V700 PASS — real DrawingML crop/move/reset and media integrity, wrap/border style roundtrip, private draft checkpoint, invalid edits, changed source and explicit clear | 
+java V694RegressionTest 0 V694 regression PASS | 
+java V692RegressionTest 0 Alkmene SCREENSHOT: 8 editable regions, 27 raster retained, 10 image anchors | V692 PASS: bounded timeout/cancellation; general two-image worksheet; 6 columns; edit roundtrip | 
+java V691RegressionTest 0 V691 regression PASS: 3 columns, 24 rows, main sheet image, print fit, Word style roundtrip, guarded frame crop | 
+java V690RegressionTest 0 Controlled eight heading fixture: old=0 new=8 reasons={EDITABLE=8, DUPLICATE=1, PROTECTED_PHOTO=1} | Desktop mask stage (single run): old=53ms new=157ms | Real form (fixed OCR positions, not accuracy): old=8 new=52 reasons={EDITABLE=52, BOUNDS=15, PROTECTED_PHOTO=6, BACKGROUND_TEXTURE=2, FOREGROUND=6} | Real form workbook: 32 rows × 12 columns; visual reference separate. | V690 regression PASS | 
+
+TOTAL 58
+java V689RegressionTest 0 V689 content guard / real form routing / atomic Office round trip PASS | 
+java V684RegressionTest 0 V684 OCR quality and compact form regression PASS | 
+java V681RegressionTest 0 V681 learned table regression PASS | 
+java V674RegressionTest 0 V674 grid, merged cells, fills, editable XLSX/DOCX and fallback PASS | 
+java SmartRulesV669Test 0 SmartRulesV669Test PASS | 
+java ReverseFormatsV661Test 0 V6.6.1 PASS: GIF/BMP decoded, TXT/CSV/MD/HTML/RTF/EPUB exports and XML/Unicode checked | 
+java ConversionRulesV66Test 0 V6.6 PASS: RTF, EPUB spine and XML safety | 
+java ProRulesV65Test 0 ProRulesV65 PASS | 
+java DocumentPriorityV602Test 0 V6.2 priority tests PASS | 
+java ScanRankV603Test 0 ScanRankV603 PASS | 
+java DocumentDetectorTest 0 dow: 249 / 249 | white paper / dark surface: max corner error 2.0 px | white paper / dark surface: live corner error 2.0 px | blank paper / pale surface: max corner error 2.0 px | blank paper / pale surface: live corner error 1.4 px | dark card / bright surface: max corner error 2.2 px | dark card / bright surface: live corner error 2.2 px | strong perspective: max corner error 2.2 px | strong perspective: live corner error 6.1 px | large document: max corner error 2.0 px | large document: live corner error 1.4 px | textured surface: max corner error 2.2 px | Clipped page rejected. | Flat and circular scenes rejected. | 
+java OfficeDocumentsTest 0 Streaming PDF-to-DOCX packaging: 80 image pages, 30 editable pages, failure cleanup; output 98 MiB. | Office documents and enhancement tests passed. | 
+java CaptureGeometryTest 0 Capture geometry tests passed (envelope max error 0.0083 normalized). | 
+java PdfPagePlanTest 0 PdfPagePlanTest PASS: ranges, fixed, all, extract, remove, measured sizes, 1000 pages. | 
+java DocxContentV64Test 0 DocxContentV64 PASS | 
+java PdfDisplayGeometryTest 0 PdfDisplayGeometryTest PASS: 4 rotations, nonzero origins, asymmetric crop, anchors, validation. | 
+java PdfEditRulesTest 0 PdfEditRulesTest PASS: 324 signature placements, text advance compensation, password validation. | 
+java TextDocumentV45Test 0 TextDocumentV45Test PASS: Unicode wrapping, long text, page size, alignment, editable DOCX XML, dynamic page footer. | 
+java ConversionRulesV46Test 0 ConversionRulesV46Test OK | 
+java PreferencesV47Test 0 PreferencesV47Test PASS: migration, themes, export quality, format. | 
+java LiveScanRulesV472Test 0 LiveScanRulesV472Test PASS | 
+java LivePageGateV593Test 0 LivePageGateV593Test PASS | 
+java LiveScanV594Test 0 LiveScanV594Test PASS | 
+java LiveScanV595Test 0 V5.9.5 live scanner PASS: rapid gate, tremor, compact screens, stale/dropout and panning. | 
+java LiveScanV596Test 0 LiveScanV596Test PASS: stacked color sheet, inner label rejection and guided still-image crop. | 
+java LiveScanV597Test 0 LiveScanV597Test PASS: pale stack, interior seam probe and label rejection. | 
+java LiveScanV598Test 0 LiveScanV598Test PASS | 
+java LiveScanV599Test 0 LiveScanV599Test PASS | 
+java LiveQuadTrackerV475Test 0 LiveQuadTrackerV475Test PASS: jitter 0.0070, outer/inner switch, missing/stale frames, deliberate movement. | 
+java PageOutlineV476Test 0 ror | pale background: 0.0037 max normalized corner error | dark card: 0.0046 max normalized corner error | perspective: 0.0193 max normalized corner error | large page: 0.0046 max normalized corner error | textured: 0.0033 max normalized corner error | colored textured: 0.0035 max normalized corner error | stacked 220: 0.0057 max normalized corner error | colored stacked 220: 0.0057 max normalized corner error | stacked 216: 0.0129 max normalized corner error | colored stacked 216: 0.0129 max normalized corner error | colour document with address window: 0.0059 max normalized corner error | PageOutlineV476Test PASS | 
+java PageOutlineV477Test 0 angled blank page on patterned floor: 0.0019 normalized corner error | dark patterned floor: 0.0019 normalized corner error | bright patterned floor: 0.0019 normalized corner error | limited-range YUV patterned floor: 0.0019 normalized corner error | PageOutlineV477Test PASS | 
+java PdfCanvasRulesV48Test 0 V4.8 PASS: 243 image placements, invalid input rejection, faint ink, unchanged paper/color. | 
+java V49RegressionTest 0 paper paper=255 ink=189 contrast=66 | paper_gray paper=255 ink=197 contrast=58 | document paper=255 ink=152 contrast=103 | bw paper=255 ink=0 contrast=255 | mono paper=255 ink=120 contrast=135 | V4.9 native rules PASS: 5 filters, buffer, color, brightness, 721 rotation angles, OCR bounds. | 
+java V50RegressionTest 0 V5.0 PASS: OCR tile coverage, duplicate rejection, verified archive copy/no overwrite/empty rejection. | 
+
+TOTAL 74
+python tests/check_v41_source.py 0 V4.1.1 source-contract checks passed (not an Android runtime test). | 
+python tests/check_v42_source.py 0 V4.2 source-contract checks passed (not Android runtime). | 
+python tests/check_v43_source.py 0 V4.3 source-contract checks PASS (not Android runtime). | 
+python tests/check_v44_source.py 0 V4.4 source-contract checks PASS (not Android runtime). | 
+python tests/check_v45_source.py 0 V4.5 source-contract checks PASS (not Android runtime). | 
+python tests/check_v472_source.py 0 V4.7.2 source checks passed. | 
+python tests/check_v476_source.py 0 V4.7.6 source-contract checks PASS (not Android runtime). | 
+python tests/check_v477_source.py 0 V4.7.7 source-contract checks PASS (not Android runtime). | 
+python tests/check_v47_source.py 0 V4.7 source-contract checks PASS (not Android runtime). | 
+python tests/check_v48_source.py 0 V4.8 source-contract checks PASS (not Flutter/Android runtime). | 
+python tests/check_v49_source.py 0 V4.9 source-contract checks PASS (not Flutter/Android runtime). | 
+python tests/check_v50_source.py 0 V5.0 source checks PASS: 31 stable tool IDs; gesture handles, exact edit path, OCR detail, archive integrity, live preview. Not device execution. | 
+python tests/check_v51_source.py 0 V5.1 source checks PASS: test ad IDs, consent gate, no live payments, home only, workflow. | 
+python tests/check_v52_source.py 0 V5.2 source checks PASS: archive metadata, sort, thumbnails, picker, 31 tool IDs. Not Flutter runtime. | 
+python tests/check_v53_source.py 0 V5.3 source checks PASS: PDF marks, OCR words, history, translations and grid controls. Not runtime. | 
+python tests/check_v54_source.py 0 V5.4 source checks PASS: discovery, persistent folder grants, bundled PDF counts, drawing controls, grid drag and locale regression. | 
+python tests/check_v55_source.py 0 V5.5 source checks PASS: permission gate, shared storage boundaries, thumbnails, 3 guide editions, annotation eraser, reset and 31 functions. Not device execution. | 
+python tests/check_v56_source.py 0 V5.6 source checks PASS: direct permission, background discovery, slim home, clipped ink, reset, launcher, translations and 31 functions. Not device execution. | 
+python tests/check_v57_source.py 0 V5.7 source checks PASS: launcher, splash, filenames, vector template studio, page rail, search and notes. Not runtime. | 
+python tests/check_v58_source.py 0 V5.8 source checks PASS: drag eraser, native font preservation, secure account gate, verified billing contract, 3-language 10/7 page guides, 31 functions. Not device execution. | 
+python tests/check_v591_source.py 0 V5.9.1 source contracts PASS: isolated photos, registration, verification, Firebase config and permanent signing. Not Android runtime. | 
+python tests/check_v592_source.py 0 V5.9.2 source contracts PASS: immediate name update, localized mail, bounded shutter retries, original animated tour and versioned guides. Not Android runtime. | 
+python tests/check_v593_source.py 0 V5.9.3 source checks PASS: visual preview only, price separation, settings, reader rail and conservative live gate. Not device execution. | 
+python tests/check_v594_source.py 0 V5.9.4 source checks PASS (not Android runtime). | 
+python tests/check_v595_source.py 0 V5.9.5 source contract PASS: verified tracking, one downloads row, separate guide reader, replay motion. Not device execution. | 
+python tests/check_v596_source.py 0 V5.9.6 source contract PASS: home, editorial images, stacked-page detection, guided crop. Not device execution. | 
+python tests/check_v597_source.py 0 V5.9.7 source PASS: 64 unique assets, 30+1 tools, animation lifecycle, nested scan and reader cache. Not device execution. | 
+python tests/check_v598_source.py 0 V5.9.8 source PASS: manual capture gate, crop session, source PDF edits, brand assets, storage and consent. Not device execution. | 
+python tests/check_v599_source.py 0 V5.9.9 source PASS (not Android runtime) | 
+python tests/check_v59_source.py 1 Traceback (most recent call last): |   File "/tmp/work702/tests/check_v59_source.py", line 13, in <module> |     config_path=Path(os.environ['TOSPIK_FIREBASE_CONFIG_PATH']) |                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ |   File "<frozen os>", line 717, in __getitem__ | KeyError: 'TOSPIK_FIREBASE_CONFIG_PATH' | 
+python tests/check_v600_source.py 0 V6.0 source contracts PASS; not Flutter/Android runtime. | 
+python tests/check_v601_source.py 0 V6.1 source contracts PASS; actual build/device tests still required. | 
+python tests/check_v602_source.py 0 V6.2 source contracts PASS; real APK/device tests are separate. | 
+python tests/check_v603_source.py 0 V6.3 source checks PASS (not Android runtime). | 
+python tests/check_v64_source.py 0 V6.4 source checks PASS (not Android runtime). | 
+python tests/check_v65_source.py 0 V6.5 source checks PASS (not Android runtime). | 
+python tests/check_v661_source.py 0 V6.6.1 PASS: reverse format source contracts, not Android runtime. | 
+python tests/check_v662_source.py 0 V6.6.2 PASS: account/permission, preview, paging, mutation, connected-card and direct-tool source contracts; not runtime. | 
+
+TOTAL 74
+python tests/check_v663_source.py 0 V6.6.3 PASS: shared account, scope, quota, action and legal source contracts; not runtime. | V6.6.3 build identifier collision regression: PASS | 
+python tests/check_v664_source.py 0 V6.6.4 PASS: 43 tool IDs, localization, Drive scope/capability safety, header and premium source contracts. | 
+python tests/check_v665_source.py 0 V6.6.5 source contracts PASS: favorites, genuine source picker, contextual Drive action, progress, form draft, logo panels, numeric XLSX. | 
+python tests/check_v666_source.py 0 V6.6.6 source contracts PASS (not Android runtime). | 
+python tests/check_v667_source.py 0 V6.6.7 integration contracts PASS (not Flutter/Android execution). | 
+python tests/check_v668_source.py 0 V6.6.8 source integration PASS (not runtime). | 
+python tests/check_v669_source.py 0 V6.6.9 source and asset contracts PASS. | 
+python tests/check_v66_source.py 0 V6.6 PASS: source wiring, asset set, progress/cancel and cloud scope contracts; not runtime. | 
+python tests/check_v670_source.py 0 V6.7.0 integration contracts PASS | 
+python tests/check_v671_source.py 0 V6.7.1 source integration PASS (not device execution) | 
+python tests/check_v672_source.py 0 V6.7.2 source integration PASS (not device execution) | 
+python tests/check_v673_source.py 0 V6.7.3 source checks PASS (not Android execution) | 
+python tests/check_v674_source.py 0 V6.7.4 integration checks PASS (not Android execution) | 
+python tests/check_v675_source.py 0 V6.7.5 integration checks PASS (not Android execution) | 
+python tests/check_v676_source.py 0 V676 source integration PASS | 
+python tests/check_v678_source.py 0 V678 integration and package preservation PASS | 
+python tests/check_v679_source.py 0 V679 integration PASS | 
+python tests/check_v680_source.py 0 V680 source integration PASS (not runtime) | 
+python tests/check_v681_source.py 0 V681 source wiring PASS (not Android runtime) | 
+python tests/check_v682_source.py 0 V682 integration and preservation checks PASS (not device execution) | 
+python tests/check_v684_source.py 0 V684 source wiring PASS | 
+python tests/check_v685_source.py 0 V685 source wiring PASS | 
+python tests/check_v688_source.py 0 V688 source routing PASS | 
+python tests/check_v689_source.py 0 V6.8.9 integration source checks PASS | 
+python tests/check_v690_source.py 0 V6.9.0 integration checks PASS | 
+python tests/check_v692_source.py 0 V692 integration source checks PASS | 
+python tests/check_v693_source.py 0 V693 source checks PASS | 
+python tests/check_v694_source.py 0 V694 source checks PASS | 
+python tests/check_v695_source.py 0 V695 source integration checks PASS (not Android runtime validation) | 
+python tests/check_v696_source.py 0 V696 source routing checks PASS (not Android runtime validation) | 
+python tests/check_v697_source.py 0 V697 source integration PASS (not Android runtime validation) | 
+python tests/check_v698_source.py 0 V698 source PASS | 
+python tests/check_v699_source.py 0 V699 integration source checks PASS (not Android runtime validation) | 
+python tests/check_v700_source.py 0 V700 source integration PASS (not Android/Flutter validation) | 
+python tests/check_v701_source.py 0 V701 source integration PASS (not Android execution) | 
+python tests/check_v702_source.py 0 V702 compression integration source PASS (not Android execution) | 
+
+Paketleme tekrar kontrolleri: V5.9 PASS, V701 PASS, V702 source PASS, V702 Java PASS.
