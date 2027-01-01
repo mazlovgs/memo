@@ -30,8 +30,16 @@ void main(){
    return null;
   });
   addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
-  await tester.pumpWidget(MaterialApp(home:officeEditorV692(fixture(),(){})));await tester.pumpAndSettle();
-  expect(find.text('Kaydedilmemiş düzenleme bulundu'),findsOneWidget);
+  await tester.pumpWidget(MaterialApp(home:officeEditorV692(fixture(),(){})));
+  // load() awaits the recovery decision while its indeterminate progress
+  // indicator is still mounted. Waiting for all frames to settle here would
+  // deadlock the test: first wait for the dialog, then make the decision.
+  final recoveryTitle=find.text('Kaydedilmemiş düzenleme bulundu');
+  for(var i=0;i<100&&recoveryTitle.evaluate().isEmpty;i++){
+    await tester.pump(const Duration(milliseconds:20));
+  }
+  expect(recoveryTitle,findsOneWidget);
+  await tester.pump(const Duration(milliseconds:350));
   await tester.tap(find.text('Kurtar'));await tester.pumpAndSettle();
   expect(find.text('Recovered text'),findsOneWidget);
   await tester.tap(find.byKey(const ValueKey('office-search-v700')));await tester.pumpAndSettle();
