@@ -532,6 +532,25 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("COMPARISON",e.message,null)}}
                         }
                     }
+                    "scanRecoveryV714" -> {
+                        val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
+                        ioExecutor.execute {
+                            try{
+                                val root=File(noBackupFilesDir,"scan_recovery_v714")
+                                val value:Any=when(args["op"]){
+                                    "read"->ScanRecoveryV714.read(root)
+                                    "write"->{
+                                        val paths=(args["paths"] as? List<*>)?.map{it as? String ?: error("Invalid scan media")}?:error("Missing scan media")
+                                        ScanRecoveryV714.write(root,listOf(File(cacheDir,"scans"),File(cacheDir,"signatures")),args["payload"] as? String ?: error("Missing scan state"),paths)
+                                        true
+                                    }
+                                    "clear"->{ScanRecoveryV714.clear(root);true}
+                                    else->error("Unknown scan recovery operation")
+                                }
+                                runOnUiThread{result.success(value)}
+                            }catch(_:Exception){runOnUiThread{result.error("SCAN_RECOVERY","Scan draft unavailable",null)}}
+                        }
+                    }
                     "officeDraftV700" -> {
                         val args=call.arguments as? Map<*,*> ?: emptyMap<String,Any>()
                         ioExecutor.execute {

@@ -35,6 +35,7 @@ part 'office_editor_v679.dart';
 part 'signature_placement_v701.dart';
 part 'scanner_v693.dart';
 part 'count_studio_v705.dart';
+part 'scan_recovery_v714.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
 const defaultFavoriteToolsV667 = <String>[
@@ -1442,6 +1443,54 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     }
   }
 
+  Future<void> _scanJournalQueueV714=Future<void>.value();
+  bool _scanJournalWarnedV714=false;
+  Future<bool> _checkpointScanV714(List<ScanPageDraft> pages,String? profile) async {
+    if(pages.isEmpty||pages.length>200)return false;
+    String payload; List<String> paths;
+    try{payload=scanDraftPayloadV714(pages,profile);paths=scanDraftMediaV714(pages);}
+    catch(_){return false;}
+    final task=_scanJournalQueueV714.then((_)=>_channel.invokeMethod<bool>('scanRecoveryV714',{'op':'write','payload':payload,'paths':paths}));
+    _scanJournalQueueV714=task.then<void>((_){},onError:(Object _,StackTrace __){});
+    try{return await task==true;}
+    on MissingPluginException{return false;}
+    catch(_){
+      if(mounted&&!_scanJournalWarnedV714){_scanJournalWarnedV714=true;_notify(_v670('Tarama taslağı saklanamadı. Belgenizi kaydedin.','Scan draft could not be stored. Save your document.','Scanentwurf konnte nicht gespeichert werden. Dokument speichern.'));}
+      return false;
+    }
+  }
+  Future<bool> _clearScanRecoveryV714()async{
+    await _scanJournalQueueV714;
+    try{return await _channel.invokeMethod<bool>('scanRecoveryV714',{'op':'clear'})==true;}
+    on MissingPluginException{return true;}
+    catch(_){if(mounted)_notify(_v670('Tarama taslağı temizlenemedi.','Scan draft could not be cleared.','Scanentwurf konnte nicht gelöscht werden.'));return false;}
+  }
+  // Called before starting a new scanner session. A pending session is never
+  // overwritten merely because the user opens a different scanner mode.
+  Future<bool> _offerScanRecoveryV714()async{
+    ({String? profile,List<ScanPageDraft> pages})? recovered;
+    bool corrupt=false;
+    try{
+      final record=await _channel.invokeMapMethod<String,dynamic>('scanRecoveryV714',{'op':'read'});
+      if(record==null||record.isEmpty)return false;
+      recovered=scanDraftRestoreV714(record['payload'] as String,Map<String,String>.from(record['paths'] as Map));
+    }on MissingPluginException{return false;}
+    catch(_){corrupt=true;}
+    if(!mounted)return true;
+    final choice=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_v670('Kaydedilmemiş tarama','Unsaved scan','Nicht gespeicherter Scan')),
+      content:Text(corrupt?_v670('Taslak okunamadı. Silmeden yeni tarama başlatılmaz.','Draft could not be read. Discard it before starting a new scan.','Entwurf nicht lesbar. Vor einem neuen Scan verwerfen.'):
+        _v670('${recovered!.pages.length} sayfalık yerel taslak bulundu.','Local draft found (${recovered!.pages.length} pages).','Lokaler Entwurf gefunden (${recovered!.pages.length} Seiten).')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,'cancel'),child:const _UiText('İptal')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,'discard'),child:Text(_v670('Taslağı sil','Discard draft','Entwurf löschen'))),
+        if(!corrupt)FilledButton(onPressed:()=>Navigator.pop(ctx,'restore'),child:Text(_v670('Kurtar','Recover','Wiederherstellen')))],
+    ));
+    if(!mounted)return true;
+    if(choice=='discard')return !await _clearScanRecoveryV714();
+    if(choice=='restore'&&recovered!=null)await _reviewScanBatch(recovered.pages,profile:recovered.profile,restoredV714:true);
+    return true;
+  }
+
   bool _scannerRouteActive = false;
   bool _bookTransitionV672=false;
   final _scanSettingsV598 = _ScanSessionSettings();
@@ -1474,6 +1523,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _scannerRouteActive = true;
     try {
       setState(() => fabMenuOpen = false);
+      if(await _offerScanRecoveryV714()||!mounted)return;
       String? profile;
       var pages=await _captureScanSession(const [],onProfileV677:(v){profile=v;if(mounted)setState(()=>_bookTransitionV672=v=='Kitap Tara');});
       if(!mounted||pages.isEmpty)return;
@@ -1490,6 +1540,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _scannerRouteActive=true;
     if(profile=='Kitap Tara')setState(()=>_bookTransitionV672=true);
     try{
+      if(await _offerScanRecoveryV714()||!mounted)return;
       var pages=await _captureScanSession(const [],profile:profile);
       if(!mounted||pages.isEmpty)return;
       if(_cardProfileV677(profile)&&pages.length!=2){
@@ -1605,25 +1656,32 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _scannerRouteActive = true;
     try {
       setState(() => fabMenuOpen = false);
+      if(await _offerScanRecoveryV714()||!mounted)return;
       final pages = await _pickScanGalleryPages();
       if (pages.isNotEmpty && mounted) await _reviewScanBatch(pages);
     } finally { _scannerRouteActive = false; }
   }
 
-  Future<void> _reviewScanBatch(List<ScanPageDraft> pages, {String? profile}) async {
+  Future<void> _reviewScanBatch(List<ScanPageDraft> pages, {String? profile,bool restoredV714=false}) async {
     if(profile=='Akıllı Sayım'){
       if(pages.isNotEmpty&&mounted)await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_CountStudioV705(
         path:pages.first.sourcePath,channel:_channel,onSave:(path)=>_registerOutputs([path],'Akıllı Sayım',strictIndex:true))));
       return;
     }
+    _scanJournalWarnedV714=false;
+    var savedCheckpoint=restoredV714||await _checkpointScanV714(pages,profile);
     while (mounted) {
+      var discardedV714=false;
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
-        builder: (_) => _ScanBatchPage(initialPages: pages, idMode:_cardProfileV677(profile),initialActionV677:profile,renderOcrV684:(draft)=>_renderCroppedPreview(draft,maxSide:3000),renderPreviewV693:(draft)=>_renderCroppedPreview(draft,maxSide:1400),
+        builder: (_) => _ScanBatchPage(initialPages: pages,initialCheckpointV714:savedCheckpoint,onCheckpointV714:(p)=>_checkpointScanV714(p,profile),onDiscardV714:()=>discardedV714=true,restoredV714:restoredV714, idMode:_cardProfileV677(profile),initialActionV677:profile,renderOcrV684:(draft)=>_renderCroppedPreview(draft,maxSide:3000),renderPreviewV693:(draft)=>_renderCroppedPreview(draft,maxSide:1400),
           retake:_cardProfileV677(profile)?(int side)=>_captureScanSession(const [],profile:profile,retakeIdSide:side):null, capture: (existing)async{final added=await _captureScanSession(existing,profile:profile);return profile=='Kitap Tara'?_splitBookPagesV670(added):added;},
           gallery: ()async{final added=await _pickScanGalleryPages(profile:profile);return profile=='Kitap Tara'?_splitBookPagesV670(added):added;}, edit: (draft) => _editScanPath(draft.sourcePath, existing: draft, skipCrop: true,profile:profile))));
-      if (!mounted || accepted == null || accepted.isEmpty) return;
+      if (!mounted) return;
+      if(accepted==null||accepted.isEmpty){if(discardedV714)await _clearScanRecoveryV714();return;}
       pages = accepted;
-      if (await _saveScanDraftWithDialog(pages,profile:profile)) return;
+      savedCheckpoint=await _checkpointScanV714(pages,profile);
+      if(!mounted)return;
+      if (await _saveScanDraftWithDialog(pages,profile:profile)){await _clearScanRecoveryV714();return;}
     }
   }
 
@@ -3354,7 +3412,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.3',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.4',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -6118,7 +6176,10 @@ class _ScanBatchPage extends StatefulWidget {
   final Future<List<ScanPageDraft>> Function(int)? retake;
   final Future<String?> Function(ScanPageDraft)? renderOcrV684;
   final Future<String?> Function(ScanPageDraft)? renderPreviewV693;
-  const _ScanBatchPage({required this.initialPages, required this.capture, required this.gallery, required this.edit,this.idMode=false,this.retake,this.initialActionV677,this.renderOcrV684,this.renderPreviewV693});
+  final Future<bool> Function(List<ScanPageDraft>)? onCheckpointV714;
+  final VoidCallback? onDiscardV714;
+  final bool initialCheckpointV714,restoredV714;
+  const _ScanBatchPage({required this.initialPages, required this.capture, required this.gallery, required this.edit,this.idMode=false,this.retake,this.initialActionV677,this.renderOcrV684,this.renderPreviewV693,this.onCheckpointV714,this.onDiscardV714,this.initialCheckpointV714=false,this.restoredV714=false});
   @override
   State<_ScanBatchPage> createState() => _ScanBatchPageState();
 }
@@ -6128,10 +6189,19 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
   bool _busy = false;
   bool _organize = false;
   int _selected = 0;
+  late bool _draftStoredV714=widget.initialCheckpointV714;
+  int _draftRevisionV714=0;
+  Future<void> _checkpointV714()async{
+    final fn=widget.onCheckpointV714;if(fn==null)return;
+    final revision=++_draftRevisionV714;
+    if(mounted)setState(()=>_draftStoredV714=false);
+    final saved=await fn(List<ScanPageDraft>.of(_pages));
+    if(mounted&&revision==_draftRevisionV714)setState(()=>_draftStoredV714=saved);
+  }
   @override void initState(){
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(!mounted||_pages.isEmpty)return;
+      if(!mounted||_pages.isEmpty||widget.restoredV714)return;
       if(widget.initialActionV677=='Metin OCR')unawaited(_act(()=>_scanTextV675(_pages.first)));
       if(['İmza','Görsel düzenle','Akıllı Sil'].contains(widget.initialActionV677))unawaited(_act(()=>_editPage(0)));
     });
@@ -6235,10 +6305,10 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
         TextButton.icon(onPressed: _busy ? null : () => _act(() => _editPage(index)),
           icon: const Icon(Icons.tune), label: const _UiText('Sayfayı düzenle')),
         if(_pages.length>1&&widget.renderPreviewV693!=null)TextButton.icon(onPressed:_busy?null:()=>_act(()=>_applyFilterToAllV693(index)),icon:const Icon(Icons.playlist_add_check),label:Text(_v670('Toplu uygula','Batch','Stapel'))),
-        if(!widget.idMode)TextButton.icon(label:Text(_v670('Çoğalt','Duplicate','Duplizieren')),onPressed:_busy?null:()=>setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;}),icon:const Icon(Icons.control_point_duplicate)),
+        if(!widget.idMode)TextButton.icon(label:Text(_v670('Çoğalt','Duplicate','Duplizieren')),onPressed:_busy?null:(){setState((){_pages.insert(index+1,duplicateScanPageV693(page,'${DateTime.now().microsecondsSinceEpoch}-copy'));_selected=index+1;});unawaited(_checkpointV714());},icon:const Icon(Icons.control_point_duplicate)),
         if(!widget.idMode)TextButton.icon(label:Text(_v670('Sil','Delete','Löschen')),onPressed:_busy||_pages.length<=1?null:(){
-          final removed=_pages[index];setState((){_pages.removeAt(index);_selected=math.min(index,_pages.length-1);});
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Sayfa silindi','Page removed','Seite entfernt')),action:SnackBarAction(label:_v670('Geri al','Undo','Rückgängig'),onPressed:(){if(mounted&&!_busy&&!_pages.any((p)=>p.id==removed.id))setState((){final at=math.min(index,_pages.length);_pages.insert(at,removed);_selected=at;});})));
+          final removed=_pages[index];setState((){_pages.removeAt(index);_selected=math.min(index,_pages.length-1);});unawaited(_checkpointV714());
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('Sayfa silindi','Page removed','Seite entfernt')),action:SnackBarAction(label:_v670('Geri al','Undo','Rückgängig'),onPressed:(){if(mounted&&!_busy&&!_pages.any((p)=>p.id==removed.id)){setState((){final at=math.min(index,_pages.length);_pages.insert(at,removed);_selected=at;});unawaited(_checkpointV714());}})));
         },icon:const Icon(Icons.delete_outline)),
       ]),
       if(widget.idMode)_IdQualityV675(key:ValueKey(page.processedPreviewPath??page.sourcePath),path:page.processedPreviewPath??page.sourcePath),
@@ -6261,12 +6331,12 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
       ],
     ));
     _confirmingClose = false;
-    if(mounted && discard == true) Navigator.pop(context);
+    if(mounted && discard == true) {widget.onDiscardV714?.call();Navigator.pop(context);}
   }
   Future<void> _act(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
-    try { await action(); }
+    try { await action(); if(mounted)await _checkpointV714(); }
     catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: _UiText('Sayfa hatası: $e'))); }
     finally { if (mounted) setState(() => _busy = false); }
   }
@@ -6285,6 +6355,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
           tooltip: _ui(_organize ? 'Sayfa önizlemesi' : 'Sayfaları sırala ve sil'),
         )]),
       body: Column(children: [
+        if(widget.onCheckpointV714!=null&&_draftStoredV714)Padding(padding:const EdgeInsets.fromLTRB(12,4,12,2),child:Text(_v670('Tarama taslağı cihazda saklandı','Scan draft stored on device','Scanentwurf lokal gespeichert'),style:Theme.of(context).textTheme.labelSmall)),
         if (_organize)
           const Padding(padding: EdgeInsets.all(14), child: _UiText('Sayfaları sürükleyerek sırala.')),
         Expanded(child: !_organize ? _pageReview() : ReorderableListView.builder(
@@ -6292,7 +6363,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
           buildDefaultDragHandles: false,
           onReorder: (oldIndex, newIndex) {
             if (_busy) return;
-            setState(() { if (newIndex > oldIndex) newIndex--; _pages.insert(newIndex, _pages.removeAt(oldIndex)); _selected = newIndex; });
+            setState(() { if (newIndex > oldIndex) newIndex--; _pages.insert(newIndex, _pages.removeAt(oldIndex)); _selected = newIndex; });unawaited(_checkpointV714());
           },
           itemBuilder: (_, i) {
             final page = _pages[i];
@@ -6303,7 +6374,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
                 subtitle: TextButton(onPressed: _busy ? null : () => _act(() => _editPage(i)),
                   child: const _UiText('Düzenle / yeniden kırp')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(onPressed: _busy ? null : () => setState(() { _pages.removeAt(i); _selected = _pages.isEmpty ? 0 : _selected.clamp(0, _pages.length - 1).toInt(); }), icon: const Icon(Icons.delete_outline), tooltip: _ui('Sil')),
+                  IconButton(onPressed: _busy||_pages.length<=1 ? null : () {setState(() { _pages.removeAt(i); _selected = _selected.clamp(0, _pages.length - 1).toInt(); });unawaited(_checkpointV714());}, icon: const Icon(Icons.delete_outline), tooltip: _ui('Sil')),
                   if (!_busy) ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                 ]),
               ));
