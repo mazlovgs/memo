@@ -16,7 +16,7 @@ object OfficeMediaV689 {
         ZipFile(source).use{zip->
             for(obj in objects){
                 val path=obj["mediaPath"] as? String?:continue
-                if(!path.matches(Regex("(word/media/img[0-9]+|xl/media/source[0-9]+_[0-9]+)\\.(jpg|png)")))continue
+                if(!path.matches(Regex("(word/media/img[0-9]+|xl/media/source[0-9]+_[0-9]+|ppt/media/slide[0-9]+_image[0-9]+)\\.(jpg|png)")))continue
                 val entry=zip.getEntry(path)?:continue
                 if(entry.size !in 1..(12L*1024*1024))continue
                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}

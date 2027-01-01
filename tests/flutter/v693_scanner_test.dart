@@ -4,7 +4,9 @@ import 'package:tospik_pdf_app/main.dart';
 void main(){
   test('category profiles and capture defaults preserve distinct modes',(){
     final ids=scannerCategoriesV693.expand((c)=>c.$5).toList();
-    expect(ids.length,18);
+    expect(ids.length,19);
+    expect(scannerCategoryV693('PowerPoint'),scannerCategoryV693('Word'));
+    expect(scannerBatchDefaultV693('PowerPoint'),true);
     expect(ids.toSet().length,ids.length);
     expect(scannerCategoryV693('Kimlik Tara'),scannerCategoryV693('Pasaport'));
     expect(scannerCategoryV693('Banka Kartı'),scannerCategoryV693('Ehliyet'));

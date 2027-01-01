@@ -1,0 +1,70 @@
+{
+  "environment": "desktop Java ImageIO + PyMuPDF; not Android PDFBox",
+  "source_bytes": 20857786,
+  "pages": 19,
+  "eligible_images": 19,
+  "original_unchanged": true,
+  "seconds": 11.284,
+  "results": [
+    {
+      "level": "low",
+      "original_bytes": 20857786,
+      "output_bytes": 4688705,
+      "changed": 19,
+      "pages": 19,
+      "geometry_content_text_links_equal": true,
+      "minimum_render_psnr_db": 41.946,
+      "minimum_edge_retention": 0.999895,
+      "maximum_mae": 1.47127,
+      "maximum_color_mae": 2.61945,
+      "quality_counts": {
+        "94": 19
+      }
+    },
+    {
+      "level": "medium",
+      "original_bytes": 20857786,
+      "output_bytes": 3582357,
+      "changed": 19,
+      "pages": 19,
+      "geometry_content_text_links_equal": true,
+      "minimum_render_psnr_db": 39.216,
+      "minimum_edge_retention": 0.996055,
+      "maximum_mae": 1.99731,
+      "maximum_color_mae": 3.35185,
+      "quality_counts": {
+        "90": 19
+      }
+    },
+    {
+      "level": "high",
+      "original_bytes": 20857786,
+      "output_bytes": 2730699,
+      "changed": 19,
+      "pages": 19,
+      "geometry_content_text_links_equal": true,
+      "minimum_render_psnr_db": 36.721,
+      "minimum_edge_retention": 0.972279,
+      "maximum_mae": 2.57758,
+      "maximum_color_mae": 4.27909,
+      "quality_counts": {
+        "84": 19
+      }
+    },
+    {
+      "level": "custom",
+      "original_bytes": 20857786,
+      "output_bytes": 2525717,
+      "changed": 19,
+      "pages": 19,
+      "geometry_content_text_links_equal": true,
+      "minimum_render_psnr_db": 36.064,
+      "minimum_edge_retention": 0.961802,
+      "maximum_mae": 2.73688,
+      "maximum_color_mae": 4.43381,
+      "quality_counts": {
+        "82": 19
+      }
+    }
+  ]
+}

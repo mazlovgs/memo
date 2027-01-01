@@ -1,0 +1,9 @@
+V7.0.3 — Telefon kabul testleri
+1. V7.0.2 + HOTFIX1 üzerine PATCH, GitHub tam analiz/Flutter/Kotlin/APK sonucunu kontrol et.
+2. Aynı orijinal 19 sayfalık PDF ile Kayıpsız, Hafif, Dengeli, Güçlü ve Özel profillerini ayrı ayrı dene; önceki çıktıyı tekrar kaynak yapma. Yerel test kopyası 19.89 MiB, ilk telefon kaynağı 19.98 MB; farklı dosyalar. Her profilde boyut analizi ve yeniden kodlanan görsel/adayı/ret nedeni ekranını gönder. Masaüstü güçlü profil 2.60 MiB referanstır, telefon garantisi değil.
+3. 19 sayfanın sırası, yönü, küçük yazılar, imzalar, kaşeler ve renkleri yakınlaştırarak karşılaştır. Kayıpsızda piksel kaybı olmamalı. Kaynak dosya değişmemeli.
+4. User Guide 2.51 MB belgesini ve doğal seçilebilir metinli PDF'yi de dene. Metin, vektör, bağlantı ve form korunmalı; küçültülemeyen dosyada doğru sonuç gösterilmeli.
+5. İptal et, yeniden işle; büyük PDF'de kapanma kontrolü. İmzalı/şifreli test belgelerini bozma.
+6. Kamera > Office > PowerPoint. EARTH/Alkmene gibi kişisel veri içermeyen sayfa tara. Gerçek .pptx üretimi, fotoğraf ve metinlerin ayrılığı, düzenlenebilir metin, font, renk, punto, hizalama; kaydet ve yeniden aç. İki sayfadan iki slayt dene. Harici Office okuyucusunda nesneleri seç. Uygulama içi PPT resim taşıma/kırpma henüz açık.
+7. Registration Form PDF→Excel, kamera Excel/Word, QR/Barkod, kitap, serbest imza, Akıllı Sil/Form, Premium/test düğmesi ve 43 araç regresyonu.
+8. Ekran görüntülerinde banka bilgisi ve giriş QR kodlarını maskele; kişisel belgeyi GitHub'a ekleme.

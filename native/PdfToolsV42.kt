@@ -1,5 +1,6 @@
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
@@ -192,10 +193,43 @@ class PdfToolsV42(private val context: Context) {
     // Only opaque, eight-bit RGB/gray images with normal decoding and a known
     // color interpretation are lossy candidates. Keep masks, unknown ICC/CMYK,
     // 1-bit line art and all PDF text intact.
-    private fun recompress(doc: PDDocument, image: PDImageXObject, side: Int, quality: Float): PDImageXObject? {
+    private fun scanQualityV703(original:Bitmap,candidate:Bitmap):Boolean {
+        if(original.width!=candidate.width||original.height!=candidate.height)return false
+        val w=original.width;val h=original.height
+        val stride=kotlin.math.ceil(kotlin.math.sqrt(w.toDouble()*h/1_000_000.0)).toInt().coerceAtLeast(1)
+        val a=IntArray(w);val b=IntArray(w);val nextA=IntArray(w);val nextB=IntArray(w)
+        val score=ScanCompressionV703.Quality()
+        for(y in 0 until h-1 step stride){
+            if(y%32==0)OperationProgressV64.check()
+            original.getPixels(a,0,w,0,y,w,1);candidate.getPixels(b,0,w,0,y,w,1)
+            original.getPixels(nextA,0,w,0,y+1,w,1);candidate.getPixels(nextB,0,w,0,y+1,w,1)
+            score.rows(a,b,nextA,nextB,stride)
+        }
+        return score.accepted()
+    }
+
+    private fun scanJpegV703(bitmap:Bitmap,level:String,quality:Float,originalBytes:Long):ByteArray? {
+        // Scan quality takes precedence over aggressive JPEG settings. Keep the
+        // source raster's dimensions and try a higher quality if details fail.
+        val requested=ScanCompressionV703.quality(level,(quality*100).roundToInt())
+        for(q in listOf(requested,minOf(98,requested+6),98).distinct()){
+            OperationProgressV64.check()
+            val encoded=ByteArrayOutputStream()
+            if(!bitmap.compress(Bitmap.CompressFormat.JPEG,q,encoded))continue
+            if(encoded.size().toLong()+256>=originalBytes)return null
+            val jpeg=encoded.toByteArray()
+            val checkBitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.size,BitmapFactory.Options().apply{inPreferredConfig=Bitmap.Config.ARGB_8888})?:continue
+            try{if(scanQualityV703(bitmap,checkBitmap))return jpeg}finally{checkBitmap.recycle()}
+        }
+        return null
+    }
+
+    private fun recompress(doc: PDDocument, image: PDImageXObject, side: Int, quality: Float, level:String,
+                           pageScan:Boolean, reject:(String)->Unit, scanAccepted:()->Unit): PDImageXObject? {
+        fun skip(reason:String):PDImageXObject? {reject(reason);return null}
         val stream = image.cosObject
-        if (image.width < 160 || image.height < 160 || image.bitsPerComponent != 8 || stream.length < 20_000L) return null
-        if (listOf("Mask", "SMask", "Decode", "OC", "Alternates", "StructParent", "F", "FFilter", "FDecodeParms", "Intent").any { stream.containsKey(key(it)) } || stream.getBoolean(key("ImageMask"), false)) return null
+        if (image.width < 160 || image.height < 160 || image.bitsPerComponent != 8 || stream.length < 20_000L) return skip("small_or_depth")
+        if (listOf("Mask", "SMask", "Decode", "OC", "Alternates", "StructParent", "F", "FFilter", "FDecodeParms", "Intent").any { stream.containsKey(key(it)) } || stream.getBoolean(key("ImageMask"), false)) return skip("protected_dictionary")
         val color = stream.getDictionaryObject(COSName.COLORSPACE)
         val rawFilter = stream.getDictionaryObject(COSName.FILTER)
         val filter = if (rawFilter is COSArray && rawFilter.size() == 1) rawFilter.getObject(0) else rawFilter
@@ -203,30 +237,49 @@ class PdfToolsV42(private val context: Context) {
         val knownRgb = icc != null && icc.getInt(key("N"))==3 && try {
             val bytes=icc.createInputStream().use { input ->
                 val out=ByteArrayOutputStream();val buf=ByteArray(4096)
-                while(true){val n=input.read(buf);if(n<0)break;if(out.size()+n>65536)return null;out.write(buf,0,n)}
+                while(true){val n=input.read(buf);if(n<0)break;if(out.size()+n>65536)return skip("unknown_color");out.write(buf,0,n)}
                 out.toByteArray()
             };CompressionPolicyV702.knownSrgb(bytes)
         } catch (_:Exception){false}
-        if (color != key("DeviceRGB") && color != key("DeviceGray") && !knownRgb) return null
-        if (filter != key("DCTDecode") && filter != key("FlateDecode")) return null
-        if (filter == key("DCTDecode") && stream.containsKey(key("DecodeParms"))) return null
-        if (filter == key("FlateDecode") && color != key("DeviceRGB") && !knownRgb) return null
+        if (color != key("DeviceRGB") && color != key("DeviceGray") && !knownRgb) return skip("unknown_color")
+        if (filter != key("DCTDecode") && filter != key("FlateDecode")) return skip("unsupported_filter")
+        if (filter == key("DCTDecode") && stream.containsKey(key("DecodeParms"))) return skip("protected_dictionary")
+        if (filter == key("FlateDecode") && color != key("DeviceRGB") && !knownRgb) return skip("unknown_color")
+        // New path is only for verified direct full-page RGB Flate scans. Existing
+        // JPEG/ICC photo behavior remains unchanged. Never flatten PDF pages.
+        val guardedScan=pageScan&&filter==key("FlateDecode")&&color==key("DeviceRGB")
+        val pixelCount=image.width.toLong()*image.height
+        if(guardedScan&&pixelCount>4_000_000L)return skip("scan_memory_budget")
         val maxDim = maxOf(image.width, image.height)
-        var sample = maxOf(1, maxDim / side)
-        if (filter == key("FlateDecode") && image.width.toLong()*image.height > 10_000_000L) return null
+        var sample = if(guardedScan)1 else maxOf(1, maxDim / side)
+        if (filter == key("FlateDecode") && pixelCount > 10_000_000L) return skip("memory_budget")
         while ((image.width.toLong() / sample) * (image.height.toLong() / sample) > 10_000_000L) sample++
         var decoded: Bitmap? = null
         var scaled: Bitmap? = null
         try {
-            val bitmap = image.getImage(null, sample) ?: return null
+            val bitmap = image.getImage(null, sample) ?: return skip("decode_failed")
             decoded = bitmap
             if(filter == key("FlateDecode")) {
-                val thumb=Bitmap.createScaledBitmap(bitmap, minOf(128,bitmap.width),minOf(128,bitmap.height),true)
+                val thumb=Bitmap.createScaledBitmap(bitmap, minOf(256,bitmap.width),minOf(256,bitmap.height),true)
                 try {
                     val pixels=IntArray(thumb.width*thumb.height)
                     thumb.getPixels(pixels,0,thumb.width,0,0,thumb.width,thumb.height)
-                    if(!CompressionPolicyV702.photo(pixels,thumb.width,thumb.height))return null
+                    if(guardedScan&&ScanCompressionV703.scanLike(pixels,thumb.width,thumb.height)){
+                        val jpeg=scanJpegV703(bitmap,level,quality,stream.length)?:return skip("scan_quality_or_size")
+                        OperationProgressV64.check()
+                        val replacement=ByteArrayInputStream(jpeg).use{JPEGFactory.createFromStream(doc,it)}
+                        if(replacement.width!=image.width||replacement.height!=image.height)return skip("scan_geometry")
+                        replacement.setInterpolate(image.getInterpolate())
+                        scanAccepted();return replacement
+                    }
                 } finally { if(thumb !== bitmap)thumb.recycle() }
+                // Keep the V702 photograph classifier's original sampling scale.
+                val photoThumb=Bitmap.createScaledBitmap(bitmap,minOf(128,bitmap.width),minOf(128,bitmap.height),true)
+                try {
+                    val pixels=IntArray(photoThumb.width*photoThumb.height)
+                    photoThumb.getPixels(pixels,0,photoThumb.width,0,0,photoThumb.width,photoThumb.height)
+                    if(!CompressionPolicyV702.photo(pixels,photoThumb.width,photoThumb.height))return skip(if(guardedScan)"scan_or_graphic_not_confident" else "protected_graphic")
+                } finally { if(photoThumb !== bitmap)photoThumb.recycle() }
             }
             val factor = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
             val candidate = if (factor < 1f) Bitmap.createScaledBitmap(bitmap,
@@ -235,7 +288,7 @@ class PdfToolsV42(private val context: Context) {
             scaled = candidate
             val encoded = ByteArrayOutputStream()
             check(candidate.compress(Bitmap.CompressFormat.JPEG, (quality * 100).roundToInt(), encoded))
-            if (encoded.size().toLong() + 256L >= stream.length) return null
+            if (encoded.size().toLong() + 256L >= stream.length) return skip("no_size_gain")
             OperationProgressV64.check()
             val replacement = ByteArrayInputStream(encoded.toByteArray()).use { JPEGFactory.createFromStream(doc, it) }
             if(knownRgb)replacement.setColorSpace(image.colorSpace)
@@ -309,10 +362,16 @@ class PdfToolsV42(private val context: Context) {
         var losslessChanged=0
         var inspected=0
         var duplicates=0
+        var scanCandidates=0
+        var scanReencoded=0
+        val reasons=linkedMapOf<String,Int>()
+        fun reject(reason:String){reasons[reason]=(reasons[reason]?:0)+1}
         try {
             val originalBytes = source.length()
             open(path).use { doc ->
                 OperationProgressV64.stage(0,1,1,4)
+                val pageScans=if(level=="lossless")emptySet<COSStream>()else PdfScanEvidenceV703.collect(doc)
+                scanCandidates=pageScans.size
                 val queue = ArrayDeque<PDResources>()
                 val seen = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
                 val replacements = IdentityHashMap<COSStream, PDImageXObject?>()
@@ -340,7 +399,9 @@ class PdfToolsV42(private val context: Context) {
                                         continue
                                     }
                                     if(digest!=null && original==null && canonical.size<2048)canonical[digest]=obj
-                                    val next = if(level=="lossless")null else try { recompress(doc, obj, side, quality) } catch (e:java.util.concurrent.CancellationException){throw e} catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                                    val next = if(level=="lossless")null else try {
+                                        recompress(doc,obj,side,quality,level,pageScans.contains(stream),{reject(it)},{scanReencoded++})
+                                    } catch (e:java.util.concurrent.CancellationException){throw e} catch (_: Exception) { reject("decode_or_encode_error");null } catch (_: OutOfMemoryError) { reject("memory_error");null }
                                     if(next==null && losslessImageV702(stream))losslessChanged++
                                     replacements[stream] = next
                                     if (next != null) changed++
@@ -357,6 +418,8 @@ class PdfToolsV42(private val context: Context) {
                     changed = 0
                     losslessChanged=0
                     duplicates=0
+                    scanReencoded=0
+                    reject("output_not_smaller")
                 }
                 OperationProgressV64.stage(0,1,3,4)
                 PDDocument.load(target, memory()).use { check(it.numberOfPages == doc.numberOfPages) { "PDF sayfa sayısı değişti." } }
@@ -364,7 +427,7 @@ class PdfToolsV42(private val context: Context) {
             OperationProgressV64.stage(0,1,4,4)
             check(target.length() > 0) { "Sıkıştırılmış dosya oluşturulamadı." }
             return mapOf("path" to target.absolutePath, "origBytes" to originalBytes,
-                "newBytes" to target.length(), "changedImages" to changed, "losslessImages" to losslessChanged,"inspectedImages" to inspected,"duplicateImages" to duplicates)
+                "newBytes" to target.length(), "changedImages" to changed, "losslessImages" to losslessChanged,"inspectedImages" to inspected,"duplicateImages" to duplicates, "scanCandidates" to scanCandidates, "scanReencoded" to scanReencoded, "rejectionReasons" to reasons.toMap())
         } catch (e: Exception) {
             out.deleteRecursively()
             throw e

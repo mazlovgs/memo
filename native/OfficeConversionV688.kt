@@ -140,7 +140,8 @@ object OfficeConversionV688 {
         }finally{if(raster!==bitmap)raster.recycle()}
     }
     fun fromImages(context:Context, imagePaths:List<String>,format:String,visualPaths:List<String> = imagePaths):String = OfficeOcrV679.withSessionV688 {
-        require(visualPaths.size==imagePaths.size&&imagePaths.isNotEmpty()&&imagePaths.size<=100&&format in setOf("DOCX","XLSX"))
+        require(visualPaths.size==imagePaths.size&&imagePaths.isNotEmpty()&&imagePaths.size<=100&&format in setOf("DOCX","XLSX","PPTX"))
+        require(format!="PPTX"||imagePaths.size<=50){"En fazla 50 slayt."}
         val temp=File(context.cacheDir,"office688_${System.nanoTime()}").apply{check(mkdirs())}
         val target=File(File(context.cacheDir,"exports").apply{mkdirs()},"scan_${System.nanoTime()}.${format.lowercase()}")
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -159,7 +160,7 @@ object OfficeConversionV688 {
                     val visual=if(visualPaths[i]==path)bitmap else BitmapFactory.decodeFile(visualPaths[i],BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})?:error("Visual source unavailable")
                     try{
                         require(visual.width==bitmap.width&&visual.height==bitmap.height){"OCR/source geometry mismatch"}
-                        if(format=="DOCX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality))
+                        if(format=="DOCX"||format=="PPTX")pages.add(richPage(visual,OfficeOcrV679.layout(bitmap,vision,words),TospikDocumentV688.Source.OCR,"p${i+1}",temp,quality))
                         else{
                             OperationProgressV64.phase("layout")
                             val scale=842.0/maxOf(visual.width,visual.height)
@@ -174,6 +175,8 @@ object OfficeConversionV688 {
             OperationProgressV64.phase("export")
             if(format=="DOCX"){
                 require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)
+            }else if(format=="PPTX"){
+                OfficeDocuments.pptxRichV703(target,pages,temp)
             }else{
                 require(grids.any{it!=null}||rows.any{it.isNotEmpty()}){"Düzenlenebilir hücre bulunamadı."};OfficeDocuments.xlsxLayout(target,grids,rows,false,false,if(views.size==imagePaths.size&&temp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),temp,inlinePictures)
             }

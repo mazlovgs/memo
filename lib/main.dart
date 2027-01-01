@@ -1626,7 +1626,12 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       return false;
     }
     final defaultName = profile!=null?(profile=='Akıllı Sil'?_scanModeLabelV677(profile):_ui(profile))+" "+DateTime.now().toIso8601String().substring(0,10): '${_ui('Belge')} ${processedItems.length + 1}';
-    final officeFormat=profile=='Word'?'DOCX':profile=='Excel'?'XLSX':null;
+    final officeFormat=profile=='Word'?'DOCX':profile=='Excel'?'XLSX':profile=='PowerPoint'?'PPTX':null;
+    if(officeFormat=='PPTX'&&drafts.length>50){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_v670('En fazla 50 slayt.','Up to 50 slides.','Bis zu 50 Folien.'))));
+      return false;
+    }
+    final officeTool=officeFormat=='DOCX'?'PDF -> Word':officeFormat=='PPTX'?'PDF -> PowerPoint':'PDF -> Excel';
     final saveCfg = officeFormat!=null?_ScanSaveConfig(defaultName,officeFormat,_scanQuality,'separate'):await showDialog<_ScanSaveConfig>(
       context: context,
       builder: (_) => _ScanSaveDialog(defaultName: defaultName, pageCount: drafts.length, initialFormat:(_cardProfileV677(profile)||['Pasaport','Vesikalık','Excel','Word','Fiş ve Fatura Tara'].contains(profile))?'PDF':_scanFormat, strings:_strings, profile:profile, initialQuality:_scanQuality=='small'?'small':'balanced',portraitPath:drafts.length==1?drafts.first.processedPreviewPath:null),
@@ -1636,7 +1641,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     setState((){isBusy=true;if(officeFormat!=null){_proCancelEnabledV66=true;_proCancelRequestedV66=false;}});
     _operationSummary = null; _sizeAnalysisV668=null;
     _startProgressSimulation(
-      officeFormat!=null?(officeFormat=='DOCX'?'PDF -> Word':'PDF -> Excel'):saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
+      officeFormat!=null?officeTool:saveCfg.saveAsPdf ? 'PDF Olarak Kaydet' : 'Görsel Olarak Kaydet',
     );
 
     try {
@@ -1668,7 +1673,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if(!mounted)return false;
         // A temporary editable Office document is not registered before the user saves it.
         _progressTimer?.cancel();setState((){showProcessing=false;isBusy=false;_proCancelEnabledV66=false;_proCancelRequestedV66=false;});
-        final tool=officeFormat=='DOCX'?'PDF -> Word':'PDF -> Excel';
+        final tool=officeTool;
         final name='${saveCfg.docName}.${officeFormat.toLowerCase()}';
         final draft=ProcessedItem(path:output,name:name,tool:tool,mimeType:_mimeForPath(output),createdAt:DateTime.now());
         final saved=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_OfficeEditorV679(item:draft,onExternal:()=>openItem(draft),draftModeV688:true)));
@@ -2659,6 +2664,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         var oldTotal = 0;
         var newTotal = 0;
         var inspectedV702=0, changedV702=0, losslessV702=0, duplicatesV702=0;
+        var scanCandidatesV703=0, scanReencodedV703=0;
+        final rejectedV703=<String,int>{};
         final inputs = List<_ToolInput>.of(_toolInputs);
         for (var i = 0; i < inputs.length; i++) {
           final input = inputs[i];
@@ -2678,12 +2685,41 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           changedV702 += (res?['changedImages'] as num?)?.toInt() ?? 0;
           losslessV702 += (res?['losslessImages'] as num?)?.toInt() ?? 0;
           duplicatesV702 += (res?['duplicateImages'] as num?)?.toInt() ?? 0;
+          scanCandidatesV703 += (res?['scanCandidates'] as num?)?.toInt() ?? 0;
+          scanReencodedV703 += (res?['scanReencoded'] as num?)?.toInt() ?? 0;
+          final reasons=res?['rejectionReasons'];
+          if(reasons is Map){
+            for(final e in reasons.entries){
+              final k=e.key,v=e.value;
+              if(k is String&&v is num){rejectedV703[k]=(rejectedV703[k]??0)+v.toInt();}
+            }
+          }
         }
         await _registerOutputs(paths, selectedTool);
         filesFilter = 'PDF';
         _sizeAnalysisV668=(oldTotal,newTotal);
-        _operationSummary = _v670('İncelenen görsel: $inspectedV702 • Yeniden kodlanan: $changedV702 • Kayıpsız: $losslessV702 • Tekrar: $duplicatesV702', 'Images inspected: $inspectedV702 • Re-encoded: $changedV702 • Lossless: $losslessV702 • Duplicates: $duplicatesV702', 'Geprüfte Bilder: $inspectedV702 • Neu kodiert: $changedV702 • Verlustfrei: $losslessV702 • Duplikate: $duplicatesV702') +
-          '${oldTotal == newTotal ? '\n'+_v670('Daha küçük güvenli bir çıktı üretilemedi; kaynak korundu.', 'No smaller safe output; source preserved.', 'Keine kleinere sichere Ausgabe; Quelle erhalten.') : ''}';
+        final summaryLinesV703=<String>[
+          _v670('İncelenen görsel: $inspectedV702 • Yeniden kodlanan: $changedV702 • Kayıpsız: $losslessV702 • Tekrar: $duplicatesV702','Images inspected: $inspectedV702 • Re-encoded: $changedV702 • Lossless: $losslessV702 • Duplicates: $duplicatesV702','Geprüfte Bilder: $inspectedV702 • Neu kodiert: $changedV702 • Verlustfrei: $losslessV702 • Duplikate: $duplicatesV702'),
+          if(scanCandidatesV703>0)_v670('Tam sayfa adayları: $scanCandidatesV703 • Ayrıntı korumalı tarama: $scanReencodedV703','Full-page candidates: $scanCandidatesV703 • Detail-checked scans: $scanReencodedV703','Ganzseitenkandidaten: $scanCandidatesV703 • Detailgeprüfte Scans: $scanReencodedV703'),
+        ];
+        String reasonLabelV703(String key)=>switch(key){
+          'protected_dictionary'||'protected_graphic'||'scan_or_graphic_not_confident'=>_v670('Grafik / korumalı nesne','Protected graphic / object','Geschützte Grafik / Objekt'),
+          'unknown_color'||'unsupported_filter'=>_v670('Renk / biçim','Color / format','Farbe / Format'),
+          'scan_quality_or_size'||'scan_geometry'=>_v670('Tarama kalite sınırı','Scan quality limit','Scan-Qualitätsgrenze'),
+          'memory_budget'||'scan_memory_budget'||'memory_error'=>_v670('Bellek sınırı','Memory limit','Speichergrenze'),
+          'small_or_depth'=>_v670('Küçük / düşük bit derinliği','Small / low bit depth','Klein / geringe Bittiefe'),
+          'no_size_gain'||'output_not_smaller'=>_v670('Boyut kazancı yok','No size gain','Keine Größenersparnis'),
+          _=>_v670('Kodlama sınırı','Encoding limit','Kodierungsgrenze'),
+        };
+        final mergedReasonsV703=<String,int>{};
+        for(final e in rejectedV703.entries){final label=reasonLabelV703(e.key);mergedReasonsV703[label]=(mergedReasonsV703[label]??0)+e.value;}
+        final sortedReasonsV703=mergedReasonsV703.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        if(sortedReasonsV703.isNotEmpty){
+          final detail=sortedReasonsV703.take(3).map((e)=>'${e.key}: ${e.value}').join(' • ');
+          summaryLinesV703.add(_v670('Korumaya alınan adaylar: $detail','Skipped lossy candidates: $detail','Übersprungene Verlustkandidaten: $detail'));
+        }
+        if(oldTotal==newTotal)summaryLinesV703.add(_v670('Daha küçük güvenli bir çıktı üretilemedi; kaynak korundu.','No smaller safe output; source preserved.','Keine kleinere sichere Ausgabe; Quelle erhalten.'));
+        _operationSummary=summaryLinesV703.join('\n');
         statusMessage = _operationSummary!;
       } else if (selectedTool == 'PDF Organize Et') {
         final entries = _organizeEntries!;
@@ -3311,7 +3347,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.2',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.3',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5444,7 +5480,7 @@ const _scanModesV677=<(String?,String,String,String)>[
   ('İmza','İmza','Signature','Unterschrift'),
   ('Akıllı Sil','Akıllı Sil','Smart erase','Intelligent löschen'),
   ('Banka Kartı','Banka kartı','Bank card','Bankkarte'),('Genel Kart','Genel kart','General card','Allgemeine Karte'),('Sertifika','Sertifika','Certificate','Zertifikat'),('Beyaz Tahta','Beyaz tahta','Whiteboard','Whiteboard'),('Fotoğraf İyileştirme','Fotoğraf iyileştirme','Photo enhancement','Foto verbessern'),
-  ('Vesikalık','Vesikalık','Portrait','Passfoto'),('Excel','Excel','Excel','Excel'),('Word','Word','Word','Word'),
+  ('Vesikalık','Vesikalık','Portrait','Passfoto'),('Excel','Excel','Excel','Excel'),('Word','Word','Word','Word'),('PowerPoint','PowerPoint','PowerPoint','PowerPoint'),
 ];
 String _scanModeLabelV677(String? profile){
   final mode=_scanModesV677.firstWhere((m)=>m.$1==profile,orElse:()=>_scanModesV677.first);
@@ -6280,7 +6316,7 @@ class _ScanBatchPageState extends State<_ScanBatchPage> {
             }), icon: const Icon(Icons.photo_library), label: const _UiText('Galeri'))),
           ]),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: widget.initialActionV677=='Word'?Text(_v670('Word düzenleyiciyi aç','Open Word editor','Word-Editor öffnen')):widget.initialActionV677=='Excel'?Text(_v670('Excel düzenleyiciyi aç','Open Excel editor','Excel-Editor öffnen')):_UiText('${_pages.length} sayfayı kaydet'))),
+          SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _busy || _pages.isEmpty || (widget.idMode&&_pages.length!=2) ? null : () => Navigator.pop(context, List<ScanPageDraft>.of(_pages)), icon: const Icon(Icons.picture_as_pdf), label: widget.initialActionV677=='Word'?Text(_v670('Word düzenleyiciyi aç','Open Word editor','Word-Editor öffnen')):widget.initialActionV677=='Excel'?Text(_v670('Excel düzenleyiciyi aç','Open Excel editor','Excel-Editor öffnen')):widget.initialActionV677=='PowerPoint'?Text(_v670('PowerPoint düzenleyiciyi aç','Open PowerPoint editor','PowerPoint-Editor öffnen')):_UiText('${_pages.length} sayfayı kaydet'))),
         ]))),
       ]),
     ));

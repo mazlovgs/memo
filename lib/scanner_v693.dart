@@ -4,7 +4,7 @@ part of 'main.dart';
 const scannerCategoriesV693 = <(String,String,String,IconData,List<String?>)>[
   ('Tara','Scan','Scannen',Icons.document_scanner_outlined,[null,'Kitap Tara','Beyaz Tahta','Fiş ve Fatura Tara']),
   ('Kimlik','Identity','Ausweise',Icons.badge_outlined,['Kimlik Tara','Ehliyet','Pasaport','Banka Kartı','Genel Kart','Sertifika']),
-  ('Office','Office','Office',Icons.description_outlined,['Word','Excel','Metin OCR']),
+  ('Office','Office','Office',Icons.description_outlined,['Word','Excel','PowerPoint','Metin OCR']),
   ('Düzenle','Edit','Bearbeiten',Icons.tune,['İmza','Akıllı Sil','Vesikalık','Fotoğraf İyileştirme']),
   ('QR / Barkod','QR / Barcode','QR / Barcode',Icons.qr_code_scanner,['QR']),
 ];

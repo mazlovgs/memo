@@ -496,18 +496,57 @@ public final class OfficeDocuments {
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
     private static String pns(){return " xmlns:p=\""+P+"\" xmlns:a=\""+A+"\" xmlns:r=\""+REL.substring(0,REL.length()-1)+"\"";}
     public static void pptx(File file,List<File> images,List<int[]> sizes)throws IOException{
-        pptxInternal(file,images,sizes,null,null,false);
+        pptxInternal(file,images,sizes,null,null,false,null,null);
     }
-    public static void pptx(File file,List<File> images,List<int[]> sizes,boolean wide)throws IOException{pptxInternal(file,images,sizes,null,null,wide);}
-    public static void pptxText(File file,List<String> pages,boolean wide)throws IOException{pptxInternal(file,null,null,pages,null,wide);}
-    public static void pptxPositioned(File file,List<LayoutPage> pages,boolean wide)throws IOException{pptxInternal(file,null,null,null,pages,wide);}
-    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide)throws IOException{
-        int count=positioned!=null?positioned.size():pages!=null?pages.size():images.size();
-        if(count==0||(positioned==null&&pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
-        long w=wide?12192000L:9144000L,h=6858000L; // consistent 4:3 canvas; images contained without clipping
+    public static void pptx(File file,List<File> images,List<int[]> sizes,boolean wide)throws IOException{pptxInternal(file,images,sizes,null,null,wide,null,null);}
+    public static void pptxText(File file,List<String> pages,boolean wide)throws IOException{pptxInternal(file,null,null,pages,null,wide,null,null);}
+    public static void pptxPositioned(File file,List<LayoutPage> pages,boolean wide)throws IOException{pptxInternal(file,null,null,null,pages,wide,null,null);}
+    /** Camera presentation: use shared page-space content guard results.
+     * Each editable text and retained media region is a real slide object. */
+    public static void pptxRichV703(File file,List<TospikDocumentV688.Page> pages,File mediaDir)throws IOException{
+        if(pages==null||pages.isEmpty()||pages.size()>50||mediaDir==null||!mediaDir.isDirectory())throw new IOException("Presentation input limit");
+        long texts=0,bytes=0;
+        File root=mediaDir.getCanonicalFile();
+        for(var p:pages){
+            if(p.rotation!=0||p.text.size()>1200||(texts+=p.text.size())>16000||p.text.isEmpty()&&p.media.isEmpty())throw new IOException("Presentation content limit");
+            for(var m:p.media){File f=new File(root,m.localRef).getCanonicalFile();if(!f.toPath().startsWith(root.toPath())||!f.isFile()||f.length()<1||f.length()>12L*1024*1024||(bytes+=f.length())>100L*1024*1024)throw new IOException("Presentation media limit");}
+        }
+        if(texts==0)throw new IOException("No safely editable slide text");
+        try{pptxInternal(file,null,null,null,null,false,pages,root);}catch(IOException|RuntimeException e){file.delete();throw e;}
+    }
+    private static String pptRichTransformV703(TospikDocumentV688.Box box,double scale,long ox,long oy,long w,long h,double extraW,double minH){
+        long x=clamp(ox+Math.round(box.x*scale),0,w-1),y=clamp(oy+Math.round(box.y*scale),0,h-1);
+        long tw=clamp(Math.round((box.width+extraW)*scale),1,w-x),th=clamp(Math.round(Math.max(box.height,minH)*scale),1,h-y);
+        return "<a:xfrm><a:off x=\""+x+"\" y=\""+y+"\"/><a:ext cx=\""+tw+"\" cy=\""+th+"\"/></a:xfrm>";
+    }
+    private static String pptRichV703(ZipOutputStream z,TospikDocumentV688.Page p,File mediaDir,int slide,long w,long h,StringBuilder links)throws IOException{
+        double scale=Math.min(w/p.width,h/p.height);long ox=Math.round((w-p.width*scale)/2),oy=Math.round((h-p.height*scale)/2);
+        StringBuilder shapes=new StringBuilder();int id=2,mediaIndex=0;
+        // Pictures first, then editable text. ContentGuard already removed the
+        // recognized glyphs only from retained visual regions.
+        for(var m:p.media){
+            File f=new File(mediaDir,m.localRef);String ext=m.localRef.toLowerCase(Locale.ROOT).endsWith(".png")?"png":"jpg";
+            String name="slide"+slide+"_image"+(++mediaIndex)+"."+ext,rid="rId"+(mediaIndex+1);
+            put(z,"ppt/media/"+name,readFile(f));links.append(rel(rid,"image","../media/"+name));
+            shapes.append("<p:pic><p:nvPicPr><p:cNvPr id=\"").append(id++).append("\" name=\"Picture ").append(mediaIndex).append("\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"").append(rid).append("\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>").append(pptRichTransformV703(m.box,scale,ox,oy,w,h,0,0)).append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>");
+        }
+        for(var t:p.text){
+            double margin=t.size*.25;for(var other:p.text)if(other!=t&&other.box.x>=t.box.x+t.box.width&&Math.abs(other.box.y-t.box.y)<Math.max(t.box.height,other.box.height)*.8)margin=Math.min(margin,Math.max(0,other.box.x-t.box.x-t.box.width));
+            long fs=clamp(Math.round(t.size*scale/12700.0*100),200,14400);
+            String align="center".equals(t.alignment)?"ctr":"right".equals(t.alignment)?"r":"l";
+            shapes.append("<p:sp><p:nvSpPr><p:cNvPr id=\"").append(id++).append("\" name=\"Text\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>").append(pptRichTransformV703(t.box,scale,ox,oy,w,h,margin,t.size*1.25)).append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap=\"none\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\"/><a:lstStyle/><a:p><a:pPr algn=\"").append(align).append("\"/><a:r><a:rPr sz=\"").append(fs).append("\" b=\"").append(t.bold?1:0).append("\" i=\"").append(t.italic?1:0).append("\" u=\"").append(t.underline?"sng":"none").append("\"><a:solidFill><a:srgbClr val=\"").append(t.color).append("\"/></a:solidFill><a:latin typeface=\"").append(esc(t.font==null?"Arial":t.font)).append("\"/></a:rPr><a:t>").append(esc(t.value)).append("</a:t></a:r></a:p></p:txBody></p:sp>");
+        }
+        return shapes.toString();
+    }
+    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide,List<TospikDocumentV688.Page> rich,File mediaDir)throws IOException{
+        int count=rich!=null?rich.size():positioned!=null?positioned.size():pages!=null?pages.size():images.size();
+        if(count==0||(rich==null&&positioned==null&&pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
+        long w=wide?12192000L:9144000L,h=6858000L; // existing slide canvas
+        if(rich!=null){double aspect=rich.get(0).width/rich.get(0).height;if(aspect<1){w=6858000L;h=9144000L;}else if(aspect>=1.55){w=12192000L;}}
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
             StringBuilder types=new StringBuilder(defaults()).append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
               .append(type("ppt/presentation.xml","presentationml.presentation.main+xml")).append(type("ppt/slideMasters/slideMaster1.xml","presentationml.slideMaster+xml")).append(type("ppt/slideLayouts/slideLayout1.xml","presentationml.slideLayout+xml")).append(type("ppt/theme/theme1.xml","theme+xml"));
+            if(rich!=null){types.append("<Default Extension=\"png\" ContentType=\"image/png\"/>");put(z,"ppt/tospikRich703.xml","<tospikPresentation version=\"703\"/>");}
             root(z,"ppt/presentation.xml");
             StringBuilder list=new StringBuilder(), links=new StringBuilder(rel("rId1","slideMaster","slideMasters/slideMaster1.xml"));
             for(int i=0;i<count;i++){
@@ -515,6 +554,13 @@ public final class OfficeDocuments {
                 types.append(type(path,"presentationml.slide+xml"));
                 list.append("<p:sldId id=\"").append(255+k).append("\" r:id=\"rId").append(k+1).append("\"/>");
                 links.append(rel("rId"+(k+1),"slide","slides/slide"+k+".xml"));
+                if(rich!=null){
+                    StringBuilder slideLinks=new StringBuilder(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml"));
+                    String shapes=pptRichV703(z,rich.get(i),mediaDir,k,w,h,slideLinks);
+                    put(z,path,"<p:sld"+pns()+"><p:cSld>"+spTree(shapes)+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+                    put(z,"ppt/slides/_rels/slide"+k+".xml.rels",rels(slideLinks.toString()));
+                    continue;
+                }
                 if(positioned!=null){
                     put(z,path,"<p:sld"+pns()+"><p:cSld>"+spTree(pptPositioned(positioned.get(i),w,h))+"</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
                     put(z,"ppt/slides/_rels/slide"+k+".xml.rels",rels(rel("rId1","slideLayout","../slideLayouts/slideLayout1.xml")));

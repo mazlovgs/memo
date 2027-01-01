@@ -80,6 +80,63 @@ public final class OfficeEditorV679 {
         if(entries.size()>16000)throw new IOException("Office editor limit");
         return entries;
     }
+    private static final String P703="http://schemas.openxmlformats.org/presentationml/2006/main";
+    private static final String R703="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static Element first703(Node node,String ns,String local){if(node==null)return null;var list=elements(node,ns,local);return list.isEmpty()?null:list.get(0);}
+    private static Element direct703(Element node,String ns,String local){if(node==null)return null;for(Node n=node.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof Element&&ns.equals(n.getNamespaceURI())&&local.equals(n.getLocalName()))return (Element)n;return null;}
+    private static double number703(Element e,String key,double fallback){try{double v=Double.parseDouble(e.getAttribute(key));return Double.isFinite(v)?v:fallback;}catch(Exception ex){return fallback;}}
+    /** Visual preview only for our own independent-object PPTX output. It
+     * reads the actual slide XML and media relationships, never stale sidecars. */
+    private static List<Map<String,Object>> pptPreviewV703(ZipFile zip,Document doc,String name,Map<String,Element> editable)throws Exception{
+        ZipEntry presentation=zip.getEntry("ppt/presentation.xml");if(presentation==null)return List.of();
+        Element size=first703(parse(zip,presentation),P703,"sldSz");double w=number703(size,"cx",0)/12700,h=number703(size,"cy",0)/12700;
+        if(w<=0||h<=0||w>3000||h>3000)return List.of();
+        String slide=name.substring("ppt/slides/slide".length(),name.length()-4);
+        ZipEntry relationships=zip.getEntry("ppt/slides/_rels/slide"+slide+".xml.rels");
+        Map<String,String> media=new HashMap<>();
+        if(relationships!=null){Document links=parse(zip,relationships);for(Element rel:elements(links,"http://schemas.openxmlformats.org/package/2006/relationships","Relationship")){
+            String target=rel.getAttribute("Target");if(rel.getAttribute("Type").equals(R703+"/image")&&target.matches("[.][.]/media/slide"+slide+"_image[1-9][0-9]*[.](png|jpg)")){
+                String path="ppt/"+target.substring(3);if(zip.getEntry(path)!=null)media.put(rel.getAttribute("Id"),path);
+            }
+        }}
+        Map<Node,String> ids=new IdentityHashMap<>();for(var e:editable.entrySet())ids.put(e.getValue(),e.getKey());
+        List<Map<String,Object>> objects=new ArrayList<>();Element tree=first703(doc,P703,"spTree");if(tree==null)return List.of();
+        for(Node n=tree.getFirstChild();n!=null;n=n.getNextSibling()){
+            if(!(n instanceof Element)||!P703.equals(n.getNamespaceURI()))continue;
+            Element shape=(Element)n;boolean pic="pic".equals(shape.getLocalName());if(!pic&&!"sp".equals(shape.getLocalName()))continue;
+            Element transform=first703(direct703(shape,P703,"spPr"),A,"xfrm"),off=direct703(transform,A,"off"),ext=direct703(transform,A,"ext");
+            double x=number703(off,"x",-1)/12700,y=number703(off,"y",-1)/12700,sw=number703(ext,"cx",0)/12700,sh=number703(ext,"cy",0)/12700;
+            if(x<0||y<0||sw<=0||sh<=0||x+sw>w+.1||y+sh>h+.1)return List.of();
+            Map<String,Object> obj=map("kind",pic?"image":"text","x",x,"y",y,"w",sw,"h",sh);
+            if(pic){Element blip=first703(shape,A,"blip");if(blip==null)return List.of();String ref=blip.getAttributeNS(R703,"embed"),path=media.get(ref);if(path==null)return List.of();obj.put("id",ref);obj.put("mediaPath",path);}
+            else{
+                var runs=elements(shape,A,"t");if(runs.size()!=1)return List.of();Element t=runs.get(0);String id=ids.get(t);if(id==null)return List.of();
+                Element run=(Element)t.getParentNode(),props=direct703(run,A,"rPr"),par=(Element)run.getParentNode(),pPr=direct703(par,A,"pPr");
+                String color=attr(first703(direct703(props,A,"solidFill"),A,"srgbClr"),"val","000000");if(!color.matches("[0-9A-Fa-f]{6}"))color="000000";
+                String align=attr(pPr,"algn","l");
+                obj.putAll(map("id",id,"text",t.getTextContent(),"font",attr(direct703(props,A,"latin"),"typeface","Arial"),"size",number703(props,"sz",1100)/100,"color",color,"bold",Set.of("1","true").contains(attr(props,"b","0")),"italic",Set.of("1","true").contains(attr(props,"i","0")),"underline",!attr(props,"u","none").equals("none"),"alignment",align.equals("ctr")?"center":align.equals("r")?"right":align.equals("just")?"both":"left"));
+            }
+            objects.add(obj);
+        }
+        return objects.isEmpty()?List.of():List.of(map("width",w,"height",h,"objects",objects));
+    }
+    private static void stylePptV703(Document d,Element t,String key,String value)throws IOException{
+        if(t==null||!(t.getParentNode() instanceof Element))throw new IOException("Unknown slide text");Element run=(Element)t.getParentNode();
+        if(!A.equals(run.getNamespaceURI())||!"r".equals(run.getLocalName()))throw new IOException("Unsupported slide text");
+        if("alignment".equals(key)){
+            if(!Set.of("left","center","right","both").contains(value)||!(run.getParentNode() instanceof Element))throw new IOException("Invalid alignment");
+            Element par=(Element)run.getParentNode(),props=direct703(par,A,"pPr");if(props==null){props=d.createElementNS(A,"a:pPr");par.insertBefore(props,par.getFirstChild());}
+            props.setAttribute("algn",value.equals("center")?"ctr":value.equals("right")?"r":value.equals("both")?"just":"l");return;
+        }
+        Element props=direct703(run,A,"rPr");if(props==null){props=d.createElementNS(A,"a:rPr");run.insertBefore(props,run.getFirstChild());}
+        switch(key){
+            case "font":{if(value.length()<1||value.length()>80||!value.matches("[\\p{L}\\p{N} ._-]+"))throw new IOException("Invalid font");Element font=direct703(props,A,"latin");if(font==null){font=d.createElementNS(A,"a:latin");props.appendChild(font);}font.setAttribute("typeface",value);break;}
+            case "size":{double size;try{size=Double.parseDouble(value);}catch(NumberFormatException e){throw new IOException("Invalid size");}if(!Double.isFinite(size)||size<4||size>144)throw new IOException("Invalid size");props.setAttribute("sz",Long.toString(Math.round(size*100)));break;}
+            case "color":{if(!value.matches("[0-9A-Fa-f]{6}"))throw new IOException("Invalid color");Element fill=direct703(props,A,"solidFill");if(fill==null){fill=d.createElementNS(A,"a:solidFill");props.insertBefore(fill,props.getFirstChild());}while(fill.hasChildNodes())fill.removeChild(fill.getFirstChild());Element color=d.createElementNS(A,"a:srgbClr");color.setAttribute("val",value.toUpperCase(Locale.ROOT));fill.appendChild(color);break;}
+            case "bold":case "italic":case "underline":{if(!Set.of("true","false").contains(value))throw new IOException("Invalid style flag");String attr=key.equals("bold")?"b":key.equals("italic")?"i":"u";props.setAttribute(attr,key.equals("underline")?(value.equals("true")?"sng":"none"):(value.equals("true")?"1":"0"));break;}
+            default:throw new IOException("Unsupported slide style");
+        }
+    }
     public static List<Map<String,Object>> preview(File src)throws Exception{return preview(src,true);}
     public static List<Map<String,Object>> preview(File src,boolean eager)throws Exception{
         List<Map<String,Object>> parts=new ArrayList<>();int total=0;
@@ -125,6 +182,9 @@ public final class OfficeEditorV679 {
                         Element q=(Element)stats.item(j);rich.get(j).put("editableWords",Integer.parseInt(q.getAttribute("editable")));rich.get(j).put("retainedWords",Integer.parseInt(q.getAttribute("retained")));
                     }catch(NumberFormatException ignored){}}
 
+                }
+                if(!sheet&&name.startsWith("ppt/slides/")&&zip.getEntry("ppt/tospikRich703.xml")!=null){
+                    var rich=pptPreviewV703(zip,doc,name,editable);if(!rich.isEmpty())info.put("richPages",rich);
                 }
                 if(sheet){
                     String index=name.replaceAll("^xl/worksheets/sheet|\\.xml$","");
@@ -440,6 +500,7 @@ public final class OfficeEditorV679 {
                             String[] key=((String)edit.getKey()).split("@",-1);
                             if(key.length!=2||!(edit.getValue() instanceof String))throw new IOException("Invalid format edit");
                             if(name.startsWith("xl/worksheets/")){cellFormats.computeIfAbsent(key[0],k->new LinkedHashMap<>()).put(key[1],(String)edit.getValue());continue;}
+                            if(name.startsWith("ppt/slides/")&&zip.getEntry("ppt/tospikRich703.xml")!=null){stylePptV703(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;}
                             if(!regenerate||!name.equals("word/document.xml"))throw new IOException("Unsupported format edit");
                             styleRich(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;
                         }

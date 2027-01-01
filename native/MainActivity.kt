@@ -1733,7 +1733,8 @@ class MainActivity : FlutterFragmentActivity() {
                             var visualSources:List<String> = emptyList()
                             try{
                                 OperationProgressV64.check()
-                                require(format in setOf("DOCX","XLSX")&&pages.size in 1..100)
+                                require(format in setOf("DOCX","XLSX","PPTX")&&pages.size in 1..100)
+                                require(format!="PPTX"||pages.size<=50){"En fazla 50 slayt."}
                                 OperationProgressV64.phase("source")
                                 val data=buildPerspectiveScannedPdf(pages,name,false,quality,"PNG","separate",false,0,pages.size*5)
                                 previews=(data["previewPaths"] as List<*>).map{it as String}
