@@ -33,6 +33,7 @@ part 'release_v670.dart';
 part 'office_editor_v679.dart';
 part 'signature_placement_v701.dart';
 part 'scanner_v693.dart';
+part 'count_studio_v705.dart';
 
 /// Initial favorites; stable tool IDs are not translated.
 const defaultFavoriteToolsV667 = <String>[
@@ -1458,7 +1459,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         previousLiveCorners: const [], waitForNext: false,
         onGalleryV693:(limit)async{final pages=await _pickScanGalleryPages(profile:activeProfile,limit:limit);added.addAll(pages);return pages;},
         onCrop: (captured) async {
-          final page = await _editScanPath(captured.path, captured: captured, cropOnly: true, profile:activeProfile);
+          final page = activeProfile=='Akıllı Sayım'?ScanPageDraft(id:captured.path,sourcePath:captured.path,filter:'original',contrast:1,brightness:0,corners:_fullScanFrame):await _editScanPath(captured.path, captured: captured, cropOnly: true, profile:activeProfile);
           if (page != null) { added.add(page); }
           else { try { await File(captured.path).delete(); } catch (_) {} }
           return page;
@@ -1589,7 +1590,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         if (path == null || path.isEmpty) continue;
         final normalized = await _channel.invokeMethod<String>('normalizeScanImage', {'path': path});
         if (!mounted || normalized == null) break;
-        final draft = await _editScanPath(normalized, cropOnly: true,profile:profile);
+        final draft = profile=='Akıllı Sayım'?ScanPageDraft(id:normalized,sourcePath:normalized,filter:'original',contrast:1,brightness:0,corners:_fullScanFrame):await _editScanPath(normalized, cropOnly: true,profile:profile);
         if (draft != null) pages.add(draft);
       }
     } on PlatformException catch (e) {
@@ -1609,6 +1610,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _reviewScanBatch(List<ScanPageDraft> pages, {String? profile}) async {
+    if(profile=='Akıllı Sayım'){
+      if(pages.isNotEmpty&&mounted)await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_CountStudioV705(
+        path:pages.first.sourcePath,channel:_channel,onSave:(path)=>_registerOutputs([path],'Akıllı Sayım',strictIndex:true))));
+      return;
+    }
     while (mounted) {
       final accepted = await Navigator.push<List<ScanPageDraft>>(context, MaterialPageRoute(
         builder: (_) => _ScanBatchPage(initialPages: pages, idMode:_cardProfileV677(profile),initialActionV677:profile,renderOcrV684:(draft)=>_renderCroppedPreview(draft,maxSide:3000),renderPreviewV693:(draft)=>_renderCroppedPreview(draft,maxSide:1400),
@@ -3347,7 +3353,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.0.4',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.0.5',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -5481,6 +5487,7 @@ const _scanModesV677=<(String?,String,String,String)>[
   ('Akıllı Sil','Akıllı Sil','Smart erase','Intelligent löschen'),
   ('Banka Kartı','Banka kartı','Bank card','Bankkarte'),('Genel Kart','Genel kart','General card','Allgemeine Karte'),('Sertifika','Sertifika','Certificate','Zertifikat'),('Beyaz Tahta','Beyaz tahta','Whiteboard','Whiteboard'),('Fotoğraf İyileştirme','Fotoğraf iyileştirme','Photo enhancement','Foto verbessern'),
   ('Vesikalık','Vesikalık','Portrait','Passfoto'),('Excel','Excel','Excel','Excel'),('Word','Word','Word','Word'),('PowerPoint','PowerPoint','PowerPoint','PowerPoint'),
+  ('Akıllı Sayım','Akıllı Sayım','Smart Count','Smart zählen'),
 ];
 String _scanModeLabelV677(String? profile){
   final mode=_scanModesV677.firstWhere((m)=>m.$1==profile,orElse:()=>_scanModesV677.first);
@@ -5623,7 +5630,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   Future<void> _changeModeV677(String? selected)async{
     if(_capturing||_switchingV677||_sessionPages.isNotEmpty||selected==_profileV677)return;
     _codeRequestV697++;
-    setState((){_switchingV677=true;_profileV677=selected;_categoryV693=scannerCategoryV693(selected);_codesV677=[];_currentCodesV693=[];_error=null;_batchV677=scannerBatchDefaultV693(selected);if(selected=='Vesikalık'||selected=='QR')_autoScan=false;_awaitingNext=false;_docFound=false;_stable=false;_liveCorners=[];_retryAfter=null;_focusRetries=0;_movedRetries=0;});
+    setState((){_switchingV677=true;_profileV677=selected;_categoryV693=scannerCategoryV693(selected);_codesV677=[];_currentCodesV693=[];_error=null;_batchV677=scannerBatchDefaultV693(selected);if(selected=='Vesikalık'||selected=='QR'||selected=='Akıllı Sayım')_autoScan=false;_awaitingNext=false;_docFound=false;_stable=false;_liveCorners=[];_retryAfter=null;_focusRetries=0;_movedRetries=0;});
     widget.onProfileV677?.call(selected);
     try{await widget.channel.invokeMethod<void>('setLiveCodeModeV677',{'enabled':_codeV677});}
     catch(_){if(mounted&&_codeV677)setState(()=>_error=_v670('Kod okuyucu başlatılamadı.','Code reader unavailable.','Code-Leser nicht verfügbar.'));}
@@ -5634,7 +5641,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
   late bool _autoScan = false;
   late bool _flashOff = widget.settings.flashOff;
   static const bool _screenModeV600=false;
-  static const bool _objectModeV602=false;
+  bool get _objectModeV602=>_profileV677=='Akıllı Sayım';
   late bool _awaitingNext = widget.waitForNext;
   late final List<ScanPageDraft> _sessionPages = List.of(widget.pages);
   late List<Offset> _previousLiveCorners = widget.previousLiveCorners;
@@ -5958,7 +5965,7 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                           if(!_docFound)Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(border:Border.all(color:Colors.white,width:2),borderRadius:BorderRadius.circular(12)))),
                           Positioned(top:-31,left:0,right:0,child:Center(child:Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(8)),child:_UiText((widget.retakeIdSide??_sessionPages.length)==0?'Ön yüz':'Arka yüz',style:const TextStyle(color:Colors.black,fontWeight:FontWeight.bold))))),
                         ]))))),
-                        if(!_codeV677&&(_docFound||(!_idScanV666&&scannerGuideRatioV693(_profileV677)==null)))IgnorePointer(
+                        if(!_codeV677&&!_objectModeV602&&(_docFound||(!_idScanV666&&scannerGuideRatioV693(_profileV677)==null)))IgnorePointer(
                           child: CustomPaint(
                             painter: _AutoScanFramePainter(
                               corners: _liveCorners,
@@ -6019,15 +6026,15 @@ class _LiveCameraScannerPageState extends State<_LiveCameraScannerPage> {
                     icon: const Icon(Icons.check_rounded), label: const _UiText('Bitir')),
                 ]),
               ),
-            if(!_codeV677&&!_idScanV666)Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+            if(!_codeV677&&!_idScanV666&&!_objectModeV602)Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
               for(final batch in [false,true])Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:ChoiceChip(label:Text(batch?_v670('Toplu','Batch','Stapel'):_v670('Tek','Single','Einzeln')),selected:_batchV677==batch,onSelected:_capturing?null:(_)=>setState(()=>_batchV677=batch))),
             ])),
             if(widget.onProfileV677!=null)...[
               SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
-                for(var i=0;i<scannerCategoriesV693.length;i++)Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(_v670(scannerCategoriesV693[i].$1,scannerCategoriesV693[i].$2,scannerCategoriesV693[i].$3)),selected:_categoryV693==i,onSelected:_capturing||_switchingV677||_sessionPages.isNotEmpty?null:(_){if(scannerCategoriesV693[i].$5.length==1&&scannerCategoriesV693[i].$5.single=='QR'){_changeModeV677('QR');}else{setState(()=>_categoryV693=i);}})),
+                for(var i=0;i<scannerCategoriesV693.length;i++)Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(_v670(scannerCategoriesV693[i].$1,scannerCategoriesV693[i].$2,scannerCategoriesV693[i].$3)),selected:_categoryV693==i,onSelected:_capturing||_switchingV677||_sessionPages.isNotEmpty?null:(_){if(scannerCategoriesV693[i].$5.length==1){_changeModeV677(scannerCategoriesV693[i].$5.single);}else{setState(()=>_categoryV693=i);}})),
                 ActionChip(avatar:const Icon(Icons.apps,size:18),label:Text(_v670('Tümü','All','Alle')),onPressed:_capturing||_switchingV677||_sessionPages.isNotEmpty?null:_allModesV693),
               ])),
-              if(scannerCategoriesV693[_categoryV693].$5.singleOrNull!='QR')SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
+              if(scannerCategoriesV693[_categoryV693].$5.length!=1)SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:[
                 for(final m in _scanModesV677.where((m)=>scannerCategoriesV693[_categoryV693].$5.contains(m.$1)))Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(label:Text(_v670(m.$2,m.$3,m.$4)),selected:_profileV677==m.$1,onSelected:_capturing||_switchingV677||_sessionPages.isNotEmpty?null:(_)=>_changeModeV677(m.$1))),
               ])),
             ],
@@ -6623,6 +6630,7 @@ class _SignaturePadDialog extends StatefulWidget {
 
 class _SignaturePadDialogState extends State<_SignaturePadDialog> {
   final List<List<Offset>> _strokes = [];
+  final List<List<Offset>> _redoStrokesV705=[];
   Color ink=const Color(0xFF102A43);double width=3.5;
 
   Future<void> _exportPng() async {
@@ -6661,15 +6669,17 @@ class _SignaturePadDialogState extends State<_SignaturePadDialog> {
         child: Container(
           decoration: BoxDecoration(color: const Color(0xFFFDFEFE), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.shade400)),
           child: GestureDetector(
-            onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
+            onTapUp:(d)=>setState((){_redoStrokesV705.clear();_strokes.add([d.localPosition]);}),
+            onPanStart: (d) => setState((){_redoStrokesV705.clear();_strokes.add([d.localPosition]);}),
             onPanUpdate: (d) => setState(() => _strokes.last.add(d.localPosition)),
             child: CustomPaint(painter: _SignaturePainter(_strokes,ink:ink,width:width), size: Size.infinite),
           ),
         ),
       )]),
       actions: [
-        TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast()), child: const _UiText('Geri al')),
-        TextButton(onPressed: () => setState(() => _strokes.clear()), child: const _UiText('Temizle')),
+        TextButton(onPressed: _strokes.isEmpty ? null : () => setState(() => _redoStrokesV705.add(_strokes.removeLast())), child: const _UiText('Geri al')),
+        TextButton(onPressed:_redoStrokesV705.isEmpty?null:()=>setState(()=>_strokes.add(_redoStrokesV705.removeLast())),child:Text(_v670('Yinele','Redo','Wiederholen'))),
+        TextButton(onPressed: () => setState((){_strokes.clear();_redoStrokesV705.clear();}), child: const _UiText('Temizle')),
         TextButton(onPressed: () => Navigator.pop(context), child: const _UiText('İptal')),
         FilledButton(onPressed: _strokes.isEmpty ? null : _exportPng, child: const _UiText('Ekle')),
       ],
@@ -7406,6 +7416,8 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
   String? _error;
   Uint8List? _image,_sourceImage;
   Size? _pagePoints;
+  Offset? _decorStartFocalV705,_decorStartCenterV705;
+  double _decorStartSizeV705=40,_decorStartAngleV705=0;
   Map<String, dynamic> get v => widget.values;
   bool get disabled => widget.busy || _working;
 
@@ -7567,8 +7579,26 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
       }
       return Center(child:SizedBox(width:w,height:h,child:GestureDetector(
         behavior:HitTestBehavior.opaque,
-        onTapDown:disabled?null:(d)=>place(d.localPosition),
-        onPanUpdate:disabled?null:(d)=>place(d.localPosition),
+        onTapDown:disabled||!number?null:(d)=>place(d.localPosition),
+        onPanUpdate:disabled||!number?null:(d)=>place(d.localPosition),
+        onTapUp:disabled||number||tiled?null:(d)=>place(d.localPosition),
+        onScaleStart:disabled||number||tiled?null:(d){
+          _decorStartFocalV705=d.localFocalPoint;_decorStartCenterV705=Offset(cx,cy);
+          _decorStartSizeV705=(v[imageMode?'imageSize':'size'] as num? ?? 40).toDouble();
+          _decorStartAngleV705=(v['angle'] as num? ?? 35).toDouble();
+        },
+        onScaleUpdate:disabled||number||tiled?null:(d){
+          final start=_decorStartFocalV705,center=_decorStartCenterV705;if(start==null||center==null)return;
+          final target=center+d.localFocalPoint-start;
+          setState((){
+            v[imageMode?'imageSize':'size']=(_decorStartSizeV705*d.scale).round().clamp(imageMode?10:8,imageMode?95:120).toInt();
+            // PDF y points upwards, while touch rotation is screen-clockwise.
+            v['angle']=(_decorStartAngleV705-d.rotation*180/math.pi).round().clamp(-90,90).toInt();
+            v['positionX']=(target.dx/w).clamp(0.0,1.0).toDouble();v['positionY']=(target.dy/h).clamp(0.0,1.0).toDouble();
+            _modified=false;_image=_sourceImage;
+          });
+        },
+        onScaleEnd:disabled||number||tiled?null:(_){_decorStartFocalV705=null;_decorStartCenterV705=null;},
         child:Stack(children:[
           Positioned.fill(child:Image.memory(bytes,fit:BoxFit.fill)),
           if(order!=null&&(!imageMode||v['image'] is String))for(var iy=0;iy<rows;iy++)for(var ix=0;ix<cols;ix++)
@@ -7669,6 +7699,7 @@ class _PdfV43OptionsState extends State<_PdfV43Options> {
               number||watermark?_positionPreview(number):Center(child:Image.memory(_image!,fit:BoxFit.contain));
           }))),
           if(number||watermark)const _UiText('Canlı önizleme (yaklaşık)',style:TextStyle(fontSize:11)),
+          if(watermark&&v['tile']!=true&&!_modified)Text(_v670('Filigranı sürükleyin; iki parmakla boyutlandırın ve döndürün.','Drag the watermark; pinch to resize and rotate.','Wasserzeichen ziehen; mit zwei Fingern skalieren und drehen.'),textAlign:TextAlign.center,style:const TextStyle(fontSize:11)),
           Row(children:[
             IconButton(tooltip:_ui('Önceki sayfa'),onPressed:disabled||_index<=0?null:(){setState((){_index--;_image=null;_sourceImage=null;_modified=false;});_original();},icon:const Icon(Icons.chevron_left)),
             Expanded(child:_UiText('${_count==0?0:_index+1} / $_count',textAlign:TextAlign.center)),

@@ -7,12 +7,13 @@ const scannerCategoriesV693 = <(String,String,String,IconData,List<String?>)>[
   ('Office','Office','Office',Icons.description_outlined,['Word','Excel','PowerPoint','Metin OCR']),
   ('Düzenle','Edit','Bearbeiten',Icons.tune,['İmza','Akıllı Sil','Vesikalık','Fotoğraf İyileştirme']),
   ('QR / Barkod','QR / Barcode','QR / Barcode',Icons.qr_code_scanner,['QR']),
+  ('Akıllı Sayım','Smart Count','Smart zählen',Icons.pin,['Akıllı Sayım']),
 ];
 int scannerCategoryV693(String? profile) {
   final index=scannerCategoriesV693.indexWhere((c)=>c.$5.contains(profile));
   return index<0?0:index;
 }
-bool scannerBatchDefaultV693(String? profile)=>!['Pasaport','Banka Kartı','Genel Kart','Vesikalık','QR'].contains(profile);
+bool scannerBatchDefaultV693(String? profile)=>!['Pasaport','Banka Kartı','Genel Kart','Vesikalık','QR','Akıllı Sayım'].contains(profile);
 double? scannerGuideRatioV693(String? profile)=>switch(profile){
   'Kimlik Tara'||'Ehliyet'||'Banka Kartı'||'Genel Kart'=>85.6/54,
   'Pasaport'=>125/88,
@@ -23,7 +24,7 @@ double? scannerGuideRatioV693(String? profile)=>switch(profile){
 String scannerFilterV693(String? profile)=>switch(profile){
   'Beyaz Tahta'=>'whiteboard',
   'Fotoğraf İyileştirme'=>'photo',
-  'Sertifika'||'Banka Kartı'||'Genel Kart'=>'original',
+  'Sertifika'||'Banka Kartı'||'Genel Kart'||'Akıllı Sayım'=>'original',
   _=>'paper',
 };
 

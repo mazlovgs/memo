@@ -108,7 +108,9 @@ public final class OfficeEditorV679 {
             double x=number703(off,"x",-1)/12700,y=number703(off,"y",-1)/12700,sw=number703(ext,"cx",0)/12700,sh=number703(ext,"cy",0)/12700;
             if(x<0||y<0||sw<=0||sh<=0||x+sw>w+.1||y+sh>h+.1)return List.of();
             Map<String,Object> obj=map("kind",pic?"image":"text","x",x,"y",y,"w",sw,"h",sh);
-            if(pic){Element blip=first703(shape,A,"blip");if(blip==null)return List.of();String ref=blip.getAttributeNS(R703,"embed"),path=media.get(ref);if(path==null)return List.of();obj.put("id",ref);obj.put("mediaPath",path);}
+            if(pic){Element blip=first703(shape,A,"blip");if(blip==null)return List.of();String ref=blip.getAttributeNS(R703,"embed"),path=media.get(ref);if(path==null)return List.of();obj.put("id",ref);obj.put("mediaPath",path);obj.put("rotation",drawingRotationV696(shape));obj.put("cropV700",drawingCropV700(shape));
+                // Broad raster backgrounds may retain original text and must not be accidentally moved.
+                obj.put("pictureV705",sw*sh/(w*h)<.72);obj.put("slideWidthV705",w);obj.put("slideHeightV705",h);}
             else{
                 var runs=elements(shape,A,"t");if(runs.size()!=1)return List.of();Element t=runs.get(0);String id=ids.get(t);if(id==null)return List.of();
                 Element run=(Element)t.getParentNode(),props=direct703(run,A,"rPr"),par=(Element)run.getParentNode(),pPr=direct703(par,A,"pPr");
@@ -119,6 +121,37 @@ public final class OfficeEditorV679 {
             objects.add(obj);
         }
         return objects.isEmpty()?List.of():List.of(map("width",w,"height",h,"objects",objects));
+    }
+    /** Native DrawingML picture edit; no media recompression or text flattening.
+     * Only the app's generated, individually identified slide regions qualify. */
+    private static void editPptPictureV705(ZipFile zip,Document doc,String name,Map<String,Element> editable,String id,String value)throws Exception{
+        if(!id.matches("rId[1-9][0-9]*")||zip.getEntry("ppt/tospikRich703.xml")==null)throw new IOException("Unsupported slide picture");
+        var pages=pptPreviewV703(zip,doc,name,editable);if(pages.size()!=1)throw new IOException("Unsupported slide geometry");
+        Map<?,?> page=pages.get(0);Map<?,?> found=null;
+        for(Object item:(List<?>)page.get("objects"))if(item instanceof Map<?,?> o&&"image".equals(o.get("kind"))&&id.equals(o.get("id"))){if(found!=null)throw new IOException("Ambiguous slide picture");found=o;}
+        if(found==null||!Boolean.TRUE.equals(found.get("pictureV705")))throw new IOException("Picture is missing or protected background");
+        Element tree=first703(doc,P703,"spTree"),pic=null;
+        for(Node n=tree.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof Element e&&P703.equals(e.getNamespaceURI())&&"pic".equals(e.getLocalName())){
+            Element blip=first703(e,A,"blip");if(blip!=null&&id.equals(blip.getAttributeNS(R703,"embed"))){if(pic!=null)throw new IOException("Ambiguous picture");pic=e;}
+        }
+        if(pic==null)throw new IOException("Missing slide picture");
+        if(value.equals("delete")){tree.removeChild(pic);return;}
+        String[] v=value.split(",",-1);if(v.length!=9)throw new IOException("Invalid slide picture geometry");
+        double x=Double.parseDouble(v[0]),y=Double.parseDouble(v[1]),w=Double.parseDouble(v[2]),h=Double.parseDouble(v[3]);int rot=Integer.parseInt(v[4]);
+        double pw=((Number)page.get("width")).doubleValue(),ph=((Number)page.get("height")).doubleValue();
+        if(!Double.isFinite(x+y+w+h)||x<0||y<0||w<1||h<1||x+w>pw+.01||y+h>ph+.01||rot<0||rot>=360||w*h/(pw*ph)>=.72)throw new IOException("Outside slide picture bounds");
+        double rad=Math.toRadians(rot),c=Math.abs(Math.cos(rad)),si=Math.abs(Math.sin(rad));double bw=w*c+h*si,bh=w*si+h*c,cx=x+w/2,cy=y+h/2;
+        if(cx-bw/2<-.01||cx+bw/2>pw+.01||cy-bh/2<-.01||cy+bh/2>ph+.01)throw new IOException("Rotated picture outside slide");
+        int[] crop=new int[4];for(int i=0;i<4;i++){crop[i]=Integer.parseInt(v[i+5]);if(crop[i]<0||crop[i]>90000)throw new IOException("Invalid picture crop");}
+        if(crop[0]+crop[2]>95000||crop[1]+crop[3]>95000)throw new IOException("Invalid picture crop sum");
+        Element transform=first703(direct703(pic,P703,"spPr"),A,"xfrm"),off=direct703(transform,A,"off"),ext=direct703(transform,A,"ext"),fill=direct703(pic,P703,"blipFill");
+        if(off==null||ext==null||fill==null)throw new IOException("Unsupported slide picture");
+        var rects=elements(fill,A,"srcRect");if(rects.size()>1)throw new IOException("Ambiguous crop");
+        Element rect=rects.isEmpty()?doc.createElementNS(A,"a:srcRect"):rects.get(0);
+        if(rects.isEmpty()){Element blip=direct703(fill,A,"blip");if(blip==null)throw new IOException("Unsupported image fill");fill.insertBefore(rect,blip.getNextSibling());}
+        String[] sides={"l","t","r","b"};for(int i=0;i<4;i++)rect.setAttribute(sides[i],Integer.toString(crop[i]));
+        off.setAttribute("x",Long.toString(Math.round(x*12700)));off.setAttribute("y",Long.toString(Math.round(y*12700)));
+        ext.setAttribute("cx",Long.toString(Math.round(w*12700)));ext.setAttribute("cy",Long.toString(Math.round(h*12700)));transform.setAttribute("rot",Long.toString(rot*60000L));
     }
     private static void stylePptV703(Document d,Element t,String key,String value)throws IOException{
         if(t==null||!(t.getParentNode() instanceof Element))throw new IOException("Unknown slide text");Element run=(Element)t.getParentNode();
@@ -500,7 +533,9 @@ public final class OfficeEditorV679 {
                             String[] key=((String)edit.getKey()).split("@",-1);
                             if(key.length!=2||!(edit.getValue() instanceof String))throw new IOException("Invalid format edit");
                             if(name.startsWith("xl/worksheets/")){cellFormats.computeIfAbsent(key[0],k->new LinkedHashMap<>()).put(key[1],(String)edit.getValue());continue;}
-                            if(name.startsWith("ppt/slides/")&&zip.getEntry("ppt/tospikRich703.xml")!=null){stylePptV703(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;}
+                            if(name.startsWith("ppt/slides/")&&zip.getEntry("ppt/tospikRich703.xml")!=null){
+                                if(key[1].equals("pictureV705"))editPptPictureV705(zip,doc,name,editable,key[0],(String)edit.getValue());
+                                else stylePptV703(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;}
                             if(!regenerate||!name.equals("word/document.xml"))throw new IOException("Unsupported format edit");
                             styleRich(doc,editable.get(key[0]),key[1],(String)edit.getValue());continue;
                         }

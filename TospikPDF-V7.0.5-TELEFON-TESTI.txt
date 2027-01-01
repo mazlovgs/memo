@@ -1,0 +1,10 @@
+V7.0.5 Telefon testi
+1 Kamera > Akıllı Sayım; galeriden de görüntü seç.
+2 Birbirine benzer düzenli 10-30 nesne seç, kutuyu tek nesne etrafına çiz; benzerlerini bul.
+3 Eksik/fazla işareti elle düzelt, geri al, temizle; toplamı kontrol et.
+4 PNG/PDF kaydet, Dosyalar'dan aç, kaynak korunmuş mu?
+5 Karmaşık klavye/nesne fotoğrafında önerilerin sınırlı olduğunu kontrol et.
+6 Kamera PPTX, bağımsız küçük resme dokun, taşı/büyüt/döndür/kırp/sil; kaydet/aç. Arka plan koruması.
+7 Filigranı sürükle, iki parmakla boyut/açı; kaydet, sonuç konumu kontrol et.
+8 İmza çiz, geri al/yinele, nokta, serbest yerleştir.
+9 Registration Form PDF Excel, 19 sayfalık PDF sıkıştırma, Word/Excel, netlik, QR, kitap, Akıllı Sil/Form, Premium/test butonu ve 43 araç regresyonu.

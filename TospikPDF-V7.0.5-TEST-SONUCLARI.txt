@@ -1,0 +1,6 @@
+V7.0.5 — Gerçek test kayıtları
+Yeni Java: V705ObjectCounterTest PASS (30/30,48/48,1/1; düşük doku, sınır ve tekilleştirme); V705PptPictureTest PASS (gerçek PPTX geometri/kırpma/dönüş/silme/arka plan ve medya/kaynak bütünlüğü). Hedefli javac başarılı. Headless bayrağı olmadan ilk yeniden çalıştırma X11 hatası verdi; CI'da headless ile test geçti.
+Gerçek klavye videosundan eğik/karanlık kırpım: örnek 1, eşik .91/.85/.82 = 1/1/3; örnek 2, .91/.82 = 1/2. Genel sayım yetersiz; doğrulanmış toplam gerçek sayı yok.
+Eski Java V697RegressionTest, V698RegressionTest, V703PptxTest, V703ScanCompressionTest: çıkış 0. V704DetailTest yerel kısmi classpath nedeniyle çalışmadı. Tam derleme ve tüm kaynak testleri zaman sınırında kesildi; toplu başarı iddiası yok.
+Python check_v705_source, check_v704_source, check_v703_source, check_v693_source PASS.
+Flutter/Dart analizi, tam Kotlin/Android derlemesi, Android PNG/PDF sayım raporu, fiziksel cihaz: doğrulanmadı.

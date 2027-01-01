@@ -1,0 +1,9 @@
+TospikPDF V7.0.5 — 1.4.89+92
+Temel: V7.0.4. V6.9.5 tam kaynak + sonraki yamalar ile yeniden oluşturuldu, V704 yamasının 28 üyesi birebir eşleşti.
+Akıllı Sayım: kamera/galeri tek görüntü, örnek kutusu, 12x12 normalize korelasyon, üç yakın ölçek, 720 px, 5 saniyelik arama bütçesi, en çok 500 işaret; elle ekle/sil, geri al, PNG/PDF rapor ve yerel arşiv. Genel nesne tanıma DEĞİL. Karanlık/eğik klavye örneği başarısız; eşleşmeler öneri olarak gösterilir.
+PPTX: Tospik tarafından üretilen rich slaytlarda bağımsız küçük resim nesnelerini sürükle, boyutlandır, döndür, kırp, sil. Tam sayfa arka planı korunur. Silme güvenli sansür değildir; medya arşivde kalabilir. Mevcut Office taslak mekanizması kullanılır.
+Filigran: mevcut serbest konumlandırmaya pinch ölçek/açı; imza çizimine geri al/yinele ve nokta. Kamera/Flutter cihaz doğrulaması gerekli.
+Fotoğraf stüdyosu ve fiş/fatura analizinde yeni motor yok, mevcut yetenekler korunur. Yeni OCR modeli yok.
+Açık: genel nesne sayım modeli, fotoğraf/fiş stüdyosu, tam ortak nesne editörü, RapidOCR/PaddleOCR, tam Document Engine, font/stil tüm formatlar, güvenli nesne düzeyi PDF sansürleme, CCITT/JBIG2, tarama kurtarma, senkron karşılaştırma, bul/değiştir, merkezi motor/bellek/görev yönetimi, rakip benchmark. Önceki 30/44/48 planlar geçerli.
+V7.0.6: performans/güvenlik/stabilite. V7.1.0: global kalite. AdMob/Google Play ertelendi.
+Kurulum: yalnız PATCH içeriğini V704 üstüne çıkar; .github dahil. Silinecek dosya yok. Kişisel referans medya dahil değil.

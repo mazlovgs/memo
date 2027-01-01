@@ -1198,6 +1198,30 @@ class MainActivity : FlutterFragmentActivity() {
                             }catch(e:Exception){runOnUiThread{result.error("SCAN_CODE_ERR",e.message,null)}}
                         }
                     }
+                    "prepareCountV705", "countObjectsV705", "exportCountV705" -> {
+                        val path=call.argument<String>("path") ?: ""
+                        val method=call.method
+                        val selection=call.argument<List<*>>("selection") ?: emptyList<Any>()
+                        val threshold=(call.argument<Number>("threshold") ?: .91).toDouble()
+                        val marks=call.argument<List<*>>("marks") ?: emptyList<Any>()
+                        val format=call.argument<String>("format") ?: "PNG"
+                        val label=call.argument<String>("label") ?: "Total"
+                        ioExecutor.execute {
+                            try {
+                                require(File(path).isFile) { "Image not found." }
+                                val bitmap=decodeOrientedBitmap(path,when(method){"countObjectsV705"->720;"prepareCountV705"->1600;else->2400})
+                                try {
+                                    val value=when(method){
+                                        "prepareCountV705"->CountStudioV705.preview(bitmap,File(cacheDir,"scans/count"))
+                                        "countObjectsV705"->CountStudioV705.count(bitmap,selection,threshold)
+                                        else->CountStudioV705.export(bitmap,marks,format,label,File(cacheDir,"exports"))
+                                    }
+                                    runOnUiThread{result.success(value)}
+                                } finally {bitmap.recycle()}
+                            } catch(e:Exception){runOnUiThread{result.error("COUNT_V705",e.message,null)}}
+                            catch(e:OutOfMemoryError){runOnUiThread{result.error("COUNT_MEMORY_V705","Image is too large for device memory.",null)}}
+                        }
+                    }
                     "normalizeScanImage" -> {
                         val path = call.argument<String>("path") ?: ""
                         ioExecutor.execute {

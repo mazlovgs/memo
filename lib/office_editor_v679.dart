@@ -134,6 +134,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   }
   void editImageV696({int dr=0,int dc=0,double scale=1,int turn=0,bool remove=false,(int,int,double,double)? position,List<int>? cropV700}){
     final obj=imageSelectionV696;if(obj==null||saving)return;
+    if(obj['pictureV705']==true){editSlidePictureV705(delta:Offset((dc*(obj['slideWidthV705'] as num)*.025).toDouble(),(dr*(obj['slideHeightV705'] as num)*.025).toDouble()),scale:scale,turn:turn,remove:remove,crop:cropV700);return;}
     final row=position?.$1??((obj['row'] as num).toInt()+dr).clamp(0,2999).toInt(),col=position?.$2??((obj['col'] as num).toInt()+dc).clamp(0,199).toInt();
     final w=((obj['w'] as num)*scale).clamp(1,4000).toDouble(),h=((obj['h'] as num)*scale).clamp(1,4000).toDouble();
     final rot=(((obj['rotation'] as num?)?.round()??0)+turn)%360;
@@ -145,6 +146,63 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       _imageDragV696=Offset.zero;remember();changes.putIfAbsent(obj['drawingPart'] as String,()=>{})[obj['id'] as String]=remove?'delete':'$row,$col,$dx,$dy,$w,$h,$rot${includeCrop?',${crop.join(',')}':''}';
       imageSelectionV696=remove?null:{...obj,'row':row,'col':col,'w':w,'h':h,'dx':dx,'dy':dy,'rotation':rot,'cropV700':crop};
     });checkpointV700();
+  }
+  // Coordinates are in slide points, not screen pixels. Both the unrotated
+  // extent and rotated visible bounds stay inside the slide.
+  void editSlidePictureV705({Offset delta=Offset.zero,double scale=1,int turn=0,bool remove=false,List<int>? crop}){
+    final obj=imageSelectionV696;if(obj==null||obj['pictureV705']!=true||saving||widget.readOnlyPreview)return;
+    final pw=(obj['slideWidthV705'] as num).toDouble(),ph=(obj['slideHeightV705'] as num).toDouble();
+    final oldW=(obj['w'] as num).toDouble(),oldH=(obj['h'] as num).toDouble();
+    final oldX=(obj['x'] as num).toDouble(),oldY=(obj['y'] as num).toDouble();
+    final rot=(((obj['rotation'] as num?)?.round()??0)+turn)%360;
+    var w=math.max(1.0,oldW*scale),h=math.max(1.0,oldH*scale);
+    final a=rot*math.pi/180,c=math.cos(a).abs(),si=math.sin(a).abs();
+    final maxW=math.max(w,w*c+h*si),maxH=math.max(h,w*si+h*c);
+    final fit=math.min(1.0,math.min(math.min(pw/maxW,ph/maxH),math.sqrt(pw*ph*.715/(w*h))));
+    w*=fit;h*=fit;if(w<1||h<1)return;
+    final bx=math.max(w,w*c+h*si)/2,by=math.max(h,w*si+h*c)/2;
+    final x=(oldX+oldW/2+delta.dx).clamp(bx,math.max(bx,pw-bx)).toDouble()-w/2;
+    final y=(oldY+oldH/2+delta.dy).clamp(by,math.max(by,ph-by)).toDouble()-h/2;
+    final margins=crop??imageCropV700(obj);
+    final safeX=math.max(0.0,x),safeY=math.max(0.0,y);
+    setState((){
+      remember();_imageDragV696=Offset.zero;
+      changes.putIfAbsent(path,()=>{})['${obj['id']}@pictureV705']=remove?'delete':'$safeX,$safeY,$w,$h,$rot,${margins.join(',')}';
+      imageSelectionV696=remove?null:{...obj,'x':safeX,'y':safeY,'w':w,'h':h,'rotation':rot,'cropV700':margins};
+    });checkpointV700();
+  }
+  List<Map> slideObjectsV705(Map data){
+    final result=<Map>[];
+    for(final original in (data['objects'] as List).whereType<Map>()){
+      if(original['pictureV705']!=true){result.add(original);continue;}
+      final edit=changes[path]?['${original['id']}@pictureV705'];
+      if(edit=='delete')continue;
+      if(edit==null){result.add(original);continue;}
+      final v=edit.split(',');
+      if(v.length!=9){result.add(original);continue;}
+      final coords=v.take(4).map(double.tryParse).toList(),rot=int.tryParse(v[4]),crop=v.skip(5).map(int.tryParse).toList();
+      if(coords.any((x)=>x==null||!x.isFinite)||rot==null||rot<0||rot>=360||crop.any((x)=>x==null||x<0||x>90000)||coords[0]! < 0||coords[1]! < 0||coords[2]! < 1||coords[3]! < 1){result.add(original);continue;}
+      final pw=(original['slideWidthV705'] as num).toDouble(),ph=(original['slideHeightV705'] as num).toDouble();
+      if(coords[0]!+coords[2]!>pw+.01||coords[1]!+coords[3]!>ph+.01||crop[0]!+crop[2]!>95000||crop[1]!+crop[3]!>95000){result.add(original);continue;}
+      result.add({...original,'x':coords[0]!,'y':coords[1]!,'w':coords[2]!,'h':coords[3]!,'rotation':rot,'cropV700':crop.cast<int>()});
+    }
+    return result;
+  }
+  Widget richPictureV705(Map obj,double scale){
+    final canEdit=obj['pictureV705']==true&&!widget.readOnlyPreview;
+    final active=canEdit&&imageSelectionV696?['pictureV705']==true&&imageSelectionV696?['id']==obj['id'];
+    final bytes=pageMedia[obj['mediaPath']];
+    final image=Transform.rotate(angle:((obj['rotation'] as num?)?.toDouble()??0)*math.pi/180,child:Container(
+      decoration:BoxDecoration(border:Border.all(color:active?Theme.of(context).colorScheme.primary:Colors.transparent,width:active?2:0)),
+      child:bytes!=null?croppedPictureV700(bytes,imageCropV700(obj)):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))));
+    if(!canEdit)return IgnorePointer(child:image);
+    return GestureDetector(behavior:HitTestBehavior.opaque,
+      onTap:saving?null:(){FocusManager.instance.primaryFocus?.unfocus();setState((){selected=null;pendingStyle.clear();selectedCells.clear();_imageDragV696=Offset.zero;imageSelectionV696=Map<String,dynamic>.from(obj);});},
+      onPanStart:active&&!saving?(_)=>setState(()=>_imageDragV696=Offset.zero):null,
+      onPanUpdate:active&&!saving?(d)=>setState(()=>_imageDragV696+=d.delta):null,
+      onPanCancel:active?()=>setState(()=>_imageDragV696=Offset.zero):null,
+      onPanEnd:active&&!saving?(_)=>editSlidePictureV705(delta:_imageDragV696/scale):null,
+      child:Transform.translate(offset:active?_imageDragV696:Offset.zero,child:image));
   }
   List<int> imageCropV700(Map obj){
     final raw=obj['cropV700'];if(raw is! List||raw.length!=4)return [0,0,0,0];
@@ -514,14 +572,14 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   }
   void stepVisualPage(int delta){
     final next=visualPage+delta;
-    if(next<0||next>=richPagesV688.length||selected!=null)return;
+    if(next<0||next>=richPagesV688.length||selected!=null||imageSelectionV696!=null)return;
     _richTransform.value=Matrix4.identity();
     setState(()=>visualPage=next);loadMedia();
   }
   Widget richDocumentV688(){
     final pages=richPagesV688;final data=pages[visualPage.clamp(0,pages.length-1).toInt()];
     final width=(data['width'] as num).toDouble(),height=(data['height'] as num).toDouble();
-    final objects=(data['objects'] as List).whereType<Map>().toList();
+    final objects=path.startsWith('ppt/')?slideObjectsV705(data):(data['objects'] as List).whereType<Map>().toList();
     return Column(children:[
       if(mediaLoading)const LinearProgressIndicator(minHeight:2),
       if(data.containsKey('editableWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(tr('Dönüşüm: ${data['editableWords']} sözcük düzenlenebilir, ${data['retainedWords']} görsel olarak korundu.','Conversion: ${data['editableWords']} editable words, ${data['retainedWords']} retained as image.','Konvertierung: ${data['editableWords']} Wörter bearbeitbar, ${data['retainedWords']} als Bild erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
@@ -530,12 +588,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         final freshScale=math.min(constraints.maxWidth/width,constraints.maxHeight/height)*.96;
         if(_richFitPage!=visualPage||_richFitScale==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_richFitPage=visualPage;_richFitScale=freshScale;}
         final scale=_richFitScale??freshScale;
-        return InteractiveViewer(key:ValueKey('office-visual-$visualPage'),transformationController:_richTransform,minScale:1,maxScale:6,
-          onInteractionStart:(details){_swipeStart=details.focalPoint;_swipeEnd=null;_singlePointerSwipe=details.pointerCount==1&&_richTransform.value.getMaxScaleOnAxis()<=1.01&&selected==null;},
+        return InteractiveViewer(key:ValueKey('office-visual-$visualPage'),transformationController:_richTransform,minScale:1,maxScale:6,panEnabled:imageSelectionV696?['pictureV705']!=true,scaleEnabled:imageSelectionV696?['pictureV705']!=true,
+          onInteractionStart:(details){_swipeStart=details.focalPoint;_swipeEnd=null;_singlePointerSwipe=details.pointerCount==1&&_richTransform.value.getMaxScaleOnAxis()<=1.01&&selected==null&&imageSelectionV696==null;},
           onInteractionUpdate:(details){_swipeEnd=details.focalPoint;if(details.pointerCount!=1||_richTransform.value.getMaxScaleOnAxis()>1.01)_singlePointerSwipe=false;},
           onInteractionEnd:(_){final start=_swipeStart,end=_swipeEnd;if(_singlePointerSwipe&&start!=null&&end!=null){final d=end-start;if(d.dx.abs()>80&&d.dx.abs()>d.dy.abs()*1.7)stepVisualPage(d.dx<0?1:-1);} _singlePointerSwipe=false;},
           child:Center(child:Material(elevation:3,color:Colors.white,child:SizedBox(width:width*scale,height:height*scale,child:Stack(clipBehavior:Clip.hardEdge,children:[
-          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined))):richTextV691(obj,scale))
+          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(path.startsWith('ppt/')?richPictureV705(obj,scale):(pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined)))):richTextV691(obj,scale))
         ])))));
       })),
     ]);
@@ -572,6 +630,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           TextButton.icon(onPressed:()=>setState((){showFormHeadersV698=!showFormHeadersV698;_sheetFitRatio=null;}),icon:Icon(showFormHeadersV698?Icons.grid_off:Icons.grid_on),label:Text(showFormHeadersV698?tr('Başlıkları gizle','Hide headings','Kopfzeilen ausblenden'):tr('Hücre başlıkları','Cell headings','Zellüberschriften'))),
         ]),
         if(part['sheet']==true&&part['sourceView']!=true)SizedBox(height:42,child:Row(children:[if(selected==null&&selectedCells.isEmpty&&!widget.readOnlyPreview)TextButton.icon(onPressed:saving?null:findEditableV700,icon:const Icon(Icons.edit_note),label:Text(tr('Hücre düzenle','Edit cell','Zelle bearbeiten'))),IconButton(tooltip:tr('Ekrana sığdır / gerçek boyut','Fit / actual size','Einpassen / Originalgröße'),onPressed:()=>setState((){fitSheet=!fitSheet;_sheetFitRatio=null;_sheetTransformV701.value=Matrix4.identity();}),icon:Icon(fitSheet?Icons.zoom_in:Icons.fit_screen)),if(selectedCells.isNotEmpty)...[Text('${selectedCells.length}'),IconButton(tooltip:tr('Kopyala','Copy','Kopieren'),onPressed:copySelectedV688,icon:const Icon(Icons.copy)),IconButton(tooltip:tr('Temizle','Clear','Leeren'),onPressed:clearSelectedV688,icon:const Icon(Icons.delete_outline)),IconButton(tooltip:tr('Seçimi kapat','Clear selection','Auswahl schließen'),onPressed:()=>setState(()=>selectedCells.clear()),icon:const Icon(Icons.close))]])),
+        if(imageSelectionV696?['pictureV705']==true)Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(tr('Görsel bölge · sürükle veya boyutlandır. Korunan metin içerebilir.','Image region · drag or resize. May contain retained text.','Bildbereich · ziehen oder skalieren. Kann erhaltenen Text enthalten.'),style:Theme.of(context).textTheme.bodySmall)),
         if(imageSelectionV696!=null)imageToolsV696(),
         if(selected!=null&&pendingStyle.isNotEmpty)...[Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[Icon(Icons.edit_note,color:theme.primary),const SizedBox(width:6),Expanded(child:Text(tr('Hücre / metin biçimi','Cell / text formatting','Zell- / Textformat'))),const Icon(Icons.swipe_left,size:18)])),richFormatPanelV691()],
         if(selected!=null&&part['physicalFormV697']==true&&formFieldsV698.any((f)=>f['ref']==selected&&f['kind']=='check'))
