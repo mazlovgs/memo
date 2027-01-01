@@ -1,0 +1,5 @@
+1. Tools: Tümü shows 43 araç • Tarayıcı ayrı sekmede, only one counter; category/search counts match cards. Test list/grid and TR/DE/EN.
+2. Open 25+ page PDF, rapidly change pages and jump. Latest requested page should load or provide retry; no indefinite progress. Repeat, open thumbnails, return to reader. Check large page zoom.
+3. Device file thumbnails, scroll quickly, reopen screen. Saturation may show placeholder; check no freeze.
+4. Open/close large PDFs repeatedly and switch documents. Check no crash. Record timing and memory if available; JVM queue test is not a phone benchmark.
+5. Quick regressions: scan recovery, Word/Excel/PPT, compression, counting. Preserve Premium. Do not clear application data.

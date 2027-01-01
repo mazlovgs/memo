@@ -447,6 +447,7 @@ private class CameraXPreviewFactory(private val owner: LifecycleOwner) :
 class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         ttsV65?.stop(); ttsV65?.shutdown()
+        previewExecutorV56.shutdown()
         readerFullV597.shutdown()
         readerThumbV597.shutdown()
         scanOcrExecutorV684.shutdown()
@@ -470,7 +471,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val reqMediaV54 = 4097
     private val reqFilesV56 = 4098
     private var pendingFilesV56: MethodChannel.Result?=null
-    private val previewExecutorV56=Executors.newFixedThreadPool(2)
+    private val previewExecutorV56=PreviewQueueV717.create(2,32)
     private val recentExecutorV56=Executors.newSingleThreadExecutor()
     private var pendingMediaV54: MethodChannel.Result? = null
     private val cloudV64 by lazy { CloudAccessV64(this) }
@@ -484,8 +485,8 @@ class MainActivity : FlutterFragmentActivity() {
         val job=OperationProgressV64.enqueue()
         ioExecutor.execute{OperationProgressV64.run(job,action)}
     }
-    private val readerFullV597 = Executors.newSingleThreadExecutor()
-    private val readerThumbV597 = Executors.newSingleThreadExecutor()
+    private val readerFullV597 = PreviewQueueV717.create(1,8)
+    private val readerThumbV597 = PreviewQueueV717.create(1,32)
     private val discoveryExecutorV54 = Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermResult: MethodChannel.Result? = null
@@ -1461,10 +1462,10 @@ class MainActivity : FlutterFragmentActivity() {
                     "deviceThumbnailV55" -> {
                         val raw=call.argument<String>("uri")?:""
                         val name=call.argument<String>("name")?:""
-                        previewExecutorV56.execute {
-                            val bytes=try{DeviceFilesV55(this).thumbnail(raw,name)}catch(_:Exception){null}
+                        try { previewExecutorV56.execute {
+                            val bytes=try{DeviceFilesV55(this).thumbnail(raw,name)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}
                             runOnUiThread{result.success(bytes)}
-                        }
+                        } } catch(_:java.util.concurrent.RejectedExecutionException){result.success(null)}
                     }
                     "guideCoverV55" -> {
                         val lang=call.argument<String>("lang")?:"tr"
@@ -1905,13 +1906,17 @@ class MainActivity : FlutterFragmentActivity() {
                         val index = call.argument<Int>("page") ?: 0
                         val maxSide = (call.argument<Int>("maxSide") ?: 1800).coerceIn(160, 2200)
                         val readerQueue = if (maxSide <= 320) readerThumbV597 else readerFullV597
-                        readerQueue.execute {
+                        try { readerQueue.execute {
                             try {
                                 val bytes = renderReaderPage(path, index, maxSide)
                                 runOnUiThread { result.success(bytes) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("PDF_READER", e.message, null) }
+                            } catch(_:OutOfMemoryError) {
+                                runOnUiThread { result.error("PDF_READER", "Preview exceeds available memory", null) }
                             }
+                        } } catch(_:java.util.concurrent.RejectedExecutionException) {
+                            if(maxSide<=320)result.success(null) else result.error("PDF_READER_BUSY","Preview queue full; retry",null)
                         }
                     }
                     "pdfReaderSizeV50" -> {

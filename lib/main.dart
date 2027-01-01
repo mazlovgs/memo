@@ -3419,7 +3419,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.6',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.7',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3438,11 +3438,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       const SizedBox(height: 10),
       Wrap(spacing: 7, children: categories.map((c) => ChoiceChip(label: _UiText(_categoryLabel(c)),
         selected: toolCategory == c, onSelected: (_) => setState(() => toolCategory = c))).toList()),
-      Row(children:[Expanded(child:Text(_ui('${visible.length} araç'),style:Theme.of(context).textTheme.labelLarge)),
+      Row(children:[Expanded(child:Text(_ui(toolCategory=='Tümü'&&searchQuery.trim().isEmpty?'${tools.length+1} araç • Tarayıcı ayrı sekmede':'${visible.length} araç'),style:Theme.of(context).textTheme.labelLarge)),
         IconButton(tooltip:_tr(_toolsList?'grid_layout':'list_layout'),icon:Icon(_toolsList?Icons.grid_view:Icons.view_list),onPressed:(){setState(()=>_toolsList=!_toolsList);_persistFileIndex();})]),
-      if(toolCategory=='Tümü'&&searchQuery.trim().isEmpty)
-        Padding(padding:const EdgeInsets.only(bottom:8),child:_UiText(
-          '${tools.length+1} işlev • Tarayıcı ayrı sekmede',style:Theme.of(context).textTheme.bodySmall)),
       if (visible.isEmpty) Center(child: _UiText(_tr('no_tools'))),
       if(_toolsList) ...[for(final t in visible) Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
         key:ValueKey('tool-tile:${t.id}'),leading:SceneV597(asset:toolVisualV597(t.id),height:48,width:48),title:Text(_toolLabel(t)),
@@ -7232,7 +7229,7 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
               key: ValueKey(_index), future: _page,
               builder: (_, snap) {
                 if (snap.connectionState != ConnectionState.done) return const Center(child:LinearProgressIndicator());
-                if (snap.hasError || !snap.hasData) return const _UiText('Sayfa görüntülenemedi.');
+                if (snap.hasError || !snap.hasData) return Column(mainAxisSize:MainAxisSize.min,children:[const _UiText('Sayfa görüntülenemedi.'),TextButton(onPressed:(){setState(()=>_page=_loadPage(_index));_prefetchReaderV597(_index);},child:const _UiText('Tekrar dene'))]);
                 return InteractiveViewer(
                   transformationController: _zoom, minScale: 1, maxScale: 5,
                   child: SizedBox.expand(child: Image.memory(snap.data!, fit: BoxFit.contain)),
