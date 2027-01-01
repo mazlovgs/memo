@@ -1,0 +1,8 @@
+V7.1.9 telephone acceptance checklist
+1. Apply only PATCH over V7.1.8, include hidden .github; no files to delete. Confirm display V7.1.9, 42 tools plus separate scanner.
+2. PDF→DOCX on the same input that failed before. Tap Dosyayi ac on completion. It must open the built-in Word editor. Edit one word, save a copy, reopen from Dosyalar. If retry or external-only error appears, capture screenshot and preserve generated DOCX for diagnosis (do not share personal data).
+3. PDF→XLSX/PPTX and camera→Word/Excel/PowerPoint; completion and library open should use internal editor. Explicit Harici uygulamada ac remains optional. Test PDF and image opening.
+4. Open eye output preview on the same 19-page PDF. Edit one page, view it and unedited adjacent pages; swipe both ways; return to prior page; verify correct page/content. Test closing/reopening preview after changing the edit, no stale cached content. First open and edited pages may still need time. Compare subjective loading with V7.1.8; record elapsed times if possible. Test normal workspace and before/after preview too.
+5. Check arrows, pinch zoom and 42 counter. Fast switching on long PDF, open different document, confirm no wrong/stale page. Check PDF export unchanged.
+6. Quick check scan recovery, count, compression, Office conversion and other previously successful tools. Report failures with exact screen, input type and whether opened from completion, comparison or Files.
+Release candidate V7.2.0 only after regression/CI/device checks and publication requirements. No new features.

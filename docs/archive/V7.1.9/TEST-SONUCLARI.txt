@@ -1,0 +1,6 @@
+V7.1.9 executed checks (not Android runtime)
+Python source checks 15/15 PASS: check_v719_source, v718, v717, v716, v715, v714, v713, v679, v685, v666, v53, v48, v597, v598, v700.
+YAML parse PASS: pubspec.yaml and .github/workflows/build-apk.yml.
+JVM 10/10 PASS using existing V7.1.7 compiled classes (native sources unchanged by V7.1.8/V7.1.9):
+V679RegressionTest (generated XLSX + DOCX preview/edit/save), V716StyleGridTest, V717PreviewQueueTest, V714ScanRecoveryTest, V713OcrRescueTest, V702CompressionTest, V705ObjectCounterTest, V706CountShapeTest, V703PptxTest (real generated PPTX preview/edit/reopen), V688RegressionTest (real generated rich DOCX with editable text/visuals, Registration XLSX fixture placement and content preservation).
+Full workflow source checks attempt exceeded execution time; not complete. New Flutter unit/widget tests for extension/MIME dispatch, archive extension preservation, cache/dedup/eviction/retry/dispose, DOCX retry and 19-page swipe/zoom/prefetch added/updated; NOT EXECUTED. No Dart/Flutter/Android SDK in this environment. No full APK build, Android device test, or measured runtime speed/RAM comparison. Exact user DOCX unavailable. No native engine changes, no actual competitor benchmark in this patch.

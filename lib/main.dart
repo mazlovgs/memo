@@ -269,20 +269,46 @@ class ProcessedItem {
   });
 
   String get ext {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.docx')) return 'DOCX';
-    if (lower.endsWith('.pdf')) return 'PDF';
-    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'JPG';
-    if (lower.endsWith('.txt')) return 'TXT';
-    if (lower.endsWith('.csv')) return 'CSV';
-    if (lower.endsWith('.pptx')) return 'PPTX';
-    if (lower.endsWith('.xlsx')) return 'XLSX';
-    if (lower.endsWith('.png')) return 'PNG';
-    if (lower.endsWith('.svg')) return 'SVG';
-    if (lower.endsWith('.webp')) return 'WEBP';
-    for(final ext in ['md','html','rtf','epub','bmp','gif','heic','heif','tiff','tif']){if(lower.endsWith('.'+ext))return ext.toUpperCase();}
-    return 'DOSYA';
+    // The stored filename is authoritative; display aliases may omit extensions.
+    String kind(String value){
+      final lower=value.toLowerCase();
+      final suffix=lower.split('/').last.split('.').last;
+      if(!lower.split('/').last.contains('.'))return 'DOSYA';
+      if(suffix=='jpeg')return 'JPG';
+      if(suffix=='markdown')return 'MD';
+      if(suffix=='htm')return 'HTML';
+      return const ['docx','pdf','jpg','txt','csv','pptx','xlsx','png','svg','webp','md','html','rtf','epub','bmp','gif','heic','heif','tiff','tif'].contains(suffix)?suffix.toUpperCase():'DOSYA';
+    }
+    final stored=kind(path);
+    if(stored!='DOSYA')return stored;
+    final named=kind(name);
+    if(named!='DOSYA')return named;
+    return const {
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'DOCX',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'XLSX',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation':'PPTX',
+      'application/pdf':'PDF','text/plain':'TXT','text/csv':'CSV','text/markdown':'MD',
+    }[mimeType.toLowerCase()]??'DOSYA';
   }
+}
+
+/// All normal open actions use this dispatch; external Office open is opt-in.
+String fileOpenRouteV719(ProcessedItem item){
+  final ext=item.ext;
+  if(ext=='PDF')return 'pdf';
+  if(const ['DOCX','XLSX','PPTX'].contains(ext))return 'office';
+  if(const ['TXT','CSV','MD'].contains(ext))return 'text';
+  if(item.isImageScan||item.mimeType.startsWith('image/')||const ['JPG','PNG','WEBP','GIF','BMP','SVG','HEIC','HEIF','TIFF','TIF'].contains(ext))return 'image';
+  return 'external';
+}
+
+/// Preserve the source Office extension even when a user-facing title omits it.
+String officeArchiveNameV719(String source,String title){
+  final suffix=source.split('/').last.split('.').last.toLowerCase();
+  if(!const ['docx','xlsx','pptx'].contains(suffix))return title;
+  if(title.toLowerCase().endsWith('.$suffix'))return title;
+  final stem=title.replaceFirst(RegExp(r'\.(docx|xlsx|pptx|pdf)$',caseSensitive:false),'');
+  return '$stem.$suffix';
 }
 
 List<Offset> _readScanQuad(dynamic raw) {
@@ -1386,7 +1412,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final all = [...paths, ...pagePreviewPaths];
     final archived = await _channel.invokeListMethod<String>('archiveDocuments', {
       'paths': all, 'names': [
-        for (var i = 0; i < paths.length; i++) customName ?? _shortOutputName(_fileNameFromPath(paths[i]), tool, i, paths.length),
+        for (var i = 0; i < paths.length; i++) officeArchiveNameV719(paths[i],customName ?? _shortOutputName(_fileNameFromPath(paths[i]), tool, i, paths.length)),
         for (final path in pagePreviewPaths) _fileNameFromPath(path),
       ],
     });
@@ -1398,7 +1424,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final previews = archived.skip(paths.length).toList();
     final now = DateTime.now();
     final added = stored.map((p) => ProcessedItem(
-      path: p, name: customName ?? _fileNameFromPath(p), tool: tool,
+      path: p, name: customName==null?_fileNameFromPath(p):officeArchiveNameV719(p,customName), tool: tool,
       mimeType: _mimeForPath(p), createdAt: now,
       pagePreviewPaths: previews, isImageScan: isImageScan,templateV671:templateV671,
     )).toList();
@@ -1748,7 +1774,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final tool=officeTool;
         final name='${saveCfg.docName}.${officeFormat.toLowerCase()}';
         final draft=ProcessedItem(path:output,name:name,tool:tool,mimeType:_mimeForPath(output),createdAt:DateTime.now());
-        final saved=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_OfficeEditorV679(item:draft,onExternal:()=>openItem(draft),draftModeV688:true)));
+        final saved=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_OfficeEditorV679(item:draft,onExternal:()=>_openExternalItemV719(draft),draftModeV688:true)));
         if(!mounted)return false;
         if(saved==null){try{await File(output).delete();}catch(_){}return false;}
         var archivedV688=false;
@@ -1863,7 +1889,9 @@ class _ConverterHomePageState extends State<ConverterHomePage>
 
 
 
-  Future<void> openItem(ProcessedItem item) async {
+  Future<void> openItem(ProcessedItem item) => _viewItem(item);
+
+  Future<void> _openExternalItemV719(ProcessedItem item) async {
     if (isBusy) return;
     try {
       await _channel.invokeMethod<void>(
@@ -2324,19 +2352,18 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         onShare: () => sharePaths([path]), onSave: () => savePaths([path]))));
   }
 
-  void _viewItem(ProcessedItem item) {
-    if (item.ext == 'PDF') {
-      _openPdfReader(item.path, item.name);
-    } else if (item.isImageScan || item.mimeType.startsWith('image/')) {
-      _rememberOpened(item.path);
-      Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
-        _FullScreenPageViewer(path: item.path, pdfPath: item.path)));
-    } else if (['XLSX','DOCX','PPTX'].contains(item.ext)) {
-      _editOfficeV679(item);
-    } else if (['TXT','CSV','MD'].contains(item.ext)) {
-      _viewTextV666(item);
-    } else {
-      openItem(item);
+  Future<void> _viewItem(ProcessedItem item) async {
+    if(!mounted||isBusy)return;
+    switch(fileOpenRouteV719(item)){
+      case 'pdf': await _openPdfReader(item.path,item.name); break;
+      case 'office': await _editOfficeV679(item); break;
+      case 'text': await _viewTextV666(item); break;
+      case 'image':
+        _rememberOpened(item.path);
+        await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>
+          _FullScreenPageViewer(path:item.path,pdfPath:item.path)));
+        break;
+      default: await _openExternalItemV719(item);
     }
   }
 
@@ -2344,7 +2371,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     if(isBusy)return;
     _rememberOpened(item.path);
     Map<String,String>? checkpointV700;
-    final path=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>officeEditorV692(item,()=>openItem(item),onCheckpointSavedV700:(receipt)=>checkpointV700=receipt)));
+    final path=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>officeEditorV692(item,()=>_openExternalItemV719(item),onCheckpointSavedV700:(receipt)=>checkpointV700=receipt)));
     if(!mounted||path==null)return;
     try{
       final stem=item.name.contains('.')?item.name.substring(0,item.name.lastIndexOf('.')):item.name;
@@ -2371,11 +2398,11 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   }
 
   Future<void> _openCompletedV666() async {
-    final items=outputPaths.map(_itemForPath).whereType<ProcessedItem>().toList();
-    if(items.isEmpty)return;
-    if(items.length==1){_viewItem(items.first);return;}
+    final items=outputPaths.where((path)=>File(path).existsSync()).map((path)=>_itemForPath(path)??ProcessedItem(path:path,name:_fileNameFromPath(path),tool:_completedToolV665??selectedTool,mimeType:_mimeForPath(path),createdAt:DateTime.now())).toList();
+    if(items.isEmpty){_notify(_v670('Dosya bulunamadı.','File not found.','Datei nicht gefunden.'));return;}
+    if(items.length==1){await _viewItem(items.first);return;}
     final selected=await showModalBottomSheet<ProcessedItem>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(child:FractionallySizedBox(heightFactor:.7,child:ListView(children:[for(final item in items)ListTile(leading:SizedBox(width:44,height:54,child:_archiveThumb(item)),title:Text(item.name),onTap:()=>Navigator.pop(ctx,item))]))));
-    if(mounted&&selected!=null)_viewItem(selected);
+    if(mounted&&selected!=null)await _viewItem(selected);
   }
 
   Widget _extraField(String key, String label, {String initial = '', bool number = false, bool secret = false, int lines = 1}) {
@@ -3097,7 +3124,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           const SizedBox(height:12),
           Card(margin:EdgeInsets.zero,child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
                 SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:isBusy||count==0?null:_openCompletedV666,
-                  icon:const Icon(Icons.open_in_new),label:const _UiText('Dosyayı aç'))),
+                  icon:const Icon(Icons.description_outlined),label:const _UiText('Dosyayı aç'))),
                 if(_comparisonInputsV685.isNotEmpty&&count>0&&_comparisonInputsV685.any((f)=>File(f.path).existsSync()))SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_chooseComparisonV685(),icon:const Icon(Icons.compare),label:Text(_v670('Önce / sonra','Before / after','Vorher / nachher')))),
                 if(singleItem?.templateV671!=null)SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:isBusy?null:()=>_reopenTemplateV671(singleItem!),icon:const Icon(Icons.edit_outlined),label:Text(_v670('Tasarımı düzenle','Edit design','Entwurf bearbeiten')))),
                 const SizedBox(height:8),
@@ -3312,7 +3339,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
                     return ListTile(
                       onTap: () => item.isImageScan
                           ? Navigator.push(context, MaterialPageRoute(builder: (_) => _FullScreenPageViewer(path: thumb, pdfPath: item.path)))
-                          : item.tool == 'Belge Tara' ? _openScanDocumentDetail(item) : _openPdfReader(item.path, item.name),
+                          : item.tool == 'Belge Tara' && item.ext=='PDF' ? _openScanDocumentDetail(item) : _viewItem(item),
                       leading: Container(
                         width: 48,
                         height: 60,
@@ -3419,7 +3446,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.8',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.9',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3950,7 +3977,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     switch (action) {
       case 'templateV671': _reopenTemplateV671(item); break;
       case 'open': _viewItem(item); break;
-      case 'external': openItem(item); break;
+      case 'external': _openExternalItemV719(item); break;
       case 'detail': _openScanDocumentDetail(item); break;
       case 'save': savePaths([item.path]); break;
       case 'share': sharePaths([item.path]); break;
@@ -4092,7 +4119,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final mime=_mimeForPath(path);
         if(mime=='application/pdf')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_PdfReaderPage(path:path,name:filename,channel:_channel,onShare:()=>sharePaths([path]),onSave:()=>savePaths([path]))));
         else if(mime.startsWith('image/')&&mime!='image/svg+xml')await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(filename)),body:Center(child:InteractiveViewer(child:Image.file(File(path),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const _UiText('Bu görsel biçimi cihazda önizlenemedi.')))))));
-        else await _channel.invokeMethod<void>('openFile',{'sourcePath':path,'mimeType':mime});
+        else await _viewItem(ProcessedItem(path:path,name:filename,tool:'Bulut depolama',mimeType:mime,createdAt:DateTime.now()));
       },
       onTool:(path,filename)async{
         if(!mounted||!_commerce.cloudAccessV602)return;

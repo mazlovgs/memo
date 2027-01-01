@@ -705,10 +705,14 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     if(_blocked||_entries.isEmpty)return;
     setState((){_working=true;_error=null;});widget.onBusy(true);
     try {
-      final args=<String,dynamic>{...widget.values,'operation':widget.operation,'path':widget.path,'name':widget.name};
+      final args=Map<String,dynamic>.from(jsonDecode(jsonEncode({...widget.values,'operation':widget.operation,'path':widget.path,'name':widget.name})) as Map);
+      final editedPages=_entries.map((e)=>e['page']).whereType<int>().toSet();
+      final source=widget.path;
       await showDialog<void>(context:context,builder:(_)=>PdfOutputPreviewV718(
         count:_count, initialPage:_page,
-        load:(page)=>widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{...args,'previewPage':page})));
+        load:(page)=>editedPages.contains(page)
+          ?widget.channel.invokeMethod<Uint8List>('editPdfV44Preview',{...args,'previewPage':page})
+          :widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':source,'page':page,'maxSide':1000})));
     }catch(e){if(mounted)setState(()=>_error=e is PlatformException?e.message??e.code:e.toString());}
     finally{if(mounted){setState(()=>_working=false);widget.onBusy(false);}}
   }
@@ -1174,7 +1178,59 @@ class _PdfMarkV53 extends CustomPainter {
   bool shouldRepaint(covariant _PdfMarkV53 oldDelegate)=>true;
 }
 
-/// Document preview used for file-based tools. Only the visible page is decoded.
+/// Encoded page cache owned by one preview snapshot. No disk writes.
+class PdfPreviewCacheV719 {
+  PdfPreviewCacheV719(this.load,{this.maxPages=3,this.maxBytes=8*1024*1024});
+  final Future<Uint8List?> Function(int) load;
+  final int maxPages,maxBytes;
+  final _pages=<int,Uint8List>{};
+  final _pending=<int,Future<Uint8List?>>{};
+  bool _closed=false,_warming=false;
+  int _bytes=0,_target=-1,_count=0,_generation=0;
+  Uint8List? peek(int page){
+    final value=_pages.remove(page);
+    if(value!=null)_pages[page]=value;
+    return value;
+  }
+  Future<Uint8List?> get(int page){
+    if(_closed)return Future.value(null);
+    final hit=peek(page);if(hit!=null)return Future.value(hit);
+    final pending=_pending[page];if(pending!=null)return pending;
+    if(_pending.length>=4)return Future.value(null);
+    final future=Future<Uint8List?>.sync(()=>load(page)).then<Uint8List?>((data){
+      if(_closed||data==null||data.isEmpty)return null;
+      if(data.lengthInBytes<=maxBytes){
+        final old=_pages.remove(page);_bytes-=old?.lengthInBytes??0;
+        _pages[page]=data;_bytes+=data.lengthInBytes;
+        while(_pages.length>maxPages||_bytes>maxBytes){_bytes-=_pages.remove(_pages.keys.first)!.lengthInBytes;}
+      }
+      return data;
+    },onError:(Object error,StackTrace stack)=>null).whenComplete((){_pending.remove(page);});
+    _pending[page]=future;return future;
+  }
+  void warm(int page,int count){
+    if(_closed)return;
+    _target=page;_count=count;_generation++;
+    if(_warming)return;
+    _warming=true;
+    unawaited(_warmLoop());
+  }
+  Future<void> _warmLoop()async{
+    try{
+      while(!_closed){
+        final generation=_generation,target=_target,count=_count;
+        for(final index in [target+1,target-1]){
+          if(_closed||generation!=_generation)break;
+          if(index>=0&&index<count)await get(index);
+        }
+        if(generation==_generation)break;
+      }
+    }finally{_warming=false;}
+  }
+  void close(){_closed=true;_generation++;_pages.clear();_pending.clear();_bytes=0;}
+}
+
+/// File preview: prepare only the current page and bounded adjacent pages.
 class _WorkspacePreviewV48 extends StatefulWidget {
   final MethodChannel channel;
   final String path;
@@ -1189,20 +1245,36 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
   int _count=0,_page=0;
   Future<Uint8List?>? _pageFuture;
   final TransformationController _previewZoomV718=TransformationController();
-  @override void dispose(){_previewZoomV718.dispose();super.dispose();}
+  PdfPreviewCacheV719? _cache;
+  int _generation=0;
+  @override void dispose(){_cache?.close();_previewZoomV718.dispose();super.dispose();}
+  @override void didUpdateWidget(covariant _WorkspacePreviewV48 oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.path!=widget.path||oldWidget.pdf!=widget.pdf||oldWidget.channel!=widget.channel){
+      _generation++;_cache?.close();_cache=null;_count=0;_page=0;_pageFuture=null;
+      if(widget.pdf)_init();
+    }
+  }
   @override
   void initState(){super.initState();if(widget.pdf)_init();}
   Future<void> _init()async{
+    final generation=++_generation,path=widget.path,channel=widget.channel;
+    _cache=PdfPreviewCacheV719((page)=>channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':path,'page':page,'maxSide':1000}));
     try{
       final count=await widget.channel.invokeMethod<int>('pdfReaderInfo',{'path':widget.path});
-      if(mounted)setState(()=>_count=(count??0)>0?count!:-1);
+      if(!mounted||generation!=_generation)return;
+      setState(()=>_count=(count??0)>0?count!:-1);
       if(_count>0&&mounted)_load(0);
-    }catch(_){if(mounted)setState(()=>_count=-1);}
+    }catch(_){if(mounted&&generation==_generation)setState(()=>_count=-1);}
   }
-  void _load(int page)=>setState((){
+  void _load(int page){
+    final cache=_cache;if(cache==null)return;
     _previewZoomV718.value=Matrix4.identity();
-    _page=page;_pageFuture=widget.channel.invokeMethod<Uint8List>('pdfReaderPage',{'path':widget.path,'page':page,'maxSide':1000});
-  });
+    final generation=_generation;
+    final future=cache.get(page);
+    setState((){_page=page;_pageFuture=future;});
+    unawaited(future.then((data){if(mounted&&generation==_generation&&_page==page&&data!=null)cache.warm(page,_count);}));
+  }
   @override
   Widget build(BuildContext context){
     final preview=ColoredBox(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Align(alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center,
@@ -1213,8 +1285,10 @@ class _WorkspacePreviewV48State extends State<_WorkspacePreviewV48>{
           !widget.pdf?const Icon(Icons.description_outlined,size:60):
           _count<0?const _UiText('Önizleme kullanılamıyor.'):
           FutureBuilder<Uint8List?>(future:_pageFuture,builder:(ctx,snap){
-            if(snap.hasError)return const _UiText('Önizleme kullanılamıyor.');
-            if(snap.hasData)return Image.memory(snap.data!,fit:BoxFit.contain,alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center);
+            final cached=_cache?.peek(_page);
+            final bytes=cached??(snap.connectionState==ConnectionState.done?snap.data:null);
+            if(bytes!=null&&bytes.isNotEmpty)return Image.memory(bytes,fit:BoxFit.contain,alignment:widget.comparisonTopV697?Alignment.topCenter:Alignment.center);
+            if(snap.hasError||snap.connectionState==ConnectionState.done)return Center(child:TextButton(onPressed:()=>_load(_page),child:const _UiText('Tekrar dene')));
             return const Center(child:CircularProgressIndicator());
           }))));
     return Card(margin:widget.comparisonTopV697?EdgeInsets.zero:null,clipBehavior:Clip.antiAlias,child:Column(children:[
@@ -1335,7 +1409,7 @@ class _PdfSwipePageV718State extends State<PdfSwipePageV718>{
     child:InteractiveViewer(transformationController:widget.controller,minScale:1,maxScale:5,child:widget.child));
 }
 
-/// Render a single output page on demand. No export or permanent PDF is created by the UI.
+/// Render output pages on demand with a bounded, dialog-local cache.
 class PdfOutputPreviewV718 extends StatefulWidget {
   final int count,initialPage;
   final Future<Uint8List?> Function(int) load;
@@ -1347,18 +1421,25 @@ class _PdfOutputPreviewV718State extends State<PdfOutputPreviewV718>{
   late int _page;
   Uint8List? _bytes;
   bool _loading=true;
+  late final PdfPreviewCacheV719 _cache=PdfPreviewCacheV719(widget.load);
   @override void initState(){super.initState();_page=widget.initialPage.clamp(0,math.max(0,widget.count-1)).toInt();_load();}
   Future<void> _load()async{
     Uint8List? bytes;
-    try{if(widget.count>0)bytes=await widget.load(_page);}catch(_){/* retry is available */}
-    if(mounted)setState((){_bytes=bytes;_loading=false;});
+    final page=_page;
+    if(widget.count>0)bytes=await _cache.get(page);
+    if(mounted&&page==_page){
+      setState((){_bytes=bytes;_loading=false;});
+      if(bytes!=null)_cache.warm(page,widget.count);
+    }
   }
   void _go(int index){
     if(_loading||index<0||index>=widget.count)return;
     _zoom.value=Matrix4.identity();
-    setState((){_page=index;_bytes=null;_loading=true;});_load();
+    final cached=_cache.peek(index);
+    setState((){_page=index;_bytes=cached;_loading=cached==null;});
+    if(cached==null){_load();}else{_cache.warm(index,widget.count);}
   }
-  @override void dispose(){_zoom.dispose();super.dispose();}
+  @override void dispose(){_cache.close();_zoom.dispose();super.dispose();}
   @override Widget build(BuildContext context)=>Dialog.fullscreen(child:Scaffold(
     appBar:AppBar(title:const _UiText('PDF çıktı önizlemesi'),leading:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(context))),
     body:Column(children:[

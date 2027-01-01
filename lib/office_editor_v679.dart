@@ -276,6 +276,11 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       if(!mounted)return;setState(()=>loading=false);await loadMedia();
     }catch(e){if(mounted)setState((){loading=false;error=_errorV664(e);});}
   }
+  void retryLoadV719(){
+    if(loading||saving||changes.isNotEmpty)return;
+    setState((){loading=true;error=null;parts.clear();page=0;visualPage=0;pageMedia.clear();});
+    load();
+  }
   Future<void> loadMedia()async{
     final token=++mediaRequest;
     if(!mounted||parts.isEmpty)return;
@@ -618,7 +623,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     return PopScope(canPop:false,onPopInvokedWithResult:(didPop,_) {if(!didPop)back();},child:Scaffold(
       appBar:AppBar(leading:IconButton(onPressed:back,icon:const Icon(Icons.arrow_back)),title:Text(widget.item.name,maxLines:1,overflow:TextOverflow.ellipsis),
         actions:[IconButton(key:const ValueKey('office-search-v700'),tooltip:tr('Düzenlenebilir metin bul','Find editable text','Bearbeitbaren Text suchen'),onPressed:saving||loading||selected!=null||parts.isEmpty?null:findEditableV700,icon:const Icon(Icons.search)),IconButton(tooltip:tr('Harici uygulamada aç','Open externally','Extern öffnen'),onPressed:saving?null:widget.onExternal,icon:const Icon(Icons.open_in_new))]),
-      body:SafeArea(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),FilledButton(onPressed:widget.onExternal,child:Text(tr('Harici uygulamada aç','Open externally','Extern öffnen')))]))):Column(children:[
+      body:SafeArea(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:12),FilledButton(onPressed:retryLoadV719,child:Text(tr('Tekrar dene','Retry','Erneut versuchen'))),TextButton(onPressed:widget.onExternal,child:Text(tr('Harici uygulamada aç','Open externally','Extern öffnen')))]))):Column(children:[
         Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text(part['sourceView']==true?tr('Kaynak görünümü · düzenlenebilir hücreler diğer sayfada','Source view · editable cells on the other sheet','Quellansicht · bearbeitbare Zellen im anderen Blatt'):part['sheet']==true?tr('Hücre düzenleyici','Cell editor','Zelleneditor'):path.startsWith('ppt/')?(richPagesV688.isNotEmpty?tr('Slayt düzenleme önizlemesi','Slide editing preview','Folienvorschau'):tr('Slayt metin düzenleyici · görsel önizleme değil','Slide text editor · not a visual preview','Folientexteditor · keine visuelle Vorschau')):tr('Metin düzenleme önizlemesi','Text editing preview','Textvorschau'),style:Theme.of(context).textTheme.bodySmall)),
         if(!_draftFailedV700&&_draftTokenV700!=null&&changes.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(_draftWritingV700?tr('Taslak kaydediliyor…','Saving draft…','Entwurf wird gespeichert…'):tr('Taslak cihazda saklandı','Draft stored on device','Entwurf auf dem Gerät gespeichert'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.primary))),
         if(_draftFailedV700)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Otomatik taslak kaydı kullanılamıyor. Kopyanızı kaydedin.','Automatic draft recovery is unavailable. Save your copy.','Automatische Entwurfssicherung nicht verfügbar. Kopie speichern.'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.error))),
