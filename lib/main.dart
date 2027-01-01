@@ -2682,7 +2682,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         await _registerOutputs(paths, selectedTool);
         filesFilter = 'PDF';
         _sizeAnalysisV668=(oldTotal,newTotal);
-        _operationSummary = _v670('İncelenen görsel: $inspectedV702 • Yeniden kodlanan: $changedV702 • Kayıpsız: $losslessV702 • Tekrar: $duplicatesV702', 'Images inspected: $inspectedV702 • Re-encoded: $changedV702 • Lossless: $losslessV702 • Duplicates: $duplicatesV702', 'Geprüfte Bilder: $inspectedV702 • Neu kodiert: $changedV702 • Verlustfrei: $losslessV702 • Duplikate: $duplicatesV702')
+        _operationSummary = _v670('İncelenen görsel: $inspectedV702 • Yeniden kodlanan: $changedV702 • Kayıpsız: $losslessV702 • Tekrar: $duplicatesV702', 'Images inspected: $inspectedV702 • Re-encoded: $changedV702 • Lossless: $losslessV702 • Duplicates: $duplicatesV702', 'Geprüfte Bilder: $inspectedV702 • Neu kodiert: $changedV702 • Verlustfrei: $losslessV702 • Duplikate: $duplicatesV702') +
           '${oldTotal == newTotal ? '\n'+_v670('Daha küçük güvenli bir çıktı üretilemedi; kaynak korundu.', 'No smaller safe output; source preserved.', 'Keine kleinere sichere Ausgabe; Quelle erhalten.') : ''}';
         statusMessage = _operationSummary!;
       } else if (selectedTool == 'PDF Organize Et') {
