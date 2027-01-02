@@ -1,0 +1,6 @@
+V7.1.9.7 CI HOTFIX — 1.4.107+110
+Only JVM test fixtures changed. Production OCR unchanged.
+Fixed missing PaddleOcrV7197 test double and paddleAgreement parameter.
+Executed scripts/test_ocr_rescue_v713.sh against compiled V7197 Java classes: PASS.
+Added tests: unavailable model bypass, empty agreement fallback, agreed replacement with preserved geometry.
+Android build and real ONNX inference not verified by these mock tests.
