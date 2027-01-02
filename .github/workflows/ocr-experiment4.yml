@@ -1,0 +1,27 @@
+name: Tospik OCR Experiment 4
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Baseline
+        run: python benchmarks/ocr4/compare.py --baseline-only
+      - name: Install Paddle CPU
+        run: |
+          python -m pip install paddlepaddle==3.2.0 -i https://www.paddlepaddle.org.cn/packages/stable/cpu/
+          python -m pip install paddleocr==3.3.1
+      - name: Compare OCR
+        run: python benchmarks/ocr4/compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tospik-ocr4-results
+          path: ocr4-results/
