@@ -22,6 +22,7 @@ public final class V703PptxTest {
         var p1=new TospikDocumentV688.Page("p1",1200,675,0,List.of(text("p1t1","Editable heading",55,35,800,48,34,"Arial","08735D",true),text("p1t2","Independent photo and text",70,540,1000,45,24,"Georgia","24324A",false)),List.of(media("p1im","image.png",100,130,640,360)));
         var p2=new TospikDocumentV688.Page("p2",1200,675,0,List.of(text("p2t1","Second slide",45,42,1000,50,32,"Arial","000000",true)),List.of(media("p2im","image.jpg",300,130,640,360)));
         File ppt=new File(dir,"camera703.pptx"),edited=new File(dir,"camera703-edited.pptx");OfficeDocuments.pptxRichV703(ppt,List.of(p1,p2),assets);
+        OfficeQualityV689.verifyPresentation(ppt,List.of(p1,p2));
         byte[] source=Files.readAllBytes(ppt.toPath());
         try(ZipFile zip=new ZipFile(ppt)){
             ok(zip.getEntry("ppt/tospikRich703.xml")!=null,"rich slide marker");

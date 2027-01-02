@@ -249,6 +249,7 @@ class ExtraTools(private val context: Context,
             val selected=mutableListOf<Int>()
             val pages=mutableListOf<OfficeDocuments.LayoutPage>()
             val tableMode=args["editableTables"]==true
+            if(!tableMode){OfficeConversionV688.pdfToRich(context,source,target,true,range,args["ocr"]!=false);return}
             if(tableMode){
                 val recognizer=if(args["ocr"]!=false)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)else null
                 try{

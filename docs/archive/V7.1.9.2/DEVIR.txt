@@ -1,0 +1,4 @@
+V7.1.9.2 / 1.4.102+105
+Base V7.1.9.1. Overlay only files in ZIP at memo root.
+Word default smart688; old text and image modes remain. PDF PPTX default uses existing rich camera writer and guard; explicit table mode remains legacy. PPTX rich path max 50 slides (previous 300), Word max 100. Native text preferred; OCR fallback unchanged except routing through existing high quality rich path. PDF reader has text edit action to existing canvas. Progress zero shown as 0%, native stage events on rich conversion. No fake timer percentages. OCR accuracy and fully smooth progress not verified. PDF Excel code unchanged.
+Registration reference is cropped screenshot, not source PDF. No Android/Flutter build available.

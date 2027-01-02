@@ -4,6 +4,24 @@ import java.util.zip.*;
 /** Structural gate for our own rich OOXML output, not a visual or OCR accuracy certificate. */
 public final class OfficeQualityV689 {
     private OfficeQualityV689(){}
+    public static void verifyPresentation(File file,List<TospikDocumentV688.Page> expected)throws Exception{
+        var parts=OfficeEditorV679.preview(file,false);
+        if(parts.size()!=expected.size())throw new IOException("Slide count mismatch");
+        try(ZipFile zip=new ZipFile(file)){
+            for(int i=0;i<parts.size();i++){
+                var pages=(List<?>)parts.get(i).get("richPages");
+                if(pages==null||pages.size()!=1)throw new IOException("Missing slide preview");
+                var objects=(List<?>)((Map<?,?>)pages.get(0)).get("objects");
+                List<String> texts=new ArrayList<>();int media=0;
+                for(Object raw:objects){Map<?,?> o=(Map<?,?>)raw;
+                    if("text".equals(o.get("kind")))texts.add(String.valueOf(o.get("text")));
+                    if("image".equals(o.get("kind"))){media++;Object path=o.get("mediaPath");if(!(path instanceof String)||zip.getEntry((String)path)==null)throw new IOException("Missing slide media");}
+                }
+                List<String> wanted=new ArrayList<>();for(var t:expected.get(i).text)wanted.add(t.value);
+                if(!texts.equals(wanted)||media!=expected.get(i).media.size())throw new IOException("Slide object mismatch");
+            }
+        }
+    }
     public static void verifyRich(File file,List<TospikDocumentV688.Page> expected)throws Exception{
         var parts=OfficeEditorV679.preview(file,false);
         var pages=(List<?>)parts.get(0).get("richPages");

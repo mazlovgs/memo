@@ -2284,7 +2284,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "pdfToDocx" -> {
                         val cachedPath = call.argument<String>("cachedPath") ?: ""
                         val sourceName = call.argument<String>("sourceName") ?: "belge.pdf"
-                        val mode = call.argument<String>("mode") ?: "editable"
+                        val mode = call.argument<String>("mode") ?: "smart688"
                         executeProgressV64 {
                             try {
                                 OperationProgressV64.check()
@@ -3178,7 +3178,7 @@ class MainActivity : FlutterFragmentActivity() {
         return outPaths
     }
 
-    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "editable"): String = OfficeOcrV679.withSessionV688 {
+    private fun extractPdfTextToDocx(cachedPath: String, sourceName: String, mode: String = "smart688"): String = OfficeOcrV679.withSessionV688 {
         val src=File(cachedPath);require(src.isFile){"Dosya bulunamadı."}
         if(mode=="smart688"){val out=File(File(cacheDir,"exports_docx").apply{mkdirs()},"tospik_${System.nanoTime()}.docx");return@withSessionV688 OfficeConversionV688.pdfToRich(this,src,out)}
         val editable=mode=="editable"

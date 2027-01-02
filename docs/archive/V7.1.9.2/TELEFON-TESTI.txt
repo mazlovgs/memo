@@ -1,0 +1,6 @@
+1. Registration PDF -> Word default: visual layout, tap text, edit, save, reopen, external Word.
+2. PDF -> PowerPoint default: one page one visual slide, edit text, save/reopen, external PowerPoint. Test selected range.
+3. Word -> PDF: edit pencil opens existing PDF text editor; change text, save/reopen.
+4. Observe progress from 0% through native stages; no dash.
+5. PDF -> Excel same form: layout, cell edit/save/reopen.
+6. Multi-page preview, camera Office, 42 tools. Report screenshots and generated files if failed.
