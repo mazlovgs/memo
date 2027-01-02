@@ -74,7 +74,13 @@ class OfficeOcrServiceV694 : Service() {
         try{
             require(bitmap.width.toLong()*bitmap.height<=7000000L)
             val api=TessBaseAPI()
+            var paddle:PaddleOcrV7197?=null
+            val agreement=File(dir,"paddle-agreement").isFile
             try{
+                if(agreement){
+                    require(specs.size<=PaddleOcrPolicyV7197.MAX_REGIONS&&specs.all{it[4]==7})
+                    paddle=PaddleOcrV7197.open(this)?:error("Optional recognizer unavailable")
+                }
                 val init=SystemClock.elapsedRealtime()
                 check(api.init(dataRoot().absolutePath,"eng+deu+tur"))
                 android.util.Log.d("OfficeOcrV694","init_ms="+(SystemClock.elapsedRealtime()-init))
@@ -86,6 +92,7 @@ class OfficeOcrServiceV694 : Service() {
                     val scale=if(psm==7&&h<100&&w<1500)2 else 1
                     val input=try{if(scale==2)Bitmap.createScaledBitmap(crop,w*2,h*2,true)else crop}catch(e:Throwable){if(crop!==bitmap)crop.recycle();throw e}
                     val phase=SystemClock.elapsedRealtime()
+                    val first=words.size
                     try{
                         api.setPageSegMode(when(psm){7->TessBaseAPI.PageSegMode.PSM_SINGLE_LINE;6->TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK;else->TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT})
                         api.setImage(input)
@@ -101,6 +108,14 @@ class OfficeOcrServiceV694 : Service() {
                                     }
                                 }while(words.size<5000&&it.next(level))
                             }finally{it.delete()}
+                        }
+                        if(agreement){
+                            check(SystemClock.elapsedRealtime()<deadline){"OCR deadline"}
+                            val candidates=words.subList(first,words.size)
+                            val reading=if(candidates.size==1)paddle?.read(crop)else null
+                            val accepted=if(candidates.size==1&&PaddleOcrPolicyV7197.agrees(reading,candidates[0]))candidates[0]else null
+                            candidates.clear()
+                            if(accepted!=null)words.add(accepted)
                         }
                     }finally{if(input!==crop)input.recycle();if(crop!==bitmap)crop.recycle();android.util.Log.d("OfficeOcrV694","region_ms="+(SystemClock.elapsedRealtime()-phase))}
                     check(SystemClock.elapsedRealtime()<deadline){"OCR deadline"}
@@ -129,13 +144,13 @@ class OfficeOcrServiceV694 : Service() {
                     for(word in words){val p=word.region;o.writeUTF(p.text);o.writeDouble(p.x);o.writeDouble(p.y);o.writeDouble(p.w);o.writeDouble(p.h);o.writeDouble(word.confidence)}
                 }
                 check(out.renameTo(File(dir,"result")))
-            }finally{api.recycle()}
+            }finally{try{paddle?.close()}finally{api.recycle()}}
         }finally{bitmap.recycle();android.util.Log.d("OfficeOcrV694","worker_ms="+(SystemClock.elapsedRealtime()-start)+" java_bytes="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_bytes="+Debug.getNativeHeapAllocatedSize())}
     }
 }
 object OfficeOcrProcessV694 {
     private val reserved=AtomicBoolean(false)
-    fun run(context:Context,bitmap:Bitmap,regions:List<OcrRegionsV694.Region>):List<OcrFusionV679.Word>{
+    fun run(context:Context,bitmap:Bitmap,regions:List<OcrRegionsV694.Region>,paddleAgreement:Boolean=false):List<OcrFusionV679.Word>{
         if(regions.isEmpty()||bitmap.width.toLong()*bitmap.height>7000000L||Looper.myLooper()==Looper.getMainLooper())return emptyList()
         if(!reserved.compareAndSet(false,true))return emptyList()
         // Bounded alternate OCR is already process-isolated. Record admission and
@@ -158,7 +173,7 @@ object OfficeOcrProcessV694 {
             override fun onServiceConnected(name:ComponentName,binder:IBinder){
                 if(closed.get())return
                 val service=Messenger(binder);remote.set(service)
-                try{service.send(Message.obtain(null,1).apply{replyTo=receiver;data=Bundle().apply{putString("id",id);putLong("budget",18000L)}});ready.set(true)}catch(_:Exception){done.countDown()}
+                try{service.send(Message.obtain(null,1).apply{replyTo=receiver;data=Bundle().apply{putString("id",id);putLong("budget",if(paddleAgreement)8000L else 18000L)}});ready.set(true)}catch(_:Exception){done.countDown()}
             }
             override fun onServiceDisconnected(name:ComponentName){done.countDown()}
             override fun onBindingDied(name:ComponentName){done.countDown()}
@@ -168,6 +183,7 @@ object OfficeOcrProcessV694 {
         try{
             OperationProgressV64.check()
             check(dir.mkdirs())
+            if(paddleAgreement)check(File(dir,"paddle-agreement").createNewFile())
             val prepareStart=SystemClock.elapsedRealtime()
             File(dir,"input.png").outputStream().buffered().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
             DataOutputStream(File(dir,"regions").outputStream().buffered()).use{o->
@@ -178,7 +194,7 @@ object OfficeOcrProcessV694 {
             val ipcStart=SystemClock.elapsedRealtime()
             bound=ctx.bindService(Intent(ctx,OfficeOcrServiceV694::class.java),connection,Context.BIND_AUTO_CREATE)
             if(!bound)return emptyList()
-            val until=SystemClock.elapsedRealtime()+20000L
+            val until=SystemClock.elapsedRealtime()+(if(paddleAgreement)10000L else 20000L)
             while(!done.await(100,TimeUnit.MILLISECONDS)){
                 OperationProgressV64.check()
                 if(SystemClock.elapsedRealtime()>=until)return emptyList()

@@ -1,0 +1,10 @@
+V7.1.9.7 local verification
+Full CI Java source list javac: PASS
+V7197 synthetic CTC and regional routing policy: PASS
+V7193 (merged XLSX 35/35/32 rows x3, 30 rules each, Word and PPTX, editing roundtrip): PASS
+V694 regional merge regression: PASS
+Four targeted source checks (V704, V713, V694, V695): PASS
+Full source check run: NOT COMPLETED (time limit).
+YAML parse and Python script syntax: PASS
+Live PP-OCRv5 model download/inference: NOT RUN (DNS/network inaccessible).
+Kotlin/Android/Flutter build and telephone test: NOT RUN.

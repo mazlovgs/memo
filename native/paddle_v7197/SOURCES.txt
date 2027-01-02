@@ -1,0 +1,9 @@
+PP-OCRv5 Latin mobile recognition model, originally PaddleOCR (PaddlePaddle / Baidu contributors).
+ONNX conversion and model registry: RapidAI/RapidOCR v3.10.0.
+Model: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx
+SHA-256: b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a
+Upstream: https://github.com/PaddlePaddle/PaddleOCR
+Model license registry: https://github.com/RapidAI/RapidOCR/blob/main/python/MODEL_LICENSES.md
+Registry: https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml
+License: Apache License, Version 2.0. The dictionary is extracted from the model metadata without reordering.
+TospikPDF uses a new regional recognition adapter with the original ONNX weights unmodified.

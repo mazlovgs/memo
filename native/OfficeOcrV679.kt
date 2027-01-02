@@ -82,7 +82,22 @@ object OfficeOcrV679 {
         // V694 regional benchmark did not improve CER/WER. Until calibrated,
         // keep the primary result; reserve the isolated engine for true rescue.
         // Explicit benchmark callers may opt into the experimental region route.
-        if(primary.isNotEmpty()&&!regionalTrial)return primary.map{it.region}
+        if(primary.isNotEmpty()&&!regionalTrial){
+            // V7197: automatic second opinion only for isolated uncertain words.
+            // Missing model, disagreement, timeout or memory failure keeps ML Kit.
+            if(!PaddleOcrV7197.available(context))return primary.map{it.region}
+            val regions=PaddleOcrPolicyV7197.regions(primary,bitmap.width,bitmap.height)
+            if(regions.isEmpty())return primary.map{it.region}
+            OperationProgressV64.phase("ocr_alternate")
+            val alternate=try{OfficeOcrProcessV694.run(context,bitmap,regions,paddleAgreement=true)}
+                catch(e:java.util.concurrent.CancellationException){throw e}
+                catch(_:OutOfMemoryError){emptyList()}
+                catch(_:Exception){emptyList()}
+            OperationProgressV64.check()
+            val merged=OcrRegionsV694.merge(primary,alternate)
+            android.util.Log.d("OfficeOcrV7197","regions="+regions.size+" agreed="+alternate.size+" changed="+primary.zip(merged).count{(a,b)->a.region.text!=b.text})
+            return merged
+        }
         if(primary.isEmpty()&&bitmap.width.toLong()*bitmap.height>OcrRescueV713.WORKER_LIMIT)return oversizedRescueV713(context,bitmap)
         // A shared page-space planner is enabled only for empty-primary
         // rescue. Successful primary OCR remains unchanged until a device

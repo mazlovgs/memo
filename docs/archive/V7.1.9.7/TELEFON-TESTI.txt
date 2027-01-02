@@ -1,0 +1,7 @@
+1. V7.1.9.6 tabanına ZIP içindeki dosyaları kopyala, commit/push ve normal APK build.
+2. GitHub Actions > Bundle and smoke-test PP-OCRv5 regional recognizer V7197: "PP-OCRv5 verified and bundled" satırını kontrol et. Warning varsa APK çalışabilir ancak yeni model yoktur; logu gönder.
+3. Gorseller.pdf PDF->Excel: üç ana sütun, birleşik satırlar, metinler ve çizgiler; düzenle-kaydet-yeniden aç.
+4. Lidl fişi: ürün, tutar, vergi ve tarih. Sayılar önceki sürümden farklı olmamalı (otomatik ikinci görüş sayı değiştirmez).
+5. Türkçe, Almanca ve İngilizce birer taranmış belge: OCR metni, PDF->Word ve kamera->Excel. Temiz belgede gereksiz ek OCR beklemesi olmamalı.
+6. 10-20 sayfalık PDF; iptal, tekrar deneme, kapanma/donma. Eski PDF düzenleyici ve PPTX hızlı regresyon kontrolü.
+7. Mümkünse önce/sonra süre ve ekran görüntüleri. adb logcat -s OfficeOcrV7197 OfficeOcrV694 ile regions/agreed/changed ve zaman kayıtları. Belge içeriği loglanmaz.

@@ -1,0 +1,7 @@
+TospikPDF V7.1.9.7 / 1.4.107+110
+TABAN: V7.1.9.6 (1.4.106+109), telefon testi kullanıcı tarafından başarılı bildirildi.
+OCR: Mevcut ML Kit Latin OCR birincil; mevcut Tesseract boş sonuç kurtarma davranışı korunur.
+PP-OCRv5 Latin mobil ONNX tanıyıcı, mevcut ONNX Runtime ve :office_ocr sürecinde bölgesel ikinci görüş olarak eklenmiştir. Tam sayfa PaddleOCR dedektörü veya önceki masaüstü PaddleOCR pipeline'ı değildir. En fazla 4 düşük güvenli (0<güven<60), çakışmayan Latin kelime bölgesi; sayısal, e-posta vb. değerler otomatik değiştirilmez. Paddle ve Tesseract yüksek güvenle birebir aynı metni üretirse mevcut OcrRegionsV694 geometrik/tekil birleştirme kontrolü uygulanır. Eski OCR koordinatları korunur. Başarısızlık veya uyuşmazlık eski metni korur. İzole worker bütçesi 8 s, IPC bekleme limiti 10 s; hazırlık süresi bu bütçenin dışında. Maksimum 6 MP.
+Model GitHub Actions sırasında sabit SHA-256 ile indirilir. Model sözlüğü ONNX metadata'dan çıkarılır; gerçek CPU inference ve dil kapsama smoke kontrolü geçmeden APK varlıklarına eklenmez. Model başarısızsa build açık warning ile eski OCR'a döner. CI model adımı doğrulanmadan PaddleOCR'ın çalıştığını varsaymayın.
+V7.1.9.6 Excel birleştirilmiş satır algoritması, Word/PPT, PDF editörü ve UI değiştirilmedi (sadece sürüm etiketi).
+Yerelde ağ/model ve Android SDK/Flutter derleme erişimi yok; model inference, Kotlin/Android build, cihaz performansı ve doğruluk kazanımı henüz doğrulanmadı.
