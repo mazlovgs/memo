@@ -304,6 +304,111 @@ public final class OpenFormLayoutV697 {
         var result=new TableGridV674.Grid(xs,ys,physical.sx,physical.sy,cells,true,false,true,0,rules);
         return DocumentEngineV685.preserves(result,words)?result:null;
     }
+    /** V7.1.9.6: a document row is one real merged Excel cell, not a row
+     * of separately squeezed OCR fragments. Keep the prior compact form as
+     * a fallback if the recognized content or any measured rule cannot fit.
+     * Partial horizontal rules are intentionally printable underscore text.
+     * The separate physical form remains available for independent fields. */
+    public static TableGridV674.Grid mergedRowsV7196(TableGridV674.Grid base,List<OfficeDocuments.PositionedText> words){
+        if(base==null||!base.naturalForm||base.cols()<2||base.cols()>6||base.rows()>120||base.rules.isEmpty()||words.size()>12000||!DocumentEngineV685.preserves(base,words))return null;
+        int nr=base.rows(),nc=base.cols(),w=base.x[nc]-base.x[0];
+        if(w<=0||!Double.isFinite(base.sx+base.sy)||base.sx<=0||base.sy<=0)return null;
+        List<List<OfficeDocuments.PositionedText>> lines=new ArrayList<>();
+        List<List<TospikDocumentV688.Shape>> rules=new ArrayList<>();
+        for(int i=0;i<nr;i++){lines.add(new ArrayList<>());rules.add(new ArrayList<>());}
+        for(var t:words){if(t.text.isBlank())continue;if(!Double.isFinite(t.x+t.y+t.w+t.h)||t.x<base.x[0]||t.x+t.w>base.x[nc]+2||t.h<=0||t.w<=0||t.text.contains("\n")||t.text.contains("\r"))return null;
+            int r=binEdge(base.y,(int)Math.floor(t.y+t.h/2));if(r<0||r>=nr)return null;lines.get(r).add(t);}
+        for(var a:base.rules){double y=a.box.y+a.box.height;int best=0;double err=Double.POSITIVE_INFINITY;
+            for(int r=0;r<nr;r++){double d=Math.abs((base.y[r+1]-base.y[0])*base.sy-y);if(d<err){best=r;err=d;}}
+            rules.get(best).add(a);}
+        // Arial 11, proportional spacing. A narrow row is expanded, never
+        // reduced to a 4-point font. Allow only a modest width expansion.
+        double pageWidth=w*base.sx;
+        for(double target:new double[]{Math.max(33*nc*5.25+nc*3.75,pageWidth*.88),Math.max(33*nc*5.25+nc*3.75,pageWidth),Math.max(33*nc*5.25+nc*3.75,pageWidth*1.12)}){
+            if(!Double.isFinite(target)||target>nc*255*5.25)continue;
+            var g=composeMergedV7196(base,lines,rules,words,target);
+            if(g!=null)return g;
+        }
+        return null;
+    }
+    private static final class RowTokenV7196 {
+        final double start,end; final String text; final boolean rule;
+        RowTokenV7196(double start,double end,String text,boolean rule){this.start=start;this.end=end;this.text=text;this.rule=rule;}
+    }
+    // Approximate Arial advances in em units (the actual font is selected
+    // by the external spreadsheet renderer). No desktop AWT dependency.
+    private static double advanceV7196(String s,boolean bold){
+        double n=0;for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);
+            if(Character.getType(cp)==Character.NON_SPACING_MARK)continue;
+            if(Character.isWhitespace(cp))n+=.278;
+            else if(cp=='_')n+=.556;
+            else if("ilI.,:;!'|`".indexOf(cp)>=0)n+=.25;
+            else if("MW@%".indexOf(cp)>=0)n+=.90;
+            else if("mw".indexOf(cp)>=0)n+=.78;
+            else if(Character.isUpperCase(cp))n+=.67;
+            else if(Character.isDigit(cp))n+=.556;
+            else if(cp>=0x2e80)n+=1;
+            else n+=.52;
+        }return n*11*(bold?1.035:1);
+    }
+    private static TableGridV674.Grid composeMergedV7196(TableGridV674.Grid base,List<List<OfficeDocuments.PositionedText>> lines,List<List<TospikDocumentV688.Shape>> rules,List<OfficeDocuments.PositionedText> words,double target){
+        int nr=base.rows(),nc=base.cols(),w=base.x[nc]-base.x[0];double scale=target/w;
+        int[] xs=new int[nc+1],ys=new int[nr+1];for(int c=0;c<=nc;c++)xs[c]=(int)Math.round(target*4*c/nc);
+        List<TableGridV674.Cell> cells=new ArrayList<>(),textOnly=new ArrayList<>();int rendered=0;
+        double[] hs=words.stream().filter(t->!t.text.isBlank()).mapToDouble(t->t.h).sorted().toArray();
+        for(int r=0;r<nr;r++){
+            var line=new ArrayList<>(lines.get(r));line.sort(Comparator.comparingDouble(t->t.x));
+            // Single heading lines can preserve whole-row weight. Mixed rows
+            // retain normal weight rather than falsely bolding other labels.
+            boolean bold=!line.isEmpty()&&line.stream().allMatch(t->t.bold);
+            if(!bold&&!line.isEmpty()){
+                String joined=line.stream().map(t->t.text).reduce("",(a,b)->a+" "+b).trim();
+                double maxHeight=line.stream().mapToDouble(t->t.h).max().orElse(0);
+                boolean upper=joined.codePoints().anyMatch(Character::isLetter)&&joined.equals(joined.toUpperCase(Locale.ROOT));
+                // A long section label followed by one substantial rule is
+                // a different visual role than the repeated short field labels.
+                boolean section=joined.length()>=20&&rules.get(r).size()==1&&line.stream().mapToDouble(t->t.x+t.w).max().orElse(0)<base.x[0]+w*.60;
+                bold=upper&&joined.length()<100&&(section||rules.get(r).isEmpty()&&hs.length>0&&maxHeight>hs[hs.length/2]*1.30);
+            }
+            List<RowTokenV7196> tokens=new ArrayList<>();
+            for(var t:line)tokens.add(new RowTokenV7196((t.x-base.x[0])*scale,(t.x+t.w-base.x[0])*scale,t.text,false));
+            for(var a:rules.get(r))tokens.add(new RowTokenV7196(a.box.x/base.sx*scale,(a.box.x+a.box.width)/base.sx*scale,"",true));
+            tokens.sort(Comparator.comparingDouble((RowTokenV7196 t)->t.start).thenComparing(t->t.rule));
+            StringBuilder result=new StringBuilder(),plain=new StringBuilder();double cursor=0;
+            double sp=advanceV7196(" ",bold),us=advanceV7196("_",bold);
+            for(int j=0;j<tokens.size();j++){
+                var t=tokens.get(j);double begin=Math.max(0,t.start);int spaces=Math.max(0,(int)Math.round((begin-cursor)/sp));
+                if(!t.rule&&result.length()>0){
+                    var prev=j>0?tokens.get(j-1):null;
+                    // PDFBox supplies single glyphs: never inject spaces
+                    // between consecutive letters of the same native word.
+                    boolean continuation=prev!=null&&!prev.rule&&prev.text.codePointCount(0,prev.text.length())==1&&t.text.codePointCount(0,t.text.length())==1&&t.start-prev.end<Math.max(1,sp*.65);
+                    spaces=continuation?0:Math.max(1,spaces);
+                }
+                if(t.rule){
+                    if(result.length()>0)spaces=Math.max(1,spaces);
+                    double next=target-5;
+                    for(int k=j+1;k<tokens.size();k++){if(!tokens.get(k).rule){next=Math.min(next,tokens.get(k).start-sp);break;}}
+                    int count=(int)Math.floor((Math.min(t.end,next)-cursor-spaces*sp)/us);
+                    if(count<1){if(t.end-begin<us*1.5)count=1;else return null;}
+                    result.append(" ".repeat(spaces)).append("_".repeat(count));cursor+=spaces*sp+count*us;rendered++;
+                }else{
+                    result.append(" ".repeat(spaces)).append(t.text);cursor+=spaces*sp+advanceV7196(t.text,bold);plain.append(' ').append(t.text);
+                }
+            }
+            if(result.length()>32767||cursor>target-1)return null;
+            // Readable font floor and variable row heights; preserve large
+            // intentional whitespace but avoid excessive empty paper margins.
+            double ht=(base.y[r+1]-base.y[r])*base.sy;
+            ht=result.length()==0?Math.max(12,Math.min(90,ht*.90)):Math.max(18,Math.min(90,ht*.84));
+            ys[r+1]=ys[r]+(int)Math.round(ht*4);
+            var cell=new TableGridV674.Cell(r,0,1,nc);cell.text=result.toString();cell.family="Arial";cell.size=11;cell.bold=bold;cell.borders=0;cell.rowGuideV7196=true;cell.wrap=true;cells.add(cell);
+            var audit=new TableGridV674.Cell(r,0,1,nc);audit.text=plain.toString();textOnly.add(audit);
+        }
+        int count=rules.stream().mapToInt(List::size).sum();
+        if(rendered!=count||!DocumentEngineV685.preserves(new TableGridV674.Grid(xs,ys,.25,.25,textOnly),words))return null;
+        return new TableGridV674.Grid(xs,ys,.25,.25,cells,true,false,true,0,List.of());
+    }
     private static double boundaryCostV7195(List<OfficeDocuments.PositionedText> words,int x,int nominal,int radius){
         double cost=Math.abs(x-nominal)/(double)Math.max(1,radius)*2;
         for(var t:words)if(!t.text.isBlank()&&t.x<x&&t.x+t.w>x)cost+=4;

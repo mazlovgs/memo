@@ -70,7 +70,8 @@ object PdfLayoutV669 {
         val detail=FormGridV679.compact(TableGridV674.detectForm684(pixels,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words,true,true))?:return null
         val rows=DocumentEngineV685.compact(detail,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words)?:return null
         OperationProgressV64.check()
-        return OpenFormLayoutV697.naturalSheet(form,rows,words)
+        val natural=OpenFormLayoutV697.naturalSheet(form,rows,words)
+        return OpenFormLayoutV697.mergedRowsV7196(natural,words)?:natural
     }
     fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>,context:android.content.Context?=null,engine:String="auto"):TableGridV674.Grid?{
         if(words.isEmpty())return null

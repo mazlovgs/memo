@@ -1,0 +1,13 @@
+V7196 PSM3 rows=35 cols=3 merged=35 printableRules=30 Arial11; edit/reopen PASS
+PSM3 physical=95x59 natural=35x3 rules=30 detailFields=45 Word shapes=158 placement=0.9826086956521739
+V7196 PSM11 rows=35 cols=3 merged=35 printableRules=30 Arial11; edit/reopen PASS
+PSM11 physical=80x53 natural=35x3 rules=30 detailFields=45 Word shapes=145 placement=1.0
+V7196 Paddle-recorded rows=32 cols=3 merged=32 printableRules=30 Arial11; edit/reopen PASS
+V7193 PASS: clean Word, natural XLSX and edit roundtrip, preserved PPTX
+
+V716StyleGridTest: PASS after scope correction.
+V700RegressionTest (headless): PASS.
+check_v716_source.py: PASS.
+Actual XLSX render: produced for legacy PSM11 and captured Paddle inputs.
+Full legacy source-test sweep: time limit, incomplete; Android/Flutter APK compile and phone test not run.
+Receipt: local Tesseract deu+eng test on cropped supplied screenshot returned recognition errors in totals, dates and other words. No receipt layout claim or live Paddle integration.

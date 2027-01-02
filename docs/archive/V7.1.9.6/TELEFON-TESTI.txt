@@ -1,0 +1,5 @@
+1. Apply ZIP to V7.1.9.5 memo. Build 1.4.106+109.
+2. PDF -> Excel, automatic mode, same registration PDF. Inspect Sayfa 1: merged rows and Arial 11, visible rules, no clipped text. OCR is still existing Android OCR.
+3. Edit a merged row, save a copy, reopen internally and externally. Check Form 1 independent fields and Kaynak 1. The sheets are not automatically synchronized.
+4. Check a ruled numeric table and a different form. Verify old manual engines remain available and no unwanted merge is applied.
+5. Check receipt separately (unchanged route), Word, PPTX, PDF editor and general regressions.

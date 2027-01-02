@@ -11,6 +11,7 @@ public final class TableGridV674 {
         public double size=11;
         public boolean bold,italic;
         public boolean wrap=true; // single-line physical form labels opt out
+        public boolean rowGuideV7196=false; // thin neutral worksheet separator, not a form line
         public int indent=0;
         public int borders=15; // left=1, right=2, top=4, bottom=8
         public String align="left";

@@ -38,6 +38,7 @@ public final class OfficeStyleGridV716 {
     }
     public static List<Match> matches(TableGridV674.Grid grid,List<OfficeDocuments.PositionedText> words,int w,int h){
         if(grid==null||grid.physicalFormV697||words.size()>12000||grid.cells.size()>12000||w<=0||h<=0)return Collections.emptyList();
+        if(grid.naturalForm&&grid.cells.stream().allMatch(c->c.rowGuideV7196))return Collections.emptyList(); // merged-row layout already resolved
         if(grid.naturalForm)return naturalMatchesV7195(grid,words,w,h);
         Map<String,OfficeDocuments.PositionedText> byText=new HashMap<>();Set<String> repeated=new HashSet<>();
         for(var word:words){if(word.text==null)continue;if(byText.putIfAbsent(word.text,word)!=null)repeated.add(word.text);}

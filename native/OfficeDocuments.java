@@ -457,8 +457,10 @@ public final class OfficeDocuments {
                 if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeights,grids.get(i).x,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
                 if(sheetGrid!=null&&sheetGrid.naturalForm){
                     if(picture!=null)throw new IOException("Conflicting natural form drawing");
-                    OfficeVisualXlsxV690.appendFormRules(z,k,sheetGrid,types);sh.append("<drawing r:id=\"rId1\"/>");
-                    put(z,"xl/tospikNatural"+k+".xml","<natural version=\"1\"/>");
+                    if(!sheetGrid.rules.isEmpty()){
+                        OfficeVisualXlsxV690.appendFormRules(z,k,sheetGrid,types);sh.append("<drawing r:id=\"rId1\"/>");
+                        put(z,"xl/tospikNatural"+k+".xml","<natural version=\"1\"/>");
+                    }else put(z,"xl/tospikNatural"+k+".xml","<natural version=\"2\"/>");
                 }
                 if(sheetGrid!=null&&sheetGrid.detailForm)put(z,"xl/tospikDetail"+k+".xml","<detail page=\""+sheetGrid.detailOfPage+"\"/>");
                 if(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697)put(z,"xl/tospikForm"+k+".xml",FormFieldsV698.marker(grids.get(i)));
@@ -473,7 +475,7 @@ public final class OfficeDocuments {
         }
     }
     private static String gridStyleKey(TableGridV674.Cell c){
-        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders+"|"+c.wrap+"|"+c.indent;
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders+"|"+c.wrap+"|"+c.indent+"|"+c.rowGuideV7196;
     }
     private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
         if(value.length()>32767)throw new IOException("Cell too long");
@@ -489,16 +491,16 @@ public final class OfficeDocuments {
         for(TableGridV674.Cell c:cells){
             fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/><color rgb=\"FF").append(c.color.matches("[0-9A-Fa-f]{6}")?c.color:"000000").append("\"/></font>");
             fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
-            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"").append(c.wrap?1:0).append("\" indent=\"").append(Math.max(0,Math.min(30,c.indent))).append("\"/></xf>");
+            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.rowGuideV7196&&c.borders==0?16:c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"").append(c.wrap?1:0).append("\" indent=\"").append(Math.max(0,Math.min(30,c.indent))).append("\"/></xf>");
             i++;
         }
-        StringBuilder borders=new StringBuilder("<borders count=\"16\">");
+        StringBuilder borders=new StringBuilder("<borders count=\"17\">");
         for(int mask=0;mask<16;mask++){
             borders.append("<border>");String[] edges={"left","right","top","bottom"};
             for(int e=0;e<4;e++)borders.append("<").append(edges[e]).append((mask&(1<<e))!=0?" style=\"thin\"":"").append("/>");
             borders.append("<diagonal/></border>");
         }
-        borders.append("</borders>");
+        borders.append("<border><left/><right/><top/><bottom style=\"thin\"><color rgb=\"FFDADADA\"/></bottom><diagonal/></border></borders>");
         return "<styleSheet xmlns=\""+S+"\"><fonts count=\""+(i+1)+"\">"+fonts+"</fonts><fills count=\""+(i+2)+"\">"+fills+"</fills>"+borders+"<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\""+(i+1)+"\">"+xf+"</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
     }
     private static String spTree(String shapes){return "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"+shapes+"</p:spTree>";}
