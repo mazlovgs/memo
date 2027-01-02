@@ -1,0 +1,6 @@
+V7.1.9.5 / 1.4.105+108
+Taban V7.1.9.4. Yalnız değişen dosyaları birleştir.
+OpenFormLayoutV697: ölçülen metin ve sözcük aralıklarına göre makro sütun sınırı; yerleşim veya çizgi sayısı gerilerse önceki aday.
+OfficeStyleGridV716: doğal sayfalarda yalnız aynı hücrede, aynı satırda ve tam eşleşen OCR gruplarına mevcut font stil motoru uygulanır; fiziksel form ve native metin korunur.
+Excel görünümünde genişliğe sığdırma ve doğal sayfada koyu metin. PDF seçim geometrisine dokunulmadı.
+Canlı OCR motor seçimi değiştirilmedi: Android karşılaştırması yok; geçmiş bölgesel benchmark kazanç göstermedi.

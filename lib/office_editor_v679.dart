@@ -429,7 +429,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final cellStyles=<String,Map>{};
     for(final item in (part['items'] as List).whereType<Map>()){final i=item['style'] as int?;if(i!=null&&i>=0&&i<styles.length)cellStyles[item['id'] as String]=styles[i];}
     Color rgb(Object? raw,Color fallback){final v=int.tryParse(raw?.toString()??'',radix:16);return v==null?fallback:Color(v|0xff000000);}
-    TextStyle styleFor(Map? style)=>TextStyle(fontFamily:style?['font']?.toString(),fontSize:((double.tryParse(style?['size']?.toString()??'')??8.25)*1.333).clamp(4,192).toDouble(),color:rgb(style?['color'],theme.onSurface),fontWeight:style?['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:style?['italic']==true?FontStyle.italic:FontStyle.normal,decoration:style?['underline']==true?TextDecoration.underline:TextDecoration.none);
+    TextStyle styleFor(Map? style)=>TextStyle(fontFamily:style?['font']?.toString(),fontSize:((double.tryParse(style?['size']?.toString()??'')??8.25)*1.333).clamp(4,192).toDouble(),color:rgb(style?['color'],natural?Colors.black87:theme.onSurface),fontWeight:style?['bold']==true?FontWeight.bold:FontWeight.normal,fontStyle:style?['italic']==true?FontStyle.italic:FontStyle.normal,decoration:style?['underline']==true?TextDecoration.underline:TextDecoration.none);
     final styleIds=<String>{for(final k in (changes[path]??const <String,String>{}).keys)if(k.contains('@'))k.split('@').first,if(selected!=null)selected!};
     for(final id in styleIds){
       final obj=formatObject(id);if(obj==null)continue;
@@ -471,7 +471,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       color:active?theme.primaryContainer:header?(natural?const Color(0xffe6e6e6):theme.surfaceContainerHighest):rgb(style?['fill'],natural?Colors.white:theme.surface),
       border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:horizontalGridColor,width:.5),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:horizontalGridColor,width:.5))),child:Align(alignment:header&&natural?Alignment.center:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:style?['wrap']!=false,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:natural?Colors.black87:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
-      final fullPage=physical||part['fitPage']==true||(rows<=80&&cols<=30);
+      final fullPage=!natural&&(physical||part['fitPage']==true||(rows<=80&&cols<=30));
       final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min((box.maxWidth-(natural?4:0))/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
       // Selection and keyboard must not continuously shrink the whole page.
       if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}

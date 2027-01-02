@@ -1,0 +1,5 @@
+1. Aynı Registration Form PDF -> Excel. Bölüm başlıkları, tarih, dipnot ve metin hizası.
+2. Sayfa 1 ve Form 1 düzenleme, kopya kaydet ve yeniden aç. Ayrı form sayfaları senkronize değildir.
+3. Önce/sonra; genişliğe sığdırma, zoom/pan ve küçük ekran klavye.
+4. Farklı taranmış form, dijital PDF ve gerçek tablo.
+5. Word/PPTX, PDF metin seçme, depolama/42 araç regresyonu.

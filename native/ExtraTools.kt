@@ -301,7 +301,7 @@ class ExtraTools(private val context: Context,
                     if(natural!=null&&form!=null)details.add(OpenFormLayoutV697.detailSheet(form,completed+1))
                     val page=if(form!=null)OfficeConversionV688.ExcelPageV691(natural?:form,null) else OfficeConversionV688.excelPageV691(context,bmp,w,h,words,engine,visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
                     val grid=page.grid
-                    if(form==null&&native.isEmpty()&&raw.isBlank()&&engine=="auto")OfficeStyleV704.refineGridV716(bmp,grid,words)
+                    if((form==null||natural!=null)&&native.isEmpty()&&raw.isBlank()&&engine=="auto")OfficeStyleV704.refineGridV716(bmp,grid,words)
                     inlinePictures.add(page.picture)
                     OperationProgressV64.stage(completed,selected.size,4,5)
                     if(selected.size<=20&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<80L*1024*1024)views.add(OfficeConversionV688.sourceView(bmp,"source${completed+1}",visualTemp,words))

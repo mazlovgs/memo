@@ -188,6 +188,16 @@ public final class OpenFormLayoutV697 {
      * remains a separate editable sheet when this view groups multiple labels
      * into a single cell. Use actual OCR positions, not template-specific words. */
     public static TableGridV674.Grid naturalSheet(TableGridV674.Grid physical,TableGridV674.Grid rows,List<OfficeDocuments.PositionedText> words){
+        var baseline=naturalSheetCandidateV7195(physical,rows,words,false);
+        var candidate=naturalSheetCandidateV7195(physical,rows,words,true);
+        if(candidate==null)return baseline;
+        if(baseline==null)return candidate;
+        // Never trade local assignment quality or measured form rules for a
+        // superficially prettier grid. The same source text must survive.
+        if(candidate.rules.size()<baseline.rules.size()||EngineManagerV688.placement(candidate,words)+1e-9<EngineManagerV688.placement(baseline,words))return baseline;
+        return candidate;
+    }
+    private static TableGridV674.Grid naturalSheetCandidateV7195(TableGridV674.Grid physical,TableGridV674.Grid rows,List<OfficeDocuments.PositionedText> words,boolean adaptive){
         if(physical==null||!physical.physicalFormV697||rows==null||rows.rows()<5||rows.rows()>100||!DocumentEngineV685.preserves(rows,words))return null;
         int w=physical.x[physical.cols()],h=physical.y[physical.rows()];
         if(w<100||h<100||rows.y[0]<0||rows.y[rows.rows()]>h)return null;
@@ -199,6 +209,18 @@ public final class OpenFormLayoutV697 {
         for(int x:starts)if(anchors.isEmpty()||x-anchors.get(anchors.size()-1)>w*.13)anchors.add(x);
         if(anchors.size()<2)return null;int nc=Math.min(6,anchors.size());
         int[] xs=new int[nc+1];for(int c=0;c<=nc;c++)xs[c]=(int)Math.round(w*(double)c/nc);
+        // Move macro boundaries only within a small neighborhood and only
+        // when this reduces splitting of glyphs or nearby same-line words.
+        if(adaptive&&words.size()<=12000)for(int c=1;c<nc;c++){
+            int nominal=xs[c],radius=Math.max(1,w/20),best=nominal;
+            double score=boundaryCostV7195(words,nominal,nominal,radius);
+            for(int x=nominal-radius;x<=nominal+radius;x+=Math.max(1,radius/20)){
+                if(x<=xs[c-1]+w/(nc*2)||x>=xs[c+1]-w/(nc*2))continue;
+                double cost=boundaryCostV7195(words,x,nominal,radius);
+                if(cost<score){score=cost;best=x;}
+            }
+            xs[c]=best;
+        }
         // Keep measured rows and all recognized text. Insert explicit gap rows
         // rather than stretching text-containing rows over blank form regions.
         TreeSet<Integer> yset=new TreeSet<>();yset.add(0);yset.add(h);for(int y:rows.y)yset.add(y);
@@ -257,9 +279,9 @@ public final class OpenFormLayoutV697 {
                 double[] sizes=group.stream().mapToDouble(t->t.size*physical.sy).sorted().toArray();double size=Math.max(6,Math.min(20,sizes[sizes.length/2]*1.18));
                 // OCR box heights can be exaggerated on noisy scans; retain
                 // measured position but use a legible font within the row.
-                size=Math.max(4,Math.min(size,(ys[r+1]-ys[r])*physical.sy*.82));
+                size=Math.max(4,Math.min(size,(ys[r+1]-ys[r])*physical.sy*.88));
                 StringBuilder value=new StringBuilder();double last=group.get(0).x;
-                for(var t:group){double gap=Math.max(0,t.x-last)*physical.sx;int spaces=Math.min(60,(int)Math.round(gap/Math.max(1,size*.32)));if(value.length()>0&&gap>size*.10)spaces=Math.max(1,spaces);value.append(" ".repeat(spaces));value.append(t.text);last=t.x+t.w;}
+                for(var t:group){double gap=Math.max(0,t.x-last)*physical.sx;int spaces=Math.min(60,(int)Math.round(gap/Math.max(1,size*.32)));if(value.length()>0&&gap>size*.10)spaces=Math.max(1,spaces); if(value.length()==0)spaces=0;value.append(" ".repeat(spaces));value.append(t.text);last=t.x+t.w;}
                 var cell=new TableGridV674.Cell(r,c,1,end-c);cell.text=value.toString();cell.family=group.get(0).family;cell.color="000000";cell.fill="FFFFFF";cell.borders=0;cell.size=size;cell.bold=group.stream().allMatch(t->t.bold);cell.italic=group.stream().allMatch(t->t.italic);cell.wrap=false;
                 cell.indent=Math.max(0,Math.min(30,(int)Math.round((group.get(0).x-xs[c])*physical.sx/Math.max(1,size*.9))));
                 // The detailed form holds individual labels/fields. On the
@@ -281,6 +303,16 @@ public final class OpenFormLayoutV697 {
         if(rules.size()<5||rules.size()>200)return null;
         var result=new TableGridV674.Grid(xs,ys,physical.sx,physical.sy,cells,true,false,true,0,rules);
         return DocumentEngineV685.preserves(result,words)?result:null;
+    }
+    private static double boundaryCostV7195(List<OfficeDocuments.PositionedText> words,int x,int nominal,int radius){
+        double cost=Math.abs(x-nominal)/(double)Math.max(1,radius)*2;
+        for(var t:words)if(!t.text.isBlank()&&t.x<x&&t.x+t.w>x)cost+=4;
+        // Only examine nearby tokens; cap the search to avoid quadratic work.
+        var left=new ArrayList<OfficeDocuments.PositionedText>();var right=new ArrayList<OfficeDocuments.PositionedText>();
+        for(var t:words){if(t.text.isBlank())continue;if(t.x+t.w<=x&&x-t.x-t.w<=t.h*.8)left.add(t);if(t.x>=x&&t.x-x<=t.h*.8)right.add(t);}
+        if(left.size()>200||right.size()>200)return cost+1000;
+        for(var a:left)for(var b:right)if(Math.abs(a.y+a.h/2-b.y-b.h/2)<=Math.min(a.h,b.h)*.4&&b.x-a.x-a.w<=Math.min(a.h,b.h)*.75)cost+=3;
+        return cost;
     }
     private static int binEdge(int[] edges,int value){int i=Arrays.binarySearch(edges,value);return i>=0?i:-i-2;}
     public static TableGridV674.Grid detailSheet(TableGridV674.Grid g,int page){return new TableGridV674.Grid(g.x,g.y,g.sx,g.sy,g.cells,g.pageLayout,g.physicalFormV697,false,page,List.of());}

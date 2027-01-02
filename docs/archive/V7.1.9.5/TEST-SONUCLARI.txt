@@ -1,0 +1,5 @@
+JVM V7193RegressionTest PASS: PSM3 35x3 placement .9826086956521739; PSM11 35x3 placement 1.0; 30 çizgi, 45 ayrıntılı form alanı, Word/PPTX ve düzenleme roundtrip.
+V716StyleGridTest PASS: yerel çok sözcüklü eşleme, uzak grupları reddetme, yalnız stil değişikliği.
+check_v716_source.py, check_v719_source.py, check_v7192_source.py, check_v681_source.py PASS (statik).
+CI JVM komutları temiz derlendi ve V705ObjectCounterTest dahil ilk bölüm geçti; devamı süre sınırı nedeniyle doğrulanmadı.
+Flutter/Android ve canlı OCR doğrulanmadı. Yerleşim metriği OCR CER/WER veya görsel benzerlik değildir.

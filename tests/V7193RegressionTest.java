@@ -17,7 +17,7 @@ public class V7193RegressionTest {
      var words=V688RegressionTest.words(new File("benchmarks/v688/form-"+mode+".tsv"));var form=OpenFormLayoutV697.detectCompactV698(pix,w,h,595,842,words,List.of(),List.of(),false);ok(form!=null,"form");
      var compact=DocumentEngineV685.compact(FormGridV679.compact(TableGridV674.detectForm684(pix,w,h,595,842,words,true,true)),w,h,595,842,words);
      var grid=OpenFormLayoutV697.naturalSheet(form.grid,compact,words);ok(grid!=null&&grid.cols()==3&&grid.rows()<=40&&grid.rules.size()>15,"natural grid");ok(DocumentEngineV685.preserves(grid,words),"recognized content preserved");
-     ok(EngineManagerV688.placement(grid,words)>=.79,"natural placement regression");
+     ok(EngineManagerV688.placement(grid,words)>=.97,"natural placement regression");
      ok(grid.rules.stream().allMatch(rule->rule.box.y>=0&&rule.box.y+rule.box.height<=(grid.y[grid.rows()]-grid.y[0])*grid.sy+1),"cropped drawing bounds");
      File x=new File(dir,"natural-"+mode+".xlsx");OfficeDocuments.xlsxLayout(x,List.of(grid,OpenFormLayoutV697.detailSheet(form.grid,1)),List.of(List.of(),List.of()),false,false);
      var parts=OfficeEditorV679.preview(x,false);ok(parts.size()==2,"2 sheets");var p=parts.get(0);ok(Boolean.TRUE.equals(p.get("naturalForm"))&&list(p,"sheetRules").size()==grid.rules.size(),"natural shapes reopen");ok(Integer.valueOf(1).equals(parts.get(1).get("detailFormPage"))&&list(parts.get(1),"formFieldsV698").size()>10,"detail form fields");

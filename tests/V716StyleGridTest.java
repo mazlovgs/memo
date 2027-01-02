@@ -16,6 +16,15 @@ public class V716StyleGridTest {
         req(!b.bold&&!c.bold&&!d.bold,"ambiguous unchanged");
         req(OfficeStyleGridV716.matches(new TableGridV674.Grid(grid.x,grid.y,1,1,grid.cells,true,true),words,150,130).isEmpty(),"physical form excluded");
         File output=File.createTempFile("style716-",".xlsx");try{OfficeDocuments.xlsxLayout(output,List.of(grid),List.of(Collections.emptyList()),false,false);String styles=V688RegressionTest.part(output,"xl/styles.xml");req(styles.contains("Times New Roman")&&styles.contains("<b/>")&&styles.contains("<i/>"),"OOXML style");req(OfficeDocuments.readXlsx(output).size()==1,"reopen");}finally{output.delete();}
+        // Natural sheets may have a multiword OCR label, but only style it
+        // when all words match the same cell in the same line.
+        var nc=new TableGridV674.Cell(0,0,1,1);nc.text="Joined   words";nc.size=9;nc.indent=2;
+        var bad=new TableGridV674.Cell(0,1,1,1);bad.text="Far apart";
+        var ng=new TableGridV674.Grid(new int[]{0,150,350},new int[]{0,40},1,1,List.of(nc,bad),true,false,true,0,List.of());
+        var nw=List.of(word("Joined",5,2),word("words",65,2),word("Far",155,2),word("apart",280,2));
+        var nm=OfficeStyleGridV716.matches(ng,nw,350,40);req(nm.size()==1&&nm.get(0).cell==nc,"natural exact local grouping, distant labels excluded");
+        var nt=nm.get(0).sample;nm.get(0).apply(new TospikDocumentV688.Text(nt.id,nt.value,nt.box,"Arial",nt.size,nt.color,true,false,false,nt.alignment,nt.confidence,nt.source,nt.engine,nt.order));
+        req(nc.bold&&nc.size==9&&nc.indent==2&&nc.text.equals("Joined   words")&&!bad.bold,"natural style preserves text and geometry");
         System.out.println("V716 style-only grid mapping / ambiguous fallback / physical form / XLSX serialization PASS");
     }
 }
