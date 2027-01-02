@@ -448,6 +448,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         ttsV65?.stop(); ttsV65?.shutdown()
         previewExecutorV56.shutdown()
+        readerCacheV7198.clear()
         readerFullV597.shutdown()
         readerThumbV597.shutdown()
         scanOcrExecutorV684.shutdown()
@@ -484,6 +485,30 @@ class MainActivity : FlutterFragmentActivity() {
     private fun executeProgressV64(action:()->Unit){
         val job=OperationProgressV64.enqueue()
         ioExecutor.execute{OperationProgressV64.run(job,action)}
+    }
+    private fun readerBudgetV7198(): Long {
+        val heap = Runtime.getRuntime().maxMemory()
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val info = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (info.lowMemory) 0L else PreviewQueueV717.previewBudget(info.totalMem, heap, info.availMem, am.isLowRamDevice)
+        } catch (_: Exception) { minOf(8L * 1024 * 1024, heap / 8) }
+    }
+    private val readerCacheV7198 by lazy { PreviewQueueV717.Cache(readerBudgetV7198(), 128) }
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        // UI_HIDDEN (20) is not itself a low-memory signal.
+        when {
+            level >= 15 && level != 20 -> readerCacheV7198.resize(0L)
+            level >= 5 && level < 15 -> readerCacheV7198.resize(readerCacheV7198.limit() / 2)
+        }
+        readerCacheV7198.clear()
+    }
+    override fun onLowMemory() {
+        super.onLowMemory()
+        readerCacheV7198.resize(0L)
+        readerCacheV7198.clear()
     }
     private val readerFullV597 = PreviewQueueV717.create(1,8)
     private val readerThumbV597 = PreviewQueueV717.create(1,32)
@@ -1908,7 +1933,12 @@ class MainActivity : FlutterFragmentActivity() {
                         val readerQueue = if (maxSide <= 320) readerThumbV597 else readerFullV597
                         try { readerQueue.execute {
                             try {
-                                val bytes = renderReaderPage(path, index, maxSide)
+                                val source=File(path)
+                                val key=PreviewQueueV717.Cache.key(source,index,maxSide)
+                                val epoch=readerCacheV7198.generation()
+                                val bytes=readerCacheV7198.get(key) ?: renderReaderPage(path,index,maxSide).also {
+                                    if(key==PreviewQueueV717.Cache.key(source,index,maxSide))readerCacheV7198.put(key,it,epoch)
+                                }
                                 runOnUiThread { result.success(bytes) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("PDF_READER", e.message, null) }
@@ -2592,6 +2622,7 @@ class MainActivity : FlutterFragmentActivity() {
         return targets
     }
     private fun clearTospikCache(): Int {
+        readerCacheV7198.clear()
         var deleted = 0
         val targets = tospikCacheTargets()
         for (dir in targets) {
@@ -3010,7 +3041,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun renderReaderPage(path: String, index: Int, maxSide: Int): ByteArray {
+    private fun renderReaderBitmapV7198(path: String, index: Int, maxSide: Int): Bitmap {
         ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { pdf ->
                 require(index in 0 until pdf.pageCount) { "Geçersiz sayfa." }
@@ -3022,20 +3053,23 @@ class MainActivity : FlutterFragmentActivity() {
                     try {
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        return ByteArrayOutputStream().use { out ->
-                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
-                            out.toByteArray()
-                        }
-                    } finally { bitmap.recycle() }
+                        return bitmap
+                    } catch(t:Throwable) { bitmap.recycle(); throw t }
                 }
             }
         }
     }
 
+    private fun renderReaderPage(path: String, index: Int, maxSide: Int): ByteArray {
+        val bitmap=renderReaderBitmapV7198(path,index,maxSide)
+        try { return ByteArrayOutputStream().use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.toByteArray()
+        } } finally { bitmap.recycle() }
+    }
+
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
     private fun canvasOcrV49(path:String,index:Int,detail:Boolean=false,words:Boolean=false,receiptMode:Boolean=false,receiptEnhanced:Boolean=false):List<Map<String,Any>> {
-        val png=renderReaderPage(path,index,if(receiptEnhanced)4200 else if(receiptMode)3400 else 2200)
-        val bmp=BitmapFactory.decodeByteArray(png,0,png.size) ?: error("Sayfa okunamadı.")
+        val bmp=renderReaderBitmapV7198(path,index,if(receiptEnhanced)4200 else if(receiptMode)3400 else 2200)
         val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var pendingInput:Bitmap?=null
         try {
@@ -3312,6 +3346,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onResume(){
         super.onResume()
+        readerCacheV7198.resize(readerBudgetV7198())
         cloudV64.onResume()
     }
     override fun onNewIntent(intent:Intent){

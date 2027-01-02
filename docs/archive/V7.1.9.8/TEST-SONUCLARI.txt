@@ -1,0 +1,3 @@
+PASS freshly compiled Java cache test and bounded queue test. PASS rerun unchanged compiled Java V7193, V719OfficeRepair, V688, V7197PaddlePolicy tests. PASS static V717, V718, V7192, V719 repair, V719 checks. Android/Kotlin full build and Flutter tests not available locally; CI and phone required. No Android performance measurements or APK size claim.
+
+Revision: freshly compiled V7198PerformanceTest PASS: 5 RAM tiers, heap/available RAM caps, low-RAM device cap, zero budget, 1000 requests, LRU resize, stale generation and recovery. No new Android build or device tests performed.
