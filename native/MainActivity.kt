@@ -3041,6 +3041,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun renderReaderPage(path: String, index: Int, maxSide: Int): ByteArray {
+        val bitmap=renderReaderBitmapV7198(path,index,maxSide)
+        try { return ByteArrayOutputStream().use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.toByteArray()
+        } } finally { bitmap.recycle() }
+    }
+
     private fun renderReaderBitmapV7198(path: String, index: Int, maxSide: Int): Bitmap {
         ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { pdf ->
@@ -3058,13 +3065,6 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
-    }
-
-    private fun renderReaderPage(path: String, index: Int, maxSide: Int): ByteArray {
-        val bitmap=renderReaderBitmapV7198(path,index,maxSide)
-        try { return ByteArrayOutputStream().use { out ->
-            check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.toByteArray()
-        } } finally { bitmap.recycle() }
     }
 
     /** On-device OCR; normalized rectangles are measured in the exact displayed page. */
