@@ -1,0 +1,3 @@
+1. Same Gorseller.pdf -> XLSX: compare upper whitespace, readability, columns, rule alignment and fit; check edits/save/reopen, Form and Source sheets.
+2. Word -> PDF -> Metin sec: inspect blue box around full line; tap small text and large heading, pinch zoom, edit/save/reopen. Verify adjacent lines remain independently selectable.
+3. Check Word/PPT, archive deletion and 42 tools regressions. Use CI HOTFIX base. No source file deletion expected.

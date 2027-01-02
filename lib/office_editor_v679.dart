@@ -440,7 +440,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       }
       cellStyles[id]=base;
     }
-    final x=<double>[headers?36:0],y=<double>[headers?28:0];
+    final headerW=natural?26.0:36.0,headerH=natural?23.0:28.0;
+    final x=<double>[headers?headerW:0],y=<double>[headers?headerH:0];
     for(var c=1;c<=cols;c++){x.add(x.last+width(c));}
     final calculated=List<double>.filled(rows,25);
     for(final e in cells.entries){
@@ -466,12 +467,12 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     }
     final gridColor=(physical||natural||widget.readOnlyPreview&&part['hideGridLines']==true)?Colors.transparent:theme.outlineVariant;
     final horizontalGridColor=natural?const Color(0xffdedede):gridColor;
-    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onDoubleTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onDoubleTap:onDoubleTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.only(left:header?0.0:natural?2.0+(double.tryParse(style?['indent']?.toString()??'0')??0).clamp(0,30).toDouble()*(styleFor(style).fontSize??11)*.9:physical?0.5:4.0,right:header?0.0:natural?2.0:physical?0.5:4.0),alignment:Alignment.centerLeft,decoration:BoxDecoration(
+    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onDoubleTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onDoubleTap:onDoubleTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.only(left:header?0.0:natural?1.0+(double.tryParse(style?['indent']?.toString()??'0')??0).clamp(0,30).toDouble()*(styleFor(style).fontSize??11)*.9:physical?0.5:4.0,right:header?0.0:natural?2.0:physical?0.5:4.0),alignment:Alignment.centerLeft,decoration:BoxDecoration(
       color:active?theme.primaryContainer:header?(natural?const Color(0xffe6e6e6):theme.surfaceContainerHighest):rgb(style?['fill'],natural?Colors.white:theme.surface),
       border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:horizontalGridColor,width:.5),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:horizontalGridColor,width:.5))),child:Align(alignment:header&&natural?Alignment.center:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:style?['wrap']!=false,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:natural?Colors.black87:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
       final fullPage=physical||part['fitPage']==true||(rows<=80&&cols<=30);
-      final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
+      final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min((box.maxWidth-(natural?4:0))/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
       // Selection and keyboard must not continuously shrink the whole page.
       if(_fitPage!=page||_sheetFitRatio==null||selected==null&&imageSelectionV696==null&&MediaQuery.viewInsetsOf(context).bottom==0){_fitPage=page;_sheetFitRatio=freshRatio;}
       final ratio=fitSheet?(_sheetFitRatio??freshRatio):1.0;
@@ -491,8 +492,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           if(l+w<left||l>right||t+h<top||t>bottom)return;
           children.add(Positioned(left:l*ratio,top:t*ratio,width:w*ratio,height:h*ratio,child:FittedBox(fit:BoxFit.fill,child:SizedBox(width:w,height:h,child:child))));
         }
-        if(headers)add(0,0,36,28,tile('',header:true));
-        if(headers)for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final cw=x[c]-x[c-1];add(x[c-1],0,cw,28,tile(physical&&cw*ratio<15?'':column(c),header:true));}
+        if(headers)add(0,0,headerW,headerH,tile('',header:true));
+        if(headers)for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final cw=x[c]-x[c-1];add(x[c-1],0,cw,headerH,tile(physical&&cw*ratio<15?'':column(c),header:true));}
         void cell(int r,int c){
           final id='${column(c)}$r';if(covered.contains(id))return;
           final end=mergeMap[id]??(r,c);
@@ -501,7 +502,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         final rendered=<String>{};
         for(var r=1;r<=rows;r++){
           if(y[r]<top||y[r-1]>bottom)continue;
-          if(headers)add(0,y[r-1],36,y[r]-y[r-1],tile(physical&&(y[r]-y[r-1])*ratio<11?'':'$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
+          if(headers)add(0,y[r-1],headerW,y[r]-y[r-1],tile(physical&&(y[r]-y[r-1])*ratio<11?'':'$r',header:true,onLongPress:widget.readOnlyPreview?null:(){setState((){selectedCells.clear();for(var c=1;c<=cols;c++){final id='${column(c)}$r';if(!covered.contains(id)&&!locked.contains(id))selectedCells.add(id);}});}));
           for(var c=1;c<=cols;c++){if(x[c]<left||x[c-1]>right)continue;final id='${column(c)}$r';rendered.add(id);cell(r,c);}
         }
         for(final id in mergeMap.keys){if(rendered.contains(id))continue;final rc=coordinate(id)!;cell(rc.$1,rc.$2);}

@@ -618,11 +618,18 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
     final x=_n(e,'x',0)*w,y=_n(e,'y',0)*h;
     final ew=patch&&e['paragraphWidthV673']!=null?math.min(w-x,_n(e,'paragraphWidthV673',.65)*w):_n(e,'width',0)*w;
     final eh=patch&&e['paragraphHeightV673']!=null?math.min(h-y,_n(e,'paragraphHeightV673',.16)*h):_n(e,'height',0)*h;
+    // Selection-only geometry: PDF glyph boxes can be much shorter than
+    // their font em. Do not modify the source coordinates used for saving.
+    final isTextRegion=!patch&&!e.containsKey('imageOp');
+    final fontHeight=e['native']==true?_n(e,'scale',0)*w:eh;
+    final visualHeight=isTextRegion?math.min(h,math.max(eh+2,math.max(fontHeight*1.12,8.0))):eh;
+    final visualWidth=isTextRegion?math.min(w,math.max(ew+4,12.0)):ew;
+    final visualX=x-(visualWidth-ew)/2,visualY=y-(visualHeight-eh)/2;
     final active=identical(_selected,e)||identical(_activeRegionV671,e);
     final image=!patch&&e.containsKey('imageOp');
     final movable=!widget.textOnlyV668&&(image||(!patch&&!_signOnly&&e['native']==true&&!_entries.any((p)=>p['page']==_page&&p['find']==e['text']&&p['paragraphV673']!=null)));
     final delta=active&&movable?(_objectDragV599??Offset.zero):Offset.zero;
-    return Positioned(left:(x+delta.dx).clamp(0.0,math.max(0.0,w-ew)).toDouble(),top:(y+delta.dy).clamp(0.0,math.max(0.0,h-eh)).toDouble(),width:ew,height:eh,child:GestureDetector(
+    return Positioned(left:(visualX+delta.dx).clamp(0.0,math.max(0.0,w-visualWidth)).toDouble(),top:(visualY+delta.dy).clamp(0.0,math.max(0.0,h-visualHeight)).toDouble(),width:visualWidth,height:visualHeight,child:GestureDetector(
       key:patch?ObjectKey(e):ValueKey('ocr-region-V677-${e['x']}-${e['y']}'),behavior:HitTestBehavior.opaque,
       onPanStart:!movable||_blocked||_zoomMode?null:(_)=>setState((){_selected=e;_objectDragV599=Offset.zero;}),
       onPanUpdate:!movable||_blocked||_zoomMode?null:(d)=>setState(()=>_objectDragV599=(_objectDragV599??Offset.zero)+d.delta),
@@ -647,7 +654,7 @@ class _PdfCanvasV48State extends State<PdfCanvasV48> {
         child:ClipRect(child:Align(alignment:Alignment.centerLeft,
           child:Text(e['text'] as String,maxLines:1,softWrap:false,overflow:TextOverflow.clip,
             style:TextStyle(fontSize:eh*_n(e,'fontFactor',.78),height:1,color:Color(0xff000000|(e['color'] as int? ?? 0x111111)),fontFamily:'Roboto'))))):
-        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):const Color(0x171565c0),border:Border.all(color:active?const Color(0xff12695e):const Color(0xff1976d2),width:active?2.5:1.4))),
+        DecoratedBox(decoration:BoxDecoration(color:active?const Color(0x2212695e):const Color(0x171565c0),border:Border.all(color:active?const Color(0xff12695e):const Color(0xff1976d2),width:active?1.8:0.65))),
     ));
   }
   Future<void> _signatureLibraryV671()async{

@@ -1,0 +1,2 @@
+V7.1.9.4 / 1.4.104+107. Base V7.1.9.3 + CI HOTFIX.
+Natural XLSX: exclude long outer frame lines outside text region, bound retained form rules, increase measured font size conservatively, merge punctuation-only narrow rows only if no macro-column collision. Compact header sizes and fit width margin in Flutter. PDF selection overlay expands independently of saved coordinates, uses native font scale and thinner outline. Word/PPT conversion and archive storage unchanged. Detail and source worksheets retained; no synchronization added.

@@ -210,12 +210,37 @@ public final class OpenFormLayoutV697 {
         // Remove unused outer paper margins, and combine adjacent empty
         // bands into one variable-height row (retain the gap itself).
         double first=words.stream().filter(t->!t.text.isBlank()).mapToDouble(t->t.y).min().orElse(0),lastY=words.stream().filter(t->!t.text.isBlank()).mapToDouble(t->t.y+t.h).max().orElse(h);
-        for(var c:physical.cells)if(c.borders==8&&c.text.isEmpty()){int yy=physical.y[c.row+c.rows];first=Math.min(first,yy);lastY=Math.max(lastY,yy);}
-        int start=Math.max(0,(int)Math.floor(first)-5),stop=Math.min(h,(int)Math.ceil(lastY)+8);yset.removeIf(y->y<start||y>stop);yset.add(start);yset.add(stop);
+        // Ignore long outer frame strokes: they are page decoration, not form rows.
+        for(var c:physical.cells)if(c.borders==8&&c.text.isEmpty()){
+            int yy=physical.y[c.row+c.rows];int span=physical.x[c.col+c.cols]-physical.x[c.col];
+            if(span>w*.75&&(yy<first||yy>lastY))continue;
+            if(yy>=first-h*.025&&yy<=lastY+h*.025){first=Math.min(first,yy);lastY=Math.max(lastY,yy);}
+        }
+        int start=Math.max(0,(int)Math.floor(first)-8),stop=Math.min(h,(int)Math.ceil(lastY)+10);yset.removeIf(y->y<start||y>stop);yset.add(start);yset.add(stop);
         int[] preliminary=edges(yset);for(int i=1;i<preliminary.length-1;i++){int left=preliminary[i-1],right=preliminary[i+1];boolean empty=words.stream().noneMatch(t->!t.text.isBlank()&&t.y+t.h/2>=left&&t.y+t.h/2<right);if(empty)yset.remove(preliminary[i]);}
         int[] small=edges(yset);for(int i=0;i<small.length-1;i++){
             int l=small[i],r=small[i+1];boolean empty=words.stream().noneMatch(t->!t.text.isBlank()&&t.y+t.h/2>=l&&t.y+t.h/2<r);
             if(empty&&(r-l)*physical.sy<7){if(i==small.length-2&&i>0)yset.remove(l);else if(i<small.length-2)yset.remove(r);}
+        }
+        // A punctuation-only OCR band should not become a separate tiny row.
+        // Attach it to the nearest neighboring row without losing its text.
+        int[] bands=edges(yset);
+        for(int i=1;i<bands.length-2;i++){
+            final int lo=bands[i],hi=bands[i+1];
+            if((hi-lo)*physical.sy>11)continue;
+            var tiny=words.stream().filter(t->!t.text.isBlank()&&t.y+t.h/2>=lo&&t.y+t.h/2<hi).collect(java.util.stream.Collectors.toList());
+            if(tiny.isEmpty()||tiny.stream().anyMatch(t->t.text.codePoints().anyMatch(Character::isLetterOrDigit)))continue;
+            double center=tiny.stream().mapToDouble(t->t.y+t.h/2).average().orElse((lo+hi)/2.0);
+            double prev=Double.POSITIVE_INFINITY,next=Double.POSITIVE_INFINITY;
+            for(var t:words){double cy=t.y+t.h/2;if(t.text.isBlank()||!t.text.codePoints().anyMatch(Character::isLetterOrDigit))continue;
+                if(cy>=bands[i-1]&&cy<lo)prev=Math.min(prev,center-cy);
+                if(cy>=hi&&cy<bands[i+2])next=Math.min(next,cy-center);
+            }
+            if(Math.min(prev,next)*physical.sy>18)continue;
+            final int nearLo=prev<=next?bands[i-1]:hi,nearHi=prev<=next?lo:bands[i+2];
+            // Do not merge a band into an already occupied macro column.
+            boolean collision=tiny.stream().anyMatch(a->words.stream().anyMatch(b->!b.text.isBlank()&&b.y+b.h/2>=nearLo&&b.y+b.h/2<nearHi&&binEdge(xs,(int)a.x)==binEdge(xs,(int)b.x)));
+            if(!collision)yset.remove(prev<=next?lo:hi);
         }
         int[] ys=edges(yset);int nr=ys.length-1;if(nr>120)return null;
         List<TableGridV674.Cell> cells=new ArrayList<>();
@@ -229,10 +254,10 @@ public final class OpenFormLayoutV697 {
             // span unused neighboring columns, but never covers another value.
             int c=0;while(c<nc){var group=groups.get(c);if(group.isEmpty()){var empty=new TableGridV674.Cell(r,c,1,1);empty.borders=0;empty.fill="FFFFFF";cells.add(empty);c++;continue;}
                 int end=c+1;double right=group.stream().mapToDouble(t->t.x+t.w).max().orElse(xs[end]);while(end<nc&&groups.get(end).isEmpty()&&right>xs[end]-3)end++;
-                double[] sizes=group.stream().mapToDouble(t->t.size*physical.sy).sorted().toArray();double size=Math.max(4,Math.min(18,sizes[sizes.length/2]));
+                double[] sizes=group.stream().mapToDouble(t->t.size*physical.sy).sorted().toArray();double size=Math.max(6,Math.min(20,sizes[sizes.length/2]*1.18));
                 // OCR box heights can be exaggerated on noisy scans; retain
                 // measured position but use a legible font within the row.
-                size=Math.max(4,Math.min(size,(ys[r+1]-ys[r])*physical.sy*.85));
+                size=Math.max(4,Math.min(size,(ys[r+1]-ys[r])*physical.sy*.82));
                 StringBuilder value=new StringBuilder();double last=group.get(0).x;
                 for(var t:group){double gap=Math.max(0,t.x-last)*physical.sx;int spaces=Math.min(60,(int)Math.round(gap/Math.max(1,size*.32)));if(value.length()>0&&gap>size*.10)spaces=Math.max(1,spaces);value.append(" ".repeat(spaces));value.append(t.text);last=t.x+t.w;}
                 var cell=new TableGridV674.Cell(r,c,1,end-c);cell.text=value.toString();cell.family=group.get(0).family;cell.color="000000";cell.fill="FFFFFF";cell.borders=0;cell.size=size;cell.bold=group.stream().allMatch(t->t.bold);cell.italic=group.stream().allMatch(t->t.italic);cell.wrap=false;
@@ -251,7 +276,7 @@ public final class OpenFormLayoutV697 {
         // not underscores added to OCR text and not a page-image overlay.
         for(var c:physical.cells)if(c.borders==8&&c.text.isEmpty()){
             double x=physical.x[c.col]*physical.sx,y=physical.y[c.row+c.rows]*physical.sy,wid=(physical.x[c.col+c.cols]-physical.x[c.col])*physical.sx;
-            if(wid>=8&&y>=.6)rules.add(new TospikDocumentV688.Shape("rule-"+rules.size(),new TospikDocumentV688.Box(x,y-ys[0]*physical.sy-.55,wid,.55),"444444"));
+            if(wid>=8&&y>=ys[0]*physical.sy+.6&&y<=ys[nr]*physical.sy&&!(wid>w*physical.sx*.75&&(y<first*physical.sy||y>lastY*physical.sy)))rules.add(new TospikDocumentV688.Shape("rule-"+rules.size(),new TospikDocumentV688.Box(x,y-ys[0]*physical.sy-.55,wid,.55),"444444"));
         }
         if(rules.size()<5||rules.size()>200)return null;
         var result=new TableGridV674.Grid(xs,ys,physical.sx,physical.sy,cells,true,false,true,0,rules);
