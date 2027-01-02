@@ -1,0 +1,6 @@
+1. PDF -> Word: temiz form, metne dokun/değiştir/kaydet/yeniden aç; harici Word ile kontrol.
+2. PDF -> PPTX: gerçek slayt önizleme ve kaynak görsel bütünlüğü; çok sayfa.
+3. Excel: sade sütunlar, değişken satırlar, çizgiler, hücre düzenleme, detay sayfası; harici Excel ile kontrol.
+4. Word -> PDF: kaynak önizleme, PDF düzenleyicisine yönlendirme, kaydetme.
+5. Arşiv: tekli/çoklu silme, çöp kutusu ve geri yükleme; kalıcı silme onayı; cihaz orijinal dosyalarını koruma; ortak önizleme koruma.
+6. 42 araç, kamera, işlem yüzdesi, mevcut önizlemeler regresyonu.

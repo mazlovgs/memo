@@ -2585,7 +2585,8 @@ class MainActivity : FlutterFragmentActivity() {
             File(cacheDir, "exports_docx"),
             File(cacheDir, "merge_tmp"),
             File(cacheDir, "signatures"),
-            File(cacheDir, "scans")
+            File(cacheDir, "scans"),
+            File(cacheDir, "cloud_thumb_v662")
         )
         cacheDir.listFiles()?.filter { it.name.startsWith("exports_jpg_") || it.name.startsWith("ppt_") }?.let { targets.addAll(it) }
         return targets

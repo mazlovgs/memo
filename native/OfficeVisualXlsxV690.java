@@ -69,6 +69,21 @@ public final class OfficeVisualXlsxV690 {
         put(z,"xl/worksheets/_rels/sheet"+sheet+".xml.rels",rels(rel("rId1","drawing","../drawings/drawing"+sheet+".xml")));
         put(z,"xl/tospikInline"+sheet+".xml","<inline version=\"1\" editable=\""+first.editableWords+"\" retained=\""+first.retainedWords+"\"/>");
     }
+    /** Actual DrawingML form rules anchored in the worksheet. No image and no
+     * synthetic underscore characters inside editable cell values. */
+    static void appendFormRules(ZipOutputStream z,int sheet,TableGridV674.Grid g,StringBuilder types)throws IOException{
+        if(g.rules.isEmpty()||g.rules.size()>200)throw new IOException("Form rule limit");
+        String part="xl/drawings/drawing"+sheet+".xml";types.append(type(part,"drawing+xml"));
+        StringBuilder d=new StringBuilder("<xdr:wsDr xmlns:xdr=\""+D+"\" xmlns:a=\""+A+"\" xmlns:r=\""+R+"\">");
+        double pw=(g.x[g.cols()]-g.x[0])*g.sx,ph=(g.y[g.rows()]-g.y[0])*g.sy;int n=0;
+        for(var rule:g.rules){var b=rule.box;if(b.x+b.width>pw+1||b.y+b.height>ph+1)throw new IOException("Form rule outside sheet");
+            long x=Math.round(b.x*12700),y=Math.round(b.y*12700),w=Math.max(1,Math.round(b.width*12700)),h=Math.max(1,Math.round(b.height*12700));int id=++n;
+            d.append("<xdr:absoluteAnchor><xdr:pos x=\"").append(x).append("\" y=\"").append(y).append("\"/><xdr:ext cx=\"").append(w).append("\" cy=\"").append(h).append("\"/>");
+            d.append("<xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"").append(id).append("\" name=\"Form rule ").append(id).append("\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").append(w).append("\" cy=\"").append(h).append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"").append(rule.color).append("\"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:sp><xdr:clientData/></xdr:absoluteAnchor>");
+        }
+        put(z,part,d.append("</xdr:wsDr>").toString());
+        put(z,"xl/worksheets/_rels/sheet"+sheet+".xml.rels",rels(rel("rId1","drawing","../drawings/drawing"+sheet+".xml")));
+    }
     static void append(ZipOutputStream z,int base,List<TospikDocumentV688.Page> views,File dir,StringBuilder types,StringBuilder wb,StringBuilder rs)throws IOException{
         if(views.isEmpty())return;
         imageTypes(types);

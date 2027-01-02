@@ -244,73 +244,20 @@ class ExtraTools(private val context: Context,
     }
     private fun pdfToPpt(source:File,target:File,args:Map<*,*>){
         val range=args.str("range")
-        val wide=args["wide"]==true
-        if(args["editable"]!=false){
-            val selected=mutableListOf<Int>()
-            val pages=mutableListOf<OfficeDocuments.LayoutPage>()
-            val tableMode=args["editableTables"]==true
-            if(!tableMode){OfficeConversionV688.pdfToRich(context,source,target,true,range,args["ocr"]!=false);return}
-            if(tableMode){
-                val recognizer=if(args["ocr"]!=false)TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)else null
-                try{
-                    PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
-                        selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
-                        require(selected.size<=300){"1–300 pages."}
-                        require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
-                        for(i in selected)pages.add(PdfLayoutV669.page(doc,i))
-                        renderPdf(source,2500,range){i,bmp,w,h->
-                            val index=selected.indexOf(i)
-                            if(index>=0){
-                                val nativeWords=PdfLayoutV669.gridGlyphs(doc,i,bmp.width,bmp.height)
-                                var words=nativeWords
-                                if(pages[index].text.isEmpty()&&nativeWords.isEmpty()&&recognizer!=null){
-                                    val vision=OcrRetryV678.read(recognizer,bmp,60)
-                                    words=OfficeOcrV679.words(context,bmp,vision)
-                                    val layout=OfficeOcrV679.layout(bmp,vision,words)
-                                    pages[index]=layout
-                                }
-                                val grid=PdfLayoutV669.grid(bmp,w,h,words,context,"ppt")
-                                if(grid!=null&&grid.rows()<=100&&grid.cols()<=40&&grid.rows()*grid.cols()<=2500){
-                                    val layout=pages[index]
-                                    // OCR fallback LayoutPage may be in pixel space; grid uses PDF points.
-                                    val fallback=if(layout.width==w.toDouble()&&layout.height==h.toDouble())layout.text else
-                                        layout.text.map{f->OfficeDocuments.PositionedText(f.text,f.x*w/layout.width,f.y*h/layout.height,f.w*w/layout.width,f.h*h/layout.height,f.size*h/layout.height,f.family,f.bold,f.italic)}
-                                    pages[index]=OfficeDocuments.LayoutPage(w.toDouble(),h.toDouble(),fallback,grid)
-                                }
-                            }
-                        }
-                    }
-                }finally{recognizer?.close()}
-            }else{
-            PDDocument.load(source,MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use{doc->
-                require(doc.currentAccessPermission.canExtractContent()){"Belge metin çıkarmaya izin vermiyor."}
-                selected.addAll(ConversionRulesV46.pages(doc.numberOfPages,range))
-                require(selected.size<=300){"1–300 pages."}
-                for(i in selected)pages.add(PdfLayoutV669.page(doc,i))
+        val tmp=File(context.cacheDir,"ppt_preserved_${System.nanoTime()}").apply{check(mkdirs())}
+        val pages=mutableListOf<TospikDocumentV688.Page>()
+        try{
+            OperationProgressV64.phase("source")
+            // The PDF slideshow route prioritizes fidelity. No glyph deletion or OCR overlay.
+            renderPdf(source,args.num("maxSide",2500).coerceIn(800,3000),range){i,bmp,_,_->
+                OperationProgressV64.check();require(pages.size<50){"En fazla 50 slayt."}
+                val name="page_$i.png";val image=File(tmp,name)
+                FileOutputStream(image).use{check(bmp.compress(Bitmap.CompressFormat.PNG,100,it))}
+                require(image.length() in 1..(12L*1024*1024)&&tmp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024){"Slayt görsel sınırı."}
+                val w=bmp.width.toDouble();val h=bmp.height.toDouble()
+                pages.add(TospikDocumentV688.Page("p${i+1}",w,h,0,emptyList(),listOf(TospikDocumentV688.Media("p${i+1}-image",TospikDocumentV688.Box(0.0,0.0,w,h),name))))
             }
-            val missing=selected.filterIndexed{idx,_->pages[idx].text.isEmpty()}
-            if(missing.isNotEmpty()&&args["ocr"]!=false){
-                val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                try{
-                    renderPdf(source,2500,missing.joinToString(","){(it+1).toString()}){i,bmp,_,_->
-                        val vision=OcrRetryV678.read(recognizer,bmp,60)
-                        pages[selected.indexOf(i)]=OfficeOcrV679.layout(bmp,vision,OfficeOcrV679.words(context,bmp,vision))
-                    }
-                }finally{recognizer.close()}
-            }
-            }
-            require(pages.any{it.text.isNotEmpty()||it.editableTable!=null}){"PDF içinde okunabilir metin bulunamadı."}
-            OfficeDocuments.pptxPositioned(target,pages,wide)
-            return
-        }
-        val tmp=File(context.cacheDir,"ppt_${System.nanoTime()}").apply{mkdirs()}
-        val files=mutableListOf<File>();val dims=mutableListOf<IntArray>()
-        try {
-            renderPdf(source,args.num("maxSide",2200).coerceIn(800,3000),range){i,bmp,_,_->
-                val image=File(tmp,"page_$i.jpg");FileOutputStream(image).use{check(bmp.compress(Bitmap.CompressFormat.JPEG,92,it))}
-                files.add(image);dims.add(intArrayOf(bmp.width,bmp.height))
-            }
-            OfficeDocuments.pptx(target,files,dims,wide)
+            OperationProgressV64.phase("export");OfficeDocuments.pptxPreserved(target,pages,tmp);OfficeQualityV689.verifyPresentation(target,pages)
         }finally{tmp.deleteRecursively()}
     }
     private fun pdfToExcel(source:File,target:File,args:Map<*,*>) {
@@ -321,6 +268,7 @@ class ExtraTools(private val context: Context,
             return
         }
         val grids=mutableListOf<TableGridV674.Grid?>()
+        val details=mutableListOf<TableGridV674.Grid>()
         val views=mutableListOf<TospikDocumentV688.Page>()
         val inlinePictures=mutableListOf<OfficeVisualXlsxV690.InlinePicture?>()
         val visualTemp=File(context.cacheDir,"xlsx_source_${System.nanoTime()}").apply{check(mkdirs())}
@@ -349,7 +297,9 @@ class ExtraTools(private val context: Context,
                     // and explicitly flattened workbooks keep the prior routing.
                     val form=if(engine=="auto"&&args["singleSheet"]!=true&&selected.size<=20&&words.isNotEmpty())
                         PdfLayoutV669.openFormV697(doc,i,bmp,w,h,words,native.isNotEmpty()) else null
-                    val page=if(form!=null)OfficeConversionV688.ExcelPageV691(form,null) else OfficeConversionV688.excelPageV691(context,bmp,w,h,words,engine,visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
+                    val natural=if(form!=null&&selected.size<=12)PdfLayoutV669.naturalForm(bmp,form,w,h,words)else null
+                    if(natural!=null&&form!=null)details.add(OpenFormLayoutV697.detailSheet(form,completed+1))
+                    val page=if(form!=null)OfficeConversionV688.ExcelPageV691(natural?:form,null) else OfficeConversionV688.excelPageV691(context,bmp,w,h,words,engine,visualTemp,"sheet${completed+1}",selected.size<=20&&args["singleSheet"]!=true,native.isEmpty()&&raw.isBlank())
                     val grid=page.grid
                     if(form==null&&native.isEmpty()&&raw.isBlank()&&engine=="auto")OfficeStyleV704.refineGridV716(bmp,grid,words)
                     inlinePictures.add(page.picture)
@@ -367,7 +317,9 @@ class ExtraTools(private val context: Context,
             }
             require(grids.any{it!=null}||sheets.any{it.isNotEmpty()}){"PDF içinde okunabilir metin bulunamadı."}
             OperationProgressV64.phase("export")
-            if(grids.any{it!=null}||views.isNotEmpty())OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true,if(views.size==grids.size&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList(),visualTemp,inlinePictures)
+            val safeViews=if(views.size==grids.size&&visualTemp.listFiles().orEmpty().sumOf{it.length()}<=100L*1024*1024)views else emptyList()
+            for(detail in details){grids.add(detail);sheets.add(emptyList());inlinePictures.add(null)}
+            if(grids.any{it!=null}||views.isNotEmpty())OfficeDocuments.xlsxLayout(target,grids,sheets,args["numericCells"]==true,args["singleSheet"]==true,safeViews,visualTemp,inlinePictures)
             else OfficeDocuments.xlsx(target,if(args["singleSheet"]==true)listOf(sheets.flatMap{it})else sheets,args["numericCells"]==true)
         }finally{recognizer?.close();visualTemp.deleteRecursively()}
     }

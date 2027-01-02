@@ -2127,6 +2127,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     setState(() {
       _toolOriginTab=originTab;
       currentTab = 2;
+      showCompleted=false;
       _toolSession = true;
       _workspaceTab = 0;
       _extraValues.clear();
@@ -2349,13 +2350,19 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     _rememberOpened(path);
     await Navigator.push<void>(context, MaterialPageRoute(
       builder: (_) => _PdfReaderPage(path: path, name: name, channel: _channel,
-        onShare: () => sharePaths([path]), onSave: () => savePaths([path]), onEdit: () => _activateTool('Metin Düzenle',fromFiles:[_itemForPath(path)??ProcessedItem(path:path,name:name,tool:'PDF',mimeType:'application/pdf',createdAt:DateTime.now())]))));
+        onShare: () => sharePaths([path]), onSave: () => savePaths([path]))));
   }
 
   Future<void> _viewItem(ProcessedItem item) async {
     if(!mounted||isBusy)return;
     switch(fileOpenRouteV719(item)){
-      case 'pdf': await _openPdfReader(item.path,item.name); break;
+      case 'pdf':
+        // Generated PDFs open in the existing full PDF edit workspace; raw sources keep the reader.
+        if(showCompleted&&outputPaths.contains(item.path)||const ['Word -> PDF','Excel -> PDF','PowerPoint -> PDF'].contains(item.tool)){
+          _rememberOpened(item.path);
+          await _activateTool("PDF'yi Düzenle",fromFiles:[item]);
+        }else await _openPdfReader(item.path,item.name);
+        break;
       case 'office': await _editOfficeV679(item); break;
       case 'text': await _viewTextV666(item); break;
       case 'image':
@@ -2466,15 +2473,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         groups=['Çıktı biçimi','Kalite','Bilgi'];
         children.addAll([choices('format','Çıktı biçimi',['PNG','WebP'],['PNG','WEBP'],'PNG'),quality(),const _UiText('En büyük kenar 4096 px.')]);break;
       case 'PDF -> PowerPoint':
-        groups=['Sayfalar','Dönüştürme türü',if(_v46Options['editable']==false||_v46Options['editableTables']==true)'Slayt oranı',_v46Options['editable']!=false?'OCR':'Çözünürlük',if(_v46Options['editable']!=false)_v670('Tablolar','Tables','Tabellen'),'Bilgi'];
-        children.addAll([range(),choices('editable','Dönüştürme türü',['Görünümü koru','Düzenlenebilir metin'],[false,true],true),
-          if(_v46Options['editable']==false||_v46Options['editableTables']==true)choices('wide','Slayt oranı',['Standart 4:3','Geniş 16:9'],[false,true],false),
-          if(_v46Options['editable']!=false) ...[flag('ocr','Taranmış sayfalarda OCR (Latin)',true),
-            flag('editableTables',_v670('Gerçek düzenlenebilir tablolar','Native editable tables','Bearbeitbare Tabellen'),false),
-            _UiText(_v46Options['editableTables']==true?'Tablo öncelikli mod: özgün görseller aktarılmayabilir.':'Metin kutuları ve görseller ayrı nesneler; görünüm yaklaşık korunur.')]
-          else ...[choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2200,3000],2200),
-            const _UiText('Her PDF sayfası bir görsel slayt olur; metin düzenlenemez.')]]);
-        break;
+        groups=['Sayfalar','Çözünürlük'];
+        children.addAll([range(),choices('maxSide','Görsel çözünürlüğü',['Standart','Yüksek','Çok yüksek'],[1400,2500,3000],2500)]);break;
       case 'PDF -> Excel':
         groups=['Sayfalar','Hücre düzeni','Tablo sınırları',if(_v46Options['gridLayout']!=false&&_v46Options['table']!=false)_v670('Tablo motoru','Table engine','Tabellenmotor'),'Çalışma sayfası','Sayı biçimi','OCR','Bilgi'];
         children.addAll([range(),choices('table','Hücre düzeni',['Konuma göre tablo','Her satır tek hücre'],[true,false],true),
@@ -2508,7 +2508,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       'uris':List<String>.of(selectedUris), 'title':createPdfTitle, 'body':createPdfBody,
       'format':tool=="JPG'den Dönüştür"?'PNG':'ORIGINAL','keepAspect':true,
       ..._v46Options,
-      if(tool=='PDF -> PowerPoint') 'editable':_v46Options['editable']??true,
+      if(tool=='PDF -> PowerPoint') 'editable':false,
       'inputs':_toolInputs.map((f)=>{'path':f.path,'name':f.name}).toList(),
     };
     for(final e in _extraValues.entries){
@@ -2843,7 +2843,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
         final toWord=selectedTool=='PDF -> Word';
         final paths=await _batchConvertV668((f)async{
           final out=await _channel.invokeMethod<String>(toWord?'pdfToDocx':'docxToPdf',{
-            'cachedPath':f.path,'sourceName':f.name,if(toWord)'mode':_v46Options['wordMode']??'smart688',
+            'cachedPath':f.path,'sourceName':f.name,if(toWord)'mode':'smart688',
           });
           return out==null?[]:[out];
         });
@@ -3386,7 +3386,10 @@ class _ConverterHomePageState extends State<ConverterHomePage>
   Future<void> _openStorageManager() async {
     if(isBusy)return;
     await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_StorageV47Page(
-      channel:_channel,strings:_strings,formatSize:_formatSize,clear:clearCache)));
+      channel:_channel,strings:_strings,formatSize:_formatSize,clear:clearCache,clearDocuments:() async {
+        final items=processedItems.where((i)=>i.tool!='İçe aktarıldı').toList();
+        await _deleteForever(items);
+      })));
   }
   Future<void> _signOutV593() async{
     if(!_accountV58.signedIn||_accountV58.busy)return;
@@ -3447,7 +3450,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.9.2',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.1.9.3',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);
@@ -3684,6 +3687,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final canRun = !isBusy && (selectedTool == 'PDF Birleştir' ? _toolInputs.length >= 2 :
       create ? (createPdfTitle.trim().isNotEmpty || createPdfBody.trim().isNotEmpty || (selectedTool == 'PDF Oluştur' && _toolInputs.isNotEmpty)) :
       _toolInputs.isNotEmpty);
+    final officeSourcePreview= !create && cachedPath!=null && _toolInputs.isNotEmpty && const ['docx','xlsx','pptx'].contains(cachedPath!.split('.').last.toLowerCase());
     final pinnedPreviewV667 = !create && _toolInputs.isNotEmpty && cachedPath != null &&
       _v43Operation(selectedTool)==null && canvasOperation==null &&
       (_mimeForPath(selectedName??cachedPath!)=='application/pdf' || _mimeForPath(selectedName??cachedPath!).startsWith('image/'));
@@ -3753,18 +3757,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     ];
     final optionWidgets=<Widget>[
         if(create||_toolInputs.isNotEmpty) ...[
-        if (selectedTool == 'PDF -> Word')
-          Card(child: Padding(padding:const EdgeInsets.all(12),child:Column(children:[
-            RadioListTile<String>(value:'page_layout',groupValue:_v46Options['wordMode'] as String? ?? 'smart688',
-              title:const _UiText('Görünümü koru'),subtitle:const _UiText('Sayfaları görüntü olarak aktarır.'),
-              onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
-            RadioListTile<String>(value:'editable',groupValue:_v46Options['wordMode'] as String? ?? 'smart688',
-              title:const _UiText('Düzenlenebilir metin'),subtitle:Text(_v670('Metin, tablolar ve algılanan form çizgileri düzenlenebilir; özgün görünüm değişebilir.','Editable text, tables and detected form lines; appearance may differ.','Bearbeitbarer Text, Tabellen und erkannte Formularlinien; Darstellung kann abweichen.')),
-              onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
-            RadioListTile<String>(value:'smart688',groupValue:_v46Options['wordMode'] as String? ?? 'smart688',
-              title:Text(_v670('Akıllı düzenlenebilir belge','Smart editable document','Intelligentes bearbeitbares Dokument')),subtitle:Text(_v670('Metin kutuları ve algılanan görseller ayrı nesneler; görünüm yaklaşık korunur.','Text boxes and detected images are separate; layout is approximate.','Textfelder und erkannte Bilder als Objekte; Layout annähernd.')),
-              onChanged:isBusy?null:(v)=>setState(()=>_v46Options['wordMode']=v)),
-          ]))),
         if(selectedTool=='PDF -> JPG')_ControlGroupsV668(busy:isBusy,groups:[
           _WorkbenchPanelV668('Çözünürlük',Icons.photo_size_select_large,_horizontalV668([
             for(final n in [1000,1600,2200,2400])ChoiceChip(label:Text('$n px'),selected:(_v46Options['maxSide']??2200)==n,onSelected:isBusy?null:(_)=>setState(()=>_v46Options['maxSide']=n)),
@@ -3779,7 +3771,6 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             for(final p in [('auto','Görsel oranı'),('a4','A4')])ChoiceChip(label:_UiText(p.$2),selected:(_v46Options['paper']??'auto')==p.$1,onSelected:isBusy?null:(_)=>setState(()=>_v46Options['paper']=p.$1)),
           ])),
         ]),
-        if(selectedTool=='Word -> PDF')const _UiText('DOCX belgesinin desteklenen metin, tablo ve görselleri PDF’ye aktarılır. Karmaşık düzenler farklı görünebilir.'),
         if (selectedTool == 'PDF Sıkıştır') _buildCompressionOptions(),
         if (selectedTool == 'PDF Organize Et') _buildOrganizeOptions(),
         if (_v44Operation(selectedTool) != null && cachedPath != null)
@@ -3807,7 +3798,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final decorator=_v43Operation(selectedTool)!=null&&cachedPath!=null;
     return LayoutBuilder(builder:(context,limits){
       final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
-      final showPreview=pinnedPreviewV667&&!keyboard&&limits.maxHeight>360;
+      final showPreview=(pinnedPreviewV667||officeSourcePreview)&&!keyboard&&limits.maxHeight>360;
       final sourcePanel=_WorkbenchPanelV668(create?'Metin / fotoğraf':'Dosyalar',Icons.folder_open,_controlGroupV668(sourceWidgets));
       final settings=_WorkbenchPanelV668('İşlem ayarları',Icons.tune,_controlGroupV668(optionWidgets));
       return Column(children:[
@@ -3816,7 +3807,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
           trailing:IconButton(tooltip:_tr('change'),onPressed:isBusy?null:()=>pickFileNative(),icon:const Icon(Icons.swap_horiz))),
         if(!create&&_toolInputs.isEmpty&&!keyboard&&limits.maxHeight>360)Expanded(flex:3,child:ToolEmptySceneV677(tool:selectedTool)),
         if(showPreview)Expanded(flex:6,child:Padding(padding:const EdgeInsets.fromLTRB(10,4,10,0),
-          child:_WorkspacePreviewV48(key:ValueKey('pinned-preview/$cachedPath'),channel:_channel,path:cachedPath!,
+          child:officeSourcePreview?_OfficeEditorV679(key:ValueKey('source-office/$cachedPath'),item:ProcessedItem(path:cachedPath!,name:selectedName??_fileNameFromPath(cachedPath!),tool:'source-preview',mimeType:_mimeForPath(cachedPath!),createdAt:DateTime.now()),onExternal:(){},readOnlyPreview:true):_WorkspacePreviewV48(key:ValueKey('pinned-preview/$cachedPath'),channel:_channel,path:cachedPath!,
             pdf:_mimeForPath(selectedName??cachedPath!)=='application/pdf',image:_mimeForPath(selectedName??cachedPath!).startsWith('image/'),
             previewHeight:math.max(60.0,limits.maxHeight*.40-46),expand:true))),
         if(create&&!keyboard&&limits.maxHeight>560)Expanded(flex:2,child:Container(
@@ -3884,12 +3875,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       if (!mounted) return;
       setState(() {
         _trashItems.removeWhere((i) => deleted.contains(i.path));
+        processedItems.removeWhere((i) => deleted.contains(i.path));
+        outputPaths.removeWhere(deleted.contains);
         _favorites.removeAll(deleted);
         _folders.move(deleted, null);
         _fileSelection.clear();
       });
       await _persistFileIndex();
-      final previews = items.where((i) => deleted.contains(i.path)).expand((i) => i.pagePreviewPaths).toSet();
+      final referenced = [...processedItems,..._trashItems].expand((i)=>[i.path,...i.pagePreviewPaths]).toSet();
+      final previews = items.where((i) => deleted.contains(i.path)).expand((i) => i.pagePreviewPaths).toSet().difference(referenced);
       if (previews.isNotEmpty) {
         try {
           await _channel.invokeListMethod<String>('deleteArchivedDocuments', {'paths': previews.toList()});
@@ -4354,6 +4348,15 @@ class _ConverterHomePageState extends State<ConverterHomePage>
             }))),
 
         ])),
+        if(filtered.isNotEmpty) Row(children:[
+          Expanded(child:TextButton.icon(onPressed:isBusy?null:()=>setState(()=>_fileSelection.addAll(filtered.map((i)=>i.path))),icon:const Icon(Icons.select_all),label:_UiText(_ui('Tümünü seç')))),
+          TextButton.icon(onPressed:isBusy?null:() async {
+            final targets=chosen.isEmpty?filtered:chosen;
+            if(_showTrash){await _deleteForever(targets);return;}
+            final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const _UiText('Çöp kutusuna taşı'),content:_UiText('${targets.length} belge çöp kutusuna taşınacak.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const _UiText('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const _UiText('Sil'))]));
+            if(yes==true&&mounted)await _moveToTrash(targets);
+          },icon:const Icon(Icons.delete_outline),label:_UiText(chosen.isEmpty?_ui('Tümünü sil'):_ui('Seçilenleri sil'))),
+        ]),
         if (chosen.isNotEmpty) Row(children: [
           Expanded(child: _UiText('${chosen.length} seçili')),
           IconButton(tooltip: _ui('Tümünü seç'), onPressed: () => setState(() => _fileSelection.addAll(filtered.map((i) => i.path))), icon: const Icon(Icons.select_all)),
@@ -7031,9 +7034,8 @@ class _PdfReaderPage extends StatefulWidget {
   final MethodChannel channel;
   final VoidCallback onShare;
   final VoidCallback onSave;
-  final VoidCallback? onEdit;
   const _PdfReaderPage({super.key,required this.path, required this.name, required this.channel,
-    required this.onShare, required this.onSave,this.onEdit});
+    required this.onShare, required this.onSave});
 
   @override
   State<_PdfReaderPage> createState() => _PdfReaderPageState();
@@ -7218,7 +7220,6 @@ class _PdfReaderPageState extends State<_PdfReaderPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.name, overflow: TextOverflow.ellipsis), actions: [
         IconButton(tooltip: _ui('Metin ara'), onPressed: _count > 0 && !_searching ? _search : null, icon: const Icon(Icons.search)),
-        if(widget.onEdit!=null)IconButton(tooltip:_ui('Metin Düzenle'),icon:const Icon(Icons.edit_outlined),onPressed:_count>0&&!_searching?(){Navigator.pop(context);widget.onEdit!();}:null),
         PopupMenuButton<String>(onSelected: (a) {
           if (a == 'share') widget.onShare();
           if (a == 'save') widget.onSave();
@@ -8187,7 +8188,8 @@ class _StorageV47Page extends StatefulWidget {
   final AppStrings strings;
   final String Function(int?) formatSize;
   final Future<void> Function() clear;
-  const _StorageV47Page({required this.channel,required this.strings,required this.formatSize,required this.clear});
+  final Future<void> Function()? clearDocuments;
+  const _StorageV47Page({required this.channel,required this.strings,required this.formatSize,required this.clear,this.clearDocuments});
   @override
   State<_StorageV47Page> createState()=>_StorageV47PageState();
 }
@@ -8231,6 +8233,7 @@ class _StorageV47PageState extends State<_StorageV47Page> {
           const SizedBox(height:12),
           FilledButton.icon(onPressed:_busy?null:_clear,icon:const Icon(Icons.cleaning_services_outlined),label:_UiText(t('clear_cache'))),
           const SizedBox(height:8),_UiText(t('clear_cache_sub'),textAlign:TextAlign.center),
+          if(widget.clearDocuments!=null)OutlinedButton.icon(onPressed:_busy?null:() async {setState(()=>_busy=true);try{await widget.clearDocuments!();}finally{if(mounted)setState((){_busy=false;_data=_read();});}},icon:const Icon(Icons.delete_outline),label:const _UiText('İşlem yapılan dosyaları sil')),
           if(_busy)const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
         ]);
       }));

@@ -59,7 +59,7 @@ public final class OfficeEditorV679 {
         for(Element xf:elements(xx,S,"xf")){
             Element font=at(fonts,xf.getAttribute("fontId")),fill=at(fills,xf.getAttribute("fillId")),border=at(borders,xf.getAttribute("borderId")),alignment=first(xf,"alignment");
             int mask=0;String[] edges={"left","right","top","bottom"};for(int i=0;i<4;i++)if(!attr(first(border,edges[i]),"style","").isEmpty())mask|=1<<i;
-            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left"),"wrap",Set.of("1","true").contains(attr(alignment,"wrapText","0"))));
+            out.add(map("font",attr(first(font,"name"),"val","Arial"),"size",attr(first(font,"sz"),"val","11"),"bold",first(font,"b")!=null,"italic",first(font,"i")!=null,"underline",first(font,"u")!=null,"color",attr(first(font,"color"),"rgb","FF000000"),"fill",attr(first(fill,"fgColor"),"rgb","FFFFFFFF"),"borders",mask,"align",attr(alignment,"horizontal","left"),"indent",attr(alignment,"indent","0"),"wrap",Set.of("1","true").contains(attr(alignment,"wrapText","0"))));
         }return out;
     }
     private static Set<String> richShared(ZipFile zip)throws Exception{
@@ -241,6 +241,20 @@ public final class OfficeEditorV679 {
                         info.put("formFieldsV698",formFields);
                     }
                     var drawing=zip.getEntry("xl/drawings/drawing"+index+".xml");
+                    var detail=zip.getEntry("xl/tospikDetail"+index+".xml");
+                    if(detail!=null&&detail.getSize()>=0&&detail.getSize()<1024)try{int number=Integer.parseInt(parse(zip,detail).getDocumentElement().getAttribute("page"));if(number>0&&number<=100)info.put("detailFormPage",number);}catch(Exception ignored){}
+                    if(zip.getEntry("xl/tospikNatural"+index+".xml")!=null&&drawing!=null){
+                        String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";List<Map<String,Object>> rules=new ArrayList<>();
+                        for(Element anchor:elements(parse(zip,drawing),ns,"absoluteAnchor")){
+                            var pos=elements(anchor,ns,"pos");var ext=elements(anchor,ns,"ext");var shapes=elements(anchor,ns,"sp");var colors=elements(anchor,A,"srgbClr");
+                            if(pos.isEmpty()||ext.isEmpty()||shapes.size()!=1||colors.isEmpty()||rules.size()>=200)continue;
+                            String color=colors.get(0).getAttribute("val");if(!color.matches("[0-9A-Fa-f]{6}"))continue;
+                            double x=number703(pos.get(0),"x",-1)/9525,y=number703(pos.get(0),"y",-1)/9525,w=number703(ext.get(0),"cx",0)/9525,h=number703(ext.get(0),"cy",0)/9525;
+                            if(x>=0&&y>=0&&w>0&&h>0&&x+w<=6000&&y+h<=8000&&h<=8)rules.add(map("x",x,"y",y,"w",w,"h",h,"color",color));
+                        }
+                        if(!rules.isEmpty()){info.put("naturalForm",true);info.put("sheetRules",rules);}
+                    }
+
                     if(zip.getEntry("xl/tospikInline"+index+".xml")!=null&&drawing!=null){
                         String ns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
                         List<Map<String,Object>> objects=new ArrayList<>();

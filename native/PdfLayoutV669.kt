@@ -60,6 +60,18 @@ object PdfLayoutV669 {
         android.util.Log.d("OfficeV697","form_labels=${form.labels} controls=${form.controls} rules=${form.rules} vertical=${form.verticalRules} native_rules=${form.nativeRules} rows=${form.grid.rows()} cols=${form.grid.cols()}")
         return form.grid
     }
+    /** The compact view is derived from measured rows; the detailed form
+     * remains available in the workbook. Closed tables and manual engines
+     * never enter this route. */
+    fun naturalForm(bitmap:android.graphics.Bitmap,form:TableGridV674.Grid,pw:Int,ph:Int,words:List<OfficeDocuments.PositionedText>):TableGridV674.Grid?{
+        OperationProgressV64.check()
+        if(bitmap.width.toLong()*bitmap.height>8_000_000L)return null
+        val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+        val detail=FormGridV679.compact(TableGridV674.detectForm684(pixels,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words,true,true))?:return null
+        val rows=DocumentEngineV685.compact(detail,bitmap.width,bitmap.height,pw.toDouble(),ph.toDouble(),words)?:return null
+        OperationProgressV64.check()
+        return OpenFormLayoutV697.naturalSheet(form,rows,words)
+    }
     fun grid(bitmap:android.graphics.Bitmap,pageWidth:Int,pageHeight:Int,words:List<OfficeDocuments.PositionedText>,context:android.content.Context?=null,engine:String="auto"):TableGridV674.Grid?{
         if(words.isEmpty())return null
         val pixels=IntArray(bitmap.width*bitmap.height)

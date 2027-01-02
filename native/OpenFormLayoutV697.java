@@ -184,6 +184,112 @@ public final class OpenFormLayoutV697 {
         }
         return best;
     }
+    /** Main spreadsheet for positively identified forms. The detailed form
+     * remains a separate editable sheet when this view groups multiple labels
+     * into a single cell. Use actual OCR positions, not template-specific words. */
+    public static TableGridV674.Grid naturalSheet(TableGridV674.Grid physical,TableGridV674.Grid rows,List<OfficeDocuments.PositionedText> words){
+        if(physical==null||!physical.physicalFormV697||rows==null||rows.rows()<5||rows.rows()>100||!DocumentEngineV685.preserves(rows,words))return null;
+        int w=physical.x[physical.cols()],h=physical.y[physical.rows()];
+        if(w<100||h<100||rows.y[0]<0||rows.y[rows.rows()]>h)return null;
+        // Header regions provide macro-column evidence. Do not hard-code A:C
+        // for every form, or create columns for every glyph end / checkbox.
+        List<Integer> starts=new ArrayList<>();
+        for(var c:rows.cells)if(c.text.length()>2&&rows.y[c.row]<h*.20)starts.add(rows.x[c.col]);
+        Collections.sort(starts);List<Integer> anchors=new ArrayList<>();
+        for(int x:starts)if(anchors.isEmpty()||x-anchors.get(anchors.size()-1)>w*.13)anchors.add(x);
+        if(anchors.size()<2)return null;int nc=Math.min(6,anchors.size());
+        int[] xs=new int[nc+1];for(int c=0;c<=nc;c++)xs[c]=(int)Math.round(w*(double)c/nc);
+        // Keep measured rows and all recognized text. Insert explicit gap rows
+        // rather than stretching text-containing rows over blank form regions.
+        TreeSet<Integer> yset=new TreeSet<>();yset.add(0);yset.add(h);for(int y:rows.y)yset.add(y);
+        for(int r=0;r<rows.rows();r++){
+            final int rr=r;var ts=words.stream().filter(t->t.y+t.h/2>=rows.y[rr]&&t.y+t.h/2<rows.y[rr+1]).collect(java.util.stream.Collectors.toList());
+            if(ts.isEmpty())continue;int top=Math.max(rows.y[r],(int)Math.floor(ts.stream().mapToDouble(t->t.y).min().orElse(rows.y[r]))-3),bottom=Math.min(rows.y[r+1],(int)Math.ceil(ts.stream().mapToDouble(t->t.y+t.h).max().orElse(rows.y[r+1]))+3);
+            int span=rows.y[r+1]-rows.y[r];if(top-rows.y[r]>Math.max(28,span*.50))yset.add(top);if(rows.y[r+1]-bottom>Math.max(28,span*.50))yset.add(bottom);
+        }
+        // Remove unused outer paper margins, and combine adjacent empty
+        // bands into one variable-height row (retain the gap itself).
+        double first=words.stream().filter(t->!t.text.isBlank()).mapToDouble(t->t.y).min().orElse(0),lastY=words.stream().filter(t->!t.text.isBlank()).mapToDouble(t->t.y+t.h).max().orElse(h);
+        for(var c:physical.cells)if(c.borders==8&&c.text.isEmpty()){int yy=physical.y[c.row+c.rows];first=Math.min(first,yy);lastY=Math.max(lastY,yy);}
+        int start=Math.max(0,(int)Math.floor(first)-5),stop=Math.min(h,(int)Math.ceil(lastY)+8);yset.removeIf(y->y<start||y>stop);yset.add(start);yset.add(stop);
+        int[] preliminary=edges(yset);for(int i=1;i<preliminary.length-1;i++){int left=preliminary[i-1],right=preliminary[i+1];boolean empty=words.stream().noneMatch(t->!t.text.isBlank()&&t.y+t.h/2>=left&&t.y+t.h/2<right);if(empty)yset.remove(preliminary[i]);}
+        int[] small=edges(yset);for(int i=0;i<small.length-1;i++){
+            int l=small[i],r=small[i+1];boolean empty=words.stream().noneMatch(t->!t.text.isBlank()&&t.y+t.h/2>=l&&t.y+t.h/2<r);
+            if(empty&&(r-l)*physical.sy<7){if(i==small.length-2&&i>0)yset.remove(l);else if(i<small.length-2)yset.remove(r);}
+        }
+        int[] ys=edges(yset);int nr=ys.length-1;if(nr>120)return null;
+        List<TableGridV674.Cell> cells=new ArrayList<>();
+        List<List<OfficeDocuments.PositionedText>> lines=new ArrayList<>();for(int i=0;i<nr;i++)lines.add(new ArrayList<>());
+        for(var t:words){if(t.text.isBlank())continue;int r=binEdge(ys,(int)Math.floor(t.y+t.h/2));if(r<0||r>=nr)return null;lines.get(r).add(t);}
+        for(int r=0;r<nr;r++){
+            var line=lines.get(r);line.sort(Comparator.comparingDouble(t->t.x));
+            List<List<OfficeDocuments.PositionedText>> groups=new ArrayList<>();for(int j=0;j<nc;j++)groups.add(new ArrayList<>());
+            for(var t:line){int c=Math.max(0,Math.min(nc-1,binEdge(xs,(int)Math.floor(t.x))));groups.get(c).add(t);}
+            // Avoid splitting a word across columns. A long header/footer may
+            // span unused neighboring columns, but never covers another value.
+            int c=0;while(c<nc){var group=groups.get(c);if(group.isEmpty()){var empty=new TableGridV674.Cell(r,c,1,1);empty.borders=0;empty.fill="FFFFFF";cells.add(empty);c++;continue;}
+                int end=c+1;double right=group.stream().mapToDouble(t->t.x+t.w).max().orElse(xs[end]);while(end<nc&&groups.get(end).isEmpty()&&right>xs[end]-3)end++;
+                double[] sizes=group.stream().mapToDouble(t->t.size*physical.sy).sorted().toArray();double size=Math.max(4,Math.min(18,sizes[sizes.length/2]));
+                // OCR box heights can be exaggerated on noisy scans; retain
+                // measured position but use a legible font within the row.
+                size=Math.max(4,Math.min(size,(ys[r+1]-ys[r])*physical.sy*.85));
+                StringBuilder value=new StringBuilder();double last=group.get(0).x;
+                for(var t:group){double gap=Math.max(0,t.x-last)*physical.sx;int spaces=Math.min(60,(int)Math.round(gap/Math.max(1,size*.32)));if(value.length()>0&&gap>size*.10)spaces=Math.max(1,spaces);value.append(" ".repeat(spaces));value.append(t.text);last=t.x+t.w;}
+                var cell=new TableGridV674.Cell(r,c,1,end-c);cell.text=value.toString();cell.family=group.get(0).family;cell.color="000000";cell.fill="FFFFFF";cell.borders=0;cell.size=size;cell.bold=group.stream().allMatch(t->t.bold);cell.italic=group.stream().allMatch(t->t.italic);cell.wrap=false;
+                cell.indent=Math.max(0,Math.min(30,(int)Math.round((group.get(0).x-xs[c])*physical.sx/Math.max(1,size*.9))));
+                // The detailed form holds individual labels/fields. On the
+                // compact sheet keep a single row of real editable text.
+                double width=(xs[end]-xs[c])*physical.sx;double approx=0;for(int j=0;j<cell.text.length();j++)approx+=Character.isWhitespace(cell.text.charAt(j))?.28:.49;
+                approx+=cell.indent*.9;
+                if(approx*cell.size>width-3)cell.size=Math.max(4,Math.min(cell.size,(width-3)/Math.max(1,approx)));
+                if(approx*cell.size>width+5)return null;
+                cells.add(cell);c=end;
+            }
+        }
+        List<TospikDocumentV688.Shape> rules=new ArrayList<>();
+        // Draw measured underline geometry as real Excel drawing rectangles,
+        // not underscores added to OCR text and not a page-image overlay.
+        for(var c:physical.cells)if(c.borders==8&&c.text.isEmpty()){
+            double x=physical.x[c.col]*physical.sx,y=physical.y[c.row+c.rows]*physical.sy,wid=(physical.x[c.col+c.cols]-physical.x[c.col])*physical.sx;
+            if(wid>=8&&y>=.6)rules.add(new TospikDocumentV688.Shape("rule-"+rules.size(),new TospikDocumentV688.Box(x,y-ys[0]*physical.sy-.55,wid,.55),"444444"));
+        }
+        if(rules.size()<5||rules.size()>200)return null;
+        var result=new TableGridV674.Grid(xs,ys,physical.sx,physical.sy,cells,true,false,true,0,rules);
+        return DocumentEngineV685.preserves(result,words)?result:null;
+    }
+    private static int binEdge(int[] edges,int value){int i=Arrays.binarySearch(edges,value);return i>=0?i:-i-2;}
+    public static TableGridV674.Grid detailSheet(TableGridV674.Grid g,int page){return new TableGridV674.Grid(g.x,g.y,g.sx,g.sy,g.cells,g.pageLayout,g.physicalFormV697,false,page,List.of());}
+
+    /** Rebuild a detected open form as real Word text and native drawing shapes.
+     * The input is the already validated physical grid, not a raster background.
+     * White paper is intentional for the editable Word route. */
+    public static TospikDocumentV688.Page wordPage(String id,TableGridV674.Grid grid,boolean nativeText){
+        if(grid==null||!grid.physicalFormV697||grid.x[0]!=0||grid.y[0]!=0)return null;
+        double pw=grid.x[grid.cols()]*grid.sx,ph=grid.y[grid.rows()]*grid.sy;
+        List<TospikDocumentV688.Text> texts=new ArrayList<>();List<TospikDocumentV688.Shape> shapes=new ArrayList<>();
+        int n=0;double stroke=.55;
+        for(var c:grid.cells){
+            double x=grid.x[c.col]*grid.sx,y=grid.y[c.row]*grid.sy,w=(grid.x[c.col+c.cols]-grid.x[c.col])*grid.sx,h=(grid.y[c.row+c.rows]-grid.y[c.row])*grid.sy;
+            if(w<=0||h<=0)continue;
+            if(!c.text.isBlank()){
+                double size=Math.max(3,Math.min(c.size,h*.96));
+                // The text box writer may extend height into available space. Do not copy raster ink or a guessed pale color.
+                texts.add(new TospikDocumentV688.Text(id+"-t"+(++n),c.text,new TospikDocumentV688.Box(x,y,w,h),c.family,size,"000000",c.bold,c.italic,false,c.align,-1,nativeText?TospikDocumentV688.Source.NATIVE_PDF:TospikDocumentV688.Source.OCR,"open-form",n));
+            }
+            // Preserve explicit control outlines and measured horizontal/vertical rules.
+            if(c.borders==15&&c.text.isEmpty()&&!"FFFFFF".equals(c.fill)&&c.fill.matches("[0-9A-Fa-f]{6}"))addShape(shapes,id,x,y,w,h,c.fill);
+            if((c.borders&1)!=0)addShape(shapes,id,x,y,Math.min(stroke,w),h,"555555");
+            if((c.borders&2)!=0)addShape(shapes,id,x+w-Math.min(stroke,w),y,Math.min(stroke,w),h,"555555");
+            if((c.borders&4)!=0)addShape(shapes,id,x,y,w,Math.min(stroke,h),"555555");
+            if((c.borders&8)!=0)addShape(shapes,id,x,y+h-Math.min(stroke,h),w,Math.min(stroke,h),"555555");
+        }
+        if(texts.isEmpty()||shapes.isEmpty()||shapes.size()>2000)return null;
+        return new TospikDocumentV688.Page(id,pw,ph,0,texts,List.of(),shapes);
+    }
+    private static void addShape(List<TospikDocumentV688.Shape> out,String id,double x,double y,double w,double h,String color){
+        if(w>0&&h>0)out.add(new TospikDocumentV688.Shape(id+"-s"+(out.size()+1),new TospikDocumentV688.Box(x,y,w,h),color));
+    }
+
     /** Controls are physical objects: keep their established x boundaries
      * exactly. Other guides may snap to a control edge, never the reverse. */
     private static Map<Integer,Integer> snapFixedV698(TreeSet<Integer> edges,int limit,int tolerance,List<Box> boxes,Map<Integer,Integer> fixed){

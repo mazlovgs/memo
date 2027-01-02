@@ -178,7 +178,7 @@ object OfficeConversionV688 {
             }
             OperationProgressV64.phase("export")
             if(format=="DOCX"){
-                require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)
+                require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı."};RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)
             }else if(format=="PPTX"){
                 OfficeDocuments.pptxRichV703(target,pages,temp)
             }else{
@@ -204,24 +204,28 @@ object OfficeConversionV688 {
                         try{
                             bitmap.eraseColor(Color.WHITE);p.render(bitmap,null,Matrix().apply{setScale(w.toFloat()/p.width,h.toFloat()/p.height)},PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                             val raw=PDFTextStripper().apply{setSortByPosition(true);startPage=i+1;endPage=i+1}.getText(doc).trim()
-                            val layout:OfficeDocuments.LayoutPage;val sourceKind:TospikDocumentV688.Source
+                            val layout:OfficeDocuments.LayoutPage;val sourceKind:TospikDocumentV688.Source;val words:List<OfficeDocuments.PositionedText>
                             if(raw.isNotBlank()){
-                                layout=PdfLayoutV669.page(doc,i,true);sourceKind=TospikDocumentV688.Source.NATIVE_PDF
-                                require(layout.text.isNotEmpty()&&DocumentEngineV685.sameText(raw,layout.text.map{it.text})){"Bu sayfanın özgün metin yerleşimi desteklenmiyor. Görünümü koru veya düzenlenebilir metin modunu kullanın."}
+                                layout=PdfLayoutV669.page(doc,i,true);sourceKind=TospikDocumentV688.Source.NATIVE_PDF;words=PdfLayoutV669.gridGlyphs(doc,i,w,h)
+                                require(layout.text.isNotEmpty()&&DocumentEngineV685.sameText(raw,layout.text.map{it.text})){"Bu sayfanın özgün metin yerleşimi güvenle dönüştürülemedi."}
                             }else{
                                 OperationProgressV64.stage(index,selected.size,2,5)
-                                if(ocr){OperationProgressV64.phase("ocr");val vision=OcrRetryV678.read(recognizer,bitmap,60);layout=OfficeOcrV679.layout(bitmap,vision,OfficeOcrV679.words(context,bitmap,vision,fastIfReliable=false))}
-                                else layout=OfficeDocuments.LayoutPage(w.toDouble(),h.toDouble(),emptyList())
+                                if(ocr){OperationProgressV64.phase("ocr");val vision=OcrRetryV678.read(recognizer,bitmap,60);words=OfficeOcrV679.words(context,bitmap,vision,fastIfReliable=false);layout=OfficeOcrV679.layout(bitmap,vision,words)}
+                                else {words=emptyList();layout=OfficeDocuments.LayoutPage(w.toDouble(),h.toDouble(),emptyList())}
                                 sourceKind=TospikDocumentV688.Source.OCR
                             }
                             OperationProgressV64.stage(index,selected.size,3,5)
-                            pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp,quality,if(sourceKind==TospikDocumentV688.Source.OCR)bitmap else null))
+                            val form=if(!presentation&&words.isNotEmpty())PdfLayoutV669.openFormV697(doc,i,bitmap,p.width,p.height,words,sourceKind==TospikDocumentV688.Source.NATIVE_PDF)else null
+                            val clean=if(form!=null)OpenFormLayoutV697.wordPage("p${i+1}",form,sourceKind==TospikDocumentV688.Source.NATIVE_PDF)else null
+                            if(clean!=null&&DocumentEngineV685.sameText(words.joinToString(" "){it.text},clean.text.map{it.value})){
+                                pages.add(clean);quality.add(intArrayOf(clean.text.sumOf{it.value.trim().split(Regex("\\s+")).size},0))
+                            }else pages.add(richPage(bitmap,layout,sourceKind,"p${i+1}",temp,quality,if(sourceKind==TospikDocumentV688.Source.OCR)bitmap else null))
                         }finally{bitmap.recycle()}
                         OperationProgressV64.stage(index+1,selected.size,0,5)
                     }
                 }}
             }
-            require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı. Görünümü koru seçeneğini kullanın."};OperationProgressV64.phase("export");if(presentation){OfficeDocuments.pptxRichV703(target,pages,temp);OfficeQualityV689.verifyPresentation(target,pages)}else{RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)};target.absolutePath
+            require(pages.any{it.text.isNotEmpty()}){"Güvenle düzenlenebilecek metin bulunamadı."};OperationProgressV64.phase("export");if(presentation){OfficeDocuments.pptxRichV703(target,pages,temp);OfficeQualityV689.verifyPresentation(target,pages)}else{RichDocxV688.write(target,pages,temp,quality);OfficeQualityV689.verifyRich(target,pages)};target.absolutePath
         }catch(e:Exception){target.delete();throw e}catch(e:OutOfMemoryError){target.delete();throw e}finally{recognizer.close();temp.deleteRecursively()}
     }
 }

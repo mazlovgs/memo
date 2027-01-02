@@ -16,6 +16,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   final changes=<String,Map<String,String>>{};
   final undo=<Map<String,Map<String,String>>>[],redo=<Map<String,Map<String,String>>>[];
   final field=TextEditingController();
+  final _cellEditFocus=FocusNode();
   final pendingStyle=<String,String>{};
   int page=0,visualPage=0;
   bool fitSheet=true,showFormHeadersV698=false;
@@ -372,7 +373,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
       Navigator.pop(context,output);
     }catch(e){if(mounted){setState(()=>saving=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_errorV664(e))));}}
   }
-  @override void dispose(){field.dispose();_richTransform.dispose();_sheetTransformV701.dispose();super.dispose();}
+  @override void dispose(){field.dispose();_cellEditFocus.dispose();_richTransform.dispose();_sheetTransformV701.dispose();super.dispose();}
   (int,int)? coordinate(String value){
     final m=RegExp(r'^([A-Z]+)([0-9]+)$').firstMatch(value);if(m==null)return null;
     var c=0;for(final ch in m[1]!.codeUnits)c=c*26+ch-64;return (int.parse(m[2]!),c);
@@ -397,6 +398,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final cells=values,coords=cells.keys.map(coordinate).whereType<(int,int)>().toList();
     final widths=(part['widths'] as Map? ?? const {}),heights=(part['heights'] as Map? ?? const {});
     final physical=part['physicalFormV697']==true;
+    final natural=part['naturalForm']==true;
     final headers=!widget.readOnlyPreview&&(!physical||showFormHeadersV698);
     var rows=0,cols=0;
     if(physical)for(final k in widths.keys){cols=math.max(cols,int.tryParse('$k')??0);}
@@ -462,10 +464,11 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         canvasH=math.max(canvasH,y[r]+(o['dy'] as num).toDouble()+(o['h'] as num).toDouble());
       }
     }
-    final gridColor=(physical||widget.readOnlyPreview&&part['hideGridLines']==true)?Colors.transparent:theme.outlineVariant;
-    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.symmetric(horizontal:physical?0.5:4),alignment:Alignment.centerLeft,decoration:BoxDecoration(
-      color:active?theme.primaryContainer:header?theme.surfaceContainerHighest:rgb(style?['fill'],theme.surface),
-      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:gridColor,width:.6),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:gridColor,width:.6))),child:Align(alignment:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:style?['wrap']!=false,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
+    final gridColor=(physical||natural||widget.readOnlyPreview&&part['hideGridLines']==true)?Colors.transparent:theme.outlineVariant;
+    final horizontalGridColor=natural?const Color(0xffdedede):gridColor;
+    Widget tile(String text,{VoidCallback? onTap,VoidCallback? onDoubleTap,VoidCallback? onLongPress,bool active=false,bool header=false,Map? style})=>InkWell(onTap:onTap,onDoubleTap:onDoubleTap,onLongPress:onLongPress,child:Container(padding:EdgeInsets.only(left:header?0.0:natural?2.0+(double.tryParse(style?['indent']?.toString()??'0')??0).clamp(0,30).toDouble()*(styleFor(style).fontSize??11)*.9:physical?0.5:4.0,right:header?0.0:natural?2.0:physical?0.5:4.0),alignment:Alignment.centerLeft,decoration:BoxDecoration(
+      color:active?theme.primaryContainer:header?(natural?const Color(0xffe6e6e6):theme.surfaceContainerHighest):rgb(style?['fill'],natural?Colors.white:theme.surface),
+      border:active||header?Border.all(color:active?theme.primary:theme.outlineVariant,width:active?1.5:.5):Border(left:BorderSide(color:((style?['borders'] as int? ?? 0)&1)!=0?Colors.black:gridColor,width:.6),right:BorderSide(color:((style?['borders'] as int? ?? 0)&2)!=0?Colors.black:gridColor,width:.6),top:BorderSide(color:((style?['borders'] as int? ?? 0)&4)!=0?Colors.black:horizontalGridColor,width:.5),bottom:BorderSide(color:((style?['borders'] as int? ?? 0)&8)!=0?Colors.black:horizontalGridColor,width:.5))),child:Align(alignment:header&&natural?Alignment.center:style?['align']=='right'?Alignment.centerRight:style?['align']=='center'?Alignment.center:Alignment.centerLeft,child:Text(text,softWrap:style?['wrap']!=false,overflow:TextOverflow.clip,style:header?TextStyle(fontSize:11,color:natural?Colors.black87:theme.onSurface,fontWeight:FontWeight.w700):styleFor(style)))));
     return LayoutBuilder(builder:(ctx,box){
       final fullPage=physical||part['fitPage']==true||(rows<=80&&cols<=30);
       final freshRatio=fitSheet?math.max(.005,math.min(1.0,math.min(box.maxWidth/canvasW,fullPage?box.maxHeight/canvasH:double.infinity))):1.0;
@@ -493,7 +496,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         void cell(int r,int c){
           final id='${column(c)}$r';if(covered.contains(id))return;
           final end=mergeMap[id]??(r,c);
-          add(x[c-1],y[r-1],x[end.$2]-x[c-1],y[end.$1]-y[r-1],tile(cells[id]??'',style:cellStyles[id],active:selected==id||selectedCells.contains(id),onTap:widget.readOnlyPreview||locked.contains(id)?null:(){if(selectedCells.isNotEmpty){setState((){if(!selectedCells.add(id))selectedCells.remove(id);});}else{pick(id);}},onLongPress:widget.readOnlyPreview||locked.contains(id)?null:()=>setState(()=>selectedCells.add(id))));
+          add(x[c-1],y[r-1],x[end.$2]-x[c-1],y[end.$1]-y[r-1],tile(cells[id]??'',style:cellStyles[id],active:selected==id||selectedCells.contains(id),onTap:widget.readOnlyPreview||locked.contains(id)?null:(){if(selectedCells.isNotEmpty){setState((){if(!selectedCells.add(id))selectedCells.remove(id);});}else{pick(id);}},onDoubleTap:!natural||widget.readOnlyPreview||locked.contains(id)?null:(){pick(id);WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&selected==id)_cellEditFocus.requestFocus();});},onLongPress:widget.readOnlyPreview||locked.contains(id)?null:()=>setState(()=>selectedCells.add(id))));
         }
         final rendered=<String>{};
         for(var r=1;r<=rows;r++){
@@ -525,6 +528,10 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
               }:null,
               child:Container(clipBehavior:Clip.none,decoration:BoxDecoration(border:Border.all(color:active?theme.primary:Colors.transparent,width:active?2:0)),child:image)));
 
+        }
+        if(natural)for(final rule in (part['sheetRules'] as List? ?? const []).whereType<Map>()){
+          final rx=(rule['x'] as num).toDouble(),ry=(rule['y'] as num).toDouble(),rw=(rule['w'] as num).toDouble(),rh=(rule['h'] as num).toDouble();
+          add(x.first+rx,y.first+ry,rw,rh,IgnorePointer(child:ColoredBox(color:rgb(rule['color'],const Color(0xff444444)))));
         }
         return SizedBox(width:canvasW*ratio,height:canvasH*ratio,child:Stack(children:children));
       });
@@ -587,7 +594,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
     final objects=path.startsWith('ppt/')?slideObjectsV705(data):(data['objects'] as List).whereType<Map>().toList();
     return Column(children:[
       if(mediaLoading)const LinearProgressIndicator(minHeight:2),
-      if(data.containsKey('editableWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(tr('Dönüşüm: ${data['editableWords']} sözcük düzenlenebilir, ${data['retainedWords']} görsel olarak korundu.','Conversion: ${data['editableWords']} editable words, ${data['retainedWords']} retained as image.','Konvertierung: ${data['editableWords']} Wörter bearbeitbar, ${data['retainedWords']} als Bild erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
+      if(!widget.readOnlyPreview&&data.containsKey('editableWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(tr('Dönüşüm: ${data['editableWords']} sözcük düzenlenebilir, ${data['retainedWords']} görsel olarak korundu.','Conversion: ${data['editableWords']} editable words, ${data['retainedWords']} retained as image.','Konvertierung: ${data['editableWords']} Wörter bearbeitbar, ${data['retainedWords']} als Bild erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
       if(pages.length>1)Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:visualPage==0?null:()=>stepVisualPage(-1),icon:const Icon(Icons.chevron_left)),Text('${visualPage+1} / ${pages.length}'),IconButton(onPressed:visualPage+1>=pages.length?null:()=>stepVisualPage(1),icon:const Icon(Icons.chevron_right))]),
       Expanded(child:LayoutBuilder(builder:(context,constraints){
         final freshScale=math.min(constraints.maxWidth/width,constraints.maxHeight/height)*.96;
@@ -597,8 +604,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
           onInteractionStart:(details){_swipeStart=details.focalPoint;_swipeEnd=null;_singlePointerSwipe=details.pointerCount==1&&_richTransform.value.getMaxScaleOnAxis()<=1.01&&selected==null&&imageSelectionV696==null;},
           onInteractionUpdate:(details){_swipeEnd=details.focalPoint;if(details.pointerCount!=1||_richTransform.value.getMaxScaleOnAxis()>1.01)_singlePointerSwipe=false;},
           onInteractionEnd:(_){final start=_swipeStart,end=_swipeEnd;if(_singlePointerSwipe&&start!=null&&end!=null){final d=end-start;if(d.dx.abs()>80&&d.dx.abs()>d.dy.abs()*1.7)stepVisualPage(d.dx<0?1:-1);} _singlePointerSwipe=false;},
-          child:Center(child:Material(elevation:3,color:Colors.white,child:SizedBox(width:width*scale,height:height*scale,child:Stack(clipBehavior:Clip.hardEdge,children:[
-          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(path.startsWith('ppt/')?richPictureV705(obj,scale):(pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined)))):richTextV691(obj,scale))
+          child:Align(alignment:widget.readOnlyPreview?Alignment.topCenter:Alignment.center,child:Material(elevation:3,color:Colors.white,child:SizedBox(width:width*scale,height:height*scale,child:Stack(clipBehavior:Clip.hardEdge,children:[
+          for(final obj in objects)Positioned(left:(obj['x'] as num)*scale,top:(obj['y'] as num)*scale,width:math.max(1.0,(obj['w'] as num)*scale),height:math.max(1.0,(obj['h'] as num)*scale),child:obj['kind']=='image'?(path.startsWith('ppt/')?richPictureV705(obj,scale):(pageMedia.containsKey(obj['mediaPath'])?Image.memory(pageMedia[obj['mediaPath']]!,fit:BoxFit.fill,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined))):Center(child:mediaLoading?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.image_not_supported_outlined)))):obj['kind']=='shape'?IgnorePointer(child:ColoredBox(color:Color(0xff000000|(int.tryParse(obj['color'].toString(),radix:16)??0x555555)))):richTextV691(obj,scale))
         ])))));
       })),
     ]);
@@ -608,7 +615,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
   Widget previewOnlyV691(){
     if(loading)return const Center(child:CircularProgressIndicator());
     if(error!=null)return Center(child:Text(error!,textAlign:TextAlign.center));
-    final available=<int>[for(var i=0;i<parts.length;i++)if(parts[i]['sourceView']!=true)i];
+    final available=<int>[for(var i=0;i<parts.length;i++)if(parts[i]['sourceView']!=true&&parts[i]['detailFormPage']==null)i];
     if(available.isEmpty)return Center(child:Text(tr('Karşılaştırılabilir belge yok','No comparable document','Kein vergleichbares Dokument')));
     final index=available.indexOf(page);
     return Column(children:[
@@ -628,7 +635,8 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         if(!_draftFailedV700&&_draftTokenV700!=null&&changes.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(_draftWritingV700?tr('Taslak kaydediliyor…','Saving draft…','Entwurf wird gespeichert…'):tr('Taslak cihazda saklandı','Draft stored on device','Entwurf auf dem Gerät gespeichert'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.primary))),
         if(_draftFailedV700)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Otomatik taslak kaydı kullanılamıyor. Kopyanızı kaydedin.','Automatic draft recovery is unavailable. Save your copy.','Automatische Entwurfssicherung nicht verfügbar. Kopie speichern.'),style:Theme.of(context).textTheme.bodySmall?.copyWith(color:theme.error))),
         if(part['sheet']==true&&part.containsKey('retainedWords'))Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Kısmi düzenlenebilir belge: ${part['editableWords']} metin alanı düzenlenebilir, ${part['retainedWords']} görsel olarak korundu.','Partially editable: ${part['editableWords']} text regions editable, ${part['retainedWords']} retained visually.','Teilweise bearbeitbar: ${part['editableWords']} Textbereiche bearbeitbar, ${part['retainedWords']} visuell erhalten.'),style:Theme.of(context).textTheme.bodySmall)),
-        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_sheetTransformV701.value=Matrix4.identity();_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
+        if(parts.length>1)SizedBox(height:42,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<parts.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:ChoiceChip(label:Text(parts[i]['sourceView']==true?tr('Kaynak','Source','Quelle')+' ${parts[i]['sourceIndex']??i+1}':parts[i]['detailFormPage']!=null?tr('Form','Form','Formular')+' ${parts[i]['detailFormPage']}':'${tr('Sayfa','Sheet','Blatt')} ${i+1}'),selected:i==page,onSelected:saving?null:(_){closeSelection();setState((){page=i;visualPage=0;_sheetTransformV701.value=Matrix4.identity();_richFitScale=null;_richTransform.value=Matrix4.identity();selectedCells.clear();});loadMedia();}))])),
+        if(part['detailFormPage']!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Text(tr('Ayrı form sayfası · değişiklikler diğer sayfaya otomatik aktarılmaz.','Separate form sheet · changes are not synced to the other sheet.','Separates Formularblatt · Änderungen werden nicht automatisch synchronisiert.'),style:Theme.of(context).textTheme.bodySmall)),
         Expanded(child:richPagesV688.isNotEmpty?richDocumentV688():part['sheet']==true?worksheet():document()),
         if(part['physicalFormV697']==true&&part['sourceView']!=true&&selected==null)Wrap(alignment:WrapAlignment.center,children:[
           if(formFieldsV698.isNotEmpty)TextButton.icon(onPressed:saving?null:chooseFormFieldV698,icon:const Icon(Icons.list_alt),label:Text(tr('Form alanları','Form fields','Formularfelder'))),
@@ -640,7 +648,7 @@ class _OfficeEditorV679State extends State<_OfficeEditorV679>{
         if(selected!=null&&pendingStyle.isNotEmpty)...[Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[Icon(Icons.edit_note,color:theme.primary),const SizedBox(width:6),Expanded(child:Text(tr('Hücre / metin biçimi','Cell / text formatting','Zell- / Textformat'))),const Icon(Icons.swipe_left,size:18)])),richFormatPanelV691()],
         if(selected!=null&&part['physicalFormV697']==true&&formFieldsV698.any((f)=>f['ref']==selected&&f['kind']=='check'))
           TextButton.icon(onPressed:()=>setState(()=>field.text=field.text.trim().isEmpty?'X':''),icon:const Icon(Icons.check_box_outlined),label:Text(tr('Kutu işaretini değiştir','Toggle box mark','Kastenmarkierung ändern'))),
-        if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
+        if(selected!=null)Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:field,focusNode:_cellEditFocus,minLines:1,maxLines:3,maxLength:8000,decoration:InputDecoration(labelText:selected,counterText:''))),IconButton(tooltip:_ui('İptal'),onPressed:closeSelection,icon:const Icon(Icons.close)),IconButton(tooltip:_ui('Tamam'),onPressed:apply,icon:Icon(Icons.check_circle,color:theme.primary))])),
         if(selected==null)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
           IconButton(tooltip:_ui('Geri al'),onPressed:undo.isEmpty||saving?null:(){setState((){imageSelectionV696=null;redo.add(copy());changes..clear()..addAll(undo.removeLast());});checkpointV700();},icon:const Icon(Icons.undo)),
           IconButton(tooltip:tr('Yinele','Redo','Wiederholen'),onPressed:redo.isEmpty||saving?null:(){setState((){imageSelectionV696=null;undo.add(copy());changes..clear()..addAll(redo.removeLast());});checkpointV700();},icon:const Icon(Icons.redo)),

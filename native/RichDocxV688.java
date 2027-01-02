@@ -20,12 +20,15 @@ public final class RichDocxV688 {
     private static String rels(String s){return "<Relationships xmlns=\""+PR+"\">"+s+"</Relationships>";}
     private static String section(boolean landscape){return "<w:sectPr><w:type w:val=\"nextPage\"/><w:pgSz w:w=\""+(landscape?16840:11900)+"\" w:h=\""+(landscape?11900:16840)+"\""+(landscape?" w:orient=\"landscape\"":"")+"/><w:pgMar w:top=\"0\" w:right=\"0\" w:bottom=\"0\" w:left=\"0\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/></w:sectPr>";}
     private static String anchor(double x,double y,double w,double h,int id,String name,boolean behind,String graphic){
-        long cx=Math.max(1,emu(w)),cy=Math.max(1,emu(h));return "<w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\""+(behind?0:1)+"\" behindDoc=\""+(behind?1:0)+"\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"page\"><wp:posOffset>"+emu(x)+"</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"page\"><wp:posOffset>"+emu(y)+"</wp:posOffset></wp:positionV><wp:extent cx=\""+cx+"\" cy=\""+cy+"\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:wrapNone/><wp:docPr id=\""+id+"\" name=\""+name+"\"/><wp:cNvGraphicFramePr/><a:graphic>"+graphic+"</a:graphic></wp:anchor></w:drawing></w:r>";
+        long cx=Math.max(1,emu(w)),cy=Math.max(1,emu(h));return "<w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\""+(behind?id:1000000+id)+"\" behindDoc=\""+(behind?1:0)+"\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"page\"><wp:posOffset>"+emu(x)+"</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"page\"><wp:posOffset>"+emu(y)+"</wp:posOffset></wp:positionV><wp:extent cx=\""+cx+"\" cy=\""+cy+"\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:wrapNone/><wp:docPr id=\""+id+"\" name=\""+name+"\"/><wp:cNvGraphicFramePr/><a:graphic>"+graphic+"</a:graphic></wp:anchor></w:drawing></w:r>";
     }
     private static String picture(String rid,int id,long cx,long cy){return "<a:graphicData uri=\""+PIC+"\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\""+id+"\" name=\"Image "+id+"\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\""+rid+"\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+cx+"\" cy=\""+cy+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData>";}
     private static String textBox(TospikDocumentV688.Text t,double scale,double width,double height){
         int size=(int)Math.round(Math.max(4,Math.min(144,t.size*scale))*2);String align=Arrays.asList("left","right","center","both").contains(t.alignment)?t.alignment:"left";
         return "<a:graphicData uri=\""+WPS+"\"><wps:wsp><wps:cNvSpPr txBox=\"1\"/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+emu(width)+"\" cy=\""+emu(height)+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:jc w:val=\""+align+"\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\""+xml(t.font)+"\" w:hAnsi=\""+xml(t.font)+"\"/>"+(t.bold?"<w:b/>":"")+(t.italic?"<w:i/>":"")+(t.underline?"<w:u w:val=\"single\"/>":"")+"<w:color w:val=\""+t.color+"\"/><w:sz w:val=\""+size+"\"/></w:rPr><w:t xml:space=\"preserve\">"+xml(t.value)+"</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr wrap=\"square\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\"><a:normAutofit/></wps:bodyPr></wps:wsp></a:graphicData>";
+    }
+    private static String rectangle(TospikDocumentV688.Shape s,double w,double h){
+        return "<a:graphicData uri=\""+WPS+"\"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+emu(w)+"\" cy=\""+emu(h)+"\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\""+s.color+"\"/></a:solidFill><a:ln><a:noFill/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData>";
     }
     /** Writer keeps each page's text separate from its photo objects; no invisible OCR overlay. */
     public static void write(File output,List<TospikDocumentV688.Page> pages,File mediaDir)throws Exception{
@@ -47,6 +50,9 @@ public final class RichDocxV688 {
                     z.putNextEntry(new ZipEntry("word/media/"+name));try(InputStream in=new FileInputStream(src)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)z.write(b,0,n);}z.closeEntry();
                     relationships.append(rel(rid,"image","media/"+name));double x=ox+m.box.x*scale,y=oy+m.box.y*scale,w=m.box.width*scale,h=m.box.height*scale;
                     body.append(anchor(x,y,w,h,id,prefix+"image-"+id,true,picture(rid,id,emu(w),emu(h))));id++;
+                }
+                for(var shape:p.shapes){double x=ox+shape.box.x*scale,y=oy+shape.box.y*scale,w=shape.box.width*scale,h=shape.box.height*scale;
+                    body.append(anchor(x,y,w,h,id,prefix+"shape-"+id,true,rectangle(shape,w,h)));id++;
                 }
                 for(var t:p.text){
                     double x=ox+t.box.x*scale,y=oy+t.box.y*scale;
@@ -74,10 +80,11 @@ public final class RichDocxV688 {
     static List<Map<String,Object>> preview(Document doc){
         Map<Integer,Map<String,Object>> pages=new TreeMap<>();Map<Node,String> ids=new IdentityHashMap<>();NodeList all=doc.getElementsByTagNameNS(W,"t");for(int i=0;i<all.getLength();i++)ids.put(all.item(i),"T"+(i+1));
         NodeList anchors=doc.getElementsByTagNameNS(WP,"anchor");for(int i=0;i<anchors.getLength();i++){
-            Element a=(Element)anchors.item(i),pr=first(a,WP,"docPr"),extent=first(a,WP,"extent");if(pr==null||extent==null)continue;String name=pr.getAttribute("name");if(!name.matches("Tospik-[1-9][0-9]*-[LP]-(text|image)-[0-9]+"))continue;
+            Element a=(Element)anchors.item(i),pr=first(a,WP,"docPr"),extent=first(a,WP,"extent");if(pr==null||extent==null)continue;String name=pr.getAttribute("name");if(!name.matches("Tospik-[1-9][0-9]*-[LP]-(text|image|shape)-[0-9]+"))continue;
             String[] bits=name.split("-");int page=Integer.parseInt(bits[1]);boolean land=bits[2].equals("L");Map<String,Object> value=pages.computeIfAbsent(page,k->{Map<String,Object> m=new LinkedHashMap<>();m.put("width",land?842:595);m.put("height",land?595:842);m.put("objects",new ArrayList<Map<String,Object>>());return m;});
             Map<String,Object> obj=new LinkedHashMap<>();obj.put("kind",bits[3]);obj.put("x",offset(a,"positionH"));obj.put("y",offset(a,"positionV"));obj.put("w",number(extent.getAttribute("cx"),1)/12700);obj.put("h",number(extent.getAttribute("cy"),1)/12700);
             if(bits[3].equals("text")){Element t=first(a,W,"t");if(t==null)continue;obj.put("id",ids.get(t));obj.put("text",t.getTextContent());Element r=first(a,W,"rPr");obj.put("font",attr(r==null?null:first(r,W,"rFonts"),W,"ascii","Arial"));obj.put("size",number(attr(r==null?null:first(r,W,"sz"),W,"val","22").toString(),22)/2);obj.put("color",attr(r==null?null:first(r,W,"color"),W,"val","000000"));obj.put("bold",r!=null&&first(r,W,"b")!=null);obj.put("italic",r!=null&&first(r,W,"i")!=null);obj.put("underline",r!=null&&first(r,W,"u")!=null);obj.put("alignment",attr(first(a,W,"jc"),W,"val","left"));}
+            else if(bits[3].equals("shape")){Element color=first(a,A,"srgbClr");if(color==null||!color.getAttribute("val").matches("[0-9A-Fa-f]{6}"))continue;obj.put("id",name);obj.put("color",color.getAttribute("val"));}
             else{Element b=first(a,A,"blip");if(b==null)continue;obj.put("id",name);obj.put("ref",b.getAttributeNS(R,"embed"));}
             @SuppressWarnings("unchecked") List<Map<String,Object>> objects=(List<Map<String,Object>>)value.get("objects");objects.add(obj);
         }

@@ -1,0 +1,2 @@
+Bu oturumda V7193RegressionTest PASS: PSM3 95x59 -> 35x3; PSM11 80x53 -> 35x3; her ikisinde 30 çizim ve 45 detay alanı; yerleşim skorları 0.7913 / 0.7944. DOCX/XLSX edit roundtrip; PPTX kaynak PNG bayt eşitliği ve 2 slayt. Testler kayıtlı OCR kullanır, canlı OCR testi değildir.
+check_v7192_source.py, check_v719_repair_source.py, check_v719_source.py PASS (güncel davranış sözleşmesi). Genel kaynak testleri süre sınırına takıldı; tüm CI, Android, Flutter ve telefon testleri doğrulanmadı.

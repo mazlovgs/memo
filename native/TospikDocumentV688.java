@@ -19,12 +19,18 @@ public final class TospikDocumentV688 {
         public final String id,localRef;public final Box box;
         public Media(String id,Box box,String localRef){Objects.requireNonNull(id);Objects.requireNonNull(box);if(localRef==null||!localRef.matches("[A-Za-z0-9_/-]+\\.(png|jpg|jpeg)")||localRef.startsWith("/")||localRef.contains(".."))throw new IllegalArgumentException("Invalid media reference");this.id=id;this.box=box;this.localRef=localRef;}
     }
+    /** Native solid rectangle, used for clean reconstructed form rules and fills. */
+    public static final class Shape {
+        public final String id,color;public final Box box;
+        public Shape(String id,Box box,String color){this.id=Objects.requireNonNull(id);this.box=Objects.requireNonNull(box);if(color==null||!color.matches("[0-9A-Fa-f]{6}"))throw new IllegalArgumentException("Invalid shape color");this.color=color;}
+    }
     public static final class Page {
         public final String id;public final double width,height;public final int rotation;
-        public final List<Text> text;public final List<Media> media;
-        public Page(String id,double width,double height,int rotation,List<Text> text,List<Media> media){
+        public final List<Text> text;public final List<Media> media;public final List<Shape> shapes;
+        public Page(String id,double width,double height,int rotation,List<Text> text,List<Media> media){this(id,width,height,rotation,text,media,List.of());}
+        public Page(String id,double width,double height,int rotation,List<Text> text,List<Media> media,List<Shape> shapes){
             if(!Double.isFinite(width+height)||width<=0||height<=0||width>100000||height>100000||rotation%90!=0||text.size()>60000||media.size()>300)throw new IllegalArgumentException("Invalid page");
-            this.id=Objects.requireNonNull(id);this.width=width;this.height=height;this.rotation=rotation;this.text=Collections.unmodifiableList(new ArrayList<>(text));this.media=Collections.unmodifiableList(new ArrayList<>(media));
+            this.id=Objects.requireNonNull(id);this.width=width;this.height=height;this.rotation=rotation;this.text=Collections.unmodifiableList(new ArrayList<>(text));this.media=Collections.unmodifiableList(new ArrayList<>(media));if(shapes.size()>2000)throw new IllegalArgumentException("Shape limit");this.shapes=List.copyOf(shapes);for(Shape shape:shapes)validate(shape.box);
             Set<String> ids=new HashSet<>();for(Text t:text){if(!ids.add(t.id))throw new IllegalArgumentException("Duplicate id");validate(t.box);}for(Media m:media){if(!ids.add(m.id))throw new IllegalArgumentException("Duplicate id");validate(m.box);}
         }
         private void validate(Box b){if(b.x+b.width>width+2||b.y+b.height>height+2)throw new IllegalArgumentException("Element outside page");}

@@ -377,7 +377,9 @@ public final class OfficeDocuments {
                 String name="xl/worksheets/sheet"+k+".xml";
                 types.append(type(name,"spreadsheetml.worksheet+xml"));
                 rs.append(rel("rId"+k,"worksheet","worksheets/sheet"+k+".xml"));
-                wb.append("<sheet name=\"Sayfa ").append(k).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
+                var sheetGrid=!singleSheet?grids.get(i):null;
+                String sheetName=sheetGrid!=null&&sheetGrid.detailForm?"Form "+sheetGrid.detailOfPage:"Sayfa "+k;
+                wb.append("<sheet name=\"").append(esc(sheetName)).append("\" sheetId=\"").append(k).append("\" r:id=\"rId").append(k).append("\"/>");
                 double[] widths=new double[0];StringBuilder data=new StringBuilder(),merges=new StringBuilder();int mergeCount=0;
                 OfficeVisualXlsxV690.InlinePicture picture=!singleSheet&&!inline.isEmpty()?inline.get(i):null;
                 boolean pageFit=!singleSheet&&grids.get(i)!=null&&grids.get(i).pageLayout;List<Double> pictureRowHeights=new ArrayList<>();
@@ -410,9 +412,9 @@ public final class OfficeDocuments {
                             for(int c=0;c<g.cols();c++){var cell=matrix[r][c];if(cell.row!=r||cell.col!=c||cell.text.isEmpty())continue;
                                 double usable=(g.x[c+cell.cols]-g.x[c])*g.sx-4;
                                 int lines=0;for(String line:cell.text.split("\\R",-1))lines+=Math.max(1,(int)Math.ceil(line.codePointCount(0,line.length())*cell.size*.52/Math.max(1,usable)));
-                                if(!g.physicalFormV697&&(picture==null||picture.editableWords<0))rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
+                                if(!g.physicalFormV697&&!g.naturalForm&&(picture==null||picture.editableWords<0))rowHeight=Math.max(rowHeight,(lines*cell.size*1.22+3)/cell.rows);
                             }
-                            rowHeight=Math.max(g.physicalFormV697?0.75:2,Math.min(409,rowHeight));
+                            rowHeight=Math.max(g.physicalFormV697||g.naturalForm?0.75:2,Math.min(409,rowHeight));
                             if(picture!=null){
                                 pictureRowHeights.add(rowHeight);
                                 List<OfficeVisualXlsxV690.InlinePicture> allPictures=new ArrayList<>(picture.additional);allPictures.add(picture);
@@ -450,9 +452,15 @@ public final class OfficeDocuments {
                 if(mergeCount>0)sh.append("<mergeCells count=\"").append(mergeCount).append("\">").append(merges).append("</mergeCells>");
                 if(pageFit){
                     sh.append("<pageMargins left=\"0.2\" right=\"0.2\" top=\"0.2\" bottom=\"0.2\" header=\"0\" footer=\"0\"/><pageSetup paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"1\"/>");
-                    if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'Sayfa ").append(k).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
+                    if(widths.length>0&&offset>0)printAreas.append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").append(i).append("\">'").append(esc(sheetName)).append("'!$A$1:$").append(col(widths.length-1)).append('$').append(offset).append("</definedName>");
                 }
                 if(picture!=null){OfficeVisualXlsxV690.appendInline(z,k,picture,widths,pictureRowHeights,grids.get(i).x,mediaDir,types);sh.append("<drawing r:id=\"rId1\"/>");}
+                if(sheetGrid!=null&&sheetGrid.naturalForm){
+                    if(picture!=null)throw new IOException("Conflicting natural form drawing");
+                    OfficeVisualXlsxV690.appendFormRules(z,k,sheetGrid,types);sh.append("<drawing r:id=\"rId1\"/>");
+                    put(z,"xl/tospikNatural"+k+".xml","<natural version=\"1\"/>");
+                }
+                if(sheetGrid!=null&&sheetGrid.detailForm)put(z,"xl/tospikDetail"+k+".xml","<detail page=\""+sheetGrid.detailOfPage+"\"/>");
                 if(!singleSheet&&grids.get(i)!=null&&grids.get(i).physicalFormV697)put(z,"xl/tospikForm"+k+".xml",FormFieldsV698.marker(grids.get(i)));
                 put(z,name,sh.append("</worksheet>").toString());
             }
@@ -465,7 +473,7 @@ public final class OfficeDocuments {
         }
     }
     private static String gridStyleKey(TableGridV674.Cell c){
-        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders+"|"+c.wrap;
+        return c.family+"|"+Math.round(c.size*2)+"|"+c.bold+"|"+c.italic+"|"+c.fill+"|"+c.color+"|"+c.align+"|"+c.borders+"|"+c.wrap+"|"+c.indent;
     }
     private static void appendCell674(StringBuilder b,String ref,String value,int style,boolean numeric)throws IOException{
         if(value.length()>32767)throw new IOException("Cell too long");
@@ -481,7 +489,7 @@ public final class OfficeDocuments {
         for(TableGridV674.Cell c:cells){
             fonts.append("<font>").append(c.bold?"<b/>":"").append(c.italic?"<i/>":"").append("<sz val=\"").append(Math.round(c.size*2)/2.0).append("\"/><name val=\"").append(esc(c.family)).append("\"/><color rgb=\"FF").append(c.color.matches("[0-9A-Fa-f]{6}")?c.color:"000000").append("\"/></font>");
             fills.append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF").append(c.fill).append("\"/><bgColor indexed=\"64\"/></patternFill></fill>");
-            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"").append(c.wrap?1:0).append("\"/></xf>");
+            xf.append("<xf numFmtId=\"0\" fontId=\"").append(i+1).append("\" fillId=\"").append(i+2).append("\" borderId=\"").append(c.borders&15).append("\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"").append(c.align).append("\" vertical=\"center\" wrapText=\"").append(c.wrap?1:0).append("\" indent=\"").append(Math.max(0,Math.min(30,c.indent))).append("\"/></xf>");
             i++;
         }
         StringBuilder borders=new StringBuilder("<borders count=\"16\">");
@@ -514,6 +522,15 @@ public final class OfficeDocuments {
         if(texts==0)throw new IOException("No safely editable slide text");
         try{pptxInternal(file,null,null,null,null,false,pages,root);}catch(IOException|RuntimeException e){file.delete();throw e;}
     }
+    /** PDF appearance export: image-only slides are intentional, not failed OCR.
+     * PNG is already losslessly encoded. Exact first-page aspect for a deck (PPTX has one slide size). */
+    public static void pptxPreserved(File file,List<TospikDocumentV688.Page> pages,File mediaDir)throws IOException{
+        if(pages==null||pages.isEmpty()||pages.size()>50||mediaDir==null||!mediaDir.isDirectory())throw new IOException("Presentation input limit");
+        long total=0;File root=mediaDir.getCanonicalFile();
+        for(var p:pages){if(!p.text.isEmpty()||p.media.size()!=1||!p.shapes.isEmpty())throw new IOException("Invalid preserved slide");var m=p.media.get(0);File f=new File(root,m.localRef).getCanonicalFile();
+            if(!f.toPath().startsWith(root.toPath())||!f.isFile()||f.length()<1||f.length()>12L*1024*1024||(total+=f.length())>100L*1024*1024)throw new IOException("Presentation media limit");}
+        try{pptxInternal(file,null,null,null,null,false,pages,root,true);}catch(IOException|RuntimeException e){file.delete();throw e;}
+    }
     private static String pptRichTransformV703(TospikDocumentV688.Box box,double scale,long ox,long oy,long w,long h,double extraW,double minH){
         long x=clamp(ox+Math.round(box.x*scale),0,w-1),y=clamp(oy+Math.round(box.y*scale),0,h-1);
         long tw=clamp(Math.round((box.width+extraW)*scale),1,w-x),th=clamp(Math.round(Math.max(box.height,minH)*scale),1,h-y);
@@ -538,11 +555,12 @@ public final class OfficeDocuments {
         }
         return shapes.toString();
     }
-    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide,List<TospikDocumentV688.Page> rich,File mediaDir)throws IOException{
+    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide,List<TospikDocumentV688.Page> rich,File mediaDir)throws IOException{pptxInternal(file,images,sizes,pages,positioned,wide,rich,mediaDir,false);}
+    private static void pptxInternal(File file,List<File> images,List<int[]> sizes,List<String> pages,List<LayoutPage> positioned,boolean wide,List<TospikDocumentV688.Page> rich,File mediaDir,boolean exactAspect)throws IOException{
         int count=rich!=null?rich.size():positioned!=null?positioned.size():pages!=null?pages.size():images.size();
         if(count==0||(rich==null&&positioned==null&&pages==null&&sizes.size()!=count))throw new IOException("Slayt yok.");
         long w=wide?12192000L:9144000L,h=6858000L; // existing slide canvas
-        if(rich!=null){double aspect=rich.get(0).width/rich.get(0).height;if(aspect<1){w=6858000L;h=9144000L;}else if(aspect>=1.55){w=12192000L;}}
+        if(rich!=null){double aspect=rich.get(0).width/rich.get(0).height;if(exactAspect){if(aspect<1){h=9144000L;w=Math.max(914400L,Math.round(h*aspect));}else{w=9144000L;h=Math.max(914400L,Math.round(w/aspect));}}else if(aspect<1){w=6858000L;h=9144000L;}else if(aspect>=1.55){w=12192000L;}}
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(file))){
             StringBuilder types=new StringBuilder(defaults()).append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
               .append(type("ppt/presentation.xml","presentationml.presentation.main+xml")).append(type("ppt/slideMasters/slideMaster1.xml","presentationml.slideMaster+xml")).append(type("ppt/slideLayouts/slideLayout1.xml","presentationml.slideLayout+xml")).append(type("ppt/theme/theme1.xml","theme+xml"));

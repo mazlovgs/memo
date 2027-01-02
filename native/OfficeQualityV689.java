@@ -29,16 +29,16 @@ public final class OfficeQualityV689 {
         try(ZipFile zip=new ZipFile(file)){
             for(int i=0;i<pages.size();i++){
                 var objects=(List<?>)((Map<?,?>)pages.get(i)).get("objects");
-                List<String> text=new ArrayList<>();int media=0;
+                List<String> text=new ArrayList<>();int media=0,shapes=0;
                 for(Object raw:objects){
                     Map<?,?> object=(Map<?,?>)raw;
                     if("image".equals(object.get("kind"))){
                         Object path=object.get("mediaPath");if(!(path instanceof String)||zip.getEntry((String)path)==null||zip.getEntry((String)path).getSize()<=0)throw new IOException("Missing image");
                         media++;
-                    }else if("text".equals(object.get("kind")))text.add(String.valueOf(object.get("text")));
+                    }else if("text".equals(object.get("kind")))text.add(String.valueOf(object.get("text")));else if("shape".equals(object.get("kind")))shapes++;
                 }
                 List<String> wanted=new ArrayList<>();for(var t:expected.get(i).text)wanted.add(t.value);
-                if(media!=expected.get(i).media.size()||!text.equals(wanted))throw new IOException("Office object count/content mismatch");
+                if(media!=expected.get(i).media.size()||shapes!=expected.get(i).shapes.size()||!text.equals(wanted))throw new IOException("Office object count/content mismatch");
             }
         }
     }

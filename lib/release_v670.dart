@@ -383,10 +383,10 @@ class _ComparisonPanelV685State extends State<_ComparisonPanelV685>{
   bool get content=>const ['xlsx','docx','pptx','txt','csv','md'].contains(ext);
   Future<List<Map>>? _data;
   int _part=0;
-  @override void initState(){super.initState();if(content&&ext!='xlsx'&&ext!='docx')_data=widget.channel.invokeListMethod<Map>('comparisonContentV685',{'path':widget.path}).then((v)=>v??[]);}
+  @override void initState(){super.initState();if(content&&ext!='xlsx'&&ext!='docx'&&ext!='pptx')_data=widget.channel.invokeListMethod<Map>('comparisonContentV685',{'path':widget.path}).then((v)=>v??[]);}
   Widget preview(){
     if(pdf||image)return Column(children:[SizedBox(height:34,child:Center(child:Text(_v670('Kaynak belge önizlemesi','Source document preview','Quelldokumentvorschau'),style:Theme.of(context).textTheme.bodySmall,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis))),Expanded(child:_WorkspacePreviewV48(channel:widget.channel,path:widget.path,pdf:pdf,image:image,expand:true,comparisonTopV697:true))]);
-    if(ext=='xlsx'||ext=='docx')return _OfficeEditorV679(key:ValueKey('comparison-${widget.path}'),item:ProcessedItem(path:widget.path,name:File(widget.path).uri.pathSegments.last,tool:'comparison',mimeType:ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',createdAt:DateTime.now()),onExternal:(){},readOnlyPreview:true);
+    if(ext=='xlsx'||ext=='docx'||ext=='pptx')return _OfficeEditorV679(key:ValueKey('comparison-${widget.path}'),item:ProcessedItem(path:widget.path,name:File(widget.path).uri.pathSegments.last,tool:'comparison',mimeType:ext=='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':ext=='pptx'?'application/vnd.openxmlformats-officedocument.presentationml.presentation':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',createdAt:DateTime.now()),onExternal:(){},readOnlyPreview:true);
     if(!content)return Center(child:Text(_v670('Bu biçim için dosya bilgileri gösteriliyor.','Showing file details for this format.','Dateiinformationen für dieses Format.')));
     return FutureBuilder<List<Map>>(future:_data,builder:(ctx,snap){
       if(snap.hasError)return Center(child:Text(_v670('İçerik önizlenemedi. Dosyayı aç.','Content preview unavailable. Open the file.','Inhaltsvorschau nicht verfügbar. Datei öffnen.')));
