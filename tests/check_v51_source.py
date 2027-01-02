@@ -7,7 +7,7 @@ p=(r/'pubspec.yaml').read_text()
 import re
 v = re.search(r'version: 1\.4\.(\d+)\+(\d+)', p)
 assert v and int(v.group(1)) >= 19 and int(v.group(2)) >= 22
-assert 'google_mobile_ads: 7.0.0' in p and 'in_app_purchase: 3.2.3' in p
+assert 'google_mobile_ads: 7.0.0' in p and 'in_app_purchase: 3.3.0' in p
 assert 'ca-app-pub-3940256099942544/6300978111' in s
 assert 'ca-app-pub-3940256099942544~3347511713' in w
 assert 'canRequestAds()' in s and 'showPrivacyOptionsForm' in s

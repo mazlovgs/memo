@@ -1,0 +1,8 @@
+V7.2.0 yerel test raporu
+PASS: 7 Python test vakası (test/release ayrımı, canlı AdMob kimliği doğrulaması, HTTPS backend, hatalı bayrak, AAB ELF sentetik hizalama, kaynak bağlantıları).
+PASS: 13 seçilmiş önceki Python kaynak kontrolü (V4.1, V5.1, V5.8, V5.9.2, V5.9.3, V5.9.4, V5.9.8, V6.0.2, V6.4, V6.6.3, V6.6.4, V6.7.5, V6.7.6). Eski test fiyatları ve Premium faydası metin beklentileri yeni önerilere göre güncellendi; diğer denetimler korunuyor.
+PASS: güncel native kaynaklardan (önceden derlenmiş bağımlılık sınıflarıyla) derlenen V7198PerformanceTest, V717PreviewQueueTest, V7197PaddlePolicyTest (sentetik, Paddle model inference değil).
+PASS: GitHub workflow YAML ve gömülü Python kodu sözdizimi.
+Tam eski kaynak kontrolü taraması çalışma süresi sınırına takıldı; tamamı PASS olarak beyan edilmez.
+Bu ortamda Flutter/Dart SDK yok: pub çözümleme, Dart analiz, Flutter testleri, APK/AAB derleme, gerçek cihaz, gerçek Play Billing/AdMob, 16 KiB gerçek cihaz ve paket testi henüz doğrulanmadı.
+Mevcut backend dağıtılmadı; gerçek ödeme, reklam, gizlilik/silme URL'leri ve Google Play yayını hesap sahibi tarafından kurulacak ve test edilecek.

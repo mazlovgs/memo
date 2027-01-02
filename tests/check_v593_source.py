@@ -8,7 +8,7 @@ assert 'bool get premiumAppearance => premium || preview;' in c
 assert '&& !premium && !_preview' in c
 assert m.count('!_commerce.premiumAppearance')>=2 and 'if(!_commerce.premiumAppearance) CompactShowcaseV593' in m
 assert 'premium-crown-v593' in a and 'premium:c.premiumAppearance' in a
-assert 'PremiumPlansV593' in c and '14,99 €' in c and '1,49 €' in c
+assert 'PremiumPlansV593' in c and '29,99 €' in c and '4,99 €' in c
 assert 'if(!live)' in c and 'Purchases and trials are not active yet.' in c
 assert 'privacyOptions' not in c.split('class PremiumPageV51',1)[1]
 assert '_signOutV593' in m and '_advancedSettingsV593' in m and 'reader-rail-' in m

@@ -6,7 +6,8 @@ def read(p):return (r/p).read_text()
 m=read('lib/main.dart'); c=read('native/CloudAccessV64.kt'); n=read('native/MainActivity.kt'); w=read('.github/workflows/build-apk.yml')
 s=read('lib/logo_art_v602.dart'); ui=read('lib/cloud_access_v64.dart')
 assert PACKAGE_VERSION in read('pubspec.yaml')
-assert 'Bütün araçlara sınırsız erişim' in read('lib/commerce_v51.dart')
+assert 'Bulut hesaplarına doğrudan erişim (desteklenen sağlayıcılar)' in read('lib/commerce_v51.dart')
+assert 'Bütün araçlara sınırsız erişim' not in read('lib/commerce_v51.dart')
 assert '31 belge aracı' not in read('lib/commerce_v51.dart')
 assert 'progressV64' in m and 'OperationProgressV64.units' in n
 assert 'code_challenge_method' in c and 'code_verifier' in c and 'Auth.startOAuth2PKCE' in c

@@ -5,6 +5,13 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 // These are Google's dedicated sample IDs, never revenue-generating units.
+const releaseBuildV720 = bool.fromEnvironment('TOSPIK_RELEASE_BUILD');
+const liveAdsV720 = releaseBuildV720 && bool.fromEnvironment('TOSPIK_ADMOB_LIVE');
+const billingEnabledV720 = releaseBuildV720 && bool.fromEnvironment('TOSPIK_BILLING_ENABLED');
+const liveBannerIdV720 = String.fromEnvironment('TOSPIK_ADMOB_BANNER_ID');
+String get bannerIdV720 => releaseBuildV720 ? liveBannerIdV720 : testBannerIdV51;
+bool get adRequestsEnabledV720 => !releaseBuildV720 || (liveAdsV720 && RegExp(r'^ca-app-pub-[0-9]{16}/[0-9]{10}$').hasMatch(liveBannerIdV720) && !liveBannerIdV720.startsWith('ca-app-pub-3940256099942544/'));
+
 const testBannerIdV51 = 'ca-app-pub-3940256099942544/6300978111';
 const premiumProductIdsV51 = {'tospik_premium_monthly', 'tospik_premium_yearly'};
 
@@ -23,6 +30,8 @@ class CommerceV51 extends ChangeNotifier {
   bool _started = false;
   bool _adsReady = false;
   bool _consentBusy = false;
+  DateTime? _lastConsentAttempt;
+  int _pendingVerifications = 0;
   bool _sdkInitialized = false;
   bool _preview = false;
   bool _privacyRequired = false;
@@ -31,11 +40,14 @@ class CommerceV51 extends ChangeNotifier {
   bool _purchaseBusy = false;
   String _storeStatus = 'not_checked';
   DateTime? _expires;
+  int _entitlementEpoch = 0;
+  final Map<String,DateTime> _verifiedExpiries = {};
+  Future<void> _purchaseQueue = Future<void>.value();
   Timer? _expiryTimer;
   List<ProductDetails> _products = [];
   StreamSubscription<List<PurchaseDetails>>? _purchases;
 
-  bool get adsAllowed => enabled && _adsReady && !_consentBusy && !premium && !_preview;
+  bool get adsAllowed => enabled && adRequestsEnabledV720 && _adsReady && !_consentBusy && !premium && !_preview && !storeBusy && _pendingVerifications==0;
   bool get premium => _expires?.isAfter(DateTime.now()) ?? false;
   bool get preview => _preview;
   // UI only: entitlement and billing still depend exclusively on premium.
@@ -44,27 +56,44 @@ class CommerceV51 extends ChangeNotifier {
   bool get cloudAccessV602 => premium || (cloudTestBuildV602 && preview);
   bool get privacyRequired => _privacyRequired;
   bool get storeBusy => _storeBusy || _purchaseBusy;
-  bool get canPurchase => enabled && verifyPurchase != null && (canBuy?.call() ?? true) && _storeAvailable && !storeBusy;
+  bool get canPurchase => enabled && verifyPurchase != null && (canBuy?.call() ?? true) && _storeAvailable && !storeBusy && !premium && _pendingVerifications==0;
   String get storeStatus => _storeStatus;
   List<ProductDetails> get products => List.unmodifiable(_products);
   void _changed() { if (!_closed) notifyListeners(); }
 
   Future<void> start() async {
-    if (!enabled || _started || _closed) return;
+    if (!enabled || _closed) return;
+    if (_started) {
+      if (!_adsReady && !premium && !_consentBusy && canPresentConsent?.call()!=false &&
+          (_lastConsentAttempt==null || DateTime.now().difference(_lastConsentAttempt!)>=const Duration(minutes:1))) {
+        await requestConsent();
+      }
+      return;
+    }
     _started = true;
     if (verifyPurchase != null) {
       _purchases = InAppPurchase.instance.purchaseStream.listen(
-        (items) { unawaited(_handlePurchases(items)); },
+        (items) {
+          final epoch = _entitlementEpoch;
+          final owner = purchaseOwner?.call();
+          _pendingVerifications++; _changed();
+          _purchaseQueue = _purchaseQueue.then((_) async {
+            if (!_closed && epoch == _entitlementEpoch && owner == purchaseOwner?.call()) {
+              await _handlePurchases(items, epoch, owner);
+            }
+          }).catchError((Object _) { if (!_closed) { _purchaseBusy=false; _storeStatus='error'; } }).whenComplete((){_pendingVerifications--;_changed();});
+        },
         onError: (Object _) { _purchaseBusy = false; _storeStatus = 'error'; _changed(); },
       );
       // A verified backend must revalidate entitlements on launch.
       try { await restore(); } catch (_) {}
     }
-    await requestConsent();
+    if (!premium) await requestConsent();
   }
 
   Future<void> requestConsent() async {
-    if (!enabled || _closed || _consentBusy) return;
+    if (!enabled || !adRequestsEnabledV720 || _closed || _consentBusy) return;
+    _lastConsentAttempt=DateTime.now();
     _consentBusy = true; _adsReady = false; _changed();
     try {
       final result = Completer<bool>();
@@ -101,7 +130,7 @@ class CommerceV51 extends ChangeNotifier {
   }
 
   Future<void> privacyOptions() async {
-    if (!enabled || _closed || _consentBusy) return;
+    if (!enabled || !adRequestsEnabledV720 || _closed || _consentBusy) return;
     if (!_privacyRequired) { await requestConsent(); return; }
     _consentBusy = true; _adsReady = false; _changed();
     try {
@@ -117,8 +146,21 @@ class CommerceV51 extends ChangeNotifier {
   }
 
   // Session-only UI preview. It never grants an entitlement or stores a payment.
-  void clearEntitlementV58(){_expires=null;_expiryTimer?.cancel();_changed();}
-  void setPreview(bool value) { _preview = value; _changed(); }
+  void clearEntitlementV58(){_entitlementEpoch++;_verifiedExpiries.clear();_expires=null;_expiryTimer?.cancel();_purchaseBusy=false;_changed();}
+  void _updateEntitlementV720() {
+    final now=DateTime.now();
+    _verifiedExpiries.removeWhere((_, expiry)=>!expiry.isAfter(now));
+    _expires=null;
+    for(final expiry in _verifiedExpiries.values) {
+      if(_expires==null || expiry.isAfter(_expires!)) _expires=expiry;
+    }
+    _expiryTimer?.cancel();
+    if(_expires!=null) _expiryTimer=Timer(_expires!.difference(now),(){
+      if(_closed)return;
+      _updateEntitlementV720();_changed();unawaited(restore());
+    });
+  }
+  void setPreview(bool value) { _preview = !releaseBuildV720 && value; _changed(); }
 
   Future<void> checkStore() async {
     if (!enabled || _closed || storeBusy) return;
@@ -128,14 +170,17 @@ class CommerceV51 extends ChangeNotifier {
       if (!_storeAvailable) { _storeStatus = 'unavailable'; return; }
       final response = await InAppPurchase.instance.queryProductDetails(premiumProductIdsV51)
           .timeout(const Duration(seconds: 20));
-      _products = response.productDetails.where((p) => premiumProductIdsV51.contains(p.id)).toList();
+      // One normal auto-renewing base plan per product at launch. Ambiguous offers
+      // are not sold with an inaccurate displayed recurring price.
+      _products = response.error != null ? [] : response.productDetails.where((p) =>
+        premiumProductIdsV51.contains(p.id) && response.productDetails.where((q)=>q.id==p.id).length==1).toList();
       _storeStatus = response.error != null ? 'error' : _products.isEmpty ? 'not_configured' : 'ready';
     } catch (_) { _storeStatus = 'error'; _storeAvailable = false; }
     finally { _storeBusy = false; _changed(); }
   }
 
   Future<void> buy(ProductDetails product) async {
-    if (!canPurchase || !_products.any((p) => p.id == product.id)) return;
+    if (!canPurchase || !_products.any((p) => identical(p,product))) return;
     _purchaseBusy = true; _storeStatus = 'pending'; _changed();
     try {
       final opened = await InAppPurchase.instance.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: product,applicationUserName:purchaseOwner?.call()));
@@ -148,32 +193,52 @@ class CommerceV51 extends ChangeNotifier {
     if (!enabled || _closed || verifyPurchase == null || (canBuy?.call()==false) || storeBusy) return;
     _storeBusy = true; _storeStatus = 'checking'; _changed();
     try {
-      if (await InAppPurchase.instance.isAvailable()) {
-        await InAppPurchase.instance.restorePurchases();
+      if (await InAppPurchase.instance.isAvailable().timeout(const Duration(seconds:15))) {
+        await InAppPurchase.instance.restorePurchases().timeout(const Duration(seconds:30));
         _storeStatus = 'restore_requested';
       } else { _storeStatus = 'unavailable'; }
     } catch (_) { _storeStatus = 'error'; }
     finally { _storeBusy = false; _changed(); }
   }
 
-  Future<void> _handlePurchases(List<PurchaseDetails> items) async {
+  Future<void> _handlePurchases(List<PurchaseDetails> items,int epoch,String? owner) async {
     final verify = verifyPurchase;
-    if (verify == null || _closed) return;
+    bool current()=>!_closed && epoch==_entitlementEpoch && owner==purchaseOwner?.call() && (canBuy?.call()??true);
+    if (verify == null || !current()) return;
     for (final item in items) {
+      if (!current()) return;
       if (!premiumProductIdsV51.contains(item.productID)) continue;
       if (item.status == PurchaseStatus.pending) { _storeStatus = 'pending'; continue; }
       _purchaseBusy = false;
       if (item.status == PurchaseStatus.purchased || item.status == PurchaseStatus.restored) {
+        final token=item.verificationData.serverVerificationData;
         try {
-          final expires = await verify(item);
-          if (_closed) return;
-          if (expires != null && expires.isAfter(DateTime.now())) {
-            _expires = expires; _expiryTimer?.cancel();
-            _expiryTimer = Timer(expires.difference(DateTime.now()).isNegative ? Duration.zero : expires.difference(DateTime.now()), _changed);
-            if (item.pendingCompletePurchase) await InAppPurchase.instance.completePurchase(item);
-            _storeStatus = 'verified';
-          } else { clearEntitlementV58();_storeStatus = 'not_verified'; }
-        } catch (_) { clearEntitlementV58();_storeStatus = 'not_verified'; }
+          final expires = await verify(item).timeout(const Duration(seconds:45));
+          if (!current()) return;
+          if (expires != null && expires.isAfter(DateTime.now()) && token.isNotEmpty) {
+            // Revalidate at least daily while the process remains alive. Do not
+            // persist an unverified entitlement or let a stale account grant access.
+            final cap=DateTime.now().add(const Duration(hours:24));
+            _verifiedExpiries[token]=expires.isBefore(cap)?expires:cap;
+            _updateEntitlementV720();
+            // The token is already verified. If acknowledgement fails, the
+            // restore path retries without losing the verified entitlement.
+            try {
+              if (item.pendingCompletePurchase) await InAppPurchase.instance.completePurchase(item).timeout(const Duration(seconds:30));
+              if (!current()) return;
+              _storeStatus = 'verified';
+            } catch (_) {
+              if (!current()) return;
+              _storeStatus = 'ack_pending';
+            }
+          } else {
+            _verifiedExpiries.remove(token);_updateEntitlementV720();_storeStatus = 'not_verified';
+          }
+        } catch (_) {
+          if (!current()) return;
+          // Do not revoke an unrelated, previously verified subscription on failure.
+          _verifiedExpiries.remove(token);_updateEntitlementV720();_storeStatus = 'not_verified';
+        }
       } else { _storeStatus = 'error'; }
     }
     _changed();
@@ -230,7 +295,7 @@ class _BannerSlotV51State extends State<_BannerSlotV51> {
   }
   void _load() {
     if (!mounted || _ad != null) return;
-    final ad = BannerAd(adUnitId: testBannerIdV51, size: AdSize.banner,
+    final ad = BannerAd(adUnitId: bannerIdV720, size: AdSize.banner,
       request: const AdRequest(), listener: BannerAdListener(
         onAdLoaded: (ad) {
           if (mounted && identical(_ad, ad)) {
@@ -266,7 +331,7 @@ class _BannerSlotV51State extends State<_BannerSlotV51> {
     if (!_loaded || ad == null) return const SizedBox.shrink();
     return Padding(padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(children: [
-        Text(commerceTextV51(context,'Test reklamı','Test ad','Testanzeige'), style: Theme.of(context).textTheme.labelSmall),
+        Text(releaseBuildV720?commerceTextV51(context,'Reklam','Ad','Anzeige'):commerceTextV51(context,'Test reklamı','Test ad','Testanzeige'), style: Theme.of(context).textTheme.labelSmall),
         const SizedBox(height: 8),
         SizedBox(width: 320,height: 50,child: AdWidget(ad: ad)),
       ]));
@@ -296,12 +361,12 @@ class PremiumPageV51 extends StatelessWidget {
           const SizedBox(height:12),
           if (commerce.verifyPurchase == null) ...[
             Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(t('Test sürümü – ücret alınmaz','Test build – no charges','Testversion – keine Kosten'),style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text(releaseBuildV720?t('Satın alma şu anda kullanılamıyor','Purchases currently unavailable','Käufe derzeit nicht verfügbar'):t('Test sürümü – ücret alınmaz','Test build – no charges','Testversion – keine Kosten'),style:const TextStyle(fontWeight:FontWeight.bold)),
               const SizedBox(height:8),
               Text(t('Satın alma güvenli ödeme doğrulaması bağlanana kadar kapalıdır. Kesin fiyatlar Google Play üzerinden gösterilir.',
                 'Purchases are disabled until secure verification is connected. Actual prices come from Google Play.',
                 'Käufe sind bis zur sicheren Prüfung deaktiviert. Aktuelle Preise kommen von Google Play.')),
-              SwitchListTile(contentPadding:EdgeInsets.zero,value:commerce.preview,
+              if(!releaseBuildV720) SwitchListTile(contentPadding:EdgeInsets.zero,value:commerce.preview,
                 title:Text(t('Reklamsız görünümü dene','Preview ad-free mode','Werbefreie Ansicht testen')),
                 subtitle:Text(t('Geçici test, üyelik değildir.','Temporary preview, not a subscription.','Temporärer Test, kein Abonnement.')),
                 onChanged:commerce.setPreview),
@@ -311,7 +376,7 @@ class PremiumPageV51 extends StatelessWidget {
           if(commerce.preview) Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(t('Premium görünüm testi açık','Premium appearance preview is on','Premium-Ansichtstest aktiv'),style:const TextStyle(color:Color(0xffffe3a4)))),
           const SizedBox(height:12),
           Card(child:Column(children:[
-            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Bütün araçlara sınırsız erişim','Unlimited access to all tools','Unbegrenzter Zugriff auf alle Werkzeuge'))),
+            ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Bulut hesaplarına doğrudan erişim (desteklenen sağlayıcılar)','Direct cloud account access (supported providers)','Direkter Cloud-Kontozugriff (unterstützte Anbieter)'))),
             ListTile(leading:const Icon(Icons.check_circle_outline),title:Text(t('Premium ile reklam yok','No ads with Premium','Keine Werbung mit Premium'))),
             ListTile(leading:const Icon(Icons.verified_user_outlined),title:Text(t('Doğrulanmış üyelik ve profil rozeti','Verified membership and profile badge','Bestätigte Mitgliedschaft und Profilabzeichen'))),
           ])),
@@ -364,9 +429,11 @@ class _PremiumPlansV593State extends State<PremiumPlansV593>{
             IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close,color:Colors.white70))]),
           const SizedBox(height:8),
           if(!live)...[
-            Text(t('Planlanan fiyatlar • test önizlemesi','Planned prices • test preview','Geplante Preise • Testvorschau'),style:const TextStyle(color:gold)),
+            if(releaseBuildV720)Text(t('Satın alma şu anda kullanılamıyor.','Purchases currently unavailable.','Käufe derzeit nicht verfügbar.')),
+            if(!releaseBuildV720)...[
+            Text(t('Önerilen fiyatlar • test önizlemesi','Planned prices • test preview','Geplante Preise • Testvorschau'),style:const TextStyle(color:gold)),
             const SizedBox(height:10),
-            for(final item in [('year',t('Yıllık','Yearly','Jährlich'),'14,99 €',t('%16 tasarruf','Save 16%','16 % sparen')),('month',t('Aylık','Monthly','Monatlich'),'1,49 €',t('Aylık plan','Monthly plan','Monatstarif'))])
+            for(final item in [('year',t('Yıllık','Yearly','Jährlich'),'29,99 €',t('Yıllık plan','Yearly plan','Jahrestarif')),('month',t('Aylık','Monthly','Monatlich'),'4,99 €',t('Aylık plan','Monthly plan','Monatstarif'))])
               Padding(padding:const EdgeInsets.only(bottom:10),child:Material(
                 color:selected==item.$1?const Color(0xff3d3829):const Color(0xff303632),
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:BorderSide(color:selected==item.$1?gold:Colors.white24,width:selected==item.$1?2:1)),
@@ -378,17 +445,24 @@ class _PremiumPlansV593State extends State<PremiumPlansV593>{
                       Text(item.$4,style:const TextStyle(color:gold,fontSize:12)),
                     ])),Text(item.$3,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),
                   ]))))),
-            Text(t('Planlanan 7 günlük deneme','Planned 7-day trial','Geplante 7 Tage Testzeit'),style:const TextStyle(color:gold,fontWeight:FontWeight.w600)),
             const SizedBox(height:6),
             Text(t('Henüz satın alma veya ücretsiz deneme başlatılmaz. Gerçek tutar ve uygunluk Google Play’de gösterilecektir.','Purchases and trials are not active yet. Actual price and eligibility will be shown by Google Play.','Käufe und Testzeiträume sind noch nicht aktiv. Preis und Berechtigung zeigt Google Play.'),style:const TextStyle(color:Colors.white70,fontSize:12)),
             const SizedBox(height:12),
             FilledButton(style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:const Color(0xff202522)),
               onPressed:(){c.setPreview(!c.preview);Navigator.pop(context);},child:Text(c.preview?t('Görünüm testini bitir','End appearance preview','Ansichtstest beenden'):t('Premium görünümünü test et','Preview Premium appearance','Premium-Ansicht testen'))),
+            ],
           ]else...[
             if(c.storeBusy)const LinearProgressIndicator(),
+            if(c.premium)Text(t('Premium aktif. Yeni bir abonelik almadan önce Google Play’den mevcut aboneliğini yönet.','Premium is active. Manage your existing subscription in Google Play before buying another.','Premium ist aktiv. Verwalte zuerst dein bestehendes Abo in Google Play.'),style:const TextStyle(color:gold)),
+            if(c.storeStatus=='pending')Text(t('Ödeme beklemede. Üyelik henüz etkin değil.','Payment pending. Membership is not active yet.','Zahlung ausstehend. Mitgliedschaft noch nicht aktiv.')),
+            if(c.storeStatus=='not_verified'||c.storeStatus=='ack_pending')Text(t('Satın alma kontrolü tamamlanamadı. Satın alımları geri yükle seçeneğini kullan.','Purchase verification or confirmation is incomplete. Use Restore purchases.','Kaufprüfung oder Bestätigung unvollständig. Nutze Käufe wiederherstellen.')),
             if(c.canBuy?.call()==false)TextButton(onPressed:widget.onAccount==null?null:(){Navigator.pop(context);widget.onAccount!();},child:Text(t('Hesabını doğrula','Verify your account','Konto bestätigen'))),
             if(products.isEmpty&&!c.storeBusy)Text(t('Mağazada kullanılabilir plan bulunamadı.','No plans available in the store.','Keine verfügbaren Tarife im Store.'),style:const TextStyle(color:Colors.white70)),
-            for(final p in products)Card(child:ListTile(leading:Icon(chosen?.id==p.id?Icons.radio_button_checked:Icons.radio_button_off,color:gold),title:Text(p.title),subtitle:Text(p.price),onTap:()=>setState(()=>selectedProduct=p.id))),
+            for(final p in products)Card(child:ListTile(leading:Icon(chosen?.id==p.id?Icons.radio_button_checked:Icons.radio_button_off,color:gold),title:Text(p.title),subtitle:Text(p.id=='tospik_premium_yearly'?'${p.price} / ${t('yıl','year','Jahr')}':'${p.price} / ${t('ay','month','Monat')}'),onTap:()=>setState(()=>selectedProduct=p.id))),
+            if(chosen!=null)Text(chosen.id=='tospik_premium_yearly'
+              ?t('Yıllık abonelik • otomatik yenilenir','Yearly subscription • auto-renews','Jahresabo • automatische Verlängerung')
+              :t('Aylık abonelik • otomatik yenilenir','Monthly subscription • auto-renews','Monatsabo • automatische Verlängerung')),
+            Text(t('Google Play üzerinden iptal edilebilir. Uygulamayı kaldırmak aboneliği iptal etmez.','Cancel through Google Play. Uninstalling does not cancel the subscription.','Kündigung über Google Play. Deinstallation beendet das Abo nicht.')),
             FilledButton(onPressed:c.canPurchase&&chosen!=null?()=>c.buy(chosen):null,child:Text(t('Satın al','Buy','Kaufen'))),
             TextButton(onPressed:c.storeBusy?null:c.checkStore,child:Text(t('Planları yenile','Refresh plans','Tarife aktualisieren'))),
             TextButton(onPressed:c.storeBusy?null:c.restore,child:Text(t('Satın alımları geri yükle','Restore purchases','Käufe wiederherstellen'))),

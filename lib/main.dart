@@ -1018,7 +1018,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     super.initState();
     selectedAppLang=widget.initialLanguage;
     _commerce=CommerceV51(enabled: widget.enableCommerce,
-      verifyPurchase:_accountV58.serverConfigured&&_accountV58.configured?(purchase)=>_accountV58.verifyPurchase(purchase.productID,purchase.verificationData.serverVerificationData):null,
+      verifyPurchase:billingEnabledV720&&_accountV58.serverConfigured&&_accountV58.configured?(purchase)=>_accountV58.verifyPurchase(purchase.productID,purchase.verificationData.serverVerificationData):null,
       canBuy:()=>_accountV58.signedIn&&_accountV58.verified,
       purchaseOwner:()=>_accountV58.uid,
       canPresentConsent: ()=>mounted && !isBusy && !_toolSession && !showProcessing && !showCompleted && (currentTab==0 || currentTab==4));
@@ -3037,7 +3037,8 @@ class _ConverterHomePageState extends State<ConverterHomePage>
     final kind=adPrivacy?'privacy':content==_tospikTermsText?'terms':'about';
     Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>_LegalPageV663(kind:kind,title:title,
       version:_installedVersion,buildNumber:_installedBuild,
-      onAdPrivacy:adPrivacy&&widget.enableCommerce?()=>_commerce.privacyOptions():null)));
+      onAdPrivacy:adPrivacy&&widget.enableCommerce&&adRequestsEnabledV720?()=>_commerce.privacyOptions():null,
+      onOpenPublicUrl:(url){unawaited(_channel.invokeMethod<void>('openHttpsV58',{'url':url}));})));
   }
 
   Widget _buildProcessingView() {
@@ -3450,7 +3451,7 @@ class _ConverterHomePageState extends State<ConverterHomePage>
       Center(child:Column(children:[
         const _TospikBrandV56(size:54),const SizedBox(height:6),
         _UiText('TospikPDF',style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800)),
-        const Text('TospikPDF V7.1.9.8',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('TospikPDF V7.2.0',style:TextStyle(fontWeight:FontWeight.w700)),
         _UiText('${_tr('version')} ${_installedVersion.isEmpty?_tr('unknown'):_installedVersion}${_installedBuild.isEmpty?'':' (+$_installedBuild)'}',style:Theme.of(context).textTheme.bodySmall),
       ])),
     ]);

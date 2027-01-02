@@ -11,9 +11,22 @@ jobs:
     env:
       TOSPIK_RELEASE_BUILD: ${{ vars.TOSPIK_RELEASE_BUILD }}
       TOSPIK_ALL_FILES_APPROVED: ${{ vars.TOSPIK_ALL_FILES_APPROVED }}
+      TOSPIK_ADMOB_LIVE: ${{ vars.TOSPIK_ADMOB_LIVE }}
+      TOSPIK_ADMOB_APP_ID: ${{ vars.TOSPIK_ADMOB_APP_ID }}
+      TOSPIK_ADMOB_BANNER_ID: ${{ vars.TOSPIK_ADMOB_BANNER_ID }}
+      TOSPIK_BILLING_ENABLED: ${{ vars.TOSPIK_BILLING_ENABLED }}
+      TOSPIK_PRIVACY_URL: ${{ vars.TOSPIK_PRIVACY_URL }}
+      TOSPIK_ACCOUNT_DELETE_URL: ${{ vars.TOSPIK_ACCOUNT_DELETE_URL }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      - name: Validate V720 commerce release configuration
+        env:
+          TOSPIK_ACCOUNT_API: ${{ vars.TOSPIK_ACCOUNT_API }}
+        run: |
+          python3 scripts/validate_commerce_v720.py
+          python3 tests/check_v720_commerce.py
 
       - name: Load Firebase configuration from GitHub Secrets
         env:
@@ -386,6 +399,8 @@ jobs:
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
               g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)")
+              g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = maxOf(flutter.compileSdkVersion, 36)")
+              g = g.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = maxOf(flutter.targetSdkVersion, 36)")
               if "camera-camera2" not in g:
                   g = g.replace("dependencies {", "dependencies {\n" + deps_kts, 1) if "dependencies {" in g else g + "\ndependencies {\n" + deps_kts + "\n}\n"
               if "proguard-rules.pro" not in g:
@@ -394,6 +409,8 @@ jobs:
           elif gradle_groovy.exists():
               g = gradle_groovy.read_text(encoding="utf-8")
               g = g.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion Math.max(flutter.minSdkVersion, 23)")
+              g = g.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion Math.max(flutter.compileSdkVersion, 36)")
+              g = g.replace("targetSdkVersion flutter.targetSdkVersion", "targetSdkVersion Math.max(flutter.targetSdkVersion, 36)")
               if "camera-camera2" not in g:
                   g = g.replace("dependencies {", "dependencies {\n" + deps_groovy, 1) if "dependencies {" in g else g + "\ndependencies {\n" + deps_groovy + "\n}\n"
               if "proguard-rules.pro" not in g:
@@ -509,8 +526,12 @@ jobs:
                   for category in ("android.intent.category.DEFAULT","android.intent.category.BROWSABLE"):
                       ET.SubElement(filt,"category",{uses_perm_tag:category})
                   ET.SubElement(filt,"data",{f"{{{ANDROID_NS}}}scheme":"@string/tospik_facebook_scheme"})
-              # Google sample application ID: test APK only.
-              ET.SubElement(app_el, "meta-data", {uses_perm_tag: "com.google.android.gms.ads.APPLICATION_ID", f"{{{ANDROID_NS}}}value": "ca-app-pub-3940256099942544~3347511713"})
+              # Sample ID for test APKs and for disabled advertising only.
+              # Real ads require an explicit release opt-in and validated IDs.
+              ad_app_id = "ca-app-pub-3940256099942544~3347511713"
+              if os.environ.get("TOSPIK_RELEASE_BUILD") == "true" and os.environ.get("TOSPIK_ADMOB_LIVE") == "true":
+                  ad_app_id = os.environ["TOSPIK_ADMOB_APP_ID"]
+              ET.SubElement(app_el, "meta-data", {uses_perm_tag: "com.google.android.gms.ads.APPLICATION_ID", f"{{{ANDROID_NS}}}value": ad_app_id})
               has_provider = any("FileProvider" in (p.attrib.get(uses_perm_tag) or "") for p in app_el.findall("provider"))
               if not has_provider:
                   prov_el = ET.Element("provider", {
@@ -701,6 +722,11 @@ jobs:
             exit 1
           fi
 
+      - name: Test release-only commerce guards V720
+        run: |
+          cd /tmp/app
+          flutter test --no-pub --dart-define=TOSPIK_RELEASE_BUILD=true test/v720_commerce_test.dart
+
       - name: Configure Firebase account for APK
         run: python3 scripts/firebase_config_v59.py
 
@@ -716,7 +742,7 @@ jobs:
           max_attempts=3
           while true; do
             echo "APK build attempt $attempt" | tee -a "$log"
-            if flutter build apk --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=${TOSPIK_CLOUD_TEST}" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
+            if flutter build apk --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=${TOSPIK_CLOUD_TEST}" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_RELEASE_BUILD=${TOSPIK_RELEASE_BUILD:-false}" --dart-define="TOSPIK_ADMOB_LIVE=${TOSPIK_ADMOB_LIVE:-false}" --dart-define="TOSPIK_ADMOB_BANNER_ID=${TOSPIK_ADMOB_BANNER_ID:-}" --dart-define="TOSPIK_BILLING_ENABLED=${TOSPIK_BILLING_ENABLED:-false}" --dart-define="TOSPIK_PRIVACY_URL=${TOSPIK_PRIVACY_URL:-}" --dart-define="TOSPIK_ACCOUNT_DELETE_URL=${TOSPIK_ACCOUNT_DELETE_URL:-}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee -a "$log"; then
               break
             fi
             # Only retry temporary download/rate-limit failures. Code errors
@@ -782,12 +808,13 @@ jobs:
           python3 scripts/configure_play_signing_v675.py
           cd /tmp/app
           log="$GITHUB_WORKSPACE/out/play-bundle.log"
-          if ! flutter build appbundle --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=false" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee "$log"; then
+          if ! flutter build appbundle --release --no-pub --dart-define="TOSPIK_CLOUD_TEST=false" --dart-define="TOSPIK_FIREBASE_API_KEY=${TOSPIK_FIREBASE_API_KEY}" --dart-define="TOSPIK_ACCOUNT_API=${TOSPIK_ACCOUNT_API}" --dart-define="TOSPIK_RELEASE_BUILD=${TOSPIK_RELEASE_BUILD:-false}" --dart-define="TOSPIK_ADMOB_LIVE=${TOSPIK_ADMOB_LIVE:-false}" --dart-define="TOSPIK_ADMOB_BANNER_ID=${TOSPIK_ADMOB_BANNER_ID:-}" --dart-define="TOSPIK_BILLING_ENABLED=${TOSPIK_BILLING_ENABLED:-false}" --dart-define="TOSPIK_PRIVACY_URL=${TOSPIK_PRIVACY_URL:-}" --dart-define="TOSPIK_ACCOUNT_DELETE_URL=${TOSPIK_ACCOUNT_DELETE_URL:-}" --dart-define="TOSPIK_FACEBOOK_ENABLED=${TOSPIK_FACEBOOK_ENABLED}" --dart-define="TOSPIK_FIREBASE_PROJECT=${TOSPIK_FIREBASE_PROJECT}" --dart-define="TOSPIK_GOOGLE_WEB_CLIENT_ID=${TOSPIK_GOOGLE_WEB_CLIENT_ID}" 2>&1 | tee "$log"; then
             python3 /tmp/app/tospik-report-build-errors.py "$log"
             exit 1
           fi
           bundle="build/app/outputs/bundle/release/app-release.aab"
           jarsigner -verify "$bundle"
+          python3 "$GITHUB_WORKSPACE/scripts/audit_play_bundle_v720.py" "$bundle"
           # Verify the AAB actually uses the existing upload key.
           keytool -exportcert -rfc -keystore "$ks" -storetype PKCS12 -storepass:env TOSPIK_KEYSTORE_PASSWORD -alias tospik > "$RUNNER_TEMP/tospik-upload-cert.pem"
           keytool -printcert -rfc -jarfile "$bundle" > "$RUNNER_TEMP/tospik-bundle-cert.pem"

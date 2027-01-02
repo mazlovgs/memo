@@ -36,10 +36,10 @@ void main() {
     expect(find.byType(PremiumPlansV593),findsOneWidget);
     expect(find.byType(BottomSheet),findsOneWidget);
     final sheetScroll=find.descendant(of:find.byType(PremiumPlansV593),matching:find.byType(Scrollable));
-    await tester.scrollUntilVisible(find.text('14,99 €'),100,scrollable:sheetScroll);
-    expect(find.text('14,99 €'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('1,49 €'),100,scrollable:sheetScroll);
-    expect(find.text('1,49 €'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('29,99 €'),100,scrollable:sheetScroll);
+    expect(find.text('29,99 €'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('4,99 €'),100,scrollable:sheetScroll);
+    expect(find.text('4,99 €'), findsOneWidget);
     await tester.tap(find.text('Monthly'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.radio_button_checked),findsOneWidget);

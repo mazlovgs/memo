@@ -1,0 +1,12 @@
+V7.2.0 — TİCARİ YAYIN ADAYI
+Taban V7.1.9.8 + CI-HOTFIX + DOWNLOAD-HOTFIX; paket 1.4.109+112.
+Yerel 42 araç ve native dönüştürme motorları değiştirilmedi.
+Test/gerçek reklam ayrımı, yapılandırma doğrulaması, Play Billing 8'e bağımlılık geçişi,
+önerilen aylık/yıllık fiyat önizlemesi, üretimde test Premium engeli,
+abonelik sahipliği/asenkron oturum koruması, ayrı tokenların doğrulanması,
+geri yükleme süre sınırı ve onay tekrar deneme durumu, kamuya açık gizlilik/silme URL'leri,
+API36 hedefi, AAB 64-bit ELF denetimi ve yayın dokümanları eklendi.
+Aylık 4,99 EUR / yıllık 29,99 EUR fiyatları öneri; canlı fiyat Play'den.
+Yeni kullanım limiti, ömür boyu satış veya deneme süresi yok.
+Canlı ödeme/reklam kapalı varsayılan; hesap ve sağlayıcı ayarları sahibi tarafından yapılacak.
+Gerçek Play satın alma, AdMob, AAB/Android ve Flutter testi zorunlu; bu sürüm henüz yayınlanmış değil.
