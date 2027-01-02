@@ -7,16 +7,29 @@ work="${RUNNER_TEMP:-/tmp}/tospik-engines-v681"
 mkdir -p "$work" "$app/assets/models_v681" "$app/assets/licenses_v681"
 cd "$work"
 fetch() {
-  local url="$1" file="$2" hash="$3"
-  if ! printf '%s  %s\n' "$hash" "$file" | sha256sum --check --status; then
-    rm -f "$file" "$file.part"
-    curl --fail --location --retry 3 "$url" -o "$file.part"
-    printf '%s  %s\n' "$hash" "$file.part" | sha256sum --check
-    mv "$file.part" "$file"
+  local url="$1" file="$2" hash="$3" candidate
+  shift 3
+  if [[ -f "$file" ]] && printf '%s  %s\n' "$hash" "$file" | sha256sum --check --status; then
+    return 0
   fi
+  rm -f "$file" "$file.part"
+  for candidate in "$url" "$@"; do
+    echo "Downloading $file from $candidate"
+    if curl --fail --location --connect-timeout 15 --max-time 180 --retry 2 "$candidate" -o "$file.part" &&
+       printf '%s  %s\n' "$hash" "$file.part" | sha256sum --check; then
+      mv "$file.part" "$file"
+      return 0
+    fi
+    rm -f "$file.part"
+    echo "Download or checksum failed; trying next source: $candidate" >&2
+  done
+  echo "No verified download available for $file" >&2
+  return 1
 }
 fetch 'https://huggingface.co/Xenova/table-transformer-structure-recognition/resolve/33739be22555362a0f36339ffe5899d0c3d53646/onnx/model_quantized.onnx' table_structure.onnx c11f4033da75e9c4d41c403ef356e89caa0a37a7d111b55461e7d5ba856bb6b6
-fetch 'https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz' tiff-4.7.2.tar.xz 4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88
+fetch 'https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz' tiff-4.7.2.tar.xz 4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88 \
+  'https://download-cache.osgeo.org/libtiff/tiff-4.7.2.tar.xz' \
+  'https://mirrors.kernel.org/slackware/slackware64-current/source/l/libtiff/tiff-4.7.2.tar.xz'
 fetch 'https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.3/libjpeg-turbo-3.1.3.tar.gz' libjpeg-turbo-3.1.3.tar.gz 075920b826834ac4ddf97661cc73491047855859affd671d52079c6867c1c6c0
 tar xf tiff-4.7.2.tar.xz
 tar xf libjpeg-turbo-3.1.3.tar.gz
